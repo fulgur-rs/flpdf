@@ -84,7 +84,12 @@ fn assert_show_npages_matches_qpdf(pdf_bytes: &[u8], file_name: &str) {
         .expect("run flpdf");
 
     assert_eq!(qpdf.status.code(), Some(0), "qpdf fixture must be accepted");
-    assert_eq!(qpdf.stdout, b"1\n");
+    // qpdf writes its info stream through a text-mode stdout, so Windows
+    // builds emit CRLF; the page count itself is what this sanity check pins.
+    assert_eq!(
+        String::from_utf8_lossy(&qpdf.stdout).replace("\r\n", "\n"),
+        "1\n"
+    );
     assert!(qpdf.stderr.is_empty(), "qpdf stderr: {:?}", qpdf.stderr);
     assert_eq!(
         flpdf.status.code(),
