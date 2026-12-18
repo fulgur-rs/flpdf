@@ -109,8 +109,14 @@ The `Environment` **must** be `release` — it must match the environment the
 ### 4. `release-pr-approval` required status check
 
 - In the `main` branch **ruleset**, add **`release-pr-approval`** as a
-  **required status check**. This is gate ①. Without it the gate workflow writes
-  a status that nothing enforces, and a Release PR could be merged unreviewed.
+  **required status check** (source: GitHub Actions). This is gate ①. The
+  check is the `release-pr-approval` job of `release-pr-approval-gate.yml`;
+  without the ruleset entry nothing enforces it, and a Release PR could be
+  merged unreviewed.
+- The gate runs on the unprivileged `pull_request` / `pull_request_review`
+  events with a read-only token and never checks out PR code; this public
+  repository uses no `pull_request_target` workflow. A Release PR awaiting
+  approval shows this check as failed; an approving review re-runs it.
 - Non-release PRs receive an immediate `success` for this context, so the check
   never blocks ordinary contributions.
 

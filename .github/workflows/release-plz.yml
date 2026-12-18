@@ -241,7 +241,8 @@ jobs:
           # unrelated branch can carry a `chore: release vX.Y.Z` commit, and the
           # release-pr-approval gate (release-pr-approval-gate.yml) only fires
           # for `release-plz-*` head refs. Verify the commit was made in a
-          # `release-plz-*` PR by resolving its associated PR via the API. Any
+          # `release-plz-*` PR of this repository (a fork branch may share the
+          # name) by resolving its associated PR via the API. Any
           # API failure or missing/non-matching association is treated as
           # "not a release" (fail-closed).
           candidate_shas=$(printf '%s' "$COMMITS" | jq -r '
@@ -251,7 +252,7 @@ jobs:
             | .id')
           for sha in $candidate_shas; do
             head_refs=$(gh api "repos/$REPO/commits/$sha/pulls" \
-              --jq '.[] | select(.merged_at != null) | .head.ref' 2>/dev/null || true)
+              --jq ".[] | select(.merged_at != null) | select(.head.repo.full_name == \"$REPO\") | .head.ref" 2>/dev/null || true)
             for ref in $head_refs; do
               case "$ref" in
                 release-plz-*)
