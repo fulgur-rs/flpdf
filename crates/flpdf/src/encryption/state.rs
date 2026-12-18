@@ -873,6 +873,31 @@ mod tests {
     use crate::ObjectHandle;
 
     #[test]
+    fn required_entries_distinguish_missing_from_wrong_type() {
+        let encrypt = ObjectHandle::dictionary(vec![
+            (b"/V".to_vec(), ObjectHandle::name(b"Two".to_vec())),
+            (b"/Filter".to_vec(), ObjectHandle::integer(1)),
+        ]);
+        let message = |result: crate::Result<_>| result.map(|_: ()| ()).unwrap_err().to_string();
+        assert!(
+            message(super::required_integer_from_handle(&encrypt, "R").map(|_| ()))
+                .contains("missing /R entry")
+        );
+        assert!(
+            message(super::required_integer_from_handle(&encrypt, "V").map(|_| ()))
+                .contains("/V entry is not an integer")
+        );
+        assert!(
+            message(super::required_name_from_handle(&encrypt, "CF").map(|_| ()))
+                .contains("missing /CF entry")
+        );
+        assert!(
+            message(super::required_name_from_handle(&encrypt, "Filter").map(|_| ()))
+                .contains("/Filter entry is not a name")
+        );
+    }
+
+    #[test]
     fn v2_missing_length_uses_qpdf_128_bit_fallback() {
         let encrypt = ObjectHandle::dictionary(vec![
             (

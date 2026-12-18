@@ -5574,6 +5574,22 @@ mod tests {
 
     use crate::writer::{output::OutputSink, ProgressReporter, WriteCipher};
 
+    #[test]
+    fn finalize_linearized_id_keeps_the_donor_id0_for_copy_encryption() {
+        let source = crate::encryption::CopyEncryptionSource {
+            encrypt_dict: ObjectHandle::dictionary(Vec::new()),
+            writer_length_bits: None,
+            file_key: Vec::new(),
+            padded_user_password: Vec::new(),
+            id0: b"donor-id0".to_vec(),
+            object_key_alg: crate::encryption::standard::ObjectKeyAlg::Rc4,
+        };
+        let id = finalize_linearized_id(&WriterOptions::default(), None, None, Some(&source));
+        let items = id.as_array().expect("/ID array");
+        assert_eq!(items[0].as_string(), Some(b"donor-id0".to_vec()));
+        assert_eq!(items[1].as_string().map(|id1| id1.len()), Some(16));
+    }
+
     fn test_encryption_context() -> crate::writer::EncryptionContext {
         crate::writer::EncryptionContext {
             encrypt_dict: ObjectHandle::dictionary(Vec::new()),
