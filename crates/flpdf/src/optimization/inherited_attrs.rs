@@ -536,13 +536,19 @@ mod tests {
         };
         let root_handle = root;
         root_handle.try_is_scalar().unwrap();
-        let before = root_handle.try_get_key(b"/Rotate").unwrap().as_integer();
+        let before = root_handle
+            .try_get_key(b"/Rotate")
+            .unwrap()
+            .peek_as_integer();
 
         let error = push(&mut pdf, &prepared, false, false).unwrap_err();
 
         assert!(error.to_string().contains("inheritable attribute"));
         assert_eq!(
-            root_handle.try_get_key(b"/Rotate").unwrap().as_integer(),
+            root_handle
+                .try_get_key(b"/Rotate")
+                .unwrap()
+                .peek_as_integer(),
             before
         );
     }
@@ -573,7 +579,7 @@ mod tests {
         let leaf = pdf.get_object_handle(leaf_ref);
         leaf.try_is_scalar().unwrap();
         assert_eq!(
-            leaf.try_get_key(b"/Rotate").unwrap().as_integer(),
+            leaf.try_get_key(b"/Rotate").unwrap().peek_as_integer(),
             Some(90),
             "leaf must have actually inherited /Rotate"
         );
@@ -628,7 +634,10 @@ mod tests {
 
         let page = pdf.get_object_handle(ObjectRef::new(3, 0));
         page.try_is_scalar().expect("resolve direct-root page");
-        assert_eq!(page.try_get_key(b"/Rotate").unwrap().as_integer(), Some(90));
+        assert_eq!(
+            page.try_get_key(b"/Rotate").unwrap().peek_as_integer(),
+            Some(90)
+        );
     }
 
     #[test]

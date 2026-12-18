@@ -1018,7 +1018,7 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
 
         let orphan_names: std::collections::BTreeSet<Vec<u8>> = orphan_values
             .iter()
-            .filter_map(ObjectHandle::as_name)
+            .filter_map(ObjectHandle::peek_as_name)
             .map(|name| {
                 let mut key = Vec::with_capacity(name.len() + 1);
                 key.push(b'/');
@@ -1599,27 +1599,27 @@ mod live_input_tests {
             parse_live_file_object_with_decrypter(&mut input, &mut resolver, Some(&mut decrypter))
                 .expect("decrypted dictionary");
 
-        let values = parsed.value.as_dictionary().expect("dictionary");
+        let values = parsed.value.peek_as_dictionary().expect("dictionary");
         assert_eq!(
             values
                 .get(b"/Top".as_slice())
-                .and_then(ObjectHandle::as_string),
+                .and_then(ObjectHandle::peek_as_string),
             Some(b"top-plain".to_vec())
         );
         assert_eq!(
             values
                 .get(b"/Items".as_slice())
-                .and_then(ObjectHandle::as_array)
+                .and_then(ObjectHandle::peek_as_array)
                 .and_then(|items| items.first().cloned())
-                .and_then(|item| item.as_string()),
+                .and_then(|item| item.peek_as_string()),
             Some(b"array-plain".to_vec())
         );
         assert_eq!(
             values
                 .get(b"/Nested".as_slice())
-                .and_then(ObjectHandle::as_dictionary)
+                .and_then(ObjectHandle::peek_as_dictionary)
                 .and_then(|nested| nested.get(b"/Value".as_slice()).cloned())
-                .and_then(|value| value.as_string()),
+                .and_then(|value| value.peek_as_string()),
             Some(b"dict-plain".to_vec())
         );
         assert_eq!(
@@ -1634,7 +1634,7 @@ mod live_input_tests {
             Some(&mut decrypter),
         )
         .expect("unknown words recover as strings");
-        assert_eq!(word.value.as_string(), Some(b"unknown-word".to_vec()));
+        assert_eq!(word.value.peek_as_string(), Some(b"unknown-word".to_vec()));
         assert_eq!(
             decrypter.calls.len(),
             3,
@@ -1760,7 +1760,7 @@ mod live_input_tests {
 
         let parsed =
             parse_live_file_object(&mut input, &mut resolver).expect("signature dictionary");
-        let values = parsed.value.as_dictionary().expect("dictionary");
+        let values = parsed.value.peek_as_dictionary().expect("dictionary");
         let contents = values
             .get(b"/Contents".as_slice())
             .expect("indirect contents");
@@ -1775,7 +1775,7 @@ mod live_input_tests {
         let (mut resolver, document) = signature_probe_resolver();
 
         let parsed = parse_live_file_object(&mut input, &mut resolver).expect("page dictionary");
-        let values = parsed.value.as_dictionary().expect("dictionary");
+        let values = parsed.value.peek_as_dictionary().expect("dictionary");
         let type_value = values.get(b"/Type".as_slice()).expect("indirect type");
 
         assert!(!type_value.is_resolved());
@@ -1788,7 +1788,7 @@ mod live_input_tests {
         let (mut resolver, document) = signature_probe_resolver();
 
         let parsed = parse_live_file_object(&mut input, &mut resolver).expect("page dictionary");
-        let values = parsed.value.as_dictionary().expect("dictionary");
+        let values = parsed.value.peek_as_dictionary().expect("dictionary");
         let contents = values
             .get(b"/Contents".as_slice())
             .expect("indirect contents");
@@ -1822,11 +1822,11 @@ mod live_input_tests {
             Some(&mut decrypter),
         )
         .expect("signature dictionary");
-        let signature_values = signature.value.as_dictionary().expect("dictionary");
+        let signature_values = signature.value.peek_as_dictionary().expect("dictionary");
         let contents = signature_values
             .get(b"/Contents".as_slice())
             .expect("signature contents");
-        assert_eq!(contents.as_string(), Some(b"cipher".to_vec()));
+        assert_eq!(contents.peek_as_string(), Some(b"cipher".to_vec()));
         assert_eq!(contents.get_parsed_offset(), 48);
         contents
             .object_warning("signature contents warning")
@@ -1838,7 +1838,7 @@ mod live_input_tests {
         assert_eq!(
             signature_values
                 .get(b"/Reason".as_slice())
-                .and_then(ObjectHandle::as_string),
+                .and_then(ObjectHandle::peek_as_string),
             Some(b"reason-plain".to_vec())
         );
         assert_eq!(
@@ -1856,9 +1856,9 @@ mod live_input_tests {
         assert_eq!(
             non_signature
                 .value
-                .as_dictionary()
+                .peek_as_dictionary()
                 .and_then(|values| values.get(b"/Contents".as_slice()).cloned())
-                .and_then(|contents| contents.as_string()),
+                .and_then(|contents| contents.peek_as_string()),
             Some(b"cipher-plain".to_vec())
         );
     }
@@ -2085,11 +2085,11 @@ mod live_input_tests {
         let mut resolver = NullResolver;
         let parsed = parse_live_file_object(&mut input, &mut resolver)
             .expect("consecutive integers should parse as array values");
-        let values = parsed.value.as_array().expect("array value");
+        let values = parsed.value.peek_as_array().expect("array value");
         assert_eq!(
             values
                 .iter()
-                .map(ObjectHandle::as_integer)
+                .map(ObjectHandle::peek_as_integer)
                 .collect::<Vec<_>>(),
             [Some(1), Some(2), Some(3)]
         );
@@ -2128,7 +2128,7 @@ mod live_input_tests {
             parsed.value.into_direct_value(),
             Some((ObjectValue::Array(values), 2))
                 if matches!(values.as_slice(), [first, second]
-                    if first.as_integer() == Some(12) && second.as_name() == Some(b"A".to_vec()))
+                    if first.peek_as_integer() == Some(12) && second.peek_as_name() == Some(b"A".to_vec()))
         ));
         assert_eq!(input.position, 9);
         assert_eq!(input.reads, vec![1, 1, 1, 1, 1, 2, 1, 1, 2, 0, 0, 0, 0, 0]);
@@ -2150,7 +2150,7 @@ mod live_input_tests {
         assert_eq!(
             nested
                 .value
-                .as_array()
+                .peek_as_array()
                 .expect("array value")
                 .first()
                 .expect("name item")
@@ -2167,7 +2167,7 @@ mod live_input_tests {
 
         let parsed = parse_live_file_object(&mut input, &mut resolver).expect("recovered null");
 
-        assert!(parsed.value.is_null());
+        assert!(parsed.value.peek_is_null());
         assert_eq!(
             parsed
                 .diagnostics
@@ -2196,7 +2196,7 @@ mod live_input_tests {
 
         let parsed = parse_live_file_object(&mut input, &mut resolver).expect("recovered null");
 
-        assert!(parsed.value.is_null());
+        assert!(parsed.value.peek_is_null());
         assert_eq!(
             parsed
                 .diagnostics
@@ -2226,7 +2226,7 @@ mod live_input_tests {
                     parse_live_file_object(&mut input, &mut resolver)
                         .expect("500 nested containers must parse"),
                 );
-                parsed.value.is_null()
+                parsed.value.peek_is_null()
             })
             .expect("spawn small-stack parser thread")
             .join()
@@ -2247,7 +2247,7 @@ mod live_input_tests {
             .expect("500 nested containers must parse");
 
         assert!(
-            !parsed.value.is_null(),
+            !parsed.value.peek_is_null(),
             "a valid 500-level array must not recover to null"
         );
         // Normal scope exit destroys the parsed object tree, as qpdf does
@@ -2270,7 +2270,7 @@ mod live_input_tests {
             object
                 .try_get_key(b"/QPDFFake1")
                 .expect("fake key")
-                .as_integer(),
+                .peek_as_integer(),
             Some(12)
         );
         assert_eq!(
@@ -2297,38 +2297,38 @@ mod live_input_tests {
             .value
             .try_get_key(b"/Child")
             .expect("dictionary child");
-        assert_eq!(child.as_integer(), Some(4));
+        assert_eq!(child.peek_as_integer(), Some(4));
     }
 
     #[test]
     fn live_file_parser_exercises_document_context_recovery_tokens() {
         let word = parse_with_null_resolver(b"bare-word");
-        assert_eq!(word.value.as_string(), Some(b"bare-word".to_vec()));
+        assert_eq!(word.value.peek_as_string(), Some(b"bare-word".to_vec()));
         assert_eq!(
             word.diagnostics[0].message.as_slice(),
             b"unknown token while reading object; treating as string"
         );
 
         let array_close = parse_with_null_resolver(b"]");
-        assert!(array_close.value.is_null());
+        assert!(array_close.value.peek_is_null());
         assert_eq!(
             array_close.diagnostics[0].message.as_slice(),
             b"treating unexpected array close token as null"
         );
 
         let dictionary_close = parse_with_null_resolver(b">>");
-        assert!(dictionary_close.value.is_null());
+        assert!(dictionary_close.value.peek_is_null());
         assert_eq!(
             dictionary_close.diagnostics[0].message.as_slice(),
             b"unexpected dictionary close token"
         );
 
         let eof = parse_with_null_resolver(b"");
-        assert!(eof.value.is_null());
+        assert!(eof.value.peek_is_null());
         assert_eq!(eof.diagnostics[0].message.as_slice(), b"unexpected EOF");
 
         let array_eof = parse_with_null_resolver(b"[");
-        assert!(array_eof.value.is_null());
+        assert!(array_eof.value.peek_is_null());
         assert_eq!(
             array_eof
                 .diagnostics
@@ -2342,7 +2342,7 @@ mod live_input_tests {
         );
 
         let dictionary_eof = parse_with_null_resolver(b"<<");
-        assert!(dictionary_eof.value.is_null());
+        assert!(dictionary_eof.value.peek_is_null());
         assert_eq!(
             dictionary_eof
                 .diagnostics
@@ -2359,21 +2359,24 @@ mod live_input_tests {
     #[test]
     fn live_file_parser_exercises_dictionary_recovery_and_reference_edges() {
         let missing_value = parse_with_null_resolver(b"<< /Last >>");
-        let missing_value_entries = missing_value.value.as_dictionary().expect("dictionary");
+        let missing_value_entries = missing_value
+            .value
+            .peek_as_dictionary()
+            .expect("dictionary");
         assert!(missing_value_entries
             .get(b"/Last".as_slice())
-            .is_some_and(ObjectHandle::is_null));
+            .is_some_and(ObjectHandle::peek_is_null));
         assert_eq!(
             missing_value.diagnostics[0].message.as_slice(),
             b"dictionary ended prematurely; using null as value for last key"
         );
 
         let duplicate = parse_with_null_resolver(b"<< /K 1 /K 2 >>");
-        let duplicate_entries = duplicate.value.as_dictionary().expect("dictionary");
+        let duplicate_entries = duplicate.value.peek_as_dictionary().expect("dictionary");
         assert_eq!(
             duplicate_entries
                 .get(b"/K".as_slice())
-                .and_then(ObjectHandle::as_integer),
+                .and_then(ObjectHandle::peek_as_integer),
             Some(2)
         );
         assert_eq!(
@@ -2382,11 +2385,11 @@ mod live_input_tests {
         );
 
         let collision = parse_with_null_resolver(b"<< /QPDFFake1 1 2 >>");
-        let collision_entries = collision.value.as_dictionary().expect("dictionary");
+        let collision_entries = collision.value.peek_as_dictionary().expect("dictionary");
         assert_eq!(
             collision_entries
                 .get(b"/QPDFFake2".as_slice())
-                .and_then(ObjectHandle::as_integer),
+                .and_then(ObjectHandle::peek_as_integer),
             Some(2)
         );
         assert_eq!(
@@ -2397,8 +2400,8 @@ mod live_input_tests {
         let invalid_reference = parse_with_null_resolver(b"[ 0 0 R ]");
         assert!(invalid_reference
             .value
-            .as_array()
-            .is_some_and(|items| items.len() == 1 && items[0].is_null()));
+            .peek_as_array()
+            .is_some_and(|items| items.len() == 1 && items[0].peek_is_null()));
 
         let mut input = CountingInput::new(b"[ 2147483648 0 R ]");
         let mut resolver = NullResolver;
@@ -2421,7 +2424,7 @@ mod live_input_tests {
         ));
 
         let nested_reference = parse_with_null_resolver(b"[ 1 0 R ]");
-        let nested_reference_items = nested_reference.value.as_array().expect("array");
+        let nested_reference_items = nested_reference.value.peek_as_array().expect("array");
         assert_eq!(
             nested_reference_items
                 .first()
@@ -2482,17 +2485,17 @@ mod live_input_tests {
         let parsed = parser
             .finish_dictionary(frame)
             .expect("dictionary recovery");
-        let values = parsed.as_dictionary().expect("dictionary");
+        let values = parsed.peek_as_dictionary().expect("dictionary");
         assert_eq!(
             values
                 .get(b"/QPDFFake2".as_slice())
-                .and_then(ObjectHandle::as_name),
+                .and_then(ObjectHandle::peek_as_name),
             Some(b"QPDFFake1".to_vec())
         );
         assert_eq!(
             values
                 .get(b"/QPDFFake3".as_slice())
-                .and_then(ObjectHandle::as_integer),
+                .and_then(ObjectHandle::peek_as_integer),
             Some(2)
         );
         assert_eq!(parser.diagnostics.len(), 2);
@@ -2502,7 +2505,7 @@ mod live_input_tests {
     fn live_file_parser_reports_a_replayed_tokenizer_error_once() {
         let parsed = parse_with_null_resolver(b"[1 0 /A#zB]");
 
-        assert!(parsed.value.as_array().is_some());
+        assert!(parsed.value.peek_as_array().is_some());
         assert_eq!(
             parsed
                 .diagnostics
@@ -2517,7 +2520,7 @@ mod live_input_tests {
     fn live_file_parser_resets_the_bad_token_streak_after_good_tokens() {
         let parsed = parse_with_null_resolver(b"[ /A /B /C /D /E } ]");
 
-        assert!(parsed.value.as_array().is_some());
+        assert!(parsed.value.peek_as_array().is_some());
         assert_eq!(
             parsed
                 .diagnostics
@@ -2537,7 +2540,7 @@ mod live_input_tests {
         let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
 
         let parsed = parse_with_null_resolver(leaked);
-        assert!(parsed.value.is_null());
+        assert!(parsed.value.peek_is_null());
         assert_eq!(
             parsed
                 .diagnostics
@@ -2575,7 +2578,7 @@ mod live_input_tests {
         let mut empty_resolver = NullResolver;
         let parsed =
             parse_live_file_object(&mut empty_input, &mut empty_resolver).expect("ObjStm empty");
-        assert!(parsed.value.is_null());
+        assert!(parsed.value.peek_is_null());
         let mut diagnostics = parsed.diagnostics;
         if let Some(empty_offset) = parsed.empty {
             diagnostics.push(super::ParserDiagnostic {
@@ -2619,7 +2622,7 @@ mod live_input_tests {
             top_level_offset: None,
         };
         let direct = HandleResolver::direct_handle(&mut rebasing, ObjectValue::Integer(42));
-        assert_eq!(direct.as_integer(), Some(42));
+        assert_eq!(direct.peek_as_integer(), Some(42));
         assert_eq!(HandleResolver::description_template(&rebasing), None);
     }
 }

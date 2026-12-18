@@ -334,14 +334,14 @@ mod tests {
     ) -> Vec<String> {
         let page: ObjectHandle = resolved_handle(pdf, page_ref);
         assert!(
-            page.as_dictionary().is_some(),
+            page.peek_as_dictionary().is_some(),
             "page should be a dictionary"
         );
 
         let resources = page.try_get_key(b"/Resources").unwrap();
         resources.try_is_scalar().expect("resources should resolve");
         assert!(
-            resources.as_dictionary().is_some(),
+            resources.peek_as_dictionary().is_some(),
             "page resources should be a dictionary or reference"
         );
 
@@ -354,7 +354,7 @@ mod tests {
             .try_is_scalar()
             .expect("resource category should resolve");
         category
-            .as_dictionary()
+            .peek_as_dictionary()
             .expect("resolved resource category should be a dictionary")
             .keys()
             .map(|name| {
@@ -552,17 +552,17 @@ mod tests {
 
         // Name-level: page1's direct /Resources copy should have F1 but not F2.
         let page1 = resolved_handle(&mut pdf, ObjectRef::new(4, 0));
-        assert!(page1.as_dictionary().is_some(), "page1 not a dict");
+        assert!(page1.peek_as_dictionary().is_some(), "page1 not a dict");
         let res_dict = page1.try_get_key(b"/Resources").unwrap();
         res_dict.try_is_scalar().expect("resolve page1 resources");
         assert!(
-            res_dict.as_dictionary().is_some(),
+            res_dict.peek_as_dictionary().is_some(),
             "page1 /Resources was not materialized directly"
         );
         let font_dict = res_dict.try_get_key(b"/Font").unwrap();
         font_dict.try_is_scalar().expect("resolve page1 fonts");
         let font_keys: Vec<String> = font_dict
-            .as_dictionary()
+            .peek_as_dictionary()
             .expect("page1 /Font not a dict")
             .keys()
             .map(|k| {
@@ -615,7 +615,7 @@ mod tests {
 
         let page = resolved_handle(&mut pdf, page_ref);
         assert!(
-            page.as_dictionary().is_some(),
+            page.peek_as_dictionary().is_some(),
             "selected page should remain a dictionary"
         );
         assert_eq!(
@@ -788,7 +788,7 @@ mod tests {
         let info = written.trailer_key_handle(b"Info");
         info.try_is_scalar().unwrap();
         assert_eq!(
-            info.try_get_key(b"/Author").unwrap().as_string(),
+            info.try_get_key(b"/Author").unwrap().peek_as_string(),
             Some(b"Test Author".to_vec())
         );
         assert_eq!(page_refs(&mut written).unwrap().len(), 1);

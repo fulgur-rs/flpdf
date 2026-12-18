@@ -1040,7 +1040,7 @@ impl<R: Read + Seek> Pdf<R> {
                         return None;
                     }
                     if self.resolver.xref_entry(object_ref).is_none()
-                        && handle.is_null()
+                        && handle.peek_is_null()
                         && !self.resolver.is_allocated_object(object_ref)
                     {
                         // A canonical handle can resolve an absent reference to
@@ -1244,7 +1244,7 @@ impl<R: Read + Seek> Pdf<R> {
         reserved: ObjectHandle,
         replacement: ObjectHandle,
     ) -> Result<()> {
-        if !reserved.is_reserved() && !reserved.is_null() {
+        if !reserved.is_reserved() && !reserved.peek_is_null() {
             return Err(Error::System(
                 "replaceReserved called with non-reserved object".to_owned(),
             ));
@@ -1906,7 +1906,7 @@ mod compressible_owner_tests {
                 ObjectRef::new(3, 1)
             ]
         );
-        assert!(old.is_direct() && old.is_null());
+        assert!(old.is_direct() && old.peek_is_null());
         assert_eq!(current.object_ref(), Some(ObjectRef::new(3, 1)));
         assert!(pdf
             .resolver

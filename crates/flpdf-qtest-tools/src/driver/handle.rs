@@ -160,7 +160,10 @@ pub(crate) fn resolve_stream_dictionary_handle<R: Read + Seek>(
     if let Some(filter) = filter {
         entries.insert(b"/Filter".to_vec(), filter);
     }
-    if !decode_params_value.is_null() || !resolved_decode_params.is_null() {
+    // Presence only: an unresolved indirect /DecodeParms stays deferred
+    // (`is_null` dereferences, as qpdf's `isNull` does).
+    let present = |handle: &ObjectHandle| !handle.is_resolved() || !handle.is_null();
+    if present(&decode_params_value) || present(&resolved_decode_params) {
         entries.insert(b"/DecodeParms".to_vec(), resolved_decode_params);
     }
     let resolved = ObjectHandle::dictionary(entries.into_iter().collect());
@@ -717,7 +720,7 @@ mod tests {
         // alias itself: a substituted handle that merely happens to resolve to
         // null would satisfy the null checks alone.
         assert_eq!(decode_parms.object_ref(), Some(ObjectRef::new(8, 0)));
-        assert!(!decode_parms.is_null());
+        assert!(!decode_parms.is_resolved());
         pdf.resolve(&decode_parms).expect("resolve DecodeParms");
         assert!(decode_parms.is_null());
         assert!(
@@ -748,7 +751,7 @@ mod tests {
         // aliases the same canonical slot, so resolving it later is correct.
         // The alias is what makes that true, so assert it directly.
         assert_eq!(decode_parms.object_ref(), Some(ObjectRef::new(8, 0)));
-        assert!(!decode_parms.is_null());
+        assert!(!decode_parms.is_resolved());
         pdf.resolve(&decode_parms).expect("resolve DecodeParms");
         assert!(decode_parms.is_null());
         assert!(

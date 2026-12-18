@@ -641,7 +641,7 @@ fn required_integer_from_handle(dict: &ObjectHandle, key: &'static str) -> Resul
     let value = dict.try_get_key(key_name.as_bytes())?;
     match value.try_as_integer()? {
         Some(value) => Ok(value),
-        None if value.is_null() => Err(crate::error::EncryptedError::Malformed {
+        None if value.peek_is_null() => Err(crate::error::EncryptedError::Malformed {
             reason: format!("missing /{key} entry"),
         }
         .into()),
@@ -670,7 +670,7 @@ fn required_name_from_handle(dict: &ObjectHandle, key: &'static str) -> Result<S
             }
             .into()
         }),
-        None if value.is_null() => Err(crate::error::EncryptedError::Malformed {
+        None if value.peek_is_null() => Err(crate::error::EncryptedError::Malformed {
             reason: format!("missing /{key} entry"),
         }
         .into()),
@@ -707,7 +707,7 @@ fn required_v_lt_5_32_byte_string_from_handle(
     let key_name = format!("/{key}");
     let value = dict.try_get_key(key_name.as_bytes())?;
     let Some(bytes) = value.try_as_string()? else {
-        return Err(if value.is_null() {
+        return Err(if value.peek_is_null() {
             crate::error::EncryptedError::Malformed {
                 reason: format!("missing /{key} entry"),
             }
@@ -744,7 +744,7 @@ fn required_v5_parameter_prefix_from_handle<const N: usize>(
     let key_name = format!("/{key}");
     let value = dict.try_get_key(key_name.as_bytes())?;
     let Some(bytes) = value.try_as_string()? else {
-        return Err(if value.is_null() {
+        return Err(if value.peek_is_null() {
             crate::error::EncryptedError::Malformed {
                 reason: format!("missing /{key} entry"),
             }
@@ -848,7 +848,7 @@ pub(crate) fn first_file_id_handle_with_status(id: &ObjectHandle) -> Result<Firs
     }
     let first = &ids[0];
     first.try_dereference()?;
-    let Some(value) = first.as_string() else {
+    let Some(value) = first.peek_as_string() else {
         return Ok(FirstFileId {
             value: Vec::new(),
             valid: false,

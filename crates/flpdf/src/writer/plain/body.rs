@@ -3018,7 +3018,7 @@ mod final_handle_tests {
     fn direct_array_depth(handle: &ObjectHandle) -> usize {
         let mut current = handle.clone();
         let mut depth = 0;
-        while let Some(items) = current.as_array() {
+        while let Some(items) = current.peek_as_array() {
             depth += 1;
             current = items
                 .into_iter()
@@ -3236,7 +3236,10 @@ mod final_handle_tests {
                 .expect("canonical rewrite stream output");
         assert!(!data.is_empty());
         assert_eq!(
-            dictionary.try_get_key(b"/Length").unwrap().as_integer(),
+            dictionary
+                .try_get_key(b"/Length")
+                .unwrap()
+                .peek_as_integer(),
             Some(data.len() as i64)
         );
         assert!(policy.add_flate_filter);

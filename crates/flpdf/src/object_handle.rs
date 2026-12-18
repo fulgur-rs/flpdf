@@ -718,11 +718,11 @@ mod parse_tests {
         let parsed = ObjectHandle::parse(b"<< /L1 << /L2 7 >> >>")
             .expect("direct values do not need a parse context");
         let level_one = parsed
-            .as_dictionary()
+            .peek_as_dictionary()
             .and_then(|values| values.get(b"/L1".as_slice()).cloned())
             .expect("level one dictionary");
         let level_two = level_one
-            .as_dictionary()
+            .peek_as_dictionary()
             .and_then(|values| values.get(b"/L2".as_slice()).cloned())
             .expect("level two scalar");
 
@@ -745,7 +745,7 @@ mod parse_tests {
 
         assert_eq!(parsed.description(), b"parsed object,  at offset 2");
         let value = parsed
-            .as_dictionary()
+            .peek_as_dictionary()
             .and_then(|values| values.get(b"/Value".as_slice()).cloned())
             .expect("parsed scalar");
         assert_eq!(value.description(), b"parsed object,  at offset 10");
@@ -846,7 +846,7 @@ mod parse_tests {
     #[test]
     fn parse_without_context_allows_only_c_whitespace_after_the_object() {
         let parsed = ObjectHandle::parse(b"1 \t\r\n").expect("C whitespace is allowed");
-        assert_eq!(parsed.as_integer(), Some(1));
+        assert_eq!(parsed.peek_as_integer(), Some(1));
 
         let error = ObjectHandle::parse(b"1 % not trailing whitespace")
             .expect_err("a PDF comment is not C whitespace");
@@ -878,7 +878,7 @@ mod parse_tests {
         let mut pdf = quiet_context();
         let parsed = ObjectHandle::parse_with_context(&pdf, b"[5 0 R 5 0 R]", "indirect test")
             .expect("context permits indirect references");
-        let items = parsed.as_array().expect("parsed array");
+        let items = parsed.peek_as_array().expect("parsed array");
         let first = items.first().expect("first indirect reference");
         let second = items.get(1).expect("second indirect reference");
         assert_eq!(first.object_ref(), Some(crate::ObjectRef::new(5, 0)));
@@ -896,7 +896,7 @@ mod parse_tests {
         let parsed = ObjectHandle::parse_with_context(&pdf, b"}", "brace test")
             .expect("qpdf recovers a brace as null in document context");
 
-        assert!(parsed.is_null());
+        assert!(parsed.peek_is_null());
         let diagnostics = pdf.repair_diagnostics();
         assert_eq!(
             diagnostics
@@ -943,7 +943,7 @@ mod parse_tests {
             ObjectHandle::parse_with_context(&pdf, b"<< /QPDFFake1 1 2 >>", "dictionary test")
                 .expect("qpdf recovers a missing dictionary key");
 
-        assert!(parsed.as_dictionary().is_some());
+        assert!(parsed.peek_as_dictionary().is_some());
         let diagnostics = pdf.repair_diagnostics();
         assert_eq!(
             diagnostics
@@ -967,7 +967,7 @@ mod parse_tests {
             parsed
                 .try_get_key(b"/K\xff")
                 .expect("the decoded raw key is present")
-                .as_integer(),
+                .peek_as_integer(),
             Some(2)
         );
         let diagnostics = pdf.repair_diagnostics();
@@ -2809,6 +2809,18 @@ impl ObjectHandle {
         self.with_value(|value| !matches!(value, Some(ObjectValue::Unresolved)))
     }
 
+    /// Resolve this handle before an infallible accessor reads it.
+    ///
+    /// Every qpdf accessor begins with `dereference()`
+    /// (`libqpdf/QPDFObjectHandle.cc:240-446`). A resolution failure leaves
+    /// the handle unresolved, so the accessor reports that the value is not
+    /// of the requested type; the `try_*` accessors propagate that error.
+    fn dereference_for_accessor(&self) {
+        if self.is_initialized() && !self.is_resolved() {
+            let _ = self.try_dereference();
+        }
+    }
+
     /// Resolve this handle's own canonical slot in place, mirroring
     /// `QPDFObjectHandle::dereference` → `QPDFObject::resolve`.
     ///
@@ -3157,7 +3169,7 @@ impl ObjectHandle {
             return Ok(false);
         }
         self.try_dereference()?;
-        Ok(self.is_null())
+        Ok(self.peek_is_null())
     }
 
     /// qpdf-compatible dictionary inspection with lazy dereference.
@@ -3177,7 +3189,7 @@ impl ObjectHandle {
             return Ok(None);
         }
         self.try_dereference()?;
-        Ok(self.as_dictionary())
+        Ok(self.peek_as_dictionary())
     }
 
     /// Return the sorted qpdf-canonical keys whose values do not lazily resolve
@@ -3205,7 +3217,7 @@ impl ObjectHandle {
     /// caller. This keeps the qpdf `getKeys` child-null filtering and warning
     /// boundary while avoiding a second receiver dereference.
     pub(crate) fn resolved_get_keys(&self) -> Result<BTreeSet<Vec<u8>>> {
-        let Some(entries) = self.as_dictionary() else {
+        let Some(entries) = self.peek_as_dictionary() else {
             self.type_warning("dictionary", "treating as empty")?;
             return Ok(BTreeSet::new());
         };
@@ -3251,7 +3263,7 @@ impl ObjectHandle {
             return Ok(None);
         }
         self.try_dereference()?;
-        Ok(self.as_name())
+        Ok(self.peek_as_name())
     }
 
     /// qpdf-compatible string inspection with lazy dereference.
@@ -3276,7 +3288,7 @@ impl ObjectHandle {
             return Ok(None);
         }
         self.try_dereference()?;
-        Ok(self.as_string())
+        Ok(self.peek_as_string())
     }
 
     /// True when this handle lazily resolves to the requested decoded name.
@@ -3431,7 +3443,7 @@ impl ObjectHandle {
             return Ok(None);
         }
         self.try_dereference()?;
-        Ok(self.as_array())
+        Ok(self.peek_as_array())
     }
 
     /// Test whether the resolved value is an integer. An uninitialized qpdf
@@ -3441,7 +3453,7 @@ impl ObjectHandle {
             return Ok(false);
         }
         self.try_dereference()?;
-        Ok(self.as_integer().is_some())
+        Ok(self.peek_as_integer().is_some())
     }
 
     /// Test whether the resolved value is an array without snapshotting its
@@ -3473,7 +3485,7 @@ impl ObjectHandle {
             return Ok(false);
         }
         self.try_dereference()?;
-        Ok(self.as_name().is_some())
+        Ok(self.peek_as_name().is_some())
     }
 
     /// Test whether the resolved value is a string without copying its bytes.
@@ -3503,7 +3515,7 @@ impl ObjectHandle {
             return Ok(false);
         }
         self.try_dereference()?;
-        Ok(self.as_integer().is_some() || self.as_real().is_some())
+        Ok(self.peek_as_integer().is_some() || self.peek_as_real().is_some())
     }
 
     /// Create a cursor view over this array after resolving the receiver.
@@ -3519,7 +3531,7 @@ impl ObjectHandle {
     pub fn try_dict_items(&self) -> Result<DictItems> {
         self.try_dereference()?;
         let mut keys = Vec::new();
-        if let Some(entries) = self.as_dictionary() {
+        if let Some(entries) = self.peek_as_dictionary() {
             for (key, value) in entries {
                 if !value.try_is_null()? {
                     keys.push(key);
@@ -3604,7 +3616,7 @@ impl ObjectHandle {
             return Ok(None);
         }
         self.try_dereference()?;
-        Ok(self.as_boolean())
+        Ok(self.peek_as_boolean())
     }
 
     /// Return qpdf's warning-free `getValueAsInt(long long&)` result.
@@ -3617,7 +3629,7 @@ impl ObjectHandle {
             return Ok(None);
         }
         self.try_dereference()?;
-        Ok(self.as_integer())
+        Ok(self.peek_as_integer())
     }
 
     /// Return qpdf's `getValueAsInt(int&)` result, including its saturation
@@ -3709,7 +3721,7 @@ impl ObjectHandle {
             return Ok(None);
         }
         self.try_dereference()?;
-        Ok(self.as_name().map(|name| {
+        Ok(self.peek_as_name().map(|name| {
             let mut result = Vec::with_capacity(name.len() + 1);
             result.push(b'/');
             result.extend_from_slice(&name);
@@ -3724,7 +3736,7 @@ impl ObjectHandle {
             return Ok(None);
         }
         self.try_dereference()?;
-        Ok(self.as_string())
+        Ok(self.peek_as_string())
     }
 
     /// Return qpdf's warning-free UTF-8 string view
@@ -3985,7 +3997,7 @@ impl ObjectHandle {
     /// empty vector (`libqpdf/QPDFObjectHandle.cc:787-801`).
     pub fn try_get_array_as_vector(&self) -> Result<Vec<ObjectHandle>> {
         self.try_dereference()?;
-        match self.as_array() {
+        match self.peek_as_array() {
             Some(items) => Ok(items),
             None => {
                 self.type_warning("array", "treating as empty")?;
@@ -4006,7 +4018,7 @@ impl ObjectHandle {
             return Ok(None);
         }
         self.try_dereference()?;
-        Ok(self.as_integer())
+        Ok(self.peek_as_integer())
     }
 
     /// qpdf-compatible real inspection with lazy dereference.
@@ -4035,7 +4047,7 @@ impl ObjectHandle {
             return Ok(None);
         }
         self.try_dereference()?;
-        Ok(self.as_real())
+        Ok(self.peek_as_real())
     }
 
     /// This handle's integer value, warning and yielding `0` for any other
@@ -4063,7 +4075,7 @@ impl ObjectHandle {
     /// other type (`libqpdf/QPDFObjectHandle.cc:474-487`).
     pub fn try_get_bool_value(&self) -> Result<bool> {
         self.try_dereference()?;
-        match self.as_boolean() {
+        match self.peek_as_boolean() {
             Some(value) => Ok(value),
             None => {
                 self.type_warning("boolean", "returning false")?;
@@ -4111,7 +4123,7 @@ impl ObjectHandle {
     /// `/QPDFFakeName` for any other type (`libqpdf/QPDFObjectHandle.cc:542-584`).
     pub fn try_get_name(&self) -> Result<Vec<u8>> {
         self.try_dereference()?;
-        match self.as_name() {
+        match self.peek_as_name() {
             Some(value) => {
                 let mut result = Vec::with_capacity(value.len() + 1);
                 result.push(b'/');
@@ -4129,7 +4141,7 @@ impl ObjectHandle {
     /// any other type (`libqpdf/QPDFObjectHandle.cc:587-611`).
     pub fn try_get_string_value(&self) -> Result<Vec<u8>> {
         self.try_dereference()?;
-        match self.as_string() {
+        match self.peek_as_string() {
             Some(value) => Ok(value),
             None => {
                 self.type_warning("string", "returning empty string")?;
@@ -4340,7 +4352,7 @@ impl ObjectHandle {
     /// empty (`libqpdf/QPDFObjectHandle.cc:1010-1021`).
     pub fn try_get_dict_as_map(&self) -> Result<BTreeMap<Vec<u8>, ObjectHandle>> {
         self.try_dereference()?;
-        match self.as_dictionary() {
+        match self.peek_as_dictionary() {
             Some(entries) => Ok(entries),
             None => {
                 self.type_warning("dictionary", "treating as empty")?;
@@ -4580,10 +4592,89 @@ impl ObjectHandle {
         ))
     }
 
+    /// Return the boolean value, or `None` for any other type.
+    ///
+    /// Like every qpdf accessor, this dereferences an indirect handle first
+    /// (`QPDFObjectHandle::getValueAsBool`, `libqpdf/QPDFObjectHandle.cc:240-446`).
+    /// A failed resolution reads as "not a boolean"; use
+    /// [`Self::try_get_value_as_bool`] to see the error.
+    pub fn as_boolean(&self) -> Option<bool> {
+        self.dereference_for_accessor();
+        self.peek_as_boolean()
+    }
+
+    /// Return the real value as `f64` (parsed from its stored text), or
+    /// `None` for any other type, dereferencing an indirect handle first.
+    /// Use [`Self::try_get_value_as_number`] to see a resolution error.
+    pub fn as_real(&self) -> Option<f64> {
+        self.dereference_for_accessor();
+        self.peek_as_real()
+    }
+
+    /// Return the decoded name bytes (without the leading `/`), or `None`
+    /// for any other type, dereferencing an indirect handle first. Use
+    /// [`Self::try_get_value_as_name`] to see a resolution error.
+    pub fn as_name(&self) -> Option<Vec<u8>> {
+        self.dereference_for_accessor();
+        self.peek_as_name()
+    }
+
+    /// Return the string bytes, or `None` for any other type, dereferencing
+    /// an indirect handle first. Use [`Self::try_get_value_as_string`] to see
+    /// a resolution error.
+    pub fn as_string(&self) -> Option<Vec<u8>> {
+        self.dereference_for_accessor();
+        self.peek_as_string()
+    }
+
+    /// Report whether this handle is the PDF null object, dereferencing an
+    /// indirect handle first as qpdf's `isNull` does. A reference to a
+    /// missing object resolves to null. Use [`Self::try_is_null`] to see a
+    /// resolution error.
+    pub fn is_null(&self) -> bool {
+        self.dereference_for_accessor();
+        self.peek_is_null()
+    }
+
+    /// Return the integer value, or `None` for any other type, dereferencing
+    /// an indirect handle first. Use [`Self::try_get_value_as_int`] to see a
+    /// resolution error.
+    pub fn as_integer(&self) -> Option<i64> {
+        self.dereference_for_accessor();
+        self.peek_as_integer()
+    }
+
+    /// Return the array's child handles, or `None` for any other type,
+    /// dereferencing an indirect handle first. Cloning the `Vec` clones only
+    /// the child handles, not their subtrees. Use
+    /// [`Self::try_get_array_as_vector`] to see a resolution error.
+    pub fn as_array(&self) -> Option<Vec<ObjectHandle>> {
+        self.dereference_for_accessor();
+        self.peek_as_array()
+    }
+
+    /// Return the dictionary entries, or `None` for any other type,
+    /// dereferencing an indirect handle first. Cloning the map clones only
+    /// the child handles, not their subtrees. Keys use qpdf's decoded name
+    /// spelling with a leading `/`. Use [`Self::try_get_dict_as_map`] to see
+    /// a resolution error.
+    pub fn as_dictionary(&self) -> Option<std::collections::BTreeMap<Vec<u8>, ObjectHandle>> {
+        self.dereference_for_accessor();
+        self.peek_as_dictionary()
+    }
+
+    // The `peek_*` family reads the value a handle already holds without
+    // resolving it: the crate-internal counterpart of qpdf code that inspects
+    // the underlying `QPDFObject` directly (for example
+    // `obj->getTypeCode()` in `QPDFParser::fixMissingKeys`,
+    // `libqpdf/QPDFParser.cc:447-453`) rather than going through a
+    // dereferencing `QPDFObjectHandle` accessor. Call sites that port a
+    // `QPDFObjectHandle` accessor should use the public resolving methods.
+
     /// The value as `bool` if this handle's value — its own if direct, or
     /// its already-resolved value if indirect — is a boolean, or `None`
     /// otherwise. Never performs resolution itself.
-    pub fn as_boolean(&self) -> Option<bool> {
+    pub(crate) fn peek_as_boolean(&self) -> Option<bool> {
         self.with_value(|value| match value {
             Some(ObjectValue::Boolean(b)) => Some(*b),
             _ => None,
@@ -4595,7 +4686,7 @@ impl ObjectHandle {
     /// one with a preserved non-canonical source literal), or `None`
     /// otherwise. Conversion reads the stored real text, without resolving
     /// an indirect handle.
-    pub fn as_real(&self) -> Option<f64> {
+    pub(crate) fn peek_as_real(&self) -> Option<f64> {
         self.with_value(|value| match value {
             Some(ObjectValue::Real(v)) => Some(crate::qutil::atof(v)),
             _ => None,
@@ -4605,7 +4696,7 @@ impl ObjectHandle {
     /// The value as decoded PDF name bytes if this handle's value — its own
     /// if direct, or its already-resolved value if indirect — is a name, or
     /// `None` otherwise. Never performs resolution itself.
-    pub fn as_name(&self) -> Option<Vec<u8>> {
+    pub(crate) fn peek_as_name(&self) -> Option<Vec<u8>> {
         self.with_value(|value| match value {
             Some(ObjectValue::Name(bytes)) => Some(bytes.clone()),
             _ => None,
@@ -4615,7 +4706,7 @@ impl ObjectHandle {
     /// The value as string bytes if this handle's value — its own if
     /// direct, or its already-resolved value if indirect — is a string, or
     /// `None` otherwise. Never performs resolution itself.
-    pub fn as_string(&self) -> Option<Vec<u8>> {
+    pub(crate) fn peek_as_string(&self) -> Option<Vec<u8>> {
         self.with_value(|value| match value {
             Some(ObjectValue::String(bytes)) => Some(bytes.clone()),
             _ => None,
@@ -4629,7 +4720,7 @@ impl ObjectHandle {
     /// `true` for both a genuinely parsed `null` object and a reference that
     /// qpdf resolved to its null fallback. A handle disconnected when its
     /// owning document is dropped is `Destroyed`, not null.
-    pub fn is_null(&self) -> bool {
+    pub(crate) fn peek_is_null(&self) -> bool {
         self.with_value(|value| matches!(value, Some(ObjectValue::Null)))
     }
 
@@ -4638,7 +4729,7 @@ impl ObjectHandle {
     /// otherwise. This never performs resolution itself: an indirect handle
     /// that has not yet been resolved returns `None` too, the same as a
     /// resolved value of a different type.
-    pub fn as_integer(&self) -> Option<i64> {
+    pub(crate) fn peek_as_integer(&self) -> Option<i64> {
         self.with_value(|value| match value {
             Some(ObjectValue::Integer(n)) => Some(*n),
             _ => None,
@@ -4651,7 +4742,7 @@ impl ObjectHandle {
     /// that has not yet been resolved returns `None` too, the same as a
     /// resolved value of a different type. Cloning the returned `Vec` clones
     /// only the child `Rc` handles, not their subtrees.
-    pub fn as_array(&self) -> Option<Vec<ObjectHandle>> {
+    pub(crate) fn peek_as_array(&self) -> Option<Vec<ObjectHandle>> {
         self.with_value(|value| match value {
             Some(ObjectValue::Array(children)) => Some(children.clone()),
             _ => None,
@@ -4668,7 +4759,9 @@ impl ObjectHandle {
     /// parser-created and factory-created dictionaries. A raw key supplied to
     /// [`Self::replace_key`] retains its qpdf spelling, including a
     /// deliberately slashless first byte.
-    pub fn as_dictionary(&self) -> Option<std::collections::BTreeMap<Vec<u8>, ObjectHandle>> {
+    pub(crate) fn peek_as_dictionary(
+        &self,
+    ) -> Option<std::collections::BTreeMap<Vec<u8>, ObjectHandle>> {
         self.with_value(|value| match value {
             Some(ObjectValue::Dictionary(entries)) => Some(entries.clone()),
             _ => None,
@@ -5624,7 +5717,7 @@ impl ObjectHandle {
             Error::Internal("copyStream created a non-stream destination".to_owned())
         })?;
 
-        for (key, value) in source_dict.as_dictionary().unwrap_or_default() {
+        for (key, value) in source_dict.peek_as_dictionary().unwrap_or_default() {
             let value = if value.is_indirect() {
                 value
             } else {
@@ -5735,7 +5828,7 @@ impl ObjectHandle {
             return Ok(());
         }
         other.try_dereference()?;
-        let Some(other_entries) = other.as_dictionary() else {
+        let Some(other_entries) = other.peek_as_dictionary() else {
             return Ok(());
         };
         for (rtype, other_val) in other_entries {
@@ -5913,7 +6006,7 @@ impl ObjectHandle {
         }
         let image_mask = stream_dict.try_get_key(b"/ImageMask")?;
         image_mask.try_dereference()?;
-        Ok(image_mask.as_boolean() != Some(true))
+        Ok(image_mask.peek_as_boolean() != Some(true))
     }
 
     /// Return the page's `/Contents` as the qpdf-normalized stream list.
@@ -6306,7 +6399,7 @@ impl ObjectHandle {
     ) -> Result<(Vec<ObjectHandle>, String)> {
         self.try_dereference()?;
         let mut result = Vec::new();
-        if let Some(items) = self.as_array() {
+        if let Some(items) = self.peek_as_array() {
             for (index, item) in items.into_iter().enumerate() {
                 if item.type_code()? == 10 {
                     result.push(item);
@@ -6322,7 +6415,7 @@ impl ObjectHandle {
             }
         } else if self.type_code()? == 10 {
             result.push(self.clone());
-        } else if !self.is_null() {
+        } else if !self.peek_is_null() {
             self.warn_through_context(QpdfExc::new(
                 QpdfErrorCode::DamagedPdf,
                 b"",
@@ -9261,12 +9354,12 @@ mod object_json_writer_tests {
             .next_dictionary_entry_for_live_write(None, &mut current_key)
             .expect("long dictionary key child");
         assert_eq!(current_key.as_slice(), long_key);
-        assert_eq!(child.as_integer(), Some(2));
+        assert_eq!(child.peek_as_integer(), Some(2));
         let child = dictionary
             .next_dictionary_entry_for_live_walk(None, &mut next_key)
             .expect("long dictionary key child for writer walk");
         assert_eq!(next_key.as_slice(), long_key);
-        assert_eq!(child.as_integer(), Some(2));
+        assert_eq!(child.peek_as_integer(), Some(2));
     }
 }
 
@@ -9345,7 +9438,7 @@ fn merge_resource_subdict(
     let mut og_to_name: Option<std::collections::HashMap<QpdfObjGen, Vec<u8>>> = None;
     let mut rnames: std::collections::BTreeSet<Vec<u8>> = std::collections::BTreeSet::new();
     let mut min_suffix: usize = 1;
-    let Some(other_sub_entries) = other_val.as_dictionary() else {
+    let Some(other_sub_entries) = other_val.peek_as_dictionary() else {
         return Ok(()); // cov:ignore: caller already confirmed other_val.as_dictionary().is_some()
     };
     for (key, rval) in other_sub_entries {
@@ -9395,11 +9488,11 @@ fn merge_resource_subdict(
 // items into `this_val` by unparsed text, appending only what is not
 // already present.
 fn merge_resource_array(this_val: &ObjectHandle, other_val: &ObjectHandle) -> Result<()> {
-    let Some(other_items) = other_val.as_array() else {
+    let Some(other_items) = other_val.peek_as_array() else {
         return Ok(()); // cov:ignore: caller already confirmed other_val.as_array().is_some()
     };
     let mut scalars = std::collections::BTreeSet::new();
-    for item in this_val.as_array().into_iter().flatten() {
+    for item in this_val.peek_as_array().into_iter().flatten() {
         if is_scalar(&item)? {
             scalars.insert(item.unparse()?);
         }
@@ -9433,12 +9526,12 @@ fn append_array_item(handle: &ObjectHandle, item: ObjectHandle) {
 // resolution precondition.
 pub(crate) fn is_scalar(handle: &ObjectHandle) -> Result<bool> {
     handle.try_dereference()?;
-    Ok(handle.as_boolean().is_some()
-        || handle.as_integer().is_some()
-        || handle.as_name().is_some()
-        || handle.is_null()
-        || handle.as_real().is_some()
-        || handle.as_string().is_some())
+    Ok(handle.peek_as_boolean().is_some()
+        || handle.peek_as_integer().is_some()
+        || handle.peek_as_name().is_some()
+        || handle.peek_is_null()
+        || handle.peek_as_real().is_some()
+        || handle.peek_as_string().is_some())
 }
 
 // Mirrors `mergeResources`'s local `make_og_to_name` lambda
@@ -9446,7 +9539,7 @@ pub(crate) fn is_scalar(handle: &ObjectHandle) -> Result<bool> {
 // entry in `dict`, keyed by object identity.
 fn build_og_to_name(dict: &ObjectHandle) -> std::collections::HashMap<QpdfObjGen, Vec<u8>> {
     let mut map = std::collections::HashMap::new();
-    if let Some(entries) = dict.as_dictionary() {
+    if let Some(entries) = dict.peek_as_dictionary() {
         for (key, value) in entries {
             if value.is_indirect() {
                 if let Some(object_gen) = value.qpdf_obj_gen() {
@@ -9468,7 +9561,7 @@ fn build_og_to_name(dict: &ObjectHandle) -> std::collections::HashMap<QpdfObjGen
 fn try_get_resource_names(dict: &ObjectHandle) -> Result<std::collections::BTreeSet<Vec<u8>>> {
     dict.try_dereference()?;
     let mut result = std::collections::BTreeSet::new();
-    let Some(entries) = dict.as_dictionary() else {
+    let Some(entries) = dict.peek_as_dictionary() else {
         return Ok(result);
     };
     for (_, value) in entries {
@@ -9662,7 +9755,7 @@ pub(crate) mod identity_tests {
         // first access through `QPDFObjectHandle::dereference`.
         handle.try_dereference().expect("object zero settles");
         assert!(handle.is_resolved());
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
         assert!(calls.borrow().is_empty());
     }
 
@@ -9922,7 +10015,10 @@ pub(crate) mod identity_tests {
             ObjectHandle::new_indirect_with_resolver(ObjectRef::new(7, 0), Rc::downgrade(&erased));
         let clone = handle.clone();
 
-        assert_eq!(handle.try_get_key(b"/A").unwrap().as_integer(), Some(1));
+        assert_eq!(
+            handle.try_get_key(b"/A").unwrap().peek_as_integer(),
+            Some(1)
+        );
         assert!(clone.try_has_key(b"/A").unwrap());
         assert_eq!(*resolver.calls.borrow(), vec![ObjectRef::new(7, 0)]);
         assert!(handle.ptr_eq(&clone));
@@ -10007,7 +10103,7 @@ pub(crate) mod identity_tests {
         // by `set_resolved`, so both can only be present if the document
         // identity survived *into* the resolution the resolver drove.
         let child = handle.try_get_key(b"/A").unwrap();
-        assert_eq!(child.as_integer(), Some(1));
+        assert_eq!(child.peek_as_integer(), Some(1));
         assert_eq!(
             child.containing_object_refs_for_pdf(PDF_ID),
             vec![object_ref]
@@ -10045,7 +10141,10 @@ pub(crate) mod identity_tests {
         source
             .replace_key(b"/Value", ObjectHandle::integer(8))
             .expect("dictionary replacement");
-        assert_eq!(target.try_get_key(b"/Value").unwrap().as_integer(), Some(8));
+        assert_eq!(
+            target.try_get_key(b"/Value").unwrap().peek_as_integer(),
+            Some(8)
+        );
     }
 
     #[test]
@@ -10069,15 +10168,21 @@ pub(crate) mod identity_tests {
 
         assert_eq!(left.object_ref(), Some(left_ref));
         assert_eq!(right.object_ref(), Some(right_ref));
-        assert_eq!(left.try_get_key(b"/Value").unwrap().as_integer(), Some(8));
-        assert_eq!(right.try_get_key(b"/Value").unwrap().as_integer(), Some(7));
+        assert_eq!(
+            left.try_get_key(b"/Value").unwrap().peek_as_integer(),
+            Some(8)
+        );
+        assert_eq!(
+            right.try_get_key(b"/Value").unwrap().peek_as_integer(),
+            Some(7)
+        );
     }
 
     #[test]
     fn removing_a_direct_handle_is_a_no_op() {
         let direct = ObjectHandle::integer(1);
         direct.remove_from_document();
-        assert_eq!(direct.as_integer(), Some(1));
+        assert_eq!(direct.peek_as_integer(), Some(1));
     }
 
     #[test]
@@ -10155,14 +10260,20 @@ pub(crate) mod identity_tests {
         assert!(target.try_is_null().unwrap());
         assert_eq!(target.object_ref(), None);
         assert_eq!(
-            replacement.try_get_key(b"/Value").unwrap().as_integer(),
+            replacement
+                .try_get_key(b"/Value")
+                .unwrap()
+                .peek_as_integer(),
             Some(7)
         );
         replacement
             .replace_key(b"/Value", ObjectHandle::integer(9))
             .unwrap();
         assert_eq!(
-            replacement.try_get_key(b"/Value").unwrap().as_integer(),
+            replacement
+                .try_get_key(b"/Value")
+                .unwrap()
+                .peek_as_integer(),
             Some(9)
         );
     }
@@ -10187,7 +10298,10 @@ pub(crate) mod identity_tests {
         assert_eq!(target.type_code().expect("type code"), 14);
         assert!(!replacement.try_is_null().unwrap());
         assert_eq!(
-            replacement.try_get_key(b"/Value").unwrap().as_integer(),
+            replacement
+                .try_get_key(b"/Value")
+                .unwrap()
+                .peek_as_integer(),
             Some(7)
         );
     }
@@ -10219,7 +10333,7 @@ pub(crate) mod identity_tests {
         drop(target);
         source.replace_direct_value(ObjectValue::Integer(8));
 
-        assert_eq!(source.as_integer(), Some(8));
+        assert_eq!(source.peek_as_integer(), Some(8));
     }
 
     #[test]
@@ -10510,7 +10624,10 @@ pub(crate) mod identity_tests {
             .try_as_dictionary()
             .unwrap()
             .expect("recording resolver installs a dictionary");
-        assert_eq!(entries.get(b"/A".as_slice()).unwrap().as_integer(), Some(1));
+        assert_eq!(
+            entries.get(b"/A".as_slice()).unwrap().peek_as_integer(),
+            Some(1)
+        );
 
         let scalar = ObjectHandle::integer(1);
         assert!(matches!(
@@ -10525,10 +10642,6 @@ pub(crate) mod identity_tests {
         let (handle, _resolver) =
             resolver_bearing_handle(ObjectValue::Name(b"FlateDecode".to_vec()));
 
-        // The non-resolving accessor cannot see through an unresolved handle,
-        // and reports the same `None` it would for a wrong-typed value. Closing
-        // that gap is the whole reason the `try_` form exists.
-        assert_eq!(handle.as_name(), None);
         assert!(!handle.is_resolved());
 
         assert_eq!(handle.try_as_name().unwrap(), Some(b"FlateDecode".to_vec()));
@@ -10539,9 +10652,6 @@ pub(crate) mod identity_tests {
     fn try_as_string_resolves_an_indirect_string_through_its_document() {
         let (handle, _resolver) = resolver_bearing_handle(ObjectValue::String(b"secret".to_vec()));
 
-        // Same gap as `try_as_name`: the non-resolving accessor cannot see
-        // through an unresolved handle.
-        assert_eq!(handle.as_string(), None);
         assert!(!handle.is_resolved());
 
         assert_eq!(handle.try_as_string().unwrap(), Some(b"secret".to_vec()));
@@ -10848,10 +10958,46 @@ pub(crate) mod identity_tests {
     }
 
     #[test]
+    fn infallible_accessors_dereference_like_qpdf() {
+        // qpdf's accessors all begin with `dereference()`
+        // (`libqpdf/QPDFObjectHandle.cc:240-446`).
+        let (integer, _r1) = resolver_bearing_handle(ObjectValue::Integer(7));
+        assert_eq!(integer.as_integer(), Some(7));
+        assert!(integer.is_resolved());
+        let (boolean, _r2) = resolver_bearing_handle(ObjectValue::Boolean(true));
+        assert_eq!(boolean.as_boolean(), Some(true));
+        let (real, _r3) = resolver_bearing_handle(ObjectValue::Real(b"3.5".to_vec()));
+        assert_eq!(real.as_real(), Some(3.5));
+        let (name, _r4) = resolver_bearing_handle(ObjectValue::Name(b"N".to_vec()));
+        assert_eq!(name.as_name(), Some(b"N".to_vec()));
+        let (string, _r5) = resolver_bearing_handle(ObjectValue::String(b"s".to_vec()));
+        assert_eq!(string.as_string(), Some(b"s".to_vec()));
+        let (array, _r6) = resolver_bearing_handle(ObjectValue::Array(vec![]));
+        assert_eq!(array.as_array().map(|items| items.len()), Some(0));
+        let (dictionary, _r7) =
+            resolver_bearing_handle(ObjectValue::Dictionary(std::collections::BTreeMap::new()));
+        assert_eq!(
+            dictionary.as_dictionary().map(|entries| entries.len()),
+            Some(0)
+        );
+        let (null, _r8) = resolver_bearing_handle(ObjectValue::Null);
+        assert!(null.is_null());
+    }
+
+    #[test]
+    fn infallible_accessors_report_a_failed_dereference_as_the_wrong_type() {
+        let (handle, resolver) = resolver_bearing_handle(ObjectValue::Integer(7));
+        drop(resolver);
+
+        assert_eq!(handle.as_integer(), None);
+        assert!(!handle.is_null());
+        assert!(!handle.is_resolved());
+    }
+
+    #[test]
     fn try_as_integer_resolves_an_indirect_integer_through_its_document() {
         let (handle, _resolver) = resolver_bearing_handle(ObjectValue::Integer(7));
 
-        assert_eq!(handle.as_integer(), None);
         assert!(!handle.is_resolved());
 
         assert_eq!(handle.try_as_integer().unwrap(), Some(7));
@@ -10862,7 +11008,6 @@ pub(crate) mod identity_tests {
     fn try_as_real_resolves_an_indirect_real_through_its_document() {
         let (handle, _resolver) = resolver_bearing_handle(ObjectValue::Real(b"3.5".to_vec()));
 
-        assert_eq!(handle.as_real(), None);
         assert!(!handle.is_resolved());
 
         assert_eq!(handle.try_as_real().unwrap(), Some(3.5));
@@ -10876,7 +11021,6 @@ pub(crate) mod identity_tests {
                 ObjectValue::Name(b"FlateDecode".to_vec()),
             )]));
 
-        assert!(handle.as_array().is_none());
         assert!(!handle.is_resolved());
 
         let items = handle
@@ -10887,7 +11031,7 @@ pub(crate) mod identity_tests {
         // `two_direct_handles_with_equal_value_are_distinct_identity`), so
         // inspect the child's value instead of comparing the `Vec`.
         assert_eq!(items.len(), 1);
-        assert_eq!(items[0].as_name(), Some(b"FlateDecode".to_vec()));
+        assert_eq!(items[0].peek_as_name(), Some(b"FlateDecode".to_vec()));
         assert!(handle.is_resolved());
     }
 
@@ -10904,7 +11048,7 @@ pub(crate) mod identity_tests {
         ]);
         assert_eq!(array.try_array_len().unwrap(), Some(2));
         // Counting must not consume or replace the value.
-        assert_eq!(array.as_array().map(|items| items.len()), Some(2));
+        assert_eq!(array.peek_as_array().map(|items| items.len()), Some(2));
 
         assert_eq!(
             ObjectHandle::array(Vec::new()).try_array_len().unwrap(),
@@ -10932,12 +11076,10 @@ pub(crate) mod identity_tests {
         let (handle, _resolver) =
             resolver_bearing_handle(ObjectValue::Array(vec![ObjectHandle::null()]));
 
-        // Nothing non-resolving can see through an unresolved handle, so
-        // dropping `try_dereference` from `try_array_len` reports this array
-        // as "not an array" — the mutation the `stream_filter` call sites
-        // cannot kill on their own, because a preceding `try_*` has already
-        // resolved the slot by the time they count it.
-        assert!(handle.as_array().is_none());
+        // Dropping `try_dereference` from `try_array_len` would report this
+        // array as "not an array" — the mutation the `stream_filter` call
+        // sites cannot kill on their own, because a preceding `try_*` has
+        // already resolved the slot by the time they count it.
         assert!(!handle.is_resolved());
 
         assert_eq!(handle.try_array_len().unwrap(), Some(1));
@@ -11080,7 +11222,7 @@ pub(crate) mod identity_tests {
         handle
             .try_dereference()
             .expect("an unprojectable generation settles as null");
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
     }
 
     #[test]
@@ -11281,7 +11423,7 @@ mod uniform_identity_tests {
             .replace_key(b"/Value", ObjectHandle::integer(2))
             .unwrap();
         assert_eq!(
-            promoted.try_get_key(b"/Value").unwrap().as_integer(),
+            promoted.try_get_key(b"/Value").unwrap().peek_as_integer(),
             Some(2)
         );
         promoted
@@ -11291,7 +11433,7 @@ mod uniform_identity_tests {
             outstanding_clone
                 .try_get_key(b"/Value")
                 .unwrap()
-                .as_integer(),
+                .peek_as_integer(),
             Some(3)
         );
     }
@@ -11315,7 +11457,7 @@ mod uniform_identity_tests {
         let promoted =
             root.promote_to_indirect(ObjectRef::new(19, 0), 51, Rc::downgrade(&resolver));
 
-        let children = promoted.as_array().expect("promoted array");
+        let children = promoted.peek_as_array().expect("promoted array");
         assert!(children[0].is_same_object_as(&array_child));
         assert!(children[1].is_same_object_as(&stream));
         let promoted_dict = children[1].as_stream_dict().expect("stream dictionary");
@@ -11438,7 +11580,7 @@ mod uniform_identity_tests {
         assert!(original.is_same_object_as(&promoted));
         assert!(original.is_direct());
         assert_eq!(original.object_ref(), None);
-        assert!(!original.is_null());
+        assert!(!original.peek_is_null());
         assert_eq!(original.get_parsed_offset(), NO_PARSED_OFFSET);
     }
 
@@ -11472,7 +11614,7 @@ mod uniform_identity_tests {
             allocations_before,
             "a uniquely owned value state must be rebound in place"
         );
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
         assert_eq!(handle.object_ref(), None);
         assert_eq!(handle.get_parsed_offset(), NO_PARSED_OFFSET);
     }
@@ -11485,7 +11627,7 @@ mod uniform_identity_tests {
         literal_null.promote_to_indirect(ObjectRef::new(49, 0), 92, Rc::downgrade(&resolver));
         literal_null.disconnect();
         assert!(literal_null.is_direct());
-        assert!(literal_null.is_null());
+        assert!(literal_null.peek_is_null());
         assert_eq!(literal_null.get_parsed_offset(), 55);
 
         let resolved_null = ObjectHandle::new_indirect_unresolved(ObjectRef::new(51, 0), -1);
@@ -11493,7 +11635,7 @@ mod uniform_identity_tests {
         resolved_null.promote_to_indirect(ObjectRef::new(53, 0), 93, Rc::downgrade(&resolver));
         resolved_null.disconnect();
         assert!(resolved_null.is_direct());
-        assert!(resolved_null.is_null());
+        assert!(resolved_null.peek_is_null());
         assert_eq!(resolved_null.get_parsed_offset(), NO_PARSED_OFFSET);
     }
 
@@ -11508,7 +11650,7 @@ mod uniform_identity_tests {
         assert!(alias.is_same_object_as(&handle));
         assert!(alias.is_direct());
         assert_eq!(alias.object_ref(), None);
-        assert!(!alias.is_null());
+        assert!(!alias.peek_is_null());
         assert_eq!(alias.type_code().expect("type code"), 14);
         assert_eq!(alias.get_parsed_offset(), NO_PARSED_OFFSET);
     }
@@ -11529,7 +11671,7 @@ mod uniform_identity_tests {
 
         assert!(handle.is_direct());
         assert_eq!(handle.object_ref(), None);
-        assert!(!handle.is_null());
+        assert!(!handle.peek_is_null());
         assert_eq!(handle.type_code().expect("type code"), 14);
         assert_eq!(handle.get_parsed_offset(), NO_PARSED_OFFSET);
     }
@@ -11542,7 +11684,10 @@ mod uniform_identity_tests {
         handle.disconnect_and_destroy();
 
         assert!(handle.direct_value_clone().expect("destroyed").is_none());
-        assert!(!handle.is_null(), "destroyed is distinct from literal null");
+        assert!(
+            !handle.peek_is_null(),
+            "destroyed is distinct from literal null"
+        );
         assert!(handle.into_direct_value().is_none());
     }
 
@@ -11555,7 +11700,7 @@ mod uniform_identity_tests {
 
         handle.replace_direct_value(ObjectValue::Integer(2));
 
-        assert_eq!(handle.as_integer(), Some(2));
+        assert_eq!(handle.peek_as_integer(), Some(2));
     }
 
     #[test]
@@ -11609,7 +11754,7 @@ mod uniform_identity_tests {
         unresolved.set_resolved(ObjectValue::Integer(7));
         assert!(alias.is_same_object_as(&unresolved));
         assert!(alias.is_resolved());
-        assert_eq!(alias.as_integer(), Some(7));
+        assert_eq!(alias.peek_as_integer(), Some(7));
     }
 
     #[test]
@@ -11638,7 +11783,7 @@ mod uniform_identity_tests {
         assert_eq!(*latest_calls.borrow(), vec![ObjectRef::new(61, 7)]);
         assert_eq!(handle.object_ref(), Some(ObjectRef::new(61, 7)));
         assert_eq!(
-            handle.try_get_key(b"/Resolved").unwrap().as_boolean(),
+            handle.try_get_key(b"/Resolved").unwrap().peek_as_boolean(),
             Some(true)
         );
     }
@@ -11656,7 +11801,7 @@ mod uniform_identity_tests {
 
         assert_eq!(*calls.borrow(), vec![ObjectRef::new(67, 3)]);
         assert_eq!(
-            handle.try_get_key(b"/Resolved").unwrap().as_boolean(),
+            handle.try_get_key(b"/Resolved").unwrap().peek_as_boolean(),
             Some(true)
         );
     }
@@ -11694,14 +11839,14 @@ mod object_value_tests {
     #[test]
     fn integer_handle_round_trips_its_value() {
         let handle = ObjectHandle::integer(42);
-        assert_eq!(handle.as_integer(), Some(42));
+        assert_eq!(handle.peek_as_integer(), Some(42));
     }
 
     #[test]
     fn array_handle_holds_child_handles_not_raw_values() {
         let child = ObjectHandle::integer(7);
         let array = ObjectHandle::array(vec![child.clone()]);
-        let children = array.as_array().expect("array");
+        let children = array.peek_as_array().expect("array");
         assert_eq!(children.len(), 1);
         assert!(children[0].ptr_eq(&child));
     }
@@ -11710,7 +11855,7 @@ mod object_value_tests {
     fn dictionary_handle_preserves_insertion_of_child_handles() {
         let value = ObjectHandle::name(b"Type".to_vec());
         let dict = ObjectHandle::dictionary(vec![(b"Key".to_vec(), value.clone())]);
-        let entries = dict.as_dictionary().expect("dictionary");
+        let entries = dict.peek_as_dictionary().expect("dictionary");
         assert!(entries.get(b"/Key".as_slice()).unwrap().ptr_eq(&value));
     }
 
@@ -11721,13 +11866,13 @@ mod object_value_tests {
             (b"/K".to_vec(), ObjectHandle::integer(2)),
         ]);
 
-        assert_eq!(dict.try_get_key(b"/K").unwrap().as_integer(), Some(2));
+        assert_eq!(dict.try_get_key(b"/K").unwrap().peek_as_integer(), Some(2));
     }
 
     #[test]
     fn null_handle_is_null() {
-        assert!(ObjectHandle::null().is_null());
-        assert!(!ObjectHandle::integer(0).is_null());
+        assert!(ObjectHandle::null().peek_is_null());
+        assert!(!ObjectHandle::integer(0).peek_is_null());
     }
 
     #[test]
@@ -11788,10 +11933,10 @@ mod object_value_tests {
         // the wrong variant, not just a missing one — the same `_ => None`
         // arm handles both cases.
         let handle = ObjectHandle::string(b"not-an-integer".to_vec());
-        assert_eq!(handle.as_integer(), None);
-        assert!(handle.as_array().is_none());
-        assert!(handle.as_dictionary().is_none());
-        assert_eq!(handle.as_real(), None);
+        assert_eq!(handle.peek_as_integer(), None);
+        assert!(handle.peek_as_array().is_none());
+        assert!(handle.peek_as_dictionary().is_none());
+        assert_eq!(handle.peek_as_real(), None);
         assert!(handle.as_stream_dict().is_none());
         assert!(handle.as_stream_data().is_none());
     }
@@ -11804,11 +11949,11 @@ mod object_value_tests {
         // accessors. `is_null` is not an exception: an unresolved indirect
         // handle is not assumed to be null (matches qpdf's `isDirectNull`).
         let handle = ObjectHandle::new_indirect_unresolved(ObjectRef::new(9, 0), 0);
-        assert!(!handle.is_null());
-        assert_eq!(handle.as_integer(), None);
-        assert!(handle.as_array().is_none());
-        assert!(handle.as_dictionary().is_none());
-        assert_eq!(handle.as_real(), None);
+        assert!(!handle.peek_is_null());
+        assert_eq!(handle.peek_as_integer(), None);
+        assert!(handle.peek_as_array().is_none());
+        assert!(handle.peek_as_dictionary().is_none());
+        assert_eq!(handle.peek_as_real(), None);
         assert!(handle.as_stream_dict().is_none());
         assert!(handle.as_stream_data().is_none());
     }
@@ -11910,7 +12055,7 @@ mod stream_payload_sharing_tests {
                 .expect("stream dict")
                 .try_get_key(b"/Length")
                 .unwrap()
-                .as_integer(),
+                .peek_as_integer(),
             Some(4096),
         );
     }
@@ -11942,7 +12087,10 @@ mod stream_payload_sharing_tests {
             .replace_key(b"/Length", ObjectHandle::integer(7))
             .unwrap();
         assert_eq!(
-            source_dict.try_get_key(b"/Length").unwrap().as_integer(),
+            source_dict
+                .try_get_key(b"/Length")
+                .unwrap()
+                .peek_as_integer(),
             Some(4096),
             "each slot's dictionary describes only its own payload"
         );
@@ -12297,7 +12445,7 @@ mod resolution_state_tests {
         let handle = ObjectHandle::new_indirect_unresolved(ObjectRef::new(1, 0), 0);
         handle.set_resolved(ObjectValue::Integer(7));
         assert!(handle.is_resolved());
-        assert_eq!(handle.as_integer(), Some(7));
+        assert_eq!(handle.peek_as_integer(), Some(7));
     }
 
     #[test]
@@ -12308,7 +12456,7 @@ mod resolution_state_tests {
 
         handle.set_resolved(ObjectValue::Null);
 
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
         assert_eq!(handle.get_parsed_offset(), NO_PARSED_OFFSET);
     }
 
@@ -12319,8 +12467,8 @@ mod resolution_state_tests {
         let handle = ObjectHandle::new_indirect_unresolved(ObjectRef::new(1, 0), 0);
         handle.set_resolved(ObjectValue::Null);
         assert!(handle.is_resolved());
-        assert!(handle.is_null());
-        assert_eq!(handle.as_integer(), None);
+        assert!(handle.peek_is_null());
+        assert_eq!(handle.peek_as_integer(), None);
     }
 
     /// A null-resolved indirect handle has the same value-layer state as a
@@ -12331,7 +12479,7 @@ mod resolution_state_tests {
         null.set_resolved(ObjectValue::Null);
 
         assert!(null.is_resolved());
-        assert!(null.is_null());
+        assert!(null.peek_is_null());
         let shared = null.0.borrow().shared.clone();
         let state = shared.borrow();
         assert!(
@@ -12356,7 +12504,7 @@ mod resolution_state_tests {
         handle.set_resolved(ObjectValue::Null);
 
         assert_eq!(handle.get_parsed_offset(), NO_PARSED_OFFSET);
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
     }
 
     #[test]
@@ -12366,14 +12514,14 @@ mod resolution_state_tests {
         let handle = ObjectHandle::integer(42);
         handle.set_resolved(ObjectValue::Integer(99));
         handle.set_resolved(ObjectValue::Null);
-        assert_eq!(handle.as_integer(), Some(42));
+        assert_eq!(handle.peek_as_integer(), Some(42));
     }
 
     #[test]
     fn from_value_constructs_a_direct_handle_at_the_offset_sentinel() {
         let handle = ObjectHandle::from_value(ObjectValue::Integer(3));
         assert!(handle.is_direct());
-        assert_eq!(handle.as_integer(), Some(3));
+        assert_eq!(handle.peek_as_integer(), Some(3));
         assert_eq!(handle.get_parsed_offset(), NO_PARSED_OFFSET);
     }
 
@@ -12385,9 +12533,9 @@ mod resolution_state_tests {
         handle.disconnect_and_destroy();
 
         assert!(handle.is_resolved());
-        assert!(!handle.is_null());
+        assert!(!handle.peek_is_null());
         assert_eq!(handle.type_code().expect("type code"), 14);
-        assert_eq!(handle.as_integer(), None);
+        assert_eq!(handle.peek_as_integer(), None);
     }
 
     #[test]
@@ -12570,7 +12718,7 @@ mod resolution_state_tests {
 
         owner.disconnect();
 
-        let entries = owner.as_dictionary().expect("the container survives");
+        let entries = owner.peek_as_dictionary().expect("the container survives");
         assert_eq!(entries.len(), 1);
         assert!(entries
             .values()
@@ -12732,40 +12880,47 @@ mod rounded_accessor_tests {
 
     #[test]
     fn boolean_handle_round_trips_its_value() {
-        assert_eq!(ObjectHandle::boolean(true).as_boolean(), Some(true));
-        assert_eq!(ObjectHandle::boolean(false).as_boolean(), Some(false));
-        assert_eq!(ObjectHandle::integer(1).as_boolean(), None);
+        assert_eq!(ObjectHandle::boolean(true).peek_as_boolean(), Some(true));
+        assert_eq!(ObjectHandle::boolean(false).peek_as_boolean(), Some(false));
+        assert_eq!(ObjectHandle::integer(1).peek_as_boolean(), None);
     }
 
     #[test]
     fn as_real_reads_values_created_from_doubles_and_strings() {
         // Both constructors use the same QPDF_Real text representation.
-        assert_eq!(ObjectHandle::real(1.5).as_real(), Some(1.5));
-        assert_eq!(ObjectHandle::real_from_string(b".4").as_real(), Some(0.4));
-        assert_eq!(ObjectHandle::integer(1).as_real(), None);
+        assert_eq!(ObjectHandle::real(1.5).peek_as_real(), Some(1.5));
+        assert_eq!(
+            ObjectHandle::real_from_string(b".4").peek_as_real(),
+            Some(0.4)
+        );
+        assert_eq!(ObjectHandle::integer(1).peek_as_real(), None);
     }
 
     #[test]
     fn name_and_string_handles_round_trip_their_bytes() {
         assert_eq!(
-            ObjectHandle::name(b"Type".to_vec()).as_name(),
+            ObjectHandle::name(b"Type".to_vec()).peek_as_name(),
             Some(b"Type".to_vec())
         );
         assert_eq!(
-            ObjectHandle::string(b"hi".to_vec()).as_string(),
+            ObjectHandle::string(b"hi".to_vec()).peek_as_string(),
             Some(b"hi".to_vec())
         );
-        assert!(ObjectHandle::name(b"Type".to_vec()).as_string().is_none());
-        assert!(ObjectHandle::string(b"hi".to_vec()).as_name().is_none());
+        assert!(ObjectHandle::name(b"Type".to_vec())
+            .peek_as_string()
+            .is_none());
+        assert!(ObjectHandle::string(b"hi".to_vec())
+            .peek_as_name()
+            .is_none());
     }
 
     #[test]
     fn rounded_accessors_return_none_for_an_indirect_handle_before_resolution() {
         let handle = ObjectHandle::new_indirect_unresolved(ObjectRef::new(9, 0), 0);
-        assert_eq!(handle.as_boolean(), None);
-        assert_eq!(handle.as_real(), None);
-        assert!(handle.as_name().is_none());
-        assert!(handle.as_string().is_none());
+        assert_eq!(handle.peek_as_boolean(), None);
+        assert_eq!(handle.peek_as_real(), None);
+        assert!(handle.peek_as_name().is_none());
+        assert!(handle.peek_as_string().is_none());
         assert_eq!(handle.object_ref(), Some(ObjectRef::new(9, 0)));
     }
 }
@@ -13299,7 +13454,7 @@ mod mutation_tests {
 
         direct.make_direct().expect("direct conversion");
 
-        assert!(original_alias.as_dictionary().is_some());
+        assert!(original_alias.peek_as_dictionary().is_some());
         assert!(original_alias.try_get_key(b"/A").unwrap().is_indirect());
         let first = direct.try_get_key(b"/A").unwrap();
         let second = direct
@@ -13315,11 +13470,11 @@ mod mutation_tests {
             .set_array_item(1, ObjectHandle::integer(5))
             .expect("mutate first copied array");
         assert_eq!(
-            first.try_array_item(1).unwrap().unwrap().as_integer(),
+            first.try_array_item(1).unwrap().unwrap().peek_as_integer(),
             Some(5)
         );
         assert_eq!(
-            second.try_array_item(1).unwrap().unwrap().as_integer(),
+            second.try_array_item(1).unwrap().unwrap().peek_as_integer(),
             Some(2)
         );
     }
@@ -14618,7 +14773,7 @@ mod mutation_tests {
     #[test]
     fn get_key_on_a_missing_key_returns_a_direct_null_handle() {
         let dict = ObjectHandle::dictionary(vec![]);
-        assert!(dict.try_get_key(b"/Missing").unwrap().is_null());
+        assert!(dict.try_get_key(b"/Missing").unwrap().peek_is_null());
     }
 
     #[test]
@@ -14636,14 +14791,14 @@ mod mutation_tests {
         let dict = ObjectHandle::dictionary(vec![]);
         let clone = dict.clone();
         dict.replace_key(b"/A", ObjectHandle::integer(9)).unwrap();
-        assert_eq!(clone.try_get_key(b"/A").unwrap().as_integer(), Some(9));
+        assert_eq!(clone.try_get_key(b"/A").unwrap().peek_as_integer(), Some(9));
     }
 
     #[test]
     fn replace_key_overwrites_an_existing_key() {
         let dict = ObjectHandle::dictionary(vec![(b"A".to_vec(), ObjectHandle::integer(1))]);
         dict.replace_key(b"/A", ObjectHandle::integer(2)).unwrap();
-        assert_eq!(dict.try_get_key(b"/A").unwrap().as_integer(), Some(2));
+        assert_eq!(dict.try_get_key(b"/A").unwrap().peek_as_integer(), Some(2));
     }
 
     #[test]
@@ -14698,7 +14853,7 @@ mod mutation_tests {
             Error::QpdfExc(error)
                 if error.get_message_detail() == b"operation for dictionary attempted on object of type integer: ignoring key replacement request"
         ));
-        assert_eq!(scalar.as_integer(), Some(1));
+        assert_eq!(scalar.peek_as_integer(), Some(1));
     }
 
     #[test]
@@ -14712,7 +14867,7 @@ mod mutation_tests {
         let retained = dict.try_get_key(b"/Null").unwrap();
         assert!(!dict.try_has_key(b"/Null").unwrap());
         assert!(retained.is_indirect());
-        assert!(retained.is_null());
+        assert!(retained.peek_is_null());
         assert!(retained.is_same_object_as(&indirect_null));
     }
 
@@ -14727,7 +14882,7 @@ mod mutation_tests {
         let retained = dict.try_get_key(b"/Dangling").unwrap();
         assert!(!dict.try_has_key(b"/Dangling").unwrap());
         assert!(retained.is_indirect());
-        assert!(retained.is_null());
+        assert!(retained.peek_is_null());
         assert!(retained.is_same_object_as(&dangling));
     }
 
@@ -14743,7 +14898,7 @@ mod mutation_tests {
             Error::QpdfExc(error)
                 if error.get_message_detail() == b"operation for dictionary attempted on object of type integer: ignoring key replacement request"
         ));
-        assert_eq!(scalar.as_integer(), Some(1));
+        assert_eq!(scalar.peek_as_integer(), Some(1));
     }
 
     #[test]
@@ -14756,13 +14911,16 @@ mod mutation_tests {
         retained
             .replace_key(b"/K", ObjectHandle::integer(9))
             .unwrap();
-        let inserted = array.as_array().expect("array")[0].clone();
-        assert_eq!(inserted.try_get_key(b"/K").unwrap().as_integer(), Some(9));
+        let inserted = array.peek_as_array().expect("array")[0].clone();
+        assert_eq!(
+            inserted.try_get_key(b"/K").unwrap().peek_as_integer(),
+            Some(9)
+        );
 
         assert!(!array.replace_array_item(1, ObjectHandle::integer(2)));
         assert!(!ObjectHandle::integer(1).replace_array_item(0, ObjectHandle::integer(2)));
         assert!(array.replace_array_item(0, array.clone()));
-        assert!(array.as_array().unwrap()[0].is_same_object_as(&array));
+        assert!(array.peek_as_array().unwrap()[0].is_same_object_as(&array));
         assert!(array.replace_array_items(Vec::new()));
     }
 
@@ -14865,7 +15023,10 @@ mod mutation_tests {
         assert!(matches!(error, Error::QpdfExc(warning)
             if warning.get_message_detail() == b"ignoring attempt to insert out of bounds array item"));
         assert_eq!(array.try_get_array_n_items().unwrap(), 1);
-        assert_eq!(array.try_get_array_item(0).unwrap().as_integer(), Some(1));
+        assert_eq!(
+            array.try_get_array_item(0).unwrap().peek_as_integer(),
+            Some(1)
+        );
     }
 
     #[test]
@@ -15014,7 +15175,10 @@ mod mutation_tests {
         ));
         assert!(!destination.try_has_key(b"/Foreign").unwrap());
         assert_eq!(
-            destination.try_get_key(b"/Existing").unwrap().as_integer(),
+            destination
+                .try_get_key(b"/Existing")
+                .unwrap()
+                .peek_as_integer(),
             Some(1)
         );
     }
@@ -15107,7 +15271,7 @@ mod mutation_tests {
         );
 
         assert_eq!(
-            destination.try_get_key(b"/Int").unwrap().as_integer(),
+            destination.try_get_key(b"/Int").unwrap().peek_as_integer(),
             Some(7)
         );
     }
@@ -15126,7 +15290,11 @@ mod mutation_tests {
             "a programmatic direct null is unowned in qpdf, regardless of prior containment",
         );
 
-        assert!(destination.try_array_item(0).unwrap().unwrap().is_null());
+        assert!(destination
+            .try_array_item(0)
+            .unwrap()
+            .unwrap()
+            .peek_is_null());
     }
 
     #[test]
@@ -15145,7 +15313,11 @@ mod mutation_tests {
         );
 
         assert_eq!(
-            destination.try_array_item(0).unwrap().unwrap().as_integer(),
+            destination
+                .try_array_item(0)
+                .unwrap()
+                .unwrap()
+                .peek_as_integer(),
             Some(7)
         );
     }
@@ -15225,7 +15397,7 @@ mod mutation_tests {
 
         assert_eq!(array.try_array_len().unwrap(), Some(1));
         assert_eq!(
-            array.try_array_item(0).unwrap().unwrap().as_integer(),
+            array.try_array_item(0).unwrap().unwrap().peek_as_integer(),
             Some(0)
         );
     }
@@ -15235,7 +15407,7 @@ mod mutation_tests {
         let dict = ObjectHandle::dictionary(vec![(b"A".to_vec(), ObjectHandle::integer(1))]);
         dict.replace_key(b"/Self", dict.clone()).unwrap();
         assert!(dict.try_get_key(b"/Self").unwrap().is_same_object_as(&dict));
-        assert_eq!(dict.try_get_key(b"/A").unwrap().as_integer(), Some(1));
+        assert_eq!(dict.try_get_key(b"/A").unwrap().peek_as_integer(), Some(1));
         dict.remove_key(b"/Self").unwrap();
     }
 
@@ -15258,7 +15430,7 @@ mod mutation_tests {
         let replacement = ObjectHandle::array(vec![ObjectHandle::integer(2)]);
         target.assign_value_state(&replacement);
         assert!(target.replace_array_item(0, replacement.clone()));
-        assert!(target.as_array().unwrap()[0].is_same_object_as(&replacement));
+        assert!(target.peek_as_array().unwrap()[0].is_same_object_as(&replacement));
         assert!(target.replace_array_items(Vec::new()));
     }
 
@@ -15268,7 +15440,7 @@ mod mutation_tests {
         let replacement = ObjectHandle::array(vec![ObjectHandle::integer(3)]);
         target.assign_value_state(&replacement);
         assert!(target.replace_array_items(vec![replacement.clone()]));
-        assert!(target.as_array().unwrap()[0].is_same_object_as(&replacement));
+        assert!(target.peek_as_array().unwrap()[0].is_same_object_as(&replacement));
         assert!(target.replace_array_items(Vec::new()));
     }
 
@@ -15290,14 +15462,14 @@ mod mutation_tests {
     fn remove_key_deletes_a_present_key() {
         let dict = ObjectHandle::dictionary(vec![(b"A".to_vec(), ObjectHandle::integer(1))]);
         dict.remove_key(b"/A").expect("remove dictionary key");
-        assert!(dict.try_get_key(b"/A").unwrap().is_null());
+        assert!(dict.try_get_key(b"/A").unwrap().peek_is_null());
     }
 
     #[test]
     fn remove_key_on_a_missing_key_is_a_no_op() {
         let dict = ObjectHandle::dictionary(vec![]);
         dict.remove_key(b"/Missing").expect("remove dictionary key");
-        assert!(dict.try_get_key(b"/Missing").unwrap().is_null());
+        assert!(dict.try_get_key(b"/Missing").unwrap().peek_is_null());
     }
 
     #[test]
@@ -15308,7 +15480,7 @@ mod mutation_tests {
             .expect_err("no document to receive the warning");
         assert!(matches!(error, Error::QpdfExc(error)
             if error.get_message_detail() == b"operation for dictionary attempted on object of type integer: ignoring key removal request"));
-        assert_eq!(scalar.as_integer(), Some(1));
+        assert_eq!(scalar.peek_as_integer(), Some(1));
     }
 
     #[test]
@@ -15591,7 +15763,10 @@ mod mutation_tests {
 
         assert!(indirect.is_resolved());
         assert!(copy.is_direct());
-        assert_eq!(copy.try_get_key(b"/Value").unwrap().as_integer(), Some(7));
+        assert_eq!(
+            copy.try_get_key(b"/Value").unwrap().peek_as_integer(),
+            Some(7)
+        );
     }
 
     #[test]
@@ -15612,8 +15787,11 @@ mod mutation_tests {
         let original = ObjectHandle::dictionary(vec![(b"A".to_vec(), ObjectHandle::integer(1))]);
         let copy = original.shallow_copy().expect("dictionary copy");
         copy.replace_key(b"/A", ObjectHandle::integer(2)).unwrap();
-        assert_eq!(original.try_get_key(b"/A").unwrap().as_integer(), Some(1));
-        assert_eq!(copy.try_get_key(b"/A").unwrap().as_integer(), Some(2));
+        assert_eq!(
+            original.try_get_key(b"/A").unwrap().peek_as_integer(),
+            Some(1)
+        );
+        assert_eq!(copy.try_get_key(b"/A").unwrap().peek_as_integer(), Some(2));
     }
 
     // Despite the name, qpdf's shallowCopy() recursively copies through
@@ -15638,7 +15816,7 @@ mod mutation_tests {
                 .unwrap()
                 .try_get_key(b"/Inner")
                 .unwrap()
-                .as_integer(),
+                .peek_as_integer(),
             Some(1)
         );
         assert_eq!(
@@ -15646,7 +15824,7 @@ mod mutation_tests {
                 .unwrap()
                 .try_get_key(b"/Inner")
                 .unwrap()
-                .as_integer(),
+                .peek_as_integer(),
             Some(2)
         );
     }
@@ -15665,7 +15843,7 @@ mod mutation_tests {
         let original = ObjectHandle::integer(5);
         let copy = original.shallow_copy().expect("scalar copy");
         assert!(!copy.ptr_eq(&original));
-        assert_eq!(copy.as_integer(), Some(5));
+        assert_eq!(copy.peek_as_integer(), Some(5));
     }
 
     #[test]
@@ -15707,8 +15885,8 @@ mod mutation_tests {
         let dict = ObjectHandle::dictionary(vec![(b"A".to_vec(), ObjectHandle::integer(1))]);
         scalar.merge_resources(&dict).expect("merge");
         dict.merge_resources(&scalar).expect("merge");
-        assert_eq!(dict.try_get_key(b"/A").unwrap().as_integer(), Some(1));
-        assert!(dict.try_get_key(b"/B").unwrap().is_null());
+        assert_eq!(dict.try_get_key(b"/A").unwrap().peek_as_integer(), Some(1));
+        assert!(dict.try_get_key(b"/B").unwrap().peek_is_null());
     }
 
     #[test]
@@ -15745,7 +15923,7 @@ mod mutation_tests {
                 .unwrap()
                 .try_get_key(b"/F2")
                 .unwrap()
-                .as_integer(),
+                .peek_as_integer(),
             Some(2)
         );
         assert!(destination.is_resolved());
@@ -15774,10 +15952,10 @@ mod mutation_tests {
         let values: Vec<_> = destination
             .try_get_key(b"/ProcSet")
             .unwrap()
-            .as_array()
+            .peek_as_array()
             .expect("merged ProcSet array")
             .into_iter()
-            .filter_map(|value| value.as_name())
+            .filter_map(|value| value.peek_as_name())
             .collect();
         assert_eq!(values, vec![b"PDF".to_vec(), b"Text".to_vec()]);
         assert!(other.try_get_key(b"/ProcSet").unwrap().is_resolved());
@@ -15843,7 +16021,7 @@ mod mutation_tests {
                 .unwrap()
                 .try_get_key(b"/F1")
                 .unwrap()
-                .as_integer(),
+                .peek_as_integer(),
             Some(1),
             "shallow-copying an unresolved category must not install a direct null"
         );
@@ -15899,7 +16077,7 @@ mod mutation_tests {
         assert!(promoted_font.is_indirect());
         assert!(direct_font_alias.is_indirect());
         assert!(promoted_font.is_same_object_as(&direct_font_alias));
-        assert_eq!(promoted_font.as_integer(), Some(1));
+        assert_eq!(promoted_font.peek_as_integer(), Some(1));
         assert!(font
             .try_get_key(b"/F2")
             .unwrap()
@@ -15928,7 +16106,7 @@ mod mutation_tests {
             .expect("non-dictionary receivers are ignored");
 
         assert!(value.is_direct());
-        assert_eq!(value.as_integer(), Some(1));
+        assert_eq!(value.peek_as_integer(), Some(1));
     }
 
     // qpdf privatizes an incoming resource value with `shallowCopy`
@@ -15983,7 +16161,10 @@ mod mutation_tests {
         let dest = ObjectHandle::dictionary(vec![]);
         dest.merge_resources(&other).expect("merge");
         let installed = dest.try_get_key(b"/Font").unwrap();
-        assert_eq!(installed.try_get_key(b"/F1").unwrap().as_integer(), Some(1));
+        assert_eq!(
+            installed.try_get_key(b"/F1").unwrap().peek_as_integer(),
+            Some(1)
+        );
         assert!(!installed.ptr_eq(&source_sub)); // privatized, not shared
     }
 
@@ -15995,8 +16176,8 @@ mod mutation_tests {
         let other = ObjectHandle::dictionary(vec![(b"Font".to_vec(), other_font)]);
         dest.merge_resources(&other).expect("merge");
         let font = dest.try_get_key(b"/Font").unwrap();
-        assert_eq!(font.try_get_key(b"/F1").unwrap().as_integer(), Some(1));
-        assert_eq!(font.try_get_key(b"/F2").unwrap().as_integer(), Some(2));
+        assert_eq!(font.try_get_key(b"/F1").unwrap().peek_as_integer(), Some(1));
+        assert_eq!(font.try_get_key(b"/F2").unwrap().peek_as_integer(), Some(2));
     }
 
     #[test]
@@ -16012,7 +16193,7 @@ mod mutation_tests {
                 .unwrap()
                 .try_get_key(b"/F1")
                 .unwrap()
-                .as_integer(),
+                .peek_as_integer(),
             Some(1)
         );
     }
@@ -16091,7 +16272,7 @@ mod mutation_tests {
                 .unwrap()
                 .try_get_key(b"/F1")
                 .unwrap()
-                .as_integer(),
+                .peek_as_integer(),
             Some(1)
         );
     }
@@ -16115,7 +16296,7 @@ mod mutation_tests {
                 .unwrap()
                 .try_get_key(b"/F1")
                 .unwrap()
-                .as_integer(),
+                .peek_as_integer(),
             Some(1)
         );
         assert_eq!(
@@ -16123,7 +16304,7 @@ mod mutation_tests {
                 .unwrap()
                 .try_get_key(new_name)
                 .unwrap()
-                .as_integer(),
+                .peek_as_integer(),
             Some(2)
         );
     }
@@ -16150,7 +16331,7 @@ mod mutation_tests {
                 .unwrap()
                 .try_get_key(b"/F2")
                 .unwrap()
-                .as_integer(),
+                .peek_as_integer(),
             Some(2)
         );
         // ...and the other holder's /Font (and the original indirect object)
@@ -16159,7 +16340,7 @@ mod mutation_tests {
             .try_get_key(b"/Font")
             .unwrap()
             .ptr_eq(&indirect_font));
-        assert!(indirect_font.try_get_key(b"/F2").unwrap().is_null());
+        assert!(indirect_font.try_get_key(b"/F2").unwrap().peek_is_null());
     }
 
     #[test]
@@ -16176,8 +16357,12 @@ mod mutation_tests {
             ]),
         )]);
         dest.merge_resources(&other).expect("merge");
-        let items = dest.try_get_key(b"/ProcSet").unwrap().as_array().unwrap();
-        let names: Vec<_> = items.iter().map(|i| i.as_name().unwrap()).collect();
+        let items = dest
+            .try_get_key(b"/ProcSet")
+            .unwrap()
+            .peek_as_array()
+            .unwrap();
+        let names: Vec<_> = items.iter().map(|i| i.peek_as_name().unwrap()).collect();
         assert_eq!(names, vec![b"PDF".to_vec(), b"Text".to_vec()]);
     }
 
@@ -16204,12 +16389,12 @@ mod mutation_tests {
         let items = dest
             .try_get_key(b"/ProcSet")
             .unwrap()
-            .as_array()
+            .peek_as_array()
             .expect("merged ProcSet remains an array");
         assert_eq!(items.len(), 2);
         assert!(items[0].ptr_eq(&destination_item));
-        assert_eq!(items[0].as_name(), Some(b"PDF".to_vec()));
-        assert_eq!(items[1].as_name(), Some(b"Text".to_vec()));
+        assert_eq!(items[0].peek_as_name(), Some(b"PDF".to_vec()));
+        assert_eq!(items[1].peek_as_name(), Some(b"Text".to_vec()));
         drop(destination_resolver);
     }
 
@@ -16259,7 +16444,7 @@ mod mutation_tests {
         let merged = dest
             .try_get_key(b"/ProcSet")
             .unwrap()
-            .as_array()
+            .peek_as_array()
             .expect("merged ProcSet remains an array");
         assert!(merged[1].is_same_object_as(&retained));
         assert_eq!(retained.containing_object_refs_for_pdf(41), vec![owner_ref]);
@@ -16273,7 +16458,10 @@ mod mutation_tests {
             ObjectHandle::dictionary(vec![(b"F1".to_vec(), ObjectHandle::integer(2))]),
         )]);
         dest.merge_resources(&other).expect("merge");
-        assert_eq!(dest.try_get_key(b"/Font").unwrap().as_integer(), Some(1));
+        assert_eq!(
+            dest.try_get_key(b"/Font").unwrap().peek_as_integer(),
+            Some(1)
+        );
     }
 
     #[test]
@@ -16291,7 +16479,10 @@ mod mutation_tests {
             .replace_stream_data(Rc::new(b"new data".to_vec()), None, None)
             .expect("replace stream data");
         assert_eq!(stream.as_stream_data(), Some(Rc::new(b"new data".to_vec())));
-        assert_eq!(dict.try_get_key(b"/Length").unwrap().as_integer(), Some(8));
+        assert_eq!(
+            dict.try_get_key(b"/Length").unwrap().peek_as_integer(),
+            Some(8)
+        );
         assert_eq!(
             stream.with_value(|value| match value {
                 Some(ObjectValue::Stream(stream)) => Some(stream.stream_length),
@@ -16360,7 +16551,10 @@ mod mutation_tests {
         stream
             .replace_stream_data(Rc::new(b"new data".to_vec()), None, None)
             .expect("replace stream data");
-        assert_eq!(dict.try_get_key(b"/Length").unwrap().as_integer(), Some(8));
+        assert_eq!(
+            dict.try_get_key(b"/Length").unwrap().peek_as_integer(),
+            Some(8)
+        );
 
         stream
             .replace_stream_data(Rc::new(Vec::new()), None, None)
@@ -16411,7 +16605,7 @@ mod mutation_tests {
             .replace_stream_data(Rc::new(b"new".to_vec()), None, None)
             .expect("replace stream data");
         assert_eq!(
-            dict.try_get_key(b"/Filter").unwrap().as_name(),
+            dict.try_get_key(b"/Filter").unwrap().peek_as_name(),
             Some(b"FlateDecode".to_vec())
         );
     }
@@ -16427,7 +16621,7 @@ mod mutation_tests {
             Error::System(message)
                 if message == "operation for stream attempted on object of type integer"
         ));
-        assert_eq!(scalar.as_integer(), Some(1));
+        assert_eq!(scalar.peek_as_integer(), Some(1));
     }
 
     #[test]
@@ -16643,9 +16837,12 @@ mod mutation_tests {
         indirect
             .replace_key(b"/A", ObjectHandle::integer(1))
             .unwrap();
-        assert_eq!(indirect.try_get_key(b"/A").unwrap().as_integer(), Some(1));
+        assert_eq!(
+            indirect.try_get_key(b"/A").unwrap().peek_as_integer(),
+            Some(1)
+        );
         indirect.remove_key(b"/A").expect("remove dictionary key");
-        assert!(indirect.try_get_key(b"/A").unwrap().is_null());
+        assert!(indirect.try_get_key(b"/A").unwrap().peek_is_null());
     }
 
     #[test]
@@ -16752,10 +16949,10 @@ mod mutation_tests {
         let inner = ObjectHandle::array(vec![ObjectHandle::integer(1)]);
         let original = ObjectHandle::array(vec![inner]);
         let copy = original.shallow_copy().expect("array copy");
-        let copy_inner = copy.as_array().unwrap()[0].clone();
-        assert!(!copy_inner.ptr_eq(&original.as_array().unwrap()[0]));
+        let copy_inner = copy.peek_as_array().unwrap()[0].clone();
+        assert!(!copy_inner.ptr_eq(&original.peek_as_array().unwrap()[0]));
         assert_eq!(
-            copy.as_array().unwrap()[0].as_array().unwrap()[0].as_integer(),
+            copy.peek_as_array().unwrap()[0].peek_as_array().unwrap()[0].peek_as_integer(),
             Some(1)
         );
     }
@@ -16767,7 +16964,7 @@ mod mutation_tests {
         let array_copy = array
             .unsafe_shallow_copy()
             .expect("unsafe array copy keeps child handles");
-        assert!(array_copy.as_array().unwrap()[0].is_same_object_as(&array_child));
+        assert!(array_copy.peek_as_array().unwrap()[0].is_same_object_as(&array_child));
 
         let dictionary_child = ObjectHandle::integer(7);
         let dictionary =
@@ -16783,7 +16980,7 @@ mod mutation_tests {
         let scalar_copy = ObjectHandle::integer(7)
             .unsafe_shallow_copy()
             .expect("unsafe scalar copy");
-        assert_eq!(scalar_copy.as_integer(), Some(7));
+        assert_eq!(scalar_copy.peek_as_integer(), Some(7));
 
         let uninitialized = ObjectHandle::uninitialized();
         assert!(matches!(
@@ -16878,7 +17075,7 @@ mod mutation_tests {
         assert!(dest
             .try_get_key(b"/ProcSet")
             .unwrap()
-            .as_array()
+            .peek_as_array()
             .unwrap()
             .is_empty());
     }
@@ -16925,7 +17122,7 @@ mod mutation_tests {
                 .unwrap()
                 .try_get_key(new_name)
                 .unwrap()
-                .as_integer(),
+                .peek_as_integer(),
             Some(2)
         );
     }
@@ -17248,7 +17445,7 @@ mod stream_provider_contract_tests {
                 .expect("stream dictionary")
                 .try_get_key(b"/Length")
                 .unwrap()
-                .as_integer(),
+                .peek_as_integer(),
             Some(bytes.len() as i64)
         );
     }
@@ -18009,7 +18206,7 @@ pub(crate) mod warning_emission_tests {
 
         let null = handle.try_get_key(b"/A").unwrap();
 
-        assert!(null.is_null());
+        assert!(null.peek_is_null());
         assert_eq!(
             null.description(),
             b"object 3 0 -> null returned from getting key  from non-Dictionary"
@@ -18028,8 +18225,8 @@ pub(crate) mod warning_emission_tests {
         let (integer, _integer_recorder) = handle_resolving(ObjectValue::Integer(7));
         let null = ObjectHandle::null();
 
-        assert!(array.as_array().is_none());
-        assert!(dictionary.as_dictionary().is_none());
+        assert!(!array.is_resolved());
+        assert!(!dictionary.is_resolved());
         assert!(array.try_is_array().unwrap());
         assert!(!array.try_is_dictionary().unwrap());
         assert!(dictionary.try_is_dictionary().unwrap());
@@ -18121,11 +18318,17 @@ pub(crate) mod warning_emission_tests {
 
         assert_eq!(integer.try_get_array_n_items().unwrap(), 0);
         assert!(integer.try_get_array_as_vector().unwrap().is_empty());
-        assert!(integer.try_get_array_item(-1).unwrap().is_null());
+        assert!(integer.try_get_array_item(-1).unwrap().peek_is_null());
         assert!(!integer.try_get_has_key(b"/Potato").unwrap());
         assert!(integer.try_get_dict_as_map().unwrap().is_empty());
-        assert!(integer.try_get_key_if_dict(b"/Potato").unwrap().is_null());
-        assert!(null.try_get_key_if_dict(b"/Integer").unwrap().is_null());
+        assert!(integer
+            .try_get_key_if_dict(b"/Potato")
+            .unwrap()
+            .peek_is_null());
+        assert!(null
+            .try_get_key_if_dict(b"/Integer")
+            .unwrap()
+            .peek_is_null());
 
         assert_eq!(warnings(&recorder).len(), 6);
         assert!(warnings(&recorder)
@@ -18138,7 +18341,7 @@ pub(crate) mod warning_emission_tests {
         let handle = ObjectHandle::default();
 
         assert!(!handle.is_initialized());
-        assert!(!handle.is_null());
+        assert!(!handle.peek_is_null());
         assert!(!handle.is_resolved());
         assert!(!handle.try_is_integer().unwrap());
         assert!(!handle.try_is_array().unwrap());
@@ -18358,7 +18561,7 @@ pub(crate) mod warning_emission_tests {
         assert_eq!(removed.key, b"/A");
         assert!(!cursor.is_end());
         assert!(removed.value.is_initialized());
-        assert!(removed.value.is_null());
+        assert!(removed.value.peek_is_null());
 
         cursor.next();
         assert_eq!(cursor.current().key, b"/B");
@@ -18429,7 +18632,10 @@ pub(crate) mod warning_emission_tests {
         assert!(!array.try_is_integer().unwrap());
         assert_eq!(array.try_get_array_n_items().unwrap(), 1);
         assert_eq!(array.try_get_array_as_vector().unwrap().len(), 1);
-        assert_eq!(array.try_get_array_item(0).unwrap().as_integer(), Some(1));
+        assert_eq!(
+            array.try_get_array_item(0).unwrap().peek_as_integer(),
+            Some(1)
+        );
 
         let dictionary = ObjectHandle::dictionary(vec![
             (b"A".to_vec(), ObjectHandle::integer(1)),
@@ -18675,7 +18881,7 @@ pub(crate) mod warning_emission_tests {
         let entry = cursor.current();
         assert_eq!(entry.key, b"/A");
         assert!(entry.value.is_initialized());
-        assert!(entry.value.is_null());
+        assert!(entry.value.peek_is_null());
         assert_eq!(
             warnings(&recorder),
             ["object 3 0: operation for dictionary attempted on object of type integer: returning null for attempted key retrieval"]
@@ -18693,7 +18899,7 @@ pub(crate) mod warning_emission_tests {
             .unwrap();
         let erased = array.erase_array_item_and_get_old(1).unwrap();
 
-        assert!(erased.is_null());
+        assert!(erased.peek_is_null());
         assert_eq!(
             warnings(&recorder),
             [
@@ -18720,7 +18926,7 @@ pub(crate) mod warning_emission_tests {
             .try_insert_array_item_at(1, ObjectHandle::integer(5))
             .unwrap();
         array.try_erase_array_item_at(0).unwrap();
-        assert_eq!(array.as_array().unwrap().len(), 1);
+        assert_eq!(array.peek_as_array().unwrap().len(), 1);
 
         let (array, recorder) =
             handle_resolving(ObjectValue::Array(vec![ObjectHandle::integer(1)]));
@@ -18772,7 +18978,7 @@ pub(crate) mod warning_emission_tests {
         handle.append_array_item(ObjectHandle::integer(4)).unwrap();
         let erased = handle.erase_array_item_and_get_old(0).unwrap();
 
-        assert!(erased.is_null());
+        assert!(erased.peek_is_null());
         assert_eq!(warnings(&recorder), [
             "object 3 0: operation for array attempted on object of type integer: ignoring attempt to set item",
             "object 3 0: operation for array attempted on object of type integer: ignoring attempt to replace items",
@@ -18855,7 +19061,7 @@ pub(crate) mod warning_emission_tests {
         // fallbacks.
         let (handle, recorder) = handle_resolving(ObjectValue::Integer(7));
 
-        assert!(handle.try_get_key(b"/Type").unwrap().is_null());
+        assert!(handle.try_get_key(b"/Type").unwrap().peek_is_null());
         assert!(handle.try_get_keys().unwrap().is_empty());
 
         assert_eq!(
@@ -18882,8 +19088,11 @@ pub(crate) mod warning_emission_tests {
             handle.try_get_keys().unwrap(),
             [b"/A".to_vec()].into_iter().collect::<BTreeSet<_>>()
         );
-        assert_eq!(handle.try_get_key(b"/A").unwrap().as_integer(), Some(1));
-        assert!(handle.try_get_key(b"/Missing").unwrap().is_null());
+        assert_eq!(
+            handle.try_get_key(b"/A").unwrap().peek_as_integer(),
+            Some(1)
+        );
+        assert!(handle.try_get_key(b"/Missing").unwrap().peek_is_null());
         assert!(warnings(&recorder).is_empty());
     }
 
@@ -19675,17 +19884,20 @@ mod qpdf_mutator_api_tests {
             .replace_key_and_get_old(b"/Three", ObjectHandle::integer(3))
             .expect("replaceKeyAndGetOld should replace a dictionary key");
         assert!(old.is_same_object_as(&inserted));
-        assert_eq!(alias.try_get_key(b"/Three").unwrap().as_integer(), Some(3));
+        assert_eq!(
+            alias.try_get_key(b"/Three").unwrap().peek_as_integer(),
+            Some(3)
+        );
 
         let missing = dict
             .remove_key_and_get_old(b"/Missing")
             .expect("removeKeyAndGetOld should return a null for a missing key");
-        assert!(missing.is_null());
+        assert!(missing.peek_is_null());
         let removed = dict
             .remove_key_and_get_old(b"/Three")
             .expect("removeKeyAndGetOld should return the existing value");
-        assert_eq!(removed.as_integer(), Some(3));
-        assert!(dict.try_get_key(b"/Three").unwrap().is_null());
+        assert_eq!(removed.peek_as_integer(), Some(3));
+        assert!(dict.try_get_key(b"/Three").unwrap().peek_is_null());
     }
 
     #[test]
@@ -19695,12 +19907,12 @@ mod qpdf_mutator_api_tests {
         let returned = handle
             .replace_key_and_get_new(b"/Ignored", ObjectHandle::integer(1))
             .expect("a contextful qpdf type warning is recoverable");
-        assert_eq!(returned.as_integer(), Some(1));
+        assert_eq!(returned.peek_as_integer(), Some(1));
 
         let old = handle
             .remove_key_and_get_old(b"/Ignored")
             .expect("removeKeyAndGetOld should return null after its warning");
-        assert!(old.is_null());
+        assert!(old.peek_is_null());
 
         assert_eq!(
             warning_emission_tests::warnings(&recorder),
@@ -19722,7 +19934,7 @@ mod qpdf_mutator_api_tests {
         let erased = array
             .erase_array_item_and_get_old(50)
             .expect("qpdf reports an out-of-bounds erase as a warning");
-        assert!(erased.is_null());
+        assert!(erased.peek_is_null());
         assert_eq!(
             pdf.repair_diagnostics()
                 .entries()
@@ -20026,7 +20238,10 @@ mod drop_tests {
 
         drop(parent);
 
-        assert_eq!(alias.try_get_key(b"/Value").unwrap().as_integer(), Some(7));
+        assert_eq!(
+            alias.try_get_key(b"/Value").unwrap().peek_as_integer(),
+            Some(7)
+        );
         assert!(alias.containing_object_refs().is_empty());
         drop(alias);
     }

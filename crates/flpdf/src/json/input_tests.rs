@@ -172,46 +172,46 @@ fn qpdf_json_value_factory_builds_scalars_and_pdf_string_forms() {
     assert_eq!(
         json_value_to_handle(&mut pdf, &Json::make_number("42"))
             .expect("integer")
-            .as_integer(),
+            .peek_as_integer(),
         Some(42)
     );
     assert_eq!(
         json_value_to_handle(&mut pdf, &Json::make_bool(true))
             .expect("boolean")
-            .as_boolean(),
+            .peek_as_boolean(),
         Some(true)
     );
     assert_eq!(
         json_value_to_handle(&mut pdf, &Json::make_string("/Name"))
             .expect("name")
-            .as_name(),
+            .peek_as_name(),
         Some(b"Name".to_vec())
     );
     assert_eq!(
         json_value_to_handle(&mut pdf, &Json::make_string("b:00ff"))
             .expect("binary string")
-            .as_string(),
+            .peek_as_string(),
         Some(vec![0, 0xff])
     );
     assert_eq!(
         json_value_to_handle(&mut pdf, &Json::make_string("u:hello"))
             .expect("unicode string")
-            .as_string(),
+            .peek_as_string(),
         Some(crate::pdf_string::new_unicode_string(b"hello"))
     );
     assert!(json_value_to_handle(&mut pdf, &Json::make_string("b:0g"))
         .expect("invalid binary string")
-        .is_null());
+        .peek_is_null());
     assert_eq!(
         json_value_to_handle(&mut pdf, &Json::make_string("n:/Name"))
             .expect("encoded name")
-            .as_name(),
+            .peek_as_name(),
         Some(b"Name".to_vec())
     );
     assert!(
         json_value_to_handle(&mut pdf, &Json::make_string("unknown"))
             .expect("unknown string")
-            .is_null()
+            .peek_is_null()
     );
 }
 
@@ -229,7 +229,7 @@ fn qpdf_json_value_factory_preserves_real_literals_and_never_rejects_non_finite_
     assert_eq!(
         json_value_to_handle(&mut pdf, &Json::make_number("1e+2"))
             .expect("scientific real")
-            .as_real(),
+            .peek_as_real(),
         Some(100.0)
     );
 
@@ -271,12 +271,12 @@ fn qpdf_json_value_factory_rejects_uninitialized_values_and_decodes_name_keys() 
     let object = Json::parse(br#"{"n:/Name": 1}"#).expect("JSON");
     let dictionary = json_value_to_handle(&mut pdf, &object)
         .expect("dictionary")
-        .as_dictionary()
+        .peek_as_dictionary()
         .expect("dictionary handle");
     assert_eq!(
         dictionary
             .get(b"/Name".as_slice())
-            .and_then(|value| value.as_integer()),
+            .and_then(|value| value.peek_as_integer()),
         Some(1)
     );
 }
@@ -297,16 +297,16 @@ fn qpdf_json_value_factory_builds_nested_canonical_handles() {
     let mut pdf = Pdf::empty().expect("empty PDF");
     let object = Json::parse(br#"{"/A": [1, "12 0 R"], "/B": null}"#).expect("JSON");
     let handle = json_value_to_handle(&mut pdf, &object).expect("dictionary");
-    let dictionary = handle.as_dictionary().expect("dictionary handle");
+    let dictionary = handle.peek_as_dictionary().expect("dictionary handle");
     let array = dictionary
         .get(b"/A".as_slice())
         .expect("/A")
-        .as_array()
+        .peek_as_array()
         .expect("array");
 
-    assert_eq!(array[0].as_integer(), Some(1));
+    assert_eq!(array[0].peek_as_integer(), Some(1));
     assert_eq!(array[1].object_ref(), Some(ObjectRef::new(12, 0)));
-    assert!(dictionary.get(b"/B".as_slice()).expect("/B").is_null());
+    assert!(dictionary.get(b"/B".as_slice()).expect("/B").peek_is_null());
 }
 
 #[test]
@@ -539,11 +539,11 @@ fn json_reactor_builds_canonical_objects_trailer_and_deferred_stream() {
         .description()
         .windows(b"input.json, obj:1 0 R at offset".len())
         .any(|window| window == b"input.json, obj:1 0 R at offset"));
-    let catalog_dict = catalog.as_dictionary().expect("catalog dictionary");
+    let catalog_dict = catalog.peek_as_dictionary().expect("catalog dictionary");
     assert_eq!(
         catalog_dict
             .get(b"/Type".as_slice())
-            .and_then(|value| value.as_name()),
+            .and_then(|value| value.peek_as_name()),
         Some(b"Catalog".to_vec())
     );
     assert_eq!(
@@ -555,15 +555,15 @@ fn json_reactor_builds_canonical_objects_trailer_and_deferred_stream() {
     assert_eq!(
         catalog_dict
             .get(b"/Binary".as_slice())
-            .and_then(|value| value.as_string()),
+            .and_then(|value| value.peek_as_string()),
         Some(vec![0, 0xff])
     );
 
     let array = pdf.get_object_handle(ObjectRef::new(2, 0));
     array.try_dereference().expect("array resolves");
-    let values = array.as_array().expect("array value");
-    assert_eq!(values[0].as_integer(), Some(1));
-    assert_eq!(values[1].as_boolean(), Some(true));
+    let values = array.peek_as_array().expect("array value");
+    assert_eq!(values[0].peek_as_integer(), Some(1));
+    assert_eq!(values[1].peek_as_boolean(), Some(true));
 
     let stream = pdf.get_object_handle(ObjectRef::new(3, 0));
     assert_eq!(
@@ -611,7 +611,7 @@ fn json_reactor_normalizes_new_dangling_references_to_null() {
 
     let object = pdf.get_object_handle(ObjectRef::new(1, 0));
     object.try_dereference().expect("object resolves");
-    assert!(object.try_get_key(b"/Dangling").unwrap().is_null());
+    assert!(object.try_get_key(b"/Dangling").unwrap().peek_is_null());
     assert!(!pdf.get_object_handle(ObjectRef::new(9, 0)).is_reserved());
 }
 
@@ -879,7 +879,7 @@ fn json_reactor_updates_an_existing_stream_without_requiring_new_data() {
             .expect("stream dictionary")
             .try_get_key(b"/K")
             .unwrap()
-            .as_integer(),
+            .peek_as_integer(),
         Some(7)
     );
     assert!(updated
@@ -887,7 +887,7 @@ fn json_reactor_updates_an_existing_stream_without_requiring_new_data() {
         .expect("stream dictionary")
         .try_get_key(b"/Length")
         .unwrap()
-        .is_null());
+        .peek_is_null());
     assert_eq!(
         updated
             .get_raw_stream_data()

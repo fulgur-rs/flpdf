@@ -598,9 +598,9 @@ fn is_linearized(dict: &ObjectHandle, file_size: u64) -> ShowResult<bool> {
         .try_dereference()
         .map_err(ShowLinearizationError::from)?;
     let linearized_ok = linearized
-        .as_integer()
+        .peek_as_integer()
         .map(|value| value as f64)
-        .or_else(|| linearized.as_real())
+        .or_else(|| linearized.peek_as_real())
         .is_some_and(|value| value.is_finite() && value.floor() == 1.0);
     if !linearized_ok {
         return Ok(false);

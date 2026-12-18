@@ -1665,8 +1665,8 @@ fn finalize_linearized_id(
     } else if let Some(source) = copy_encryption {
         let generated = crate::writer::generate_id_handle(None, options.static_id);
         let id1 = generated
-            .as_array()
-            .and_then(|values| values.get(1).and_then(ObjectHandle::as_string))
+            .peek_as_array()
+            .and_then(|values| values.get(1).and_then(ObjectHandle::peek_as_string))
             .unwrap_or_else(|| source.id0.clone());
         ObjectHandle::array(vec![
             ObjectHandle::string(source.id0.clone()),
@@ -1858,7 +1858,7 @@ fn xref_id_bytes(id: &ObjectHandle) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
         return Ok(None);
     }
     let (first, second) = (&values[0], &values[1]);
-    Ok(match (first.as_string(), second.as_string()) {
+    Ok(match (first.peek_as_string(), second.peek_as_string()) {
         (Some(first), Some(second)) => Some((first, second)),
         _ => None,
     })
@@ -4112,8 +4112,8 @@ fn write_linearized_impl<R: Read + Seek>(
     } else {
         generated_id
             .as_ref()
-            .and_then(ObjectHandle::as_array)
-            .and_then(|values| values.first().and_then(ObjectHandle::as_string))
+            .and_then(ObjectHandle::peek_as_array)
+            .and_then(|values| values.first().and_then(ObjectHandle::peek_as_string))
             .filter(|value| !value.is_empty())
     };
     let source_trailer_handle = pdf.trailer().shallow_copy()?;

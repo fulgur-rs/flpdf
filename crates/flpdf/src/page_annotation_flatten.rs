@@ -649,8 +649,11 @@ fn acroform_default_resources<R: Read + Seek>(pdf: &mut Pdf<R>) -> Result<Option
     // (`QPDFPageDocumentHelper.cc:100-115`, `getDefaultResources` ->
     // `getFieldFromAcroForm("/DR")` at `QPDFFormFieldObjectHelper.cc:190-194`).
     // A resolving check here would dereference `/DR` for documents where qpdf
-    // never touches it. The caller dereferences before merging.
-    Ok((!resources.is_null()).then_some(resources))
+    // never touches it. The caller dereferences before merging. An
+    // unresolved indirect `/DR` is therefore present without being resolved;
+    // `is_null` (which dereferences, as qpdf's `isNull` does) only sees
+    // direct or already-resolved values.
+    Ok((!resources.is_resolved() || !resources.peek_is_null()).then_some(resources))
 }
 
 /// Resolve every item of an array-shaped resource category, matching
@@ -1023,7 +1026,7 @@ mod tests {
         page.try_is_scalar().unwrap();
         let resources = page.try_get_key(b"/Resources").unwrap();
         resources.try_is_scalar().unwrap();
-        assert!(resources.as_dictionary().is_some());
+        assert!(resources.peek_as_dictionary().is_some());
     }
 
     #[test]
@@ -1179,7 +1182,7 @@ mod tests {
             .unwrap();
 
         let pruned = build_pruned_annots_array(&mut pdf, ObjectRef::new(3, 0), &[]).unwrap();
-        assert!(pruned.as_array().unwrap().is_empty());
+        assert!(pruned.peek_as_array().unwrap().is_empty());
     }
 
     #[test]
@@ -1493,9 +1496,9 @@ mod tests {
             let fonts = resources.try_get_key(b"/Font").unwrap();
             fonts.try_is_scalar().unwrap();
             let f1 = fonts.try_get_key(b"/F1").unwrap();
-            assert_eq!(f1.as_integer(), Some(41));
+            assert_eq!(f1.peek_as_integer(), Some(41));
             let helv = fonts.try_get_key(b"/Helv").unwrap();
-            assert_eq!(helv.as_integer(), Some(42));
+            assert_eq!(helv.peek_as_integer(), Some(42));
         }
         assert!(privatized_resource_ids[0] != privatized_resource_ids[1]);
 
@@ -1509,7 +1512,7 @@ mod tests {
         );
         original_font.try_is_scalar().unwrap();
         let original_f1 = original_font.try_get_key(b"/F1").unwrap();
-        assert_eq!(original_f1.as_integer(), Some(41));
+        assert_eq!(original_f1.peek_as_integer(), Some(41));
         assert_eq!(
             original_font.try_get_keys().unwrap().len(),
             1,
@@ -1627,9 +1630,9 @@ mod tests {
         resources.try_is_scalar().unwrap();
         let proc_set = resources.try_get_key(b"/ProcSet").unwrap();
         proc_set.try_is_scalar().unwrap();
-        let proc_set_items = proc_set.as_array().unwrap();
+        let proc_set_items = proc_set.peek_as_array().unwrap();
         assert_eq!(proc_set_items.len(), 2);
-        assert_eq!(proc_set_items[0].as_name(), Some(b"PDF".to_vec()));
+        assert_eq!(proc_set_items[0].peek_as_name(), Some(b"PDF".to_vec()));
         assert_eq!(
             proc_set_items[1].object_ref(),
             Some(ObjectRef::new(8, 0)),
@@ -1696,7 +1699,7 @@ mod tests {
             "the merged array must retain its indirect owner identity"
         );
         let proc_set_items = proc_set
-            .as_array()
+            .peek_as_array()
             .expect("shared ProcSet array must remain an array");
         assert_eq!(
             proc_set_items.len(),
@@ -1704,12 +1707,12 @@ mod tests {
             "the merged array must contain exactly the original and appended items"
         );
         assert_eq!(
-            proc_set_items[0].as_name(),
+            proc_set_items[0].peek_as_name(),
             Some(b"PDF".to_vec()),
             "the existing indirect array item must remain in place"
         );
         assert_eq!(
-            proc_set_items[1].as_name(),
+            proc_set_items[1].peek_as_name(),
             Some(b"Text".to_vec()),
             "the merged indirect array must be reachable through pdf.resolve after the merge"
         );
@@ -1776,10 +1779,13 @@ mod tests {
         let proc_set_before = pdf.get_object_handle(ObjectRef::new(9, 0));
         proc_set_before.try_is_scalar().unwrap();
         let proc_set_before_items = proc_set_before
-            .as_array()
+            .peek_as_array()
             .expect("shared ProcSet array must remain an array");
         assert_eq!(proc_set_before_items.len(), 1);
-        assert_eq!(proc_set_before_items[0].as_name(), Some(b"PDF".to_vec()));
+        assert_eq!(
+            proc_set_before_items[0].peek_as_name(),
+            Some(b"PDF".to_vec())
+        );
 
         let error = merge_widget_default_resources_on_page(
             &mut pdf,
@@ -1811,7 +1817,7 @@ mod tests {
             "the merged array must retain its indirect owner identity"
         );
         let proc_set_after_items = proc_set_after
-            .as_array()
+            .peek_as_array()
             .expect("shared ProcSet array must remain an array");
         assert_eq!(
             proc_set_after_items.len(),
@@ -1819,12 +1825,12 @@ mod tests {
             "the merged array must contain exactly the original and appended items"
         );
         assert_eq!(
-            proc_set_after_items[0].as_name(),
+            proc_set_after_items[0].peek_as_name(),
             Some(b"PDF".to_vec()),
             "the existing ProcSet item must remain after the later failure"
         );
         assert_eq!(
-            proc_set_after_items[1].as_name(),
+            proc_set_after_items[1].peek_as_name(),
             Some(b"Text".to_vec()),
             "the /ProcSet merge that ran before the /XObject failure must remain \
              installed, not be rolled back"
@@ -1891,12 +1897,12 @@ mod tests {
             .expect("fixture appearance must gain ProcSet");
         proc_set.try_is_scalar().unwrap();
         let proc_set_items = proc_set
-            .as_array()
+            .peek_as_array()
             .expect("installed ProcSet category must be an array");
         assert_eq!(
             proc_set_items
                 .iter()
-                .map(|item| item.as_name())
+                .map(|item| item.peek_as_name())
                 .collect::<Vec<_>>(),
             vec![Some(b"PDF".to_vec()), Some(b"Text".to_vec())]
         );
@@ -1954,12 +1960,12 @@ mod tests {
             .expect("fixture appearance must retain ProcSet");
         proc_set.try_is_scalar().unwrap();
         let proc_set_items = proc_set
-            .as_array()
+            .peek_as_array()
             .expect("fixture ProcSet must remain an array");
         assert_eq!(
             proc_set_items
                 .iter()
-                .map(|item| item.as_name())
+                .map(|item| item.peek_as_name())
                 .collect::<Vec<_>>(),
             vec![Some(b"PDF".to_vec()), Some(b"Text".to_vec())],
             "the existing /PDF entry must not duplicate, and /Text must be appended"
@@ -2013,7 +2019,7 @@ mod tests {
             .try_get_key(b"/ProcSet")
             .expect("fixture appearance must retain ProcSet");
         proc_set.try_is_scalar().unwrap();
-        assert_eq!(proc_set.as_integer(), Some(7));
+        assert_eq!(proc_set.peek_as_integer(), Some(7));
     }
 
     #[test]
@@ -2066,14 +2072,14 @@ mod tests {
             .expect("fixture appearance must retain ProcSet");
         proc_set.try_is_scalar().unwrap();
         let proc_set_items = proc_set
-            .as_array()
+            .peek_as_array()
             .expect("fixture ProcSet must remain an array");
         assert_eq!(proc_set_items.len(), 1);
         let nested = proc_set_items[0]
-            .as_array()
+            .peek_as_array()
             .expect("existing ProcSet item must remain a nested array");
         assert_eq!(
-            nested[0].as_integer(),
+            nested[0].peek_as_integer(),
             Some(1),
             "the existing non-scalar item survives; the source's non-scalar item is not appended"
         );
@@ -2118,7 +2124,7 @@ mod tests {
         page.try_is_scalar().unwrap();
         let annots = page.try_get_key(b"/Annots").unwrap();
         annots.try_is_scalar().unwrap();
-        let annots = annots.as_array().unwrap();
+        let annots = annots.peek_as_array().unwrap();
         assert_eq!(annots.len(), 1);
     }
 
@@ -2172,7 +2178,8 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            pdf.get_object_handle(ObjectRef::new(5, 0)).as_integer(),
+            pdf.get_object_handle(ObjectRef::new(5, 0))
+                .peek_as_integer(),
             Some(7)
         );
         let appearance = pdf.get_object_handle(ObjectRef::new(7, 0));
@@ -2182,7 +2189,7 @@ mod tests {
             .unwrap()
             .try_get_key(b"/Resources")
             .unwrap();
-        assert!(resources.as_dictionary().is_some());
+        assert!(resources.peek_as_dictionary().is_some());
         assert!(resources.try_get_keys().unwrap().is_empty());
     }
 
@@ -2202,10 +2209,10 @@ mod tests {
 
         let page = pdf.get_object_handle(ObjectRef::new(3, 0));
         page.try_is_scalar().unwrap();
-        assert!(page.try_get_key(b"/Annots").unwrap().is_null());
+        assert!(page.try_get_key(b"/Annots").unwrap().peek_is_null());
         let contents = page.try_get_key(b"/Contents").unwrap();
         contents.try_is_scalar().unwrap();
-        assert_eq!(contents.as_array().map(|items| items.len()), Some(2));
+        assert_eq!(contents.peek_as_array().map(|items| items.len()), Some(2));
     }
 
     #[test]
@@ -2338,24 +2345,24 @@ mod tests {
         fonts.try_is_scalar().unwrap();
         let helv = fonts.try_get_key(b"/Helv").unwrap();
         helv.try_is_scalar().unwrap();
-        assert_eq!(helv.as_integer(), Some(42));
+        assert_eq!(helv.peek_as_integer(), Some(42));
 
         let page = pdf.get_object_handle(ObjectRef::new(3, 0));
         page.try_is_scalar().unwrap();
         let annots = page.try_get_key(b"/Annots").unwrap();
         annots.try_is_scalar().unwrap();
-        let annots = annots.as_array().expect("retained annotations array");
+        let annots = annots.peek_as_array().expect("retained annotations array");
         assert_eq!(annots.len(), 1);
         assert_eq!(annots[0].object_ref(), Some(link_ref));
         let contents = page.try_get_key(b"/Contents").unwrap();
         contents.try_is_scalar().unwrap();
-        assert!(contents.as_array().is_some());
+        assert!(contents.peek_as_array().is_some());
 
         let root = pdf.get_object_handle(ObjectRef::new(1, 0));
         root.try_is_scalar().unwrap();
         assert!(
             !root
-                .as_dictionary()
+                .peek_as_dictionary()
                 .expect("fixture root must remain a dictionary")
                 .contains_key(b"/AcroForm".as_slice()),
             "/AcroForm must be removed as a dictionary entry, not merely nulled -- \
@@ -2730,7 +2737,7 @@ mod tests {
         resources.try_is_scalar().unwrap();
         let xobj = resources.try_get_key(b"/XObject").unwrap();
         xobj.try_is_scalar().unwrap();
-        let xobj_dict = xobj.as_dictionary().expect("XObject should be a dict");
+        let xobj_dict = xobj.peek_as_dictionary().expect("XObject should be a dict");
         assert_eq!(xobj_dict.len(), 1, "exactly one XObject entry");
         // The value should reference obj 5.
         let xobj_val = xobj_dict.values().next().unwrap();
@@ -3022,7 +3029,7 @@ mod tests {
         let xobjects = resources.try_get_key(b"/XObject").unwrap();
         xobjects.try_is_scalar().unwrap();
         let xobject_entries = xobjects
-            .as_dictionary()
+            .peek_as_dictionary()
             .expect("flattened page must expose an /XObject dictionary");
         assert_eq!(
             xobject_entries.len(),
@@ -3038,7 +3045,7 @@ mod tests {
             .try_get_key(b"/Subtype")
             .expect("flattening must write /Subtype");
         subtype.try_is_scalar().unwrap();
-        assert_eq!(subtype.as_name(), Some(b"Form".to_vec()));
+        assert_eq!(subtype.peek_as_name(), Some(b"Form".to_vec()));
     }
 
     // -----------------------------------------------------------------------
@@ -3115,7 +3122,7 @@ mod tests {
         let xobj_dict = resources.try_get_key(b"/XObject").unwrap();
         xobj_dict.try_is_scalar().unwrap();
         assert_eq!(
-            xobj_dict.as_dictionary().unwrap().len(),
+            xobj_dict.peek_as_dictionary().unwrap().len(),
             2,
             "two XObject entries"
         );
@@ -3126,7 +3133,7 @@ mod tests {
         // dictionary entries instead of relying on is_null().
         assert!(
             !page
-                .as_dictionary()
+                .peek_as_dictionary()
                 .expect("fixture page must remain a dictionary")
                 .contains_key(b"/Annots".as_slice()),
             "/Annots must be removed as a dictionary entry, not merely nulled"
@@ -3574,7 +3581,7 @@ mod tests {
         let xobject = resources.try_get_key(b"/XObject").unwrap();
         xobject.try_is_scalar().unwrap();
         assert!(
-            xobject.is_null(),
+            xobject.peek_is_null(),
             "no candidate produced content, so /Resources/XObject must not be created"
         );
     }
@@ -3839,7 +3846,7 @@ mod tests {
         resources.try_is_scalar().unwrap();
         let xobject = resources.try_get_key(b"/XObject").unwrap();
         xobject.try_is_scalar().unwrap();
-        assert_eq!(xobject.as_integer(), Some(42));
+        assert_eq!(xobject.peek_as_integer(), Some(42));
     }
 
     #[test]

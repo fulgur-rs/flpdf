@@ -71,14 +71,15 @@ fn indirect_root_resolving_to_a_non_dictionary_reports_the_qpdf_root_error() {
     );
 }
 
-/// A trailer with no `/Root` at all is the one shape this boundary rejects
-/// itself.
+/// A trailer with no `/Root` at all also fails in `getRoot`, whose
+/// `isDictionary` test treats a missing key like any other non-dictionary
+/// (`libqpdf/QPDF.cc:2355-2360`).
 #[test]
-fn absent_root_reports_a_missing_entry() {
+fn absent_root_reports_the_qpdf_root_error() {
     let bytes = build("", &[(1, "<< /Type /Pages /Kids [] /Count 0 >>")]);
     assert_eq!(
         page_count_result(bytes),
-        Err("missing required PDF entry: /Root".to_owned())
+        Err("unable to find /Root dictionary".to_owned())
     );
 }
 

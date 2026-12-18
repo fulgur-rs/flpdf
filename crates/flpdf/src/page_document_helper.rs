@@ -69,16 +69,8 @@ impl<'a, R: Read + Seek> PageDocumentHelper<'a, R> {
         // (`libqpdf/QPDF.cc:2355-2360`, `libqpdf/QPDF_pages.cc:41-47`). Keep
         // the lower-level optimization preparation helper's no-root no-op
         // contract for its other callers, but enforce the public
-        // page-document boundary here via the same canonical dictionary gate
-        // `pages::page_refs` used before this helper replaced it. A trailer
-        // with no `/Root` key at all keeps flpdf's established
-        // `Error::Missing("/Root")`; a `/Root` that resolves but is not a
-        // dictionary goes through `root_handle`'s own error. `root_ref()` is
-        // intentionally not used here because a direct Catalog has no
-        // ObjectRef identity.
-        if self.pdf.trailer_key_handle(b"Root").is_null() {
-            return Err(Error::Missing("/Root"));
-        }
+        // page-document boundary here through `root_handle`, which is
+        // `getRoot`.
         self.pdf.root_handle()?;
         crate::pages::repair::prepare_for_optimization(self.pdf)
     }

@@ -2954,7 +2954,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 member_handle.set_resolved(value);
                 member_handle.set_parsed_offset_if_unset(parsed_offset);
                 member_handle.set_end_offsets(stream_end_before_space, stream_end_after_space);
-                if parsed_offset >= 0 && !member_handle.is_null() {
+                if parsed_offset >= 0 && !member_handle.peek_is_null() {
                     member_handle.set_shared_description(description_template, parsed_offset);
                 }
             }
@@ -3889,7 +3889,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         let object_gen = parsed.object_gen;
         let cache_has_xref_value = self
             .registered_qpdf_obj_gen_handle(object_gen)
-            .is_some_and(|handle| handle.is_resolved() && !handle.is_null());
+            .is_some_and(|handle| handle.is_resolved() && !handle.peek_is_null());
         let object_is_in_xref = object_gen
             .to_object_ref()
             .map(|object_ref| self.xref_entry(object_ref).is_some())
@@ -4813,14 +4813,14 @@ impl<R: Read + Seek> ResolverHandle<R> {
         // qpdf tests `isNull()` before `isInteger()` and reports the two
         // separately (`:1373-1380`); an absent key reads as null there, so
         // both routes land on the same message here.
-        match length.map(ObjectHandle::as_integer) {
+        match length.map(ObjectHandle::peek_as_integer) {
             Some(Some(value)) => usize::try_from(value).map_err(|_| {
                 Error::parse(
                     error_offset,
                     "/Length key in stream dictionary is out of range",
                 )
             }),
-            Some(None) if length.is_some_and(|length| !length.is_null()) => Err(Error::parse(
+            Some(None) if length.is_some_and(|length| !length.peek_is_null()) => Err(Error::parse(
                 error_offset,
                 "/Length key in stream dictionary is not an integer",
             )),
@@ -6874,15 +6874,15 @@ mod tests {
             .read_object_at_offset(0, ObjectRef::new(1, 0))
             .expect("live object should parse");
         let values = ObjectHandle::from_value(object)
-            .as_dictionary()
+            .peek_as_dictionary()
             .expect("expected a dictionary object");
         let level_one = values
             .get(b"/L1".as_slice())
-            .and_then(ObjectHandle::as_dictionary)
+            .and_then(ObjectHandle::peek_as_dictionary)
             .and_then(|values| values.get(b"/L2".as_slice()).cloned())
             .expect("level two dictionary");
         let value = level_one
-            .as_dictionary()
+            .peek_as_dictionary()
             .and_then(|values| values.get(b"/Value".as_slice()).cloned())
             .expect("deep scalar");
 
@@ -6923,7 +6923,7 @@ mod tests {
 
         assert_eq!(root.description(), b"input.pdf, object 1 0 at offset 11");
         let level_one = root
-            .as_dictionary()
+            .peek_as_dictionary()
             .and_then(|values| values.get(b"/L1".as_slice()).cloned())
             .expect("level one dictionary");
         assert_eq!(
@@ -6932,7 +6932,7 @@ mod tests {
         );
 
         let level_two = level_one
-            .as_dictionary()
+            .peek_as_dictionary()
             .and_then(|values| values.get(b"/L2".as_slice()).cloned())
             .expect("level two dictionary");
         assert_eq!(
@@ -6941,18 +6941,18 @@ mod tests {
         );
 
         let value = level_two
-            .as_dictionary()
+            .peek_as_dictionary()
             .and_then(|values| values.get(b"/Value".as_slice()).cloned())
             .expect("deep scalar");
         assert_eq!(value.description(), b"input.pdf, object 1 0 at offset 33");
 
         let items = root
-            .as_dictionary()
+            .peek_as_dictionary()
             .and_then(|values| values.get(b"/Items".as_slice()).cloned())
             .expect("array value");
         assert_eq!(items.description(), b"input.pdf, object 1 0 at offset 49");
         let array_scalar = items
-            .as_array()
+            .peek_as_array()
             .and_then(|values| values.first().cloned())
             .expect("array scalar");
         assert_eq!(
@@ -6960,7 +6960,7 @@ mod tests {
             b"input.pdf, object 1 0 at offset 49"
         );
         let array_null = items
-            .as_array()
+            .peek_as_array()
             .and_then(|values| values.get(1).cloned())
             .expect("array null");
         assert!(array_null.description().is_empty());
@@ -6990,7 +6990,7 @@ mod tests {
                 .read_object_at_offset(0, ObjectRef::new(1, 0))
                 .expect("live object should parse");
             let values = ObjectHandle::from_value(object)
-                .as_dictionary()
+                .peek_as_dictionary()
                 .expect("expected a dictionary object");
             values
                 .get(b"/Value".as_slice())
@@ -8976,19 +8976,21 @@ mod tests {
         let info: ObjectHandle = rt.get_object_handle(info_ref);
         info.try_is_scalar()
             .expect("canonical resolver must resolve /Info");
-        let values = info.as_dictionary().expect("/Info must be a dictionary");
+        let values = info
+            .peek_as_dictionary()
+            .expect("/Info must be a dictionary");
         assert_eq!(
             values
                 .get(b"/Title".as_slice())
-                .and_then(crate::ObjectHandle::as_string),
+                .and_then(crate::ObjectHandle::peek_as_string),
             Some(b"TopSecretTitle".to_vec())
         );
         assert_eq!(
             values
                 .get(b"/Metadata".as_slice())
-                .and_then(crate::ObjectHandle::as_dictionary)
+                .and_then(crate::ObjectHandle::peek_as_dictionary)
                 .and_then(|metadata| metadata.get(b"/Label".as_slice()).cloned())
-                .and_then(|label| label.as_string()),
+                .and_then(|label| label.peek_as_string()),
             Some(b"NestedSecret".to_vec())
         );
     }
@@ -9199,7 +9201,8 @@ mod tests {
             .expect("canonical resolver must resolve /Info");
         (
             info_ref,
-            info.as_dictionary().expect("/Info must be a dictionary"),
+            info.peek_as_dictionary()
+                .expect("/Info must be a dictionary"),
         )
     }
 
@@ -9356,9 +9359,9 @@ mod tests {
         info.try_is_scalar()
             .expect("canonical resolver must decrypt with qpdf's AES fallback");
         assert_eq!(
-            info.as_dictionary()
+            info.peek_as_dictionary()
                 .and_then(|values| values.get(b"/Title".as_slice()).cloned())
-                .and_then(|title| title.as_string()),
+                .and_then(|title| title.peek_as_string()),
             Some(b"TopSecretTitle".to_vec()) // cov:ignore: llvm maps the assertion's mismatch-only diagnostic region to this expected value
         );
         assert_eq!(
@@ -9409,7 +9412,7 @@ mod tests {
         let info: ObjectHandle = pdf.get_object_handle(info_ref);
         info.try_is_scalar()
             .expect("warning failure is caught by the dispatch catch");
-        assert!(info.is_null());
+        assert!(info.peek_is_null());
         assert!(!pdf.repair_diagnostics().entries().is_empty());
     }
 
@@ -9445,16 +9448,16 @@ mod tests {
             assert_eq!(
                 values
                     .get(b"/Title".as_slice())
-                    .and_then(crate::ObjectHandle::as_string),
+                    .and_then(crate::ObjectHandle::peek_as_string),
                 Some(b"TopSecretTitle".to_vec()),
                 "{name}: canonical resolver title"
             );
             assert_eq!(
                 values
                     .get(b"/Metadata".as_slice())
-                    .and_then(crate::ObjectHandle::as_dictionary)
+                    .and_then(crate::ObjectHandle::peek_as_dictionary)
                     .and_then(|metadata| metadata.get(b"/Label".as_slice()).cloned())
-                    .and_then(|label| label.as_string()),
+                    .and_then(|label| label.peek_as_string()),
                 Some(b"NestedSecret".to_vec()),
                 "{name}: canonical resolver nested label"
             );
@@ -9495,12 +9498,12 @@ mod tests {
         assert_eq!(
             values
                 .get(b"/Reason".as_slice())
-                .and_then(crate::ObjectHandle::as_string),
+                .and_then(crate::ObjectHandle::peek_as_string),
             Some(b"ReasonPlain".to_vec())
         );
         let contents = values
             .get(b"/Contents".as_slice())
-            .and_then(crate::ObjectHandle::as_string)
+            .and_then(crate::ObjectHandle::peek_as_string)
             .expect("signature /Contents is a string");
         assert_eq!(contents, b"SignatureCipher");
 
@@ -9519,7 +9522,7 @@ mod tests {
         assert_eq!(
             values
                 .get(b"/Contents".as_slice())
-                .and_then(crate::ObjectHandle::as_string),
+                .and_then(crate::ObjectHandle::peek_as_string),
             Some(b"SignatureCipher".to_vec())
         );
     }
@@ -9548,10 +9551,10 @@ mod tests {
         assert!(handle.is_resolved());
         assert_eq!(
             handle
-                .as_dictionary()
+                .peek_as_dictionary()
                 .expect("the catalog is a dictionary")
                 .get(b"/Type".as_slice())
-                .and_then(crate::ObjectHandle::as_name),
+                .and_then(crate::ObjectHandle::peek_as_name),
             Some(b"Catalog".to_vec())
         );
     }
@@ -9579,7 +9582,7 @@ mod tests {
             14,
             "qpdf ot_destroyed"
         );
-        assert!(!handle.is_null());
+        assert!(!handle.peek_is_null());
     }
 
     #[test]
@@ -9744,7 +9747,7 @@ mod tests {
             .try_is_scalar()
             .expect("a resolution loop is qpdf's null outcome, not an error");
 
-        assert!(handle.is_null(), "a detected loop resolves to null");
+        assert!(handle.peek_is_null(), "a detected loop resolves to null");
         assert!(
             handle.is_resolved(),
             "and is terminal, so it is not re-read"
@@ -9793,7 +9796,7 @@ mod tests {
         handle
             .try_is_scalar()
             .expect("qpdf catches the stream-shape error and resolves the member to null");
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
         let diagnostics = pdf.repair_diagnostics();
         let diagnostic = diagnostics
             .entries()
@@ -9831,7 +9834,7 @@ mod tests {
         handle
             .try_is_scalar()
             .expect("qpdf resolves a malformed compressed object to null");
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
         assert!(pdf
             .repair_diagnostics()
             .entries()
@@ -9937,9 +9940,9 @@ mod tests {
 
         assert_eq!(
             member
-                .as_dictionary()
+                .peek_as_dictionary()
                 .and_then(|dict| dict.get(b"/Value".as_slice()).cloned())
-                .and_then(|value| value.as_integer()),
+                .and_then(|value| value.peek_as_integer()),
             Some(1)
         );
         assert_eq!(member.get_parsed_offset(), 9);
@@ -9964,7 +9967,7 @@ mod tests {
             .try_dereference()
             .expect("all active members should be cached together");
         let first = array
-            .as_array()
+            .peek_as_array()
             .expect("the second ObjStm member is an array")
             .into_iter()
             .next()
@@ -10085,7 +10088,10 @@ mod tests {
         member
             .try_dereference()
             .expect("the duplicate's final header entry is the one qpdf parses");
-        assert_eq!(member.try_get_key(b"/Value").unwrap().as_integer(), Some(2));
+        assert_eq!(
+            member.try_get_key(b"/Value").unwrap().peek_as_integer(),
+            Some(2)
+        );
         assert!(!resolver
             .repair_diagnostics()
             .entries()
@@ -10187,7 +10193,7 @@ mod tests {
             .get_object_handle(member_ref)
             .try_dereference()
             .expect("qpdf catches an object-stream filter error and resolves the member to null");
-        assert!(resolver.get_object_handle(member_ref).is_null());
+        assert!(resolver.get_object_handle(member_ref).peek_is_null());
         let diagnostics = resolver.repair_diagnostics();
         let warning = diagnostics
             .entries()
@@ -10262,7 +10268,7 @@ mod tests {
             .get_object_handle(member_ref)
             .try_dereference()
             .expect("qpdf catches a codec failure and resolves the member to null");
-        assert!(resolver.get_object_handle(member_ref).is_null());
+        assert!(resolver.get_object_handle(member_ref).peek_is_null());
         assert!(resolver
             .repair_diagnostics()
             .entries()
@@ -10328,7 +10334,7 @@ mod tests {
         member
             .try_dereference()
             .expect("warning failure is caught by dispatch");
-        assert!(member.is_null());
+        assert!(member.peek_is_null());
     }
 
     #[test]
@@ -10389,7 +10395,7 @@ mod tests {
         member
             .try_dereference()
             .expect("warning failure is caught by dispatch");
-        assert!(member.is_null());
+        assert!(member.peek_is_null());
     }
 
     #[test]
@@ -10452,7 +10458,7 @@ mod tests {
         member
             .try_dereference()
             .expect("qpdf catches provider exceptions at resolve");
-        assert!(member.is_null());
+        assert!(member.peek_is_null());
         assert!(resolver
             .repair_diagnostics()
             .entries()
@@ -10515,7 +10521,7 @@ mod tests {
                 .get_object_handle(member_ref)
                 .try_get_key(b"/Value")
                 .expect("resolved member dictionary")
-                .as_integer(),
+                .peek_as_integer(),
             Some(1)
         );
         let diagnostics = resolver.repair_diagnostics();
@@ -10582,7 +10588,7 @@ mod tests {
         member
             .try_dereference()
             .expect("operation errors in dispatch are caught like std::exception");
-        assert!(member.is_null());
+        assert!(member.peek_is_null());
     }
 
     #[test]
@@ -10675,7 +10681,7 @@ mod tests {
             .get_object_handle(member_ref)
             .try_dereference()
             .expect("qpdf catches an out-of-range member offset and resolves it to null");
-        assert!(resolver.get_object_handle(member_ref).is_null());
+        assert!(resolver.get_object_handle(member_ref).peek_is_null());
         assert!(resolver
             .repair_diagnostics()
             .entries()
@@ -10725,7 +10731,7 @@ mod tests {
             .get_object_handle(member_ref)
             .try_dereference()
             .expect("qpdf catches a member parse error and resolves it to null");
-        assert!(resolver.get_object_handle(member_ref).is_null());
+        assert!(resolver.get_object_handle(member_ref).peek_is_null());
         let diagnostics = resolver.repair_diagnostics();
         let warning = diagnostics
             .entries()
@@ -10896,7 +10902,7 @@ mod tests {
             member
                 .try_get_key(b"/K\xff")
                 .expect("decoded raw member key")
-                .as_integer(),
+                .peek_as_integer(),
             Some(2),
             "qpdf keeps the last occurrence of a duplicated key"
         );
@@ -10991,7 +10997,7 @@ mod tests {
             member
                 .try_get_key(b"/Value")
                 .expect("the member survives the stream warning")
-                .as_integer(),
+                .peek_as_integer(),
             Some(42)
         );
 
@@ -11192,10 +11198,10 @@ mod tests {
             requested
                 .try_get_key(b"/Value")
                 .expect("the earlier member remains a dictionary")
-                .as_integer(),
+                .peek_as_integer(),
             Some(1)
         );
-        assert!(!requested.is_null());
+        assert!(!requested.peek_is_null());
         assert!(resolver
             .repair_diagnostics()
             .entries()
@@ -11255,7 +11261,7 @@ mod tests {
             .get_object_handle(member_ref)
             .try_dereference()
             .expect("qpdf treats an empty ObjStm member as null");
-        assert!(resolver.get_object_handle(member_ref).is_null());
+        assert!(resolver.get_object_handle(member_ref).peek_is_null());
         assert!(resolver
             .repair_diagnostics()
             .entries()
@@ -11317,7 +11323,7 @@ mod tests {
         member
             .try_dereference()
             .expect("diagnostic delivery failure is caught by dispatch");
-        assert!(member.is_null());
+        assert!(member.peek_is_null());
     }
 
     #[test]
@@ -11427,7 +11433,7 @@ mod tests {
             .try_dereference()
             .expect("a missing compressed member resolves to null");
         assert!(missing.is_resolved());
-        assert!(missing.is_null());
+        assert!(missing.peek_is_null());
     }
 
     #[test]
@@ -11476,7 +11482,7 @@ mod tests {
         absent
             .try_dereference()
             .expect("qpdf's default xref entry resolves to null after warning");
-        assert!(absent.is_null());
+        assert!(absent.peek_is_null());
         assert!(resolver
             .repair_diagnostics()
             .entries()
@@ -11581,7 +11587,7 @@ mod tests {
                 let handle = resolver.registered_handle(self.object).unwrap();
                 *self.observed.borrow_mut() = Some((
                     resolver.xref_entry(self.object).is_none(),
-                    handle.is_null(),
+                    handle.peek_is_null(),
                     handle.is_indirect(),
                 ));
             }
@@ -11611,7 +11617,7 @@ mod tests {
             .unwrap();
         pdf.resolver.remove_object(object_ref).unwrap();
         assert_eq!(*observed.borrow(), Some((true, true, true)));
-        assert!(object.is_direct() && object.is_null());
+        assert!(object.is_direct() && object.peek_is_null());
         assert!(pdf.resolver.registered_handle(object_ref).is_none());
         assert!(pdf.dangling_references_fixed());
         pdf.resolver.remove_object(object_ref).unwrap();
@@ -11689,7 +11695,7 @@ mod tests {
             .try_dereference()
             .expect("a free xref entry resolves to null");
         assert!(handle.is_resolved());
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
     }
 
     #[test]
@@ -11756,9 +11762,9 @@ mod tests {
             .expect("qpdf's already-consumed Crypt stage must not reject ObjStm data");
         assert_eq!(
             member
-                .as_dictionary()
+                .peek_as_dictionary()
                 .and_then(|dict| dict.get(b"/Value".as_slice()).cloned())
-                .and_then(|value| value.as_integer()),
+                .and_then(|value| value.peek_as_integer()),
             Some(1)
         );
     }
@@ -12133,10 +12139,10 @@ mod tests {
         );
         assert_eq!(
             handle
-                .as_dictionary()
+                .peek_as_dictionary()
                 .expect("the catalog is a dictionary")
                 .get(b"/Type".as_slice())
-                .and_then(crate::ObjectHandle::as_name),
+                .and_then(crate::ObjectHandle::peek_as_name),
             Some(b"Catalog".to_vec())
         );
 
@@ -12168,7 +12174,7 @@ mod tests {
         let catalog: ObjectHandle = pdf.get_object_handle(ObjectRef::new(1, 0));
         catalog.try_is_scalar().expect("resolve the catalog");
         let minted_child = catalog
-            .as_dictionary()
+            .peek_as_dictionary()
             .expect("the catalog is a dictionary")
             .get(b"/Pages".as_slice())
             .expect("the catalog has /Pages")
@@ -12182,10 +12188,10 @@ mod tests {
         let pages: ObjectHandle = pdf.get_object_handle(ObjectRef::new(2, 0));
         pages.try_is_scalar().expect("resolve the page tree");
         let kid = pages
-            .as_dictionary()
+            .peek_as_dictionary()
             .expect("the page tree is a dictionary")
             .get(b"/Kids".as_slice())
-            .and_then(crate::ObjectHandle::as_array)
+            .and_then(crate::ObjectHandle::peek_as_array)
             .expect("/Kids is an array")
             .first()
             .expect("/Kids has one entry")
@@ -12455,7 +12461,7 @@ mod tests {
             .try_is_scalar()
             .expect("the cached loop null is terminal");
         assert!(
-            handle.is_null() && handle.is_resolved(),
+            handle.peek_is_null() && handle.is_resolved(),
             "the recovered stream must not overwrite the nested loop's null"
         );
 
@@ -12490,7 +12496,7 @@ mod tests {
         handle
             .try_is_scalar()
             .expect("qpdf catches the null /Length after the loop");
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
 
         let messages: Vec<String> = pdf
             .repair_diagnostics()
@@ -12506,7 +12512,7 @@ mod tests {
             .any(|message| message.contains("stream dictionary lacks /Length key")));
 
         assert!(
-            handle.is_null() && handle.is_resolved(),
+            handle.peek_is_null() && handle.is_resolved(),
             "the inner call caches qpdf's loop null through the same slot the \
              outer call was resolving"
         );
@@ -12606,10 +12612,10 @@ mod tests {
 
         assert_eq!(
             handle
-                .as_dictionary()
+                .peek_as_dictionary()
                 .expect("dictionary")
                 .get(b"/Filler".as_slice())
-                .and_then(crate::ObjectHandle::as_string)
+                .and_then(crate::ObjectHandle::peek_as_string)
                 .map(|value| value.len()),
             Some(filler.len()),
             "a value spanning several input chunks must not be truncated"
@@ -12656,10 +12662,10 @@ mod tests {
         );
         assert_eq!(
             handle
-                .as_dictionary()
+                .peek_as_dictionary()
                 .expect("dictionary")
                 .get(b"/Filler".as_slice())
-                .and_then(crate::ObjectHandle::as_string)
+                .and_then(crate::ObjectHandle::peek_as_string)
                 .map(|value| value.len()),
             Some(filler.len()),
             "and the value it reached that way must still be whole"
@@ -12707,11 +12713,11 @@ mod tests {
 
         handle.try_is_scalar().expect("qpdf-style recovery");
 
-        let dictionary = handle.as_dictionary().expect("recovered dictionary");
+        let dictionary = handle.peek_as_dictionary().expect("recovered dictionary");
         assert_eq!(
             dictionary
                 .get(b"/QPDFFake1".as_slice())
-                .and_then(crate::ObjectHandle::as_string),
+                .and_then(crate::ObjectHandle::peek_as_string),
             Some(b"orphan".to_vec())
         );
         assert_eq!(
@@ -12741,7 +12747,7 @@ mod tests {
             handle
                 .try_get_key(b"/K\xff")
                 .expect("decoded raw key")
-                .as_integer(),
+                .peek_as_integer(),
             Some(2)
         );
         let diagnostics = pdf.repair_diagnostics();
@@ -13076,7 +13082,7 @@ mod tests {
     fn an_empty_object_body_resolves_to_null() {
         with_second_object(b"2 0 obj\nendobj\n", |handle, outcome, warnings| {
             outcome.expect("an empty object is recovered, not rejected");
-            assert!(handle.is_null());
+            assert!(handle.peek_is_null());
             assert_eq!(
                 handle.get_parsed_offset(),
                 NO_PARSED_OFFSET,
@@ -13098,7 +13104,7 @@ mod tests {
     fn a_value_not_followed_by_endobj_warns_and_is_still_resolved() {
         with_second_object(b"2 0 obj\n42\nenddobj\n", |handle, outcome, warnings| {
             outcome.expect("qpdf warns here rather than failing");
-            assert_eq!(handle.as_integer(), Some(42));
+            assert_eq!(handle.peek_as_integer(), Some(42));
             assert_eq!(warnings, ["object 2 0, offset 56: expected endobj"]);
         });
     }
@@ -13150,7 +13156,7 @@ mod tests {
         handle
             .try_is_scalar()
             .expect("qpdf catches EOF while recording the cache extent");
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
         let messages: Vec<String> = pdf
             .repair_diagnostics()
             .entries()
@@ -13197,10 +13203,10 @@ mod tests {
 
         assert_eq!(
             handle
-                .as_dictionary()
+                .peek_as_dictionary()
                 .expect("the value is a dictionary")
                 .get(b"/F".as_slice())
-                .and_then(crate::ObjectHandle::as_string)
+                .and_then(crate::ObjectHandle::peek_as_string)
                 .map(|value| value.len()),
             Some(filler.len()),
             "the value must be whole"
@@ -13263,11 +13269,11 @@ mod tests {
             .try_is_scalar()
             .expect("qpdf recovers a stray close parenthesis");
 
-        let dictionary = handle.as_dictionary().expect("recovered dictionary");
+        let dictionary = handle.peek_as_dictionary().expect("recovered dictionary");
         assert!(
             dictionary
                 .get(b"/QPDFFake1".as_slice())
-                .is_some_and(|value| value.as_string().as_deref() == Some(b"x".as_slice())),
+                .is_some_and(|value| value.peek_as_string().as_deref() == Some(b"x".as_slice())),
             "qpdf retains the orphan word under /QPDFFake1"
         );
         let diagnostics = pdf.repair_diagnostics();
@@ -13292,7 +13298,7 @@ mod tests {
         handle
             .try_is_scalar()
             .expect("qpdf catches a body parse failure and resolves to null");
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
 
         let diagnostics = pdf.repair_diagnostics();
         let warning = diagnostics
@@ -13381,7 +13387,7 @@ mod tests {
             |handle, outcome, warnings| {
                 outcome.expect("qpdf recovers the name rather than rejecting the object");
                 assert!(
-                    handle.as_dictionary().is_some(),
+                    handle.peek_as_dictionary().is_some(),
                     "the object still resolves; the warning is the only difference"
                 );
                 assert_eq!(
@@ -13430,7 +13436,7 @@ mod tests {
 
         with_second_object(&body, |handle, outcome, warnings| {
             outcome.expect("resolve");
-            assert!(handle.as_dictionary().is_some());
+            assert!(handle.peek_as_dictionary().is_some());
             assert_eq!(
                 warnings,
                 ["object 2 0, offset 56: name with stray # will not work with PDF >= 1.2"],
@@ -13447,7 +13453,7 @@ mod tests {
     fn an_object_whose_header_names_a_different_reference_warns_and_resolves_to_null() {
         with_second_object(b"7 0 obj\n42\nendobj\n", |handle, outcome, warnings| {
             outcome.expect("qpdf catches an object-id mismatch");
-            assert!(handle.is_null());
+            assert!(handle.peek_is_null());
             assert!(warnings
                 .iter()
                 .any(|warning| warning.contains("expected 2 0 obj")));
@@ -13473,9 +13479,9 @@ mod tests {
             .try_is_scalar()
             .expect("qpdf resolves the requested slot to null after warning");
 
-        assert!(requested.is_null());
+        assert!(requested.peek_is_null());
         let found = pdf.get_object_handle(ObjectRef::new(7, 0));
-        assert_eq!(found.as_integer(), Some(42));
+        assert_eq!(found.peek_as_integer(), Some(42));
         assert!(found.is_resolved());
         assert!(found.is_same_object_as(&pdf.get_object_handle(ObjectRef::new(7, 0))));
     }
@@ -13760,7 +13766,7 @@ mod tests {
                 Some(b"linearization hint stream".to_vec()),
             )
             .expect("qpdf's described offset read resolves");
-        assert!(handle.as_dictionary().is_some());
+        assert!(handle.peek_as_dictionary().is_some());
 
         let expected = format!(
             "WARNING: input.pdf (linearization hint stream: object 2 0, offset {trailing_offset}): expected endobj\n"
@@ -13886,7 +13892,7 @@ mod tests {
             handle
                 .try_is_scalar()
                 .expect("qpdf catches the strict malformed-length failure");
-            assert!(handle.is_null());
+            assert!(handle.peek_is_null());
 
             let diagnostics = pdf.repair_diagnostics();
             assert_eq!(diagnostics.entries().len(), 1);
@@ -13929,7 +13935,7 @@ mod tests {
 
             with_second_object_strict(&body, |handle, outcome, warnings| {
                 outcome.expect("qpdf catches an unusable /Length");
-                assert!(handle.is_null());
+                assert!(handle.peek_is_null());
                 assert!(warnings.iter().any(|warning| warning.contains(expected)));
             });
         }
@@ -13946,7 +13952,7 @@ mod tests {
             b"2 0 obj\n42\nstream\nabc\nendstream\nendobj\n",
             |handle, outcome, warnings| {
                 outcome.expect("qpdf catches a stream keyword after a non-dictionary");
-                assert!(handle.is_null());
+                assert!(handle.peek_is_null());
                 assert!(warnings.iter().any(|warning| warning
                     .contains("stream keyword follows an object that is not a dictionary")));
             },
@@ -13976,7 +13982,7 @@ mod tests {
         ] {
             with_second_object_strict(body, |handle, outcome, warnings| {
                 outcome.expect("qpdf catches a missing endstream");
-                assert!(handle.is_null());
+                assert!(handle.peek_is_null());
                 assert!(
                     warnings
                         .iter()
@@ -14386,7 +14392,7 @@ mod tests {
             b"2 0 obj\n<< /Length 9223372036854775000 >>\nstream\nabc\nendstream\nendobj\n",
             |handle, outcome, warnings| {
                 outcome.expect("qpdf catches a missing endstream at the distant offset");
-                assert!(handle.is_null());
+                assert!(handle.peek_is_null());
                 assert!(warnings
                     .iter()
                     .any(|warning| warning.contains("expected endstream")));
@@ -14397,7 +14403,7 @@ mod tests {
             b"2 0 obj\n<< /Length 9223372036854775807 >>\nstream\nabc\nendstream\nendobj\n",
             |handle, outcome, warnings| {
                 outcome.expect("qpdf catches the seek overflow");
-                assert!(handle.is_null());
+                assert!(handle.peek_is_null());
                 assert!(warnings
                     .iter()
                     .any(|warning| warning.contains("would cause an integer overflow")));
@@ -14563,7 +14569,7 @@ mod tests {
         handle
             .try_is_scalar()
             .expect("qpdf catches the missing endstream framing error");
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
         let messages: Vec<String> = pdf
             .repair_diagnostics()
             .entries()
@@ -14619,7 +14625,7 @@ mod tests {
         handle
             .try_is_scalar()
             .expect("qpdf catches EOF while recording the cache extent");
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
         let messages: Vec<String> = pdf
             .repair_diagnostics()
             .entries()
@@ -14668,7 +14674,7 @@ mod tests {
         handle
             .try_is_scalar()
             .expect("dispatch I/O failure is caught like qpdf");
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
         assert!(pdf.repair_diagnostics().entries().iter().any(|warning| {
             warning
                 .get_message_detail()
@@ -14724,7 +14730,7 @@ mod tests {
         handle
             .try_is_scalar()
             .expect("qpdf propagates the reconstruction read failure to resolve");
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
         let diagnostics = pdf.repair_diagnostics();
         let warning_messages: Vec<_> = diagnostics
             .entries()
@@ -14848,7 +14854,7 @@ mod tests {
         handle
             .try_is_scalar()
             .expect("qpdf catches the unusable outer /Length");
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
 
         assert_eq!(
             pdf.get_object_handle(ObjectRef::new(3, 0))
@@ -14937,7 +14943,7 @@ mod tests {
             .expect("the annotation dictionary resolves");
 
         let ap = annotation
-            .as_dictionary()
+            .peek_as_dictionary()
             .expect("the annotation is a dictionary")
             .get(b"/AP".as_slice())
             .expect("the annotation has /AP")
@@ -14952,7 +14958,7 @@ mod tests {
         );
 
         let n: ObjectHandle = ap
-            .as_dictionary()
+            .peek_as_dictionary()
             .expect("/AP is a dictionary")
             .get(b"/N".as_slice())
             .expect("/AP has /N")
@@ -15104,7 +15110,7 @@ mod tests {
                 handle
                     .try_is_scalar()
                     .expect("qpdf catches the unusable chained /Length");
-                assert!(handle.is_null());
+                assert!(handle.peek_is_null());
                 assert!(pdf
                     .repair_diagnostics()
                     .entries()
@@ -15361,7 +15367,7 @@ mod tests {
         recovered
             .try_is_scalar()
             .expect("reconstruction must mint a canonical handle");
-        assert_eq!(recovered.as_integer(), Some(99));
+        assert_eq!(recovered.peek_as_integer(), Some(99));
         assert!(pdf.resolver.registered_handle(removed_ref).is_some());
         assert!(pdf
             .get_all_objects()
@@ -15388,7 +15394,7 @@ mod tests {
             .expect("remove source object before replacement");
         replace(&mut pdf, source_ref, 70);
         assert_eq!(
-            pdf.get_object_handle(source_ref).as_integer(),
+            pdf.get_object_handle(source_ref).peek_as_integer(),
             Some(70),
             "same-generation replacement must remain visible before recovery"
         );
@@ -15425,7 +15431,7 @@ mod tests {
             .try_is_scalar()
             .expect("same-generation replacement must keep a canonical handle");
         assert_eq!(
-            recovered_source.as_integer(),
+            recovered_source.peek_as_integer(),
             Some(70),
             "qpdf keeps the same-generation replacement cached across recovery"
         );
@@ -15433,7 +15439,7 @@ mod tests {
         replacement
             .try_is_scalar()
             .expect("different-generation replacement must stay initialized");
-        assert_eq!(replacement.as_integer(), Some(71));
+        assert_eq!(replacement.peek_as_integer(), Some(71));
         assert!(pdf.resolver.registered_handle(source_ref).is_some());
         assert!(pdf.resolver.registered_handle(replacement_ref).is_some());
     }
@@ -15469,7 +15475,7 @@ mod tests {
         recovered
             .try_is_scalar()
             .expect("reconstruction must re-register the stale body after xref loading clears it");
-        assert_eq!(recovered.as_integer(), Some(99));
+        assert_eq!(recovered.peek_as_integer(), Some(99));
         assert!(pdf
             .get_all_objects()
             .expect("enumerate the recovered cache")
@@ -15491,7 +15497,7 @@ mod tests {
             .try_is_scalar()
             .expect("public resolve must use the reconstructed xref");
         assert_eq!(
-            recovered.as_string(),
+            recovered.peek_as_string(),
             Some(b"recovered".to_vec()),
             "canonical resolver must not turn a recoverable object into null"
         );
@@ -15509,7 +15515,10 @@ mod tests {
         second_recovered
             .try_is_scalar()
             .expect("canonical resolver must use the reconstructed xref");
-        assert_eq!(second_recovered.as_string(), Some(b"recovered".to_vec()));
+        assert_eq!(
+            second_recovered.peek_as_string(),
+            Some(b"recovered".to_vec())
+        );
     }
 
     #[test]
@@ -15529,7 +15538,7 @@ mod tests {
             .expect("absent recovered object must resolve to null");
         assert!(pdf.reconstructed_xref());
         assert!(handle.is_resolved());
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
         assert_eq!(handle.get_parsed_offset(), -1);
     }
 
@@ -15549,7 +15558,7 @@ mod tests {
         handle
             .try_is_scalar()
             .expect("an unindexed packed member must resolve to null");
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
         assert!(pdf.reconstructed_xref());
     }
 
@@ -15599,7 +15608,7 @@ mod tests {
         handle
             .try_is_scalar()
             .expect("qpdf catches a type-1 header mismatch");
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
         assert!(pdf
             .repair_diagnostics()
             .entries()
@@ -15630,7 +15639,10 @@ mod tests {
         handle
             .try_is_scalar()
             .expect("absent post-rebuild resolves to null without panicking");
-        assert!(handle.is_null(), "absent post-rebuild must resolve to null");
+        assert!(
+            handle.peek_is_null(),
+            "absent post-rebuild must resolve to null"
+        );
 
         assert!(pdf.reconstructed_xref());
 
@@ -15671,7 +15683,7 @@ mod tests {
         handle
             .try_is_scalar()
             .expect("absent entry resolves to null");
-        assert!(handle.is_null(), "absent entry must resolve to null");
+        assert!(handle.peek_is_null(), "absent entry must resolve to null");
         assert!(
             !pdf.reconstructed_xref(),
             "absent entry must not trigger xref reconstruction"
@@ -15690,7 +15702,7 @@ mod tests {
             .try_is_scalar()
             .expect("qpdf treats an offset-zero object as null");
 
-        assert!(handle.is_null(), "offset zero must resolve to null");
+        assert!(handle.peek_is_null(), "offset zero must resolve to null");
         assert!(
             !pdf.reconstructed_xref(),
             "offset zero must not enter xref reconstruction"
@@ -15742,7 +15754,7 @@ mod tests {
 
         let handle = resolver.get_object_handle_qpdf_obj_gen(object_gen);
         assert!(handle.is_resolved());
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
         assert_eq!(
             resolver
                 .repair_diagnostics()
@@ -15768,7 +15780,7 @@ mod tests {
 
         let handle = resolver.get_object_handle_qpdf_obj_gen(object_gen);
         assert!(handle.is_resolved());
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
         assert_eq!(
             resolver
                 .repair_diagnostics()
@@ -15798,7 +15810,7 @@ mod tests {
 
         let handle = resolver.get_object_handle_qpdf_obj_gen(object_gen);
         assert!(handle.is_resolved());
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
         assert!(resolver
             .repair_diagnostics()
             .entries()
@@ -15980,7 +15992,10 @@ mod tests {
             .expect("raw-generation encrypted string should resolve");
 
         let object = resolver.get_object_handle_qpdf_obj_gen(object_gen);
-        assert_eq!(object.as_string(), Some(b"raw generation string".to_vec()));
+        assert_eq!(
+            object.peek_as_string(),
+            Some(b"raw generation string".to_vec())
+        );
     }
 
     #[test]
@@ -16453,7 +16468,7 @@ mod tests {
         object_two
             .try_is_scalar()
             .expect("canonical cache must use the rebuilt offset");
-        assert_eq!(object_two.as_integer(), Some(22));
+        assert_eq!(object_two.peek_as_integer(), Some(22));
         assert!(pdf.reconstructed_xref());
     }
 
@@ -16530,7 +16545,7 @@ mod tests {
         handle
             .try_is_scalar()
             .expect("qpdf catches the reconstruction parse error");
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
         let warnings = pdf.repair_diagnostics();
         let warning_messages: Vec<_> = warnings
             .entries()
@@ -16766,7 +16781,7 @@ mod tests {
         assert!(pdf
             .resolver
             .registered_handle(member_ref)
-            .is_some_and(|handle| handle.is_null()));
+            .is_some_and(|handle| handle.peek_is_null()));
         assert!(pdf
             .repair_diagnostics()
             .entries()
@@ -16862,7 +16877,7 @@ mod tests {
         handle
             .try_is_scalar()
             .expect("qpdf catches std::exception, warns, and resolves to null");
-        assert!(handle.is_null());
+        assert!(handle.peek_is_null());
         assert!(pdf.repair_diagnostics().entries().iter().any(|warning| {
             warning
                 .get_message_detail()

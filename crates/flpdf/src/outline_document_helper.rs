@@ -510,7 +510,7 @@ impl<'a, R: Read + Seek> OutlineDocumentHelper<'a, R> {
     pub(crate) fn resolve_named_dest(&mut self, name: ObjectHandle) -> Result<ObjectHandle> {
         let found = if let Some(name_bytes) = name.try_as_name()? {
             self.resolve_named_dest_by_name(&name_bytes)?
-        } else if let Some(bytes) = name.as_string() {
+        } else if let Some(bytes) = name.peek_as_string() {
             self.resolve_named_dest_by_string(&bytes)?
         } else {
             None

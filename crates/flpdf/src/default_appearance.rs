@@ -111,7 +111,7 @@ pub fn parse_default_appearance(da: &[u8]) -> DefaultAppearance {
                 // together; a malformed `Tf` (missing/typed operand) is ignored
                 // wholesale rather than partially applied.
                 if let [.., name, size] = operands {
-                    if let (Some(name), Some(size)) = (name.as_name(), obj_as_f64(size)) {
+                    if let (Some(name), Some(size)) = (name.peek_as_name(), obj_as_f64(size)) {
                         font_name = Some(name.to_vec());
                         font_size = size;
                         // qpdf's TfFinder only accepts an explicit Tf
@@ -170,7 +170,8 @@ pub fn parse_default_appearance(da: &[u8]) -> DefaultAppearance {
 /// Returns `None` for any other object type, including indirect references
 /// (which do not appear in content-stream fragments).
 fn obj_as_f64(obj: &ObjectHandle) -> Option<f64> {
-    obj.as_real().or_else(|| obj.as_integer().map(|i| i as f64))
+    obj.peek_as_real()
+        .or_else(|| obj.peek_as_integer().map(|i| i as f64))
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────────

@@ -5728,13 +5728,13 @@ mod tests {
         let media_box = raw_page
             .try_get_key(b"/MediaBox")
             .expect("read rotated MediaBox");
-        let media_box = media_box.as_array().expect("MediaBox is an array");
+        let media_box = media_box.peek_as_array().expect("MediaBox is an array");
         let media_box = media_box
             .iter()
             .map(|item| {
-                item.as_integer()
+                item.peek_as_integer()
                     .map(|value| value as f64)
-                    .or_else(|| item.as_real())
+                    .or_else(|| item.peek_as_real())
                     .expect("MediaBox coordinate")
             })
             .collect::<Vec<_>>();
@@ -5756,18 +5756,18 @@ mod tests {
         let annots = raw_page
             .try_get_key(b"/Annots")
             .expect("read transformed /Annots");
-        let annots = annots.as_array().expect("/Annots remains an array");
+        let annots = annots.peek_as_array().expect("/Annots remains an array");
         assert_eq!(annots.len(), 1);
         let rect = annots[0]
             .try_get_key(b"/Rect")
             .expect("read transformed Widget /Rect");
-        let rect = rect.as_array().expect("Widget /Rect is an array");
+        let rect = rect.peek_as_array().expect("Widget /Rect is an array");
         let rect = rect
             .iter()
             .map(|item| {
-                item.as_integer()
+                item.peek_as_integer()
                     .map(|value| value as f64)
-                    .or_else(|| item.as_real())
+                    .or_else(|| item.peek_as_real())
                     .expect("Widget rectangle coordinate")
             })
             .collect::<Vec<_>>();
@@ -5780,7 +5780,7 @@ mod tests {
         let fields = acroform
             .try_get_key(b"/Fields")
             .expect("read transformed field tree");
-        let fields = fields.as_array().expect("/Fields remains an array");
+        let fields = fields.peek_as_array().expect("/Fields remains an array");
         assert_eq!(fields.len(), 1);
     }
 
@@ -8434,7 +8434,7 @@ mod tests {
             pdf.get_object_handle(ObjectRef::new(1, 0))
                 .try_get_key(b"/Marker")
                 .unwrap()
-                .as_boolean(),
+                .peek_as_boolean(),
             Some(true)
         );
 

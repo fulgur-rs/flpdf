@@ -1184,7 +1184,7 @@ fn indirect_reference_child_is_the_canonical_handle_not_a_fresh_value() {
     let mut pdf = Pdf::open_mem_owned(bytes).expect("open kid-ref fixture");
 
     let canonical = pdf.get_object_handle(ObjectRef::new(5, 0));
-    assert!(canonical.as_integer().is_none(), "not yet resolved");
+    assert!(!canonical.is_resolved(), "not yet resolved");
 
     let handle = pdf.get_object_handle(ObjectRef::new(1, 0));
     handle.try_is_scalar().expect("resolve parent");

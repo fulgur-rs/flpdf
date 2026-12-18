@@ -887,7 +887,7 @@ mod tests {
         let annots = page.try_get_key(b"/Annots").unwrap();
         annots.try_is_scalar().expect("/Annots resolves");
         annots
-            .as_array()
+            .peek_as_array()
             .map(|annots| annots.len())
             .unwrap_or_else(|| panic!("/Annots is not an array")) // cov:ignore: fixture /Annots is an array
     }
@@ -1248,11 +1248,13 @@ mod tests {
         page_labels.try_is_scalar().expect("PageLabels resolves");
         let nums = page_labels.try_get_key(b"/Nums").unwrap();
         nums.try_is_scalar().expect("PageLabels /Nums resolves");
-        let labels = nums.as_array().expect("PageLabels /Nums must be an array");
+        let labels = nums
+            .peek_as_array()
+            .expect("PageLabels /Nums must be an array");
         let label = labels.get(1).expect("first label dictionary");
         label.try_is_scalar().expect("label dictionary resolves");
         assert_eq!(
-            label.try_get_key(b"/P").unwrap().as_string(),
+            label.try_get_key(b"/P").unwrap().peek_as_string(),
             Some(Vec::new())
         );
     }
@@ -1517,12 +1519,12 @@ mod tests {
         page_labels.try_is_scalar().expect("resolve PageLabels");
         let nums = page_labels.try_get_key(b"/Nums").unwrap();
         nums.try_is_scalar().expect("resolve /Nums");
-        nums.as_array()
+        nums.peek_as_array()
             .expect("/Nums must be a direct array")
             .chunks_exact(2)
             .map(|pair| {
                 let idx = pair[0]
-                    .as_integer()
+                    .peek_as_integer()
                     .expect("expected an integer label index");
                 (idx, pair[1].clone())
             })
@@ -1787,11 +1789,11 @@ mod tests {
         assert_eq!(nums1.len(), 1);
         assert_eq!(nums1[0].0, 0);
         assert_eq!(
-            nums1[0].1.try_get_key(b"/S").unwrap().as_name(),
+            nums1[0].1.try_get_key(b"/S").unwrap().peek_as_name(),
             Some(s("r"))
         );
         assert_eq!(
-            nums1[0].1.try_get_key(b"/St").unwrap().as_integer(),
+            nums1[0].1.try_get_key(b"/St").unwrap().peek_as_integer(),
             Some(1)
         );
 
@@ -1799,20 +1801,20 @@ mod tests {
         assert_eq!(nums2.len(), 2, "roman continuation + decimal restart");
         assert_eq!(nums2[0].0, 0);
         assert_eq!(
-            nums2[0].1.try_get_key(b"/S").unwrap().as_name(),
+            nums2[0].1.try_get_key(b"/S").unwrap().peek_as_name(),
             Some(s("r"))
         );
         assert_eq!(
-            nums2[0].1.try_get_key(b"/St").unwrap().as_integer(),
+            nums2[0].1.try_get_key(b"/St").unwrap().peek_as_integer(),
             Some(3)
         );
         assert_eq!(nums2[1].0, 1);
         assert_eq!(
-            nums2[1].1.try_get_key(b"/S").unwrap().as_name(),
+            nums2[1].1.try_get_key(b"/S").unwrap().peek_as_name(),
             Some(s("D"))
         );
         assert_eq!(
-            nums2[1].1.try_get_key(b"/St").unwrap().as_integer(),
+            nums2[1].1.try_get_key(b"/St").unwrap().peek_as_integer(),
             Some(1)
         );
 
@@ -1820,11 +1822,11 @@ mod tests {
         assert_eq!(nums3.len(), 1);
         assert_eq!(nums3[0].0, 0);
         assert_eq!(
-            nums3[0].1.try_get_key(b"/S").unwrap().as_name(),
+            nums3[0].1.try_get_key(b"/S").unwrap().peek_as_name(),
             Some(s("D"))
         );
         assert_eq!(
-            nums3[0].1.try_get_key(b"/St").unwrap().as_integer(),
+            nums3[0].1.try_get_key(b"/St").unwrap().peek_as_integer(),
             Some(2)
         );
     }
