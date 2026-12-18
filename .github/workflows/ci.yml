@@ -704,6 +704,16 @@ jobs:
             fuzz/corpus/objstm \
             -- -max_total_time=60 -max_len=4096 -timeout=10 -rss_limit_mb=2048
 
+      # Parse arbitrary JSON and import it as a qpdf JSON v2 document, as
+      # qpdf's json_fuzzer does, seeded with qpdf's own JSON corpus.
+      - name: Short fuzz (JSON, 60s)
+        run: |
+          set -euo pipefail
+          mkdir -p fuzz/corpus/json
+          cargo fuzz run --target x86_64-unknown-linux-gnu json \
+            fuzz/corpus/json \
+            -- -max_total_time=60 -timeout=10 -rss_limit_mb=2048
+
   # qtest regression detection against the qpdf 11.9.0 acceptance corpus,
   # which flpdf's own suites do not cover: the survey is 2811 subtests across
   # 101 suites, run through the real qtest driver with flpdf behind a PATH

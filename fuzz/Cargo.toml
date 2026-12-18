@@ -64,3 +64,11 @@ path = "fuzz_targets/objstm.rs"
 test = false
 doc = false
 bench = false
+
+# qpdf JSON parser and JSON-to-PDF import harness (qpdf fuzz/json_fuzzer.cc).
+[[bin]]
+name = "json"
+path = "fuzz_targets/json.rs"
+test = false
+doc = false
+bench = false
