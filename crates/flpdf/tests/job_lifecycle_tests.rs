@@ -517,7 +517,12 @@ fn raw_argv_help_table_and_completion_emit_qpdf_output() {
     all_help
         .initialize_from_raw_argv(&[b"qpdf".to_vec(), b"--help=all".to_vec()])
         .unwrap();
-    assert_eq!(info.lock().unwrap().bytes, qpdf_help.stdout);
+    // The logger sink sees the bytes before stdout text mode; qpdf's Windows
+    // console stream adds a CR before each LF.
+    assert_eq!(
+        info.lock().unwrap().bytes,
+        normalize_text_newlines(&qpdf_help.stdout)
+    );
 
     let (logger, info) = logger_with_info_sink();
     let mut custom_all_help = QPDFJob::new();
