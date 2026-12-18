@@ -846,7 +846,7 @@ mod tests {
     fn dict_handle_of(pdf: &mut Pdf<Cursor<Vec<u8>>>, r: ObjectRef) -> ObjectHandle {
         let handle = pdf.get_object_handle(r);
         handle.try_is_scalar().expect("object should resolve");
-        assert!(handle.as_dictionary().is_some(), "not a dictionary");
+        assert!(handle.peek_as_dictionary().is_some(), "not a dictionary");
         handle
     }
 
@@ -919,7 +919,10 @@ mod tests {
         assert_eq!(pages[1], ObjectRef::new(5, 0)); // C
                                                     // Root /Pages /Count should be 2.
         let root = dict_handle_of(&mut pdf, ObjectRef::new(2, 0));
-        assert_eq!(root.try_get_key(b"/Count").unwrap().as_integer(), Some(2));
+        assert_eq!(
+            root.try_get_key(b"/Count").unwrap().peek_as_integer(),
+            Some(2)
+        );
     }
 
     #[test]
@@ -931,7 +934,10 @@ mod tests {
         assert_eq!(pages[0], ObjectRef::new(3, 0)); // A
         assert_eq!(pages[1], ObjectRef::new(4, 0)); // B
         let root = dict_handle_of(&mut pdf, ObjectRef::new(2, 0));
-        assert_eq!(root.try_get_key(b"/Count").unwrap().as_integer(), Some(2));
+        assert_eq!(
+            root.try_get_key(b"/Count").unwrap().peek_as_integer(),
+            Some(2)
+        );
     }
 
     #[test]
@@ -952,7 +958,10 @@ mod tests {
         );
         // /Count = 4
         let root = dict_handle_of(&mut pdf, ObjectRef::new(2, 0));
-        assert_eq!(root.try_get_key(b"/Count").unwrap().as_integer(), Some(4));
+        assert_eq!(
+            root.try_get_key(b"/Count").unwrap().peek_as_integer(),
+            Some(4)
+        );
     }
 
     #[test]
@@ -994,7 +1003,10 @@ mod tests {
         assert_eq!(pages.len(), 1);
         assert_eq!(pages[0], ObjectRef::new(5, 0)); // C only
         let root = dict_handle_of(&mut pdf, ObjectRef::new(2, 0));
-        assert_eq!(root.try_get_key(b"/Count").unwrap().as_integer(), Some(1));
+        assert_eq!(
+            root.try_get_key(b"/Count").unwrap().peek_as_integer(),
+            Some(1)
+        );
     }
 
     #[test]
@@ -1009,7 +1021,7 @@ mod tests {
         let kids = pdf.get_object_handle(ObjectRef::new(9, 0));
         kids.try_is_scalar().unwrap();
         let kids = kids
-            .as_array()
+            .peek_as_array()
             .expect("indirect /Kids array remains canonical");
         let kids_refs: Vec<_> = kids
             .iter()
@@ -1018,7 +1030,7 @@ mod tests {
         assert_eq!(kids_refs, vec![ObjectRef::new(3, 0), ObjectRef::new(5, 0)]);
         let count = root.try_get_key(b"/Count").unwrap();
         count.try_is_scalar().unwrap();
-        assert_eq!(count.as_integer(), Some(2));
+        assert_eq!(count.peek_as_integer(), Some(2));
     }
 
     #[test]
@@ -1040,7 +1052,7 @@ mod tests {
         assert_eq!(pages[0], ObjectRef::new(3, 0));
         assert_ne!(pages[1], ObjectRef::new(3, 0));
         let root = dict_handle_of(&mut pdf, ObjectRef::new(2, 0));
-        let kids = root.try_get_key(b"/Kids").unwrap().as_array().unwrap();
+        let kids = root.try_get_key(b"/Kids").unwrap().peek_as_array().unwrap();
         assert!(kids.iter().all(|kid| kid.object_ref().is_some()));
     }
 
@@ -1053,7 +1065,7 @@ mod tests {
         root.try_is_scalar().unwrap();
         let kids = root.try_get_key(b"/Kids").unwrap();
         kids.try_is_scalar().unwrap();
-        let kids = kids.as_array().expect("root /Kids array");
+        let kids = kids.peek_as_array().expect("root /Kids array");
         assert_eq!(kids.len(), 2);
         assert_eq!(kids[0].object_ref(), Some(ObjectRef::new(4, 0)));
         assert!(kids[1].is_direct(), "intermediate /Pages must stay inline");
@@ -1069,7 +1081,7 @@ mod tests {
         root.try_is_scalar().unwrap();
         let kids = root.try_get_key(b"/Kids").unwrap();
         kids.try_is_scalar().unwrap();
-        let kids = kids.as_array().expect("root /Kids array");
+        let kids = kids.peek_as_array().expect("root /Kids array");
         assert_eq!(kids.len(), 3);
         assert!(kids[0].is_direct());
         assert_eq!(kids[1].object_ref(), Some(ObjectRef::new(5, 0)));
@@ -1085,7 +1097,7 @@ mod tests {
         root.try_is_scalar().unwrap();
         let kids = root.try_get_key(b"/Kids").unwrap();
         kids.try_is_scalar().unwrap();
-        let root_kids = kids.as_array().expect("root /Kids array");
+        let root_kids = kids.peek_as_array().expect("root /Kids array");
         assert_eq!(
             root_kids.len(),
             1,
@@ -1095,10 +1107,12 @@ mod tests {
         assert!(intermediate.is_direct());
         let count = intermediate.try_get_key(b"/Count").unwrap();
         count.try_is_scalar().unwrap();
-        assert_eq!(count.as_integer(), Some(1));
+        assert_eq!(count.peek_as_integer(), Some(1));
         let child_kids = intermediate.try_get_key(b"/Kids").unwrap();
         child_kids.try_is_scalar().unwrap();
-        let child_kids = child_kids.as_array().expect("intermediate /Kids array");
+        let child_kids = child_kids
+            .peek_as_array()
+            .expect("intermediate /Kids array");
         assert_eq!(child_kids.len(), 1);
         assert_eq!(child_kids[0].object_ref(), Some(ObjectRef::new(4, 0)));
     }
@@ -1112,13 +1126,15 @@ mod tests {
         root.try_is_scalar().unwrap();
         let root_kids = root.try_get_key(b"/Kids").unwrap();
         root_kids.try_is_scalar().unwrap();
-        let root_kids = root_kids.as_array().expect("root /Kids array");
+        let root_kids = root_kids.peek_as_array().expect("root /Kids array");
         assert_eq!(root_kids.len(), 1);
         let intermediate = &root_kids[0];
         assert!(intermediate.is_direct());
         let child_kids = intermediate.try_get_key(b"/Kids").unwrap();
         child_kids.try_is_scalar().unwrap();
-        let child_kids = child_kids.as_array().expect("intermediate /Kids array");
+        let child_kids = child_kids
+            .peek_as_array()
+            .expect("intermediate /Kids array");
         let child_refs: Vec<_> = child_kids
             .iter()
             .map(|child| child.object_ref().expect("page child reference"))
@@ -1134,7 +1150,7 @@ mod tests {
         let inserted = dict_handle_of(&mut pdf, ObjectRef::new(5, 0));
         assert!(
             !inserted
-                .as_dictionary()
+                .peek_as_dictionary()
                 .expect("resolved dictionary")
                 .contains_key(b"/Parent".as_slice()),
             "/Parent must be genuinely absent, not present as an explicit null \
@@ -1160,7 +1176,11 @@ mod tests {
         splice_pages(&mut pdf, 0..0, &[ObjectRef::new(8, 0)]).unwrap();
 
         let right = dict_handle_of(&mut pdf, ObjectRef::new(6, 0));
-        let kids = right.try_get_key(b"/Kids").unwrap().as_array().unwrap();
+        let kids = right
+            .try_get_key(b"/Kids")
+            .unwrap()
+            .peek_as_array()
+            .unwrap();
         assert_eq!(
             kids.len(),
             1,
@@ -1245,7 +1265,7 @@ mod tests {
         let output = crate::writer::write_qpdf_to_memory(&mut pdf, |_| {}).unwrap();
         let mut round_trip = open(output);
         let root = dict_handle_of(&mut round_trip, ObjectRef::new(2, 0));
-        let kids = root.try_get_key(b"/Kids").unwrap().as_array().unwrap();
+        let kids = root.try_get_key(b"/Kids").unwrap().peek_as_array().unwrap();
         assert!(kids.first().is_some_and(|kid| kid.object_ref().is_some()));
     }
 
@@ -1258,21 +1278,21 @@ mod tests {
             dict_handle_of(&mut pdf, ObjectRef::new(2, 0))
                 .try_get_key(b"/Type")
                 .unwrap()
-                .as_name(),
+                .peek_as_name(),
             Some(b"Pages".to_vec())
         );
         assert_eq!(
             dict_handle_of(&mut pdf, ObjectRef::new(3, 0))
                 .try_get_key(b"/Type")
                 .unwrap()
-                .as_name(),
+                .peek_as_name(),
             Some(b"Pages".to_vec())
         );
         assert_eq!(
             dict_handle_of(&mut pdf, ObjectRef::new(4, 0))
                 .try_get_key(b"/Type")
                 .unwrap()
-                .as_name(),
+                .peek_as_name(),
             Some(b"Page".to_vec())
         );
     }
@@ -1294,11 +1314,14 @@ mod tests {
         splice_pages(&mut pdf, 0..0, &[ObjectRef::new(3, 0)]).unwrap();
         assert_eq!(page_list(&mut pdf), vec![ObjectRef::new(3, 0)]);
         let root = dict_handle_of(&mut pdf, ObjectRef::new(2, 0));
-        assert_eq!(root.try_get_key(b"/Count").unwrap().as_integer(), Some(1));
+        assert_eq!(
+            root.try_get_key(b"/Count").unwrap().peek_as_integer(),
+            Some(1)
+        );
         assert_eq!(
             root.try_get_key(b"/Kids")
                 .unwrap()
-                .as_array()
+                .peek_as_array()
                 .map(|items| items.len()),
             Some(1)
         );
@@ -1532,7 +1555,10 @@ mod tests {
         assert_eq!(pages[2], ObjectRef::new(5, 0)); // C
                                                     // Count stays 3.
         let root = dict_handle_of(&mut pdf, ObjectRef::new(2, 0));
-        assert_eq!(root.try_get_key(b"/Count").unwrap().as_integer(), Some(3));
+        assert_eq!(
+            root.try_get_key(b"/Count").unwrap().peek_as_integer(),
+            Some(3)
+        );
     }
 
     /// Remove page B (index 1, in left subtree) from the nested tree.
@@ -1550,13 +1576,22 @@ mod tests {
         assert_eq!(pages[2], ObjectRef::new(8, 0)); // D
                                                     // Root /Count = 3
         let root = dict_handle_of(&mut pdf, ObjectRef::new(2, 0));
-        assert_eq!(root.try_get_key(b"/Count").unwrap().as_integer(), Some(3));
+        assert_eq!(
+            root.try_get_key(b"/Count").unwrap().peek_as_integer(),
+            Some(3)
+        );
         // Left intermediate node /Count = 1 (only A remains)
         let left = dict_handle_of(&mut pdf, ObjectRef::new(3, 0));
-        assert_eq!(left.try_get_key(b"/Count").unwrap().as_integer(), Some(1));
+        assert_eq!(
+            left.try_get_key(b"/Count").unwrap().peek_as_integer(),
+            Some(1)
+        );
         // Right intermediate node /Count = 2 (unchanged)
         let right = dict_handle_of(&mut pdf, ObjectRef::new(6, 0));
-        assert_eq!(right.try_get_key(b"/Count").unwrap().as_integer(), Some(2));
+        assert_eq!(
+            right.try_get_key(b"/Count").unwrap().peek_as_integer(),
+            Some(2)
+        );
     }
 
     /// Remove pages B and C (indices 1 and 2), which span both left and right subtrees.
@@ -1569,13 +1604,22 @@ mod tests {
         assert_eq!(pages[0], ObjectRef::new(4, 0)); // A
         assert_eq!(pages[1], ObjectRef::new(8, 0)); // D
         let root = dict_handle_of(&mut pdf, ObjectRef::new(2, 0));
-        assert_eq!(root.try_get_key(b"/Count").unwrap().as_integer(), Some(2));
+        assert_eq!(
+            root.try_get_key(b"/Count").unwrap().peek_as_integer(),
+            Some(2)
+        );
         // Left subtree: only A remains → /Count = 1
         let left = dict_handle_of(&mut pdf, ObjectRef::new(3, 0));
-        assert_eq!(left.try_get_key(b"/Count").unwrap().as_integer(), Some(1));
+        assert_eq!(
+            left.try_get_key(b"/Count").unwrap().peek_as_integer(),
+            Some(1)
+        );
         // Right subtree: only D remains → /Count = 1
         let right = dict_handle_of(&mut pdf, ObjectRef::new(6, 0));
-        assert_eq!(right.try_get_key(b"/Count").unwrap().as_integer(), Some(1));
+        assert_eq!(
+            right.try_get_key(b"/Count").unwrap().peek_as_integer(),
+            Some(1)
+        );
     }
 
     #[test]
@@ -1611,10 +1655,13 @@ mod tests {
         assert_eq!(pages[1], ObjectRef::new(8, 0)); // D
         let root = dict_handle_of(&mut pdf, ObjectRef::new(2, 0));
         // Root /Kids should only contain right subtree (6 0 R).
-        let kids = root.try_get_key(b"/Kids").unwrap().as_array().unwrap();
+        let kids = root.try_get_key(b"/Kids").unwrap().peek_as_array().unwrap();
         assert_eq!(kids.len(), 1);
         assert_eq!(kids[0].object_ref(), Some(ObjectRef::new(6, 0)));
-        assert_eq!(root.try_get_key(b"/Count").unwrap().as_integer(), Some(2));
+        assert_eq!(
+            root.try_get_key(b"/Count").unwrap().peek_as_integer(),
+            Some(2)
+        );
     }
 
     /// Insert a new page at index 2 (between B and C, at the boundary of left and right subtrees).
@@ -1634,7 +1681,10 @@ mod tests {
         assert_eq!(pages[4], ObjectRef::new(8, 0)); // D
                                                     // Root /Count = 5
         let root = dict_handle_of(&mut pdf, ObjectRef::new(2, 0));
-        assert_eq!(root.try_get_key(b"/Count").unwrap().as_integer(), Some(5));
+        assert_eq!(
+            root.try_get_key(b"/Count").unwrap().peek_as_integer(),
+            Some(5)
+        );
         // new_page's /Parent should point at an ancestor /Pages node.
         let d = dict_handle_of(&mut pdf, new_page);
         let parent = d
@@ -1645,7 +1695,7 @@ mod tests {
         // Parent must be a /Pages node in the tree
         let parent_dict = dict_handle_of(&mut pdf, parent);
         assert_eq!(
-            parent_dict.try_get_key(b"/Type").unwrap().as_name(),
+            parent_dict.try_get_key(b"/Type").unwrap().peek_as_name(),
             Some(b"Pages".to_vec())
         );
     }

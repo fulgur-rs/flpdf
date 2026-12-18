@@ -951,10 +951,13 @@ mod tests {
         );
         assert!(unknown.try_has_key(b"/P").unwrap(), "empty /P is present");
         assert_eq!(
-            unknown.try_get_key(b"/P").unwrap().as_string(),
+            unknown.try_get_key(b"/P").unwrap().peek_as_string(),
             Some(vec![])
         );
-        assert_eq!(unknown.try_get_key(b"/St").unwrap().as_integer(), Some(4));
+        assert_eq!(
+            unknown.try_get_key(b"/St").unwrap().peek_as_integer(),
+            Some(4)
+        );
 
         let decimal = h
             .get_label_for_page(2)
@@ -968,7 +971,10 @@ mod tests {
             !decimal.try_has_key(b"/P").unwrap(),
             "absent /P stays absent"
         );
-        assert_eq!(decimal.try_get_key(b"/St").unwrap().as_integer(), Some(1));
+        assert_eq!(
+            decimal.try_get_key(b"/St").unwrap().peek_as_integer(),
+            Some(1)
+        );
     }
 
     #[test]
@@ -1019,10 +1025,13 @@ mod tests {
             Some(b"A".to_vec())
         );
         assert_eq!(
-            label.try_get_key(b"/P").unwrap().as_string(),
+            label.try_get_key(b"/P").unwrap().peek_as_string(),
             Some(vec![0xa7])
         );
-        assert_eq!(label.try_get_key(b"/St").unwrap().as_integer(), Some(3));
+        assert_eq!(
+            label.try_get_key(b"/St").unwrap().peek_as_integer(),
+            Some(3)
+        );
 
         let ascii_prefix = PageLabelDocumentHelper::<Cursor<Vec<u8>>>::page_label_dict(
             LabelStyle::Decimal,
@@ -1030,7 +1039,7 @@ mod tests {
             "A-",
         );
         assert_eq!(
-            ascii_prefix.try_get_key(b"/P").unwrap().as_string(),
+            ascii_prefix.try_get_key(b"/P").unwrap().peek_as_string(),
             Some(b"A-".to_vec())
         );
 
@@ -1076,18 +1085,18 @@ mod tests {
             Some(b"r".to_vec())
         );
         assert_eq!(
-            labels[0].1.try_get_key(b"/St").unwrap().as_integer(),
+            labels[0].1.try_get_key(b"/St").unwrap().peek_as_integer(),
             Some(2)
         );
         assert_eq!(labels[1].0, 1);
         assert!(labels[1].1.try_has_key(b"/P").unwrap());
         assert_eq!(
-            labels[1].1.try_get_key(b"/St").unwrap().as_integer(),
+            labels[1].1.try_get_key(b"/St").unwrap().peek_as_integer(),
             Some(1)
         );
         assert_eq!(labels[2].0, 3);
         assert_eq!(
-            labels[2].1.try_get_key(b"/St").unwrap().as_integer(),
+            labels[2].1.try_get_key(b"/St").unwrap().peek_as_integer(),
             Some(10)
         );
     }
@@ -1141,7 +1150,7 @@ mod tests {
         assert_eq!(labels.len(), 2);
         assert_eq!(labels[1].0, 0);
         assert_eq!(
-            labels[1].1.try_get_key(b"/St").unwrap().as_integer(),
+            labels[1].1.try_get_key(b"/St").unwrap().peek_as_integer(),
             Some(1)
         );
     }
@@ -1271,7 +1280,10 @@ mod tests {
         let labels = pdf.page_labels().labels_for_selection(&[0], 0).unwrap();
         assert_eq!(labels, vec![(0, none_range(1))]);
         let raw = pdf.page_labels().labels_for_selection_raw(&[0], 0).unwrap();
-        assert_eq!(raw[0].1.try_get_key(b"/St").unwrap().as_integer(), Some(1));
+        assert_eq!(
+            raw[0].1.try_get_key(b"/St").unwrap().peek_as_integer(),
+            Some(1)
+        );
     }
 
     #[test]
@@ -1659,20 +1671,26 @@ mod tests {
         let catalog = pdf.get_object_handle(catalog_ref);
         catalog.try_is_scalar().unwrap();
         let page_labels = catalog.try_get_key(b"/PageLabels").unwrap();
-        assert!(page_labels.as_dictionary().is_some());
+        assert!(page_labels.peek_as_dictionary().is_some());
         assert!(!page_labels.is_indirect(), "/PageLabels must be direct");
         let nums = page_labels.try_get_key(b"/Nums").unwrap();
-        let nums = nums.as_array().expect("/Nums must be a direct array");
+        let nums = nums.peek_as_array().expect("/Nums must be a direct array");
         assert_eq!(nums.len(), 4, "2 entries * (index, dict)");
-        assert_eq!(nums[0].as_integer(), Some(0));
-        assert_eq!(nums[1].try_get_key(b"/St").unwrap().as_integer(), Some(1));
+        assert_eq!(nums[0].peek_as_integer(), Some(0));
+        assert_eq!(
+            nums[1].try_get_key(b"/St").unwrap().peek_as_integer(),
+            Some(1)
+        );
         assert!(!nums[1].try_has_key(b"/S").unwrap());
-        assert_eq!(nums[2].as_integer(), Some(3));
+        assert_eq!(nums[2].peek_as_integer(), Some(3));
         assert_eq!(
             nums[3].try_get_key(b"/S").unwrap().try_as_name().unwrap(),
             Some(b"D".to_vec())
         );
-        assert_eq!(nums[3].try_get_key(b"/St").unwrap().as_integer(), Some(1));
+        assert_eq!(
+            nums[3].try_get_key(b"/St").unwrap().peek_as_integer(),
+            Some(1)
+        );
 
         // The high-level reader round-trips the installed entries too.
         let mut h = pdf.page_labels();
@@ -1800,10 +1818,10 @@ mod tests {
         let nums = page_labels
             .try_get_key(b"/Nums")
             .unwrap()
-            .as_array()
+            .peek_as_array()
             .expect("PageLabels /Nums must be an array");
         assert_eq!(
-            nums[1].try_get_key(b"/P").unwrap().as_string(),
+            nums[1].try_get_key(b"/P").unwrap().peek_as_string(),
             Some(Vec::new())
         );
         assert!(!nums[3].try_has_key(b"/P").unwrap());
@@ -1826,7 +1844,7 @@ mod tests {
         catalog.try_is_scalar().unwrap();
         let page_labels = catalog.try_get_key(b"/PageLabels").unwrap();
         assert!(
-            page_labels.as_dictionary().is_some() && !page_labels.is_indirect(),
+            page_labels.peek_as_dictionary().is_some() && !page_labels.is_indirect(),
             "/PageLabels must now be a direct dict, not the old indirect ref"
         );
     }
@@ -2036,7 +2054,7 @@ mod tests {
                 flpdf_label
                     .try_get_key(b"/P")
                     .unwrap()
-                    .as_string()
+                    .peek_as_string()
                     .as_deref(),
                 Some(expected),
                 "{context}: /P mismatch"
@@ -2052,7 +2070,7 @@ mod tests {
             .parse()
             .expect("qpdf /St is an integer");
         assert_eq!(
-            flpdf_label.try_get_key(b"/St").unwrap().as_integer(),
+            flpdf_label.try_get_key(b"/St").unwrap().peek_as_integer(),
             Some(qpdf_st),
             "{context}: /St mismatch"
         );

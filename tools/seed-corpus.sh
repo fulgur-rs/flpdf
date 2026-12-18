@@ -14,7 +14,7 @@ if ! command -v sha256sum >/dev/null 2>&1; then
     exit 1
 fi
 
-targets=(roundtrip xref filter_pipeline primitive_parser objstm)
+targets=(roundtrip xref filter_pipeline primitive_parser objstm json)
 for target in "${targets[@]}"; do
     mkdir -p "fuzz/corpus/$target"
 done
@@ -73,6 +73,12 @@ while IFS= read -r -d '' source_path; do
     copy_seed objstm "$source_path"
 done < <(find "$repo_root/tests/fixtures" -type f -iname '*objstm*.pdf' -size -4k -print0)
 copy_tree objstm "$repo_root/fuzz/seeds/objstm"
+
+# qpdf's own crash reproducers feed the whole-document targets, and qpdf's
+# json_fuzzer seed corpus feeds the JSON target (see fuzz/seeds/QPDF-NOTICE.md).
+copy_tree roundtrip "$repo_root/tests/fixtures/fuzz_regressions/qpdf"
+copy_tree xref "$repo_root/tests/fixtures/fuzz_regressions/qpdf"
+copy_tree json "$repo_root/fuzz/seeds/json"
 
 for target in "${targets[@]}"; do
     count="$(find "fuzz/corpus/$target" -type f -print | wc -l | tr -d '[:space:]')"

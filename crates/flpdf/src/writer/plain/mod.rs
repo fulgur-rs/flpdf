@@ -167,8 +167,8 @@ fn write_plain_live<R: Read + Seek>(
     // same source ID state; progress callbacks may replace or remove /ID.
     let live_id = pdf.trailer_key_handle(b"ID");
     let setup_id0 = generated_id
-        .and_then(|id| id.as_array())
-        .and_then(|values| values.first().and_then(crate::ObjectHandle::as_string));
+        .and_then(|id| id.peek_as_array())
+        .and_then(|values| values.first().and_then(crate::ObjectHandle::peek_as_string));
     let reuse_setup_id = options.copy_encryption.is_some()
         || generated_id.is_some()
             && if live_id.try_is_null()? {

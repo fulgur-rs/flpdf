@@ -25,6 +25,11 @@ tests/oracle/*.tsv text eol=lf
 # help-table tests. Keep them LF-terminated on Windows as well.
 crates/flpdf-cli/tests/fixtures/qpdf-help-*.txt text eol=lf
 
+# qpdf help, JSON help, copyright and crypto-provider text compiled into the
+# library with include_str!/include_bytes! is emitted byte-for-byte (stdout
+# text mode adds the CRLF on Windows). Keep the embedded sources LF-terminated.
+crates/flpdf/qpdf-*.txt text eol=lf
+
 # test_driver qpdf merged-output goldens are byte-exact and may contain raw
 # compressed bytes. Treat them as binary so line-ending conversion and text
 # diffing cannot mutate their oracle bytes.
@@ -37,3 +42,8 @@ tests/fixtures/test_driver/fixture-names.txt text eol=lf
 # (qdf_fix_tests: matches_oracle_golden_byte_for_byte, no_op_on_clean_qdf)
 # fail. Treat as binary, same as *.pdf.
 *.qdf -text
+
+# qpdf fuzz corpora are replayed byte-for-byte; never convert line endings.
+tests/fixtures/fuzz_regressions/qpdf/*.fuzz -text -diff
+fuzz/seeds/json/* -text -diff
+fuzz/seeds/qpdf_filters/** -text -diff

@@ -472,7 +472,7 @@ impl Optimization {
                 crate::writer::rewrite_renumber::ensure_canonical_owner(pdf, &pending.object)?;
             }
             pending.object.try_dereference()?;
-            if pending.object.is_null() {
+            if pending.object.peek_is_null() {
                 if pending.via_array {
                     if let Some(object_gen) = pending.object.qpdf_obj_gen() {
                         if object_gen.get_obj() > 0 && visited.insert(object_gen) {
@@ -492,7 +492,7 @@ impl Optimization {
                 }
                 self.record_raw(pending.user.clone(), object_gen);
             }
-            if let Some(items) = pending.object.as_array() {
+            if let Some(items) = pending.object.peek_as_array() {
                 for item in items.into_iter().rev() {
                     stack.push(Pending {
                         object: item,
@@ -760,7 +760,7 @@ mod tests {
             missing_type
                 .resolved_get_key(b"/Missing")
                 .expect("missing key")
-                .as_integer(),
+                .peek_as_integer(),
             None
         );
     }
@@ -788,7 +788,7 @@ mod tests {
         assert_eq!(
             children
                 .iter()
-                .map(|(_, child)| child.as_integer())
+                .map(|(_, child)| child.peek_as_integer())
                 .collect::<Vec<_>>(),
             vec![Some(1), Some(3)]
         );

@@ -111,7 +111,7 @@ impl<'a, R: Read + Seek> FileSpec<'a, R> {
 
     fn filespec_value(&mut self, key: &[u8]) -> Result<ObjectHandle> {
         let filespec = self.filespec_handle()?;
-        if filespec.is_null() && filespec.context().is_none() {
+        if filespec.peek_is_null() && filespec.context().is_none() {
             return Ok(ObjectHandle::null());
         }
         filespec.try_get_key(key)
@@ -119,7 +119,7 @@ impl<'a, R: Read + Seek> FileSpec<'a, R> {
 
     fn resolved_string_value_handle(&mut self, value: ObjectHandle) -> Result<Option<Vec<u8>>> {
         value.try_dereference()?;
-        Ok(value.as_string())
+        Ok(value.peek_as_string())
     }
 
     fn filespec_dict(&mut self) -> Result<Option<ObjectHandle>> {
@@ -319,7 +319,7 @@ impl<'a, R: Read + Seek> FileSpec<'a, R> {
         &mut self,
     ) -> Result<Vec<(Vec<u8>, ObjectHandle)>> {
         let ef = self.get_embedded_file_streams()?;
-        if ef.is_null() && ef.context().is_none() {
+        if ef.peek_is_null() && ef.context().is_none() {
             return Ok(Vec::new());
         }
         let keys = ef.try_get_keys()?;

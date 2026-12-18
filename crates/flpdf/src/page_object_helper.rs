@@ -167,7 +167,7 @@ impl<'a, R: Read + Seek + 'static> InlineImageExternalizer<'a, R> {
     ) -> std::result::Result<ObjectHandle, PipelineError> {
         let parsed = ObjectHandle::parse(input)
             .map_err(|error| PipelineError::runtime(error.to_string()))?;
-        let Some(entries) = parsed.as_dictionary() else {
+        let Some(entries) = parsed.peek_as_dictionary() else {
             return Err(PipelineError::runtime(
                 "inline image dictionary did not parse as a dictionary",
             ));
@@ -217,7 +217,7 @@ impl<'a, R: Read + Seek + 'static> InlineImageExternalizer<'a, R> {
         &mut self,
         value: ObjectHandle,
     ) -> std::result::Result<ObjectHandle, PipelineError> {
-        let Some(name) = value.as_name() else {
+        let Some(name) = value.peek_as_name() else {
             return Ok(value);
         };
         let name = name.strip_prefix(b"/").unwrap_or(&name);
@@ -255,8 +255,8 @@ impl<'a, R: Read + Seek + 'static> InlineImageExternalizer<'a, R> {
     }
 
     fn convert_filters(&self, value: ObjectHandle) -> ObjectHandle {
-        let Some(name) = value.as_name() else {
-            let Some(items) = value.as_array() else {
+        let Some(name) = value.peek_as_name() else {
+            let Some(items) = value.peek_as_array() else {
                 return value;
             };
             return ObjectHandle::array(
@@ -270,7 +270,7 @@ impl<'a, R: Read + Seek + 'static> InlineImageExternalizer<'a, R> {
     }
 
     fn convert_filter_name(&self, value: ObjectHandle) -> ObjectHandle {
-        let Some(name) = value.as_name() else {
+        let Some(name) = value.peek_as_name() else {
             return value;
         };
         let name = name.strip_prefix(b"/").unwrap_or(&name);
@@ -320,7 +320,7 @@ impl<R: Read + Seek + 'static> TokenFilter for InlineImageExternalizer<'_, R> {
                     })?;
                     // cov:ignore-end
                     // cov:ignore-start: convert_inline_image_dictionary always returns a dictionary.
-                    if let Some(entries) = dictionary.as_dictionary() {
+                    if let Some(entries) = dictionary.peek_as_dictionary() {
                         for (key, value) in entries {
                             stream_dict
                                 .replace_key(&key, value)
@@ -651,7 +651,7 @@ impl<'a, R: Read + Seek> PageObjectHelper<'a, R> {
         }
 
         let scale = scale_obj.try_as_integer()?.map(|value| value as f64);
-        let mut scale = scale.or_else(|| scale_obj.as_real()).unwrap_or(1.0);
+        let mut scale = scale.or_else(|| scale_obj.peek_as_real()).unwrap_or(1.0);
         let mut rotate = rotate_obj.try_as_integer()?.unwrap_or(0) as i32;
         if invert {
             if scale == 0.0 {
@@ -1769,7 +1769,7 @@ pub(crate) fn rectangle_from_handle(handle: &ObjectHandle) -> Result<Option<Rect
         let Some(value) = item
             .try_as_integer()?
             .map(|value| value as f64)
-            .or_else(|| item.as_real())
+            .or_else(|| item.peek_as_real())
         else {
             return Ok(None);
         };
@@ -1916,7 +1916,7 @@ fn matrix_from_handle(handle: &ObjectHandle) -> Result<Option<Matrix>> {
         let Some(value) = item
             .try_as_integer()?
             .map(|value| value as f64)
-            .or_else(|| item.as_real())
+            .or_else(|| item.peek_as_real())
         else {
             return Ok(None);
         };
@@ -2429,7 +2429,7 @@ mod tests {
         let acroform = root.try_get_key(b"/AcroForm").expect("read /AcroForm key");
         acroform.try_is_scalar().expect("resolve /AcroForm");
         assert!(
-            acroform.as_dictionary().is_some(),
+            acroform.peek_as_dictionary().is_some(),
             "the copied orphan widget must produce a destination /AcroForm"
         );
         let fields = acroform.try_get_key(b"/Fields").expect("read /Fields key");
@@ -2654,32 +2654,44 @@ mod tests {
             )
             .expect("valid inline-image dictionaries should convert");
         assert_eq!(
-            image.try_get_key(b"/Type").unwrap().as_name(),
+            image.try_get_key(b"/Type").unwrap().peek_as_name(),
             Some(b"XObject".to_vec())
         );
         assert_eq!(
-            image.try_get_key(b"/Subtype").unwrap().as_name(),
+            image.try_get_key(b"/Subtype").unwrap().peek_as_name(),
             Some(b"Image".to_vec())
         );
         assert_eq!(
             image
                 .try_get_key(b"/BitsPerComponent")
                 .unwrap()
-                .as_integer(),
+                .peek_as_integer(),
             Some(8)
         );
         assert_eq!(
-            image.try_get_key(b"/ColorSpace").unwrap().as_name(),
+            image.try_get_key(b"/ColorSpace").unwrap().peek_as_name(),
             Some(b"DeviceRGB".to_vec())
         );
         assert_eq!(
-            image.try_get_key(b"/Filter").unwrap().as_name(),
+            image.try_get_key(b"/Filter").unwrap().peek_as_name(),
             Some(b"ASCIIHexDecode".to_vec())
         );
-        assert_eq!(image.try_get_key(b"/Height").unwrap().as_integer(), Some(2));
-        assert_eq!(image.try_get_key(b"/Width").unwrap().as_integer(), Some(1));
-        assert_eq!(image.try_get_key(b"/Length").unwrap().as_integer(), Some(3));
-        assert_eq!(image.try_get_key(b"/Other").unwrap().as_integer(), Some(5));
+        assert_eq!(
+            image.try_get_key(b"/Height").unwrap().peek_as_integer(),
+            Some(2)
+        );
+        assert_eq!(
+            image.try_get_key(b"/Width").unwrap().peek_as_integer(),
+            Some(1)
+        );
+        assert_eq!(
+            image.try_get_key(b"/Length").unwrap().peek_as_integer(),
+            Some(3)
+        );
+        assert_eq!(
+            image.try_get_key(b"/Other").unwrap().peek_as_integer(),
+            Some(5)
+        );
 
         let error = externalizer
             .convert_inline_image_dictionary(b"[]", 0)
@@ -2718,7 +2730,7 @@ mod tests {
                 externalizer
                     .convert_color_space(ObjectHandle::name(short.to_vec()))
                     .expect("builtin colorspace conversion")
-                    .as_name(),
+                    .peek_as_name(),
                 Some(expanded.to_vec())
             );
         }
@@ -2726,21 +2738,21 @@ mod tests {
             externalizer
                 .convert_color_space(ObjectHandle::name(b"Custom".to_vec()))
                 .expect("custom colorspace conversion")
-                .as_name(),
+                .peek_as_name(),
             Some(b"Resolved".to_vec())
         );
         assert_eq!(
             externalizer
                 .convert_color_space(ObjectHandle::name(b"Missing".to_vec()))
                 .expect("missing colorspace conversion")
-                .as_name(),
+                .peek_as_name(),
             Some(b"Missing".to_vec())
         );
         assert_eq!(
             externalizer
                 .convert_color_space(ObjectHandle::integer(7))
                 .expect("non-name colorspace conversion")
-                .as_integer(),
+                .peek_as_integer(),
             Some(7)
         );
         for (short, expanded) in [
@@ -2755,7 +2767,7 @@ mod tests {
             assert_eq!(
                 externalizer
                     .convert_filters(ObjectHandle::name(short.to_vec()))
-                    .as_name(),
+                    .peek_as_name(),
                 Some(expanded.to_vec())
             );
         }
@@ -2764,20 +2776,20 @@ mod tests {
             ObjectHandle::integer(9),
             ObjectHandle::name(b"Unknown".to_vec()),
         ]));
-        let items = array.as_array().expect("filter arrays remain arrays");
-        assert_eq!(items[0].as_name(), Some(b"FlateDecode".to_vec()));
-        assert_eq!(items[1].as_integer(), Some(9));
-        assert_eq!(items[2].as_name(), Some(b"Unknown".to_vec()));
+        let items = array.peek_as_array().expect("filter arrays remain arrays");
+        assert_eq!(items[0].peek_as_name(), Some(b"FlateDecode".to_vec()));
+        assert_eq!(items[1].peek_as_integer(), Some(9));
+        assert_eq!(items[2].peek_as_name(), Some(b"Unknown".to_vec()));
         assert_eq!(
             externalizer
                 .convert_filters(ObjectHandle::integer(4))
-                .as_integer(),
+                .peek_as_integer(),
             Some(4)
         );
         assert_eq!(
             externalizer
                 .convert_filter_name(ObjectHandle::integer(4))
-                .as_integer(),
+                .peek_as_integer(),
             Some(4)
         );
 

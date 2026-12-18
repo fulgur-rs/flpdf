@@ -242,7 +242,7 @@ mod tests {
         let annot = pdf.get_object_handle(ObjectRef::new(num, 0));
         annot.try_is_scalar().expect("resolve annot");
         assert!(
-            annot.as_dictionary().is_some(),
+            annot.peek_as_dictionary().is_some(),
             "annot object is not a dictionary"
         );
         annot
@@ -386,7 +386,7 @@ mod tests {
         let target = pdf.get_object_handle(ObjectRef::new(30, 0));
         target.try_is_scalar().expect("resolve");
         assert_eq!(
-            target.as_integer(),
+            target.peek_as_integer(),
             Some(42),
             "a non-dict OBJR /Obj target must be left unchanged",
         );
@@ -412,7 +412,11 @@ mod tests {
         drop_objr_obj_annot_dangling_p(&mut pdf, &keep_3_and_5(), &[ObjectRef::new(30, 0)])
             .expect("drop");
         assert!(
-            annot(&mut pdf, 30).try_get_key(b"/P").unwrap().as_integer() == Some(999),
+            annot(&mut pdf, 30)
+                .try_get_key(b"/P")
+                .unwrap()
+                .peek_as_integer()
+                == Some(999),
             "a non-reference /P must be left unchanged",
         );
     }

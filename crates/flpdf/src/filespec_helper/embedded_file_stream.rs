@@ -203,7 +203,7 @@ impl<'a, R: Read + Seek> EmbeddedFileStream<'a, R> {
         if let Some(dictionary) = stream.as_stream_dict() {
             return Ok(Some((stream, dictionary, terminal_ref)));
         }
-        if stream.is_null() {
+        if stream.peek_is_null() {
             return Ok(None);
         }
         let type_name = stream.type_name()?;
@@ -334,7 +334,7 @@ impl<'a, R: Read + Seek> EmbeddedFileStream<'a, R> {
     pub fn creation_date(&self) -> Result<Option<Vec<u8>>> {
         let value = self.param_value(b"CreationDate")?;
         value.try_dereference()?;
-        Ok(value.as_string())
+        Ok(value.peek_as_string())
     }
 
     /// Return `/Params /ModDate` as a raw PDF date byte sequence.
@@ -345,7 +345,7 @@ impl<'a, R: Read + Seek> EmbeddedFileStream<'a, R> {
     pub fn modification_date(&self) -> Result<Option<Vec<u8>>> {
         let value = self.param_value(b"ModDate")?;
         value.try_dereference()?;
-        Ok(value.as_string())
+        Ok(value.peek_as_string())
     }
 
     /// Return `/Params /CheckSum` as raw bytes (typically a 16-byte MD5 hash).
@@ -356,7 +356,7 @@ impl<'a, R: Read + Seek> EmbeddedFileStream<'a, R> {
     pub fn checksum(&self) -> Result<Option<Vec<u8>>> {
         let value = self.param_value(b"CheckSum")?;
         value.try_dereference()?;
-        Ok(value.as_string())
+        Ok(value.peek_as_string())
     }
 
     /// Return `/Params /Size` — the uncompressed file size in bytes.

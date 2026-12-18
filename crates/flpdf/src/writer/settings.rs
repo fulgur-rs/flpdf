@@ -105,24 +105,27 @@ impl WriterSettings {
     /// Convert the qpdf-shaped settings into the canonical emitter's private
     /// option representation.
     pub(crate) fn to_write_options(&self) -> WriterOptions {
+        // QPDFWriter::doWriteSetup clears QDF mode for linearized output
+        // before it derives any QDF default (`QPDFWriter.cc:2068-2088`).
+        let qdf_mode = self.qdf_mode && !self.linearization;
         // PdfWriter applies qpdf's QDF defaults during write setup, after all public
         // setters have run. Only values that were never explicitly set are
         // replaced: QDF enables content normalization, disables compression,
         // and raises the decode level to generalized
         // (QPDFWriter.cc:2078-2087).
         let content_normalization =
-            self.content_normalization || (self.qdf_mode && !self.content_normalization_set);
+            self.content_normalization || (qdf_mode && !self.content_normalization_set);
         // qpdf's QDF serializer never emits compressed stream bodies:
         // QPDFWriter.cc uses `compress_streams && !qdf_mode` at the emission
         // boundary, so even an explicit setCompressStreams(true) is ignored
         // while QDF mode is active. Keep the effective emitter option aligned
         // with that observable rule rather than preserving the setter bit.
-        let compress_streams = if self.qdf_mode {
+        let compress_streams = if qdf_mode {
             false
         } else {
             self.compress_streams
         };
-        let decode_level = if self.qdf_mode && !self.decode_level_set {
+        let decode_level = if qdf_mode && !self.decode_level_set {
             DecodeLevel::Generalized
         } else {
             self.decode_level
@@ -143,7 +146,7 @@ impl WriterSettings {
             recompress_flate: self.recompress_flate,
             compression_level: self.compression_level,
             content_normalization,
-            qdf: self.qdf_mode,
+            qdf: qdf_mode,
             qdf_stream_policy_precomputed: true,
             newline_before_endstream: self.newline_before_endstream,
             static_id: self.static_id,

@@ -161,9 +161,12 @@ jobs:
       # cross-platform cells (the job inherits workflow contents: read only).
       matrix:
         include:
-          - os: ubuntu-latest
+          # Pinned, not ubuntu-latest: the Linux qpdf oracle comes from apt,
+          # and only Ubuntu 24.04 packages qpdf 11.9.0 (ubuntu-latest moved
+          # to 26.04, which ships qpdf 12.x).
+          - os: ubuntu-24.04
             arch: amd64
-            cache-key: ubuntu-latest-flpdf
+            cache-key: ubuntu-24.04-flpdf
           - os: ubuntu-24.04-arm
             arch: arm64
             cache-key: ubuntu-24.04-arm-flpdf
@@ -487,7 +490,8 @@ jobs:
     name: Release
     needs: quality
     if: needs.quality.outputs.full_ci == 'true'
-    runs-on: ubuntu-latest
+    # Ubuntu 24.04 for apt's qpdf 11.9.0 (see the test matrix).
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -500,7 +504,7 @@ jobs:
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
         with:
-          shared-key: ubuntu-latest-flpdf-release-ci
+          shared-key: ubuntu-24.04-flpdf-release-ci
 
       - name: Install qpdf 11.9.0
         run: bash scripts/ci-apt-install.sh qpdf
@@ -531,7 +535,8 @@ jobs:
     name: Coverage
     needs: quality
     if: needs.quality.outputs.full_ci == 'true'
-    runs-on: ubuntu-latest
+    # Ubuntu 24.04 for apt's qpdf 11.9.0 (see the test matrix).
+    runs-on: ubuntu-24.04
     # Codecov OIDC upload needs id-token: write.  Isolating coverage in its
     # own single-runner job keeps that elevated permission off the cross-
     # platform `test` matrix cells (least privilege).  Job-level permissions
@@ -554,7 +559,7 @@ jobs:
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
         with:
-          shared-key: ubuntu-latest-flpdf-cov
+          shared-key: ubuntu-24.04-flpdf-cov
 
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@88ada01c46e65c47040a0ae865537cc76fcd0e1c # cargo-llvm-cov
@@ -703,6 +708,16 @@ jobs:
           cargo fuzz run --target x86_64-unknown-linux-gnu objstm \
             fuzz/corpus/objstm \
             -- -max_total_time=60 -max_len=4096 -timeout=10 -rss_limit_mb=2048
+
+      # Parse arbitrary JSON and import it as a qpdf JSON v2 document, as
+      # qpdf's json_fuzzer does, seeded with qpdf's own JSON corpus.
+      - name: Short fuzz (JSON, 60s)
+        run: |
+          set -euo pipefail
+          mkdir -p fuzz/corpus/json
+          cargo fuzz run --target x86_64-unknown-linux-gnu json \
+            fuzz/corpus/json \
+            -- -max_total_time=60 -timeout=10 -rss_limit_mb=2048
 
   # qtest regression detection against the qpdf 11.9.0 acceptance corpus,
   # which flpdf's own suites do not cover: the survey is 2811 subtests across

@@ -437,7 +437,7 @@ fn ordinary_show_npages_completes_repair_warnings_with_status_three() {
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
         .env("FLPDF_PROGNAME", "qpdf")
-        .args(["--repair", "--show-npages", REPAIRABLE_PDF])
+        .args(["--show-npages", REPAIRABLE_PDF])
         .output()
         .unwrap();
 

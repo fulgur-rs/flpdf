@@ -902,44 +902,86 @@ fn plain_rewrite_same_input_and_output_is_rejected_without_modifying_the_file() 
 /// from `other.pdf`, with exit 0 and no diagnostic. `.`-only usage (the
 /// documented, supported case) must keep working.
 #[test]
-fn json_input_pages_from_a_different_file_is_rejected() {
+fn json_input_pages_from_a_different_file_merges_like_qpdf() {
+    // qpdf's createQPDF runs updateFromJSON/createFromJSON first and then
+    // handlePageSpecs against any primary, so a page from another file is
+    // merged like any other `--pages` source (`QPDFJob.cc:429-479`).
     let temp = tempfile::tempdir().unwrap();
     let output = temp.path().join("out.pdf");
+    let args: Vec<String> = ["--json-input", COMPLETE_JSON, "--pages", ONE_PAGE_PDF, "1"]
+        .iter()
+        .map(|arg| arg.to_string())
+        .collect();
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["--json-input", COMPLETE_JSON, "--pages", ONE_PAGE_PDF, "1"])
+        .arg("--static-id")
+        .args(&args)
         .arg("--")
         .arg(&output)
         .assert()
-        .failure()
-        .code(2)
-        .stderr(predicate::str::contains(
-            "cross-document page merge is not supported",
-        ));
+        .success();
+    assert!(output.exists());
 
-    assert!(!output.exists());
+    let qpdf_output = temp.path().join("qpdf.pdf");
+    let Ok(qpdf) = std::process::Command::new("qpdf")
+        .arg("--static-id")
+        .args(&args)
+        .arg("--")
+        .arg(&qpdf_output)
+        .output()
+    else {
+        return;
+    };
+    assert!(qpdf.status.success());
+    #[cfg(feature = "qpdf-zlib-compat")]
+    assert_eq!(
+        std::fs::read(&output).unwrap(),
+        std::fs::read(&qpdf_output).unwrap()
+    );
 }
 
 #[test]
-fn update_from_json_pages_from_a_different_file_is_rejected() {
+fn update_from_json_pages_from_a_different_file_merges_like_qpdf() {
+    // qpdf's createQPDF runs updateFromJSON/createFromJSON first and then
+    // handlePageSpecs against any primary, so a page from another file is
+    // merged like any other `--pages` source (`QPDFJob.cc:429-479`).
     let temp = tempfile::tempdir().unwrap();
     let output = temp.path().join("out.pdf");
+    let args: Vec<String> = vec![
+        format!("--update-from-json={UPDATE_JSON}"),
+        MINIMAL_PDF.to_owned(),
+        "--pages".to_owned(),
+        ONE_PAGE_PDF.to_owned(),
+        "1".to_owned(),
+    ];
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .arg(format!("--update-from-json={UPDATE_JSON}"))
-        .args([MINIMAL_PDF, "--pages", ONE_PAGE_PDF, "1"])
+        .arg("--static-id")
+        .args(&args)
         .arg("--")
         .arg(&output)
         .assert()
-        .failure()
-        .code(2)
-        .stderr(predicate::str::contains(
-            "cross-document page merge is not supported",
-        ));
+        .success();
+    assert!(output.exists());
 
-    assert!(!output.exists());
+    let qpdf_output = temp.path().join("qpdf.pdf");
+    let Ok(qpdf) = std::process::Command::new("qpdf")
+        .arg("--static-id")
+        .args(&args)
+        .arg("--")
+        .arg(&qpdf_output)
+        .output()
+    else {
+        return;
+    };
+    assert!(qpdf.status.success());
+    #[cfg(feature = "qpdf-zlib-compat")]
+    assert_eq!(
+        std::fs::read(&output).unwrap(),
+        std::fs::read(&qpdf_output).unwrap()
+    );
 }
 
 #[test]
@@ -1002,12 +1044,11 @@ fn update_from_json_check_does_not_duplicate_repair_warnings() {
 
     let plain = Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["--repair", "--check", damaged])
+        .args(["--check", damaged])
         .output()
         .unwrap();
     let via_update = Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("--repair")
         .arg(format!("--update-from-json={}", update.display()))
         .args(["--check", damaged])
         .output()
@@ -1039,7 +1080,6 @@ fn update_from_json_check_no_warn_suppresses_warning_delivery() {
     let via_update = Command::cargo_bin("flpdf")
         .unwrap()
         .arg("--no-warn")
-        .arg("--repair")
         .arg(format!("--update-from-json={}", update.display()))
         .args(["--check", damaged])
         .output()

@@ -13,7 +13,7 @@ use crate::linearization::{
 };
 use crate::pipeline::Discard;
 use crate::{DecodeLevel, PageDocumentHelper, PageObjectHelper, Pdf, PdfWriter};
-use crate::{ObjectHandle, Permissions, QPDFLogger, QpdfErrorCode, QpdfExc, Result};
+use crate::{ObjectHandle, QPDFLogger, QpdfErrorCode, QpdfExc, Result};
 use std::fmt;
 use std::io::{Read, Seek};
 
@@ -654,14 +654,13 @@ fn render_encryption_report<R: Read + Seek>(
     suppress_password_mismatch_notice: bool,
     show_encryption_key: bool,
 ) -> Result<Vec<u8>> {
-    if !pdf.is_encrypted() {
-        return Ok(b"File is not encrypted\n".to_vec());
-    }
     // qpdf keeps the authenticated encryption flag/key on QPDF, but
     // `isEncrypted(R, P, V, ...)` reads /P, /R, and /V from the live trailer
     // for each report. An earlier updateFromJSON may have replaced /Encrypt,
     // so do not render these fields from the pre-update inspection snapshot.
-    let (permissions, revision, version) = current_encryption_parameters(pdf)?;
+    let Some((revision, permissions, version)) = pdf.encryption_parameters()? else {
+        return Ok(b"File is not encrypted\n".to_vec());
+    };
     let user_password = pdf.trimmed_user_password().unwrap_or_default();
     let user_password_matched = pdf.user_password_matched();
     let owner_password_matched = pdf.owner_password_matched();
@@ -672,7 +671,7 @@ fn render_encryption_report<R: Read + Seek>(
     }
 
     output.extend_from_slice(format!("R = {revision}\n").as_bytes());
-    output.extend_from_slice(format!("P = {}\n", permissions.raw()).as_bytes());
+    output.extend_from_slice(format!("P = {permissions}\n").as_bytes());
     output.extend_from_slice(b"User password = ");
     output.extend_from_slice(&user_password);
     output.push(b'\n');
@@ -689,24 +688,23 @@ fn render_encryption_report<R: Read + Seek>(
         output.extend_from_slice(b"Supplied password is user password\n");
     }
 
-    let permission_checks: [PermissionCheck; 9] = [
-        ("extract for accessibility", |p| p.accessibility),
-        ("extract for any purpose", |p| p.extract_all),
-        ("print low resolution", |p| p.print_low),
-        ("print high resolution", |p| p.print_high),
-        ("modify document assembly", |p| p.modify_assembly),
-        ("modify forms", |p| p.modify_form),
-        ("modify annotations", |p| p.modify_annotation),
-        ("modify other", |p| p.modify_other),
-        ("modify anything", |p| p.modify_all),
+    // Each qpdf allow* permission query calls isEncrypted(R, P), which
+    // delegates to the full overload and rereads /P, /R, and /V
+    // (`QPDFJob.cc:727-735`). The Pdf::allow_* methods preserve that read
+    // and warning order against the live trailer each time.
+    let permission_checks: [PermissionCheck<R>; 9] = [
+        ("extract for accessibility", Pdf::allow_accessibility),
+        ("extract for any purpose", Pdf::allow_extract_all),
+        ("print low resolution", Pdf::allow_print_low_res),
+        ("print high resolution", Pdf::allow_print_high_res),
+        ("modify document assembly", Pdf::allow_modify_assembly),
+        ("modify forms", Pdf::allow_modify_form),
+        ("modify annotations", Pdf::allow_modify_annotation),
+        ("modify other", Pdf::allow_modify_other),
+        ("modify anything", Pdf::allow_modify_all),
     ];
     for (label, permission_check) in permission_checks {
-        // Each qpdf allow* permission query calls isEncrypted(R, P), which
-        // delegates to the full overload and rereads /P, /R, and /V. Preserve
-        // that read and warning order against the live trailer each time.
-        let (permissions, revision, _) = current_encryption_parameters(pdf)?;
-        let permission = permission_report(revision, permissions);
-        let allowed = permission_check(&permission);
+        let allowed = permission_check(pdf)?;
         output.extend_from_slice(format!("{label}: {}\n", show_bool(allowed)).as_bytes());
     }
 
@@ -721,64 +719,7 @@ fn render_encryption_report<R: Read + Seek>(
     Ok(output)
 }
 
-fn current_encryption_parameters<R: Read + Seek>(
-    pdf: &mut Pdf<R>,
-) -> Result<(Permissions, i64, i64)> {
-    let encrypt = pdf.trailer().try_get_key(b"/Encrypt")?;
-    // QPDF::isEncrypted(R, P, V, ...) reads /P first, then /R and /V
-    // (`QPDF_encryption.cc:1241-1264`). It fetches all three child handles
-    // before reading their values; that matters because a null /Encrypt emits
-    // one type warning per getKey before any integer-value warnings. The int
-    // cast for /P is qpdf's signed permission projection; /R and /V use
-    // getIntValueAsInt.
-    let p_value = encrypt.try_get_key(b"/P")?;
-    let r_value = encrypt.try_get_key(b"/R")?;
-    let v_value = encrypt.try_get_key(b"/V")?;
-    let permissions = Permissions::new(crate::encryption::qpdf_permission_i32(
-        p_value.try_get_int_value()?,
-    ));
-    let revision = i64::from(r_value.try_get_int_value_as_int()?);
-    let version = i64::from(v_value.try_get_int_value_as_int()?);
-    Ok((permissions, revision, version))
-}
-
-struct PermissionReport {
-    accessibility: bool,
-    extract_all: bool,
-    print_low: bool,
-    print_high: bool,
-    modify_assembly: bool,
-    modify_form: bool,
-    modify_annotation: bool,
-    modify_other: bool,
-    modify_all: bool,
-}
-
-type PermissionCheck = (&'static str, fn(&PermissionReport) -> bool);
-
-fn permission_report(revision: i64, permissions: Permissions) -> PermissionReport {
-    let raw = permissions.raw() as u32;
-    let bit = |number: u32| raw & (1u32 << (number - 1)) != 0;
-    let print_low = bit(3);
-    let modify_assembly = if revision < 3 { bit(4) } else { bit(11) };
-    let modify_form = if revision < 3 { bit(6) } else { bit(9) };
-    let modify_annotation = bit(6);
-    let modify_other = bit(4);
-
-    PermissionReport {
-        accessibility: if revision < 3 { bit(5) } else { bit(10) },
-        extract_all: bit(5),
-        print_low,
-        print_high: print_low && (revision < 3 || bit(12)),
-        modify_assembly,
-        modify_form,
-        modify_annotation,
-        modify_other,
-        modify_all: modify_annotation
-            && modify_other
-            && (revision < 3 || (modify_form && modify_assembly)),
-    }
-}
+type PermissionCheck<R> = (&'static str, fn(&mut Pdf<R>) -> Result<bool>);
 
 fn show_bool(value: bool) -> &'static str {
     if value {

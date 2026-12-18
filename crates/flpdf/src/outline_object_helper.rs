@@ -57,7 +57,7 @@ fn outline_dict_key(object: &ObjectHandle, key: &[u8]) -> Result<Option<ObjectHa
 
 /// Decode an already-resolved outline `/Title` value.
 fn title_from_handle(value: &ObjectHandle) -> Result<String> {
-    if let Some(bytes) = value.as_string() {
+    if let Some(bytes) = value.peek_as_string() {
         Ok(String::from_utf8_lossy(&crate::pdf_string::utf8_value(&bytes)).into_owned())
     } else {
         value.type_warning("string", "returning empty string")?;
@@ -194,7 +194,7 @@ impl OutlineItem {
         };
 
         let candidate = helper.resolve_value_handle(candidate)?;
-        let is_named = candidate.try_as_name()?.is_some() || candidate.as_string().is_some();
+        let is_named = candidate.try_as_name()?.is_some() || candidate.peek_as_string().is_some();
         let dest = if is_named {
             helper.resolve_named_dest(candidate)?
         } else {
@@ -220,7 +220,7 @@ impl OutlineItem {
     ) -> Result<ObjectHandle> {
         let dest = self.get_dest(helper)?;
         Ok(dest
-            .as_array()
+            .peek_as_array()
             .and_then(|items| items.into_iter().next())
             .unwrap_or_else(ObjectHandle::null))
     }

@@ -804,7 +804,7 @@ mod tests {
         let copied_pages = target
             .copy_foreign_object(&pages)
             .expect("Pages boundary is a warning/null result");
-        assert!(copied_pages.is_null());
+        assert!(copied_pages.peek_is_null());
         assert!(target
             .repair_diagnostics()
             .entries()
@@ -860,7 +860,7 @@ mod tests {
             .try_get_array_item(0)
             .expect("read copied stale-generation array item");
 
-        assert!(copied_stale.is_null());
+        assert!(copied_stale.peek_is_null());
         assert!(copied_stale.is_direct());
         assert_eq!(
             target.foreign_object_map_snapshot(source.unique_id()).len(),
@@ -1018,7 +1018,7 @@ mod tests {
             .expect("source stream dictionary")
             .try_get_key(b"/IndirectNull")
             .expect("read source stream dictionary entry")
-            .is_null());
+            .peek_is_null());
 
         let mut target = minimal_pdf();
         let target_stream = target.new_stream().expect("target stream");
@@ -1386,13 +1386,13 @@ mod tests {
             .copy_foreign_object(&root)
             .expect("copy root with nested page");
         let copied_page = copied.try_get_key(b"/Page").unwrap();
-        assert!(copied_page.is_null());
+        assert!(copied_page.peek_is_null());
         assert!(copied_page.object_ref().is_some());
         assert!(!target
             .canonical_object_refs()
             .iter()
             .any(|object_ref| *object_ref != ObjectRef::new(1, 0)
-                && target.get_object_handle(*object_ref).as_integer() == Some(99)));
+                && target.get_object_handle(*object_ref).peek_as_integer() == Some(99)));
     }
 
     #[test]
@@ -1409,19 +1409,19 @@ mod tests {
             .copy_foreign_object(&root)
             .expect("copy root with nested page boundary");
         let boundary_page = copied_root.try_get_key(b"/Page").unwrap();
-        assert!(boundary_page.is_null());
+        assert!(boundary_page.peek_is_null());
         assert!(boundary_page.is_indirect());
 
         let copied_page = target
             .copy_foreign_object(&page)
             .expect("copy page as a top-level object");
         assert!(copied_page.is_same_object_as(&boundary_page));
-        assert!(!copied_page.is_null());
+        assert!(!copied_page.peek_is_null());
         assert_eq!(
-            copied_page.try_get_key(b"/Type").unwrap().as_name(),
+            copied_page.try_get_key(b"/Type").unwrap().peek_as_name(),
             Some(b"Page".to_vec())
         );
-        assert!(copied_page.try_get_key(b"/Parent").unwrap().is_null());
+        assert!(copied_page.try_get_key(b"/Parent").unwrap().peek_is_null());
     }
 
     #[test]
@@ -1455,7 +1455,7 @@ mod tests {
             .expect("copy root with nested page boundary");
         let kids = copied_root.try_get_key(b"/Kids").unwrap();
         let boundary_ref = kids
-            .as_array()
+            .peek_as_array()
             .expect("Kids is an array")
             .first()
             .expect("Kids has one element")
@@ -1492,7 +1492,7 @@ mod tests {
         written_handle
             .try_is_scalar()
             .expect("resolve written placeholder");
-        assert!(written_handle.is_null());
+        assert!(written_handle.peek_is_null());
     }
 
     #[test]
@@ -1528,7 +1528,7 @@ mod tests {
                 .expect("copied stream dictionary")
                 .try_get_key(b"/Filter")
                 .unwrap()
-                .as_name(),
+                .peek_as_name(),
             Some(b"FlateDecode".to_vec())
         );
     }
@@ -1754,13 +1754,13 @@ mod tests {
             .copy_foreign_object(&root)
             .expect("copy direct containers");
         let copied_array = copied.try_get_key(b"/Array").unwrap();
-        let copied_items = copied_array.as_array().expect("copied array");
+        let copied_items = copied_array.peek_as_array().expect("copied array");
         let copied_nested = copied_items[0].clone();
         let copied_shared_from_dict = copied_nested.try_get_key(b"/Shared").unwrap();
         let copied_shared_from_array = copied_items[1].clone();
         assert!(copied_shared_from_dict.is_same_object_as(&copied_shared_from_array));
         assert_eq!(
-            copied_nested.try_get_key(b"/Name").unwrap().as_name(),
+            copied_nested.try_get_key(b"/Name").unwrap().peek_as_name(),
             Some(b"Nested".to_vec())
         );
         assert_ne!(copied_shared_from_array.object_ref(), shared.object_ref());
@@ -1785,7 +1785,7 @@ mod tests {
             .unwrap()
             .is_same_object_as(&copied_again.try_get_key(b"/Shared").unwrap()));
         assert_eq!(
-            copied.try_get_key(b"/Shared").unwrap().as_integer(),
+            copied.try_get_key(b"/Shared").unwrap().peek_as_integer(),
             Some(11)
         );
         assert!(!copied
@@ -1853,7 +1853,7 @@ mod tests {
 
         let copied = target.copy_foreign_object(&scalar).expect("copy scalar");
         assert!(copied.is_indirect());
-        assert_eq!(copied.as_integer(), Some(123));
+        assert_eq!(copied.peek_as_integer(), Some(123));
         assert!(!copied.is_same_object_as(&scalar));
     }
 

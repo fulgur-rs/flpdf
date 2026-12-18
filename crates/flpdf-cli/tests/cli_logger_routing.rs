@@ -156,14 +156,11 @@ fn text_logger_uses_qpdf_platform_line_endings() {
     assert!(version.status.success());
     assert_eq!(
         version.stdout,
-        format!("qpdf version 11.9.0{EOL}Run qpdf --copyright to see copyright and license information.{EOL}")
+        format!("flpdf version 11.9.0{EOL}Run flpdf --copyright to see copyright and license information.{EOL}")
         .into_bytes()
     );
 
-    let check = flpdf()
-        .args(["--repair", "--check", WARNING_PDF])
-        .output()
-        .unwrap();
+    let check = flpdf().args(["--check", WARNING_PDF]).output().unwrap();
     assert_eq!(check.status.code(), Some(3));
     assert!(
         String::from_utf8_lossy(&check.stdout).contains(&format!("checking {WARNING_PDF}{EOL}"))
@@ -580,7 +577,7 @@ fn qpdf_differential_matches_routed_output_matrix() {
         (
             "warning check",
             &["--check", WARNING_PDF],
-            &["--repair", "--check", WARNING_PDF],
+            &["--check", WARNING_PDF],
             true,
         ),
         (
@@ -699,11 +696,7 @@ fn qpdf_differential_preserves_open_warning_order_before_check_banner() {
 
     let input = Path::new(WARNING_PDF);
     let qpdf = run_merged_check("qpdf", &["--check"], input);
-    let flpdf = run_merged_check(
-        assert_cmd::cargo::cargo_bin!("flpdf"),
-        &["--repair", "--check"],
-        input,
-    );
+    let flpdf = run_merged_check(assert_cmd::cargo::cargo_bin!("flpdf"), &["--check"], input);
 
     assert_eq!(qpdf.status.code(), Some(3), "qpdf status");
     assert_eq!(flpdf.status.code(), qpdf.status.code(), "status");
@@ -722,7 +715,7 @@ fn qpdf_differential_preserves_open_warning_order_before_check_banner() {
     let qpdf_no_warn = run_merged_check("qpdf", &["--no-warn", "--check"], input);
     let flpdf_no_warn = run_merged_check(
         assert_cmd::cargo::cargo_bin!("flpdf"),
-        &["--no-warn", "--repair", "--check"],
+        &["--no-warn", "--check"],
         input,
     );
     assert_eq!(qpdf_no_warn.status.code(), Some(3), "qpdf --no-warn status");

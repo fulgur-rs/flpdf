@@ -641,7 +641,7 @@ fn required_integer_from_handle(dict: &ObjectHandle, key: &'static str) -> Resul
     let value = dict.try_get_key(key_name.as_bytes())?;
     match value.try_as_integer()? {
         Some(value) => Ok(value),
-        None if value.is_null() => Err(crate::error::EncryptedError::Malformed {
+        None if value.peek_is_null() => Err(crate::error::EncryptedError::Malformed {
             reason: format!("missing /{key} entry"),
         }
         .into()),
@@ -670,7 +670,7 @@ fn required_name_from_handle(dict: &ObjectHandle, key: &'static str) -> Result<S
             }
             .into()
         }),
-        None if value.is_null() => Err(crate::error::EncryptedError::Malformed {
+        None if value.peek_is_null() => Err(crate::error::EncryptedError::Malformed {
             reason: format!("missing /{key} entry"),
         }
         .into()),
@@ -707,7 +707,7 @@ fn required_v_lt_5_32_byte_string_from_handle(
     let key_name = format!("/{key}");
     let value = dict.try_get_key(key_name.as_bytes())?;
     let Some(bytes) = value.try_as_string()? else {
-        return Err(if value.is_null() {
+        return Err(if value.peek_is_null() {
             crate::error::EncryptedError::Malformed {
                 reason: format!("missing /{key} entry"),
             }
@@ -744,7 +744,7 @@ fn required_v5_parameter_prefix_from_handle<const N: usize>(
     let key_name = format!("/{key}");
     let value = dict.try_get_key(key_name.as_bytes())?;
     let Some(bytes) = value.try_as_string()? else {
-        return Err(if value.is_null() {
+        return Err(if value.peek_is_null() {
             crate::error::EncryptedError::Malformed {
                 reason: format!("missing /{key} entry"),
             }
@@ -848,7 +848,7 @@ pub(crate) fn first_file_id_handle_with_status(id: &ObjectHandle) -> Result<Firs
     }
     let first = &ids[0];
     first.try_dereference()?;
-    let Some(value) = first.as_string() else {
+    let Some(value) = first.peek_as_string() else {
         return Ok(FirstFileId {
             value: Vec::new(),
             valid: false,
@@ -871,6 +871,31 @@ mod tests {
         required_v_lt_5_32_byte_string_from_handle,
     };
     use crate::ObjectHandle;
+
+    #[test]
+    fn required_entries_distinguish_missing_from_wrong_type() {
+        let encrypt = ObjectHandle::dictionary(vec![
+            (b"/V".to_vec(), ObjectHandle::name(b"Two".to_vec())),
+            (b"/Filter".to_vec(), ObjectHandle::integer(1)),
+        ]);
+        let message = |result: crate::Result<_>| result.map(|_: ()| ()).unwrap_err().to_string();
+        assert!(
+            message(super::required_integer_from_handle(&encrypt, "R").map(|_| ()))
+                .contains("missing /R entry")
+        );
+        assert!(
+            message(super::required_integer_from_handle(&encrypt, "V").map(|_| ()))
+                .contains("/V entry is not an integer")
+        );
+        assert!(
+            message(super::required_name_from_handle(&encrypt, "CF").map(|_| ()))
+                .contains("missing /CF entry")
+        );
+        assert!(
+            message(super::required_name_from_handle(&encrypt, "Filter").map(|_| ()))
+                .contains("/Filter entry is not a name")
+        );
+    }
 
     #[test]
     fn v2_missing_length_uses_qpdf_128_bit_fallback() {

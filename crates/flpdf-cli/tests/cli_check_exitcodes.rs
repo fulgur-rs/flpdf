@@ -562,11 +562,7 @@ fn standalone_check_routes_match_qpdf_process_contracts() {
 
     for (label, bytes, extra_args) in [
         ("clean", clean_pdf_bytes(), Vec::<&str>::new()),
-        (
-            "repaired",
-            warnings_only_corrupt_xref_bytes(),
-            vec!["--repair"],
-        ),
+        ("repaired", warnings_only_corrupt_xref_bytes(), vec![]),
     ] {
         let mut input = tempfile::NamedTempFile::new().unwrap();
         input.write_all(&bytes).unwrap();
@@ -649,7 +645,7 @@ fn check_warnings_emit_block_without_trailing_line() {
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     cmd.env_remove("FLPDF_PROGNAME")
-        .args(["--check", "--repair", f.path().to_str().unwrap()])
+        .args(["--check", f.path().to_str().unwrap()])
         .assert()
         .code(3)
         .stdout(predicate::str::contains(format!(
@@ -860,7 +856,7 @@ fn check_warnings_only_pdf_exits_3() {
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     // --repair triggers the recovery heuristic; the resulting "xref repaired"
     // diagnostic is a warning (no error) → exit 3.
-    cmd.args(["--check", "--repair", f.path().to_str().unwrap()])
+    cmd.args(["--check", f.path().to_str().unwrap()])
         .assert()
         .code(3)
         .stdout(predicate::str::contains(format!(
@@ -905,16 +901,11 @@ fn check_no_warn_suppresses_warning_delivery_but_keeps_exit_3() {
     f.write_all(&warnings_only_corrupt_xref_bytes()).unwrap();
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    cmd.args([
-        "--no-warn",
-        "--check",
-        "--repair",
-        f.path().to_str().unwrap(),
-    ])
-    .assert()
-    .code(3)
-    .stdout(predicate::str::contains("checking "))
-    .stderr(predicate::str::contains("WARNING:").not());
+    cmd.args(["--no-warn", "--check", f.path().to_str().unwrap()])
+        .assert()
+        .code(3)
+        .stdout(predicate::str::contains("checking "))
+        .stderr(predicate::str::contains("WARNING:").not());
 }
 
 #[test]
@@ -940,7 +931,7 @@ fn check_warnings_use_qpdf_stderr_format() {
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     cmd.env_remove("FLPDF_PROGNAME")
-        .args(["--check", "--repair", &path])
+        .args(["--check", &path])
         .assert()
         .code(3)
         .stdout(predicate::str::contains(format!(
@@ -968,7 +959,7 @@ fn check_with_repair_reports_size_mismatch_after_xref_reconstruction() {
         .unwrap();
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    cmd.args(["--check", "--repair", f.path().to_str().unwrap()])
+    cmd.args(["--check", f.path().to_str().unwrap()])
         .assert()
         .code(3)
         .stderr(predicate::str::contains(
@@ -1175,7 +1166,7 @@ fn check_trigger_warning_carries_offset() {
     let path = f.path().to_str().unwrap().to_string();
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    cmd.args(["--check", "--repair", &path])
+    cmd.args(["--check", &path])
         .assert()
         .code(3)
         .stderr(
@@ -1209,7 +1200,7 @@ fn check_terminal_open_failure_prints_repair_warnings_before_error_once() {
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     let output = cmd
         .env_remove("FLPDF_PROGNAME")
-        .args(["--check", "--repair", input])
+        .args(["--check", input])
         .output()
         .unwrap();
 
@@ -1380,7 +1371,7 @@ fn flpdf_progname_env_swaps_prefix() {
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     cmd.env("FLPDF_PROGNAME", "qpdf")
-        .args(["--check", "--repair", &path])
+        .args(["--check", &path])
         .assert()
         .code(3)
         .stderr(predicate::str::contains(format!(
@@ -1399,7 +1390,7 @@ fn flpdf_progname_empty_env_falls_back_to_default() {
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     cmd.env("FLPDF_PROGNAME", "")
-        .args(["--check", "--repair", &path])
+        .args(["--check", &path])
         .assert()
         .code(3)
         .stderr(predicate::str::contains(format!(
