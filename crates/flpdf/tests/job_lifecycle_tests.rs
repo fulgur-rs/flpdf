@@ -591,7 +591,7 @@ fn raw_argv_help_table_and_completion_emit_qpdf_output() {
             // process-global provider registry.
             assert!(!output.is_empty(), "{option} must report a provider");
         } else {
-            assert_eq!(output, oracle.stdout, "{option}");
+            assert_eq!(output, normalize_text_newlines(&oracle.stdout), "{option}");
         }
     }
 }
