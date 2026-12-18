@@ -1,13 +1,12 @@
 #![forbid(unsafe_code)]
 
 mod arg_parser;
-mod qpdf_help;
 
 use clap::{Args as ClapArgs, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use flpdf::fix_qdf;
 use flpdf::job::{
-    AttachmentAddOptions, FlattenAnnotationsMode, ImageOptimizationOptions, JobExitCode,
-    JsonStreamData, QPDFJob, RemoveUnreferencedResources,
+    FlattenAnnotationsMode, ImageOptimizationOptions, JobExitCode, QPDFJob,
+    RemoveUnreferencedResources,
 };
 use flpdf::pipeline::{FlateAction, Pipeline, PipelineHandle, PlFlate, PlStdioFile};
 use flpdf::qutil::parse_numrange;
@@ -17,11 +16,10 @@ use flpdf::PageRange;
 #[cfg(test)]
 use flpdf::PasswordWriteNotice;
 use flpdf::{
-    json_inspect::{DecodeLevel, JsonKey},
-    CompressStreams, CopyEncryptionSource, EncryptMethod, EncryptParams, Error,
-    NewlineBeforeEndstream, ObjectKeyAlg, ObjectStreamMode, PasswordMode, Pdf, PdfOpenOptions,
-    PdfVersion, PermissionsConfig, PrintPermission, QPDFLogger, R2PermissionsConfig,
-    StreamDataMode, UsageError, WriterConfiguration,
+    json_inspect::DecodeLevel, CompressStreams, CopyEncryptionSource, EncryptMethod, EncryptParams,
+    Error, NewlineBeforeEndstream, ObjectKeyAlg, ObjectStreamMode, PasswordMode, Pdf,
+    PdfOpenOptions, PdfVersion, PermissionsConfig, PrintPermission, QPDFLogger,
+    R2PermissionsConfig, StreamDataMode, UsageError, WriterConfiguration,
 };
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
@@ -153,11 +151,6 @@ impl<'a> InspectionTransformOptions<'a> {
         }
     }
 
-    fn with_rotations(mut self, rotations: &'a [OsString]) -> Self {
-        self.rotations = rotations;
-        self
-    }
-
     fn is_empty(self) -> bool {
         !self.generate_appearances
             && self.flatten_annotations.is_none()
@@ -256,74 +249,6 @@ fn apply_cli_decode_level(options: &mut WriterOptions, decode_level: Option<CliD
         options.decode_level = level.into();
         options.decode_level_set = true;
     }
-}
-
-/// Build the writer settings shared by top-level rewrite-shaped routes.
-///
-/// qpdf applies these settings after each top-level transformation, including
-/// `--add-attachment`, `--remove-attachment`, and `--copy-attachments-from`
-/// (`QPDFJob.cc:484-507,2046-2248,2847-2945`). Keeping the assembly here
-/// prevents an operation-specific writer from silently dropping a setting
-/// that the canonical rewrite path already honors.
-fn top_level_writer_options(
-    args: &Cli,
-    normalize_content: bool,
-    compression_level: Option<i32>,
-    version_options: &CliVersionOptions,
-) -> WriterOptions {
-    let mut options = WriterOptions {
-        static_id: args.static_id,
-        deterministic_id: args.deterministic_id,
-        static_aes_iv: args.static_aes_iv,
-        no_original_object_ids: args.no_original_object_ids,
-        preserve_unreferenced_objects: args.preserve_unreferenced,
-        progress: args.progress,
-        report_memory_usage: args.report_memory_usage,
-        recompress_flate: args.recompress_flate,
-        compression_level,
-        object_streams: args.object_streams.into(),
-        stream_data: args.stream_data.map(Into::into),
-        content_normalization: normalize_content,
-        content_normalization_set: args.normalize_content.is_some(),
-        qdf: args.qdf,
-        newline_before_endstream: newline_before_endstream_setting(args.newline_before_endstream),
-        allow_weak_crypto: args.password.allow_weak_crypto,
-        ..WriterOptions::default()
-    };
-    apply_cli_decode_level(&mut options, args.decode_level);
-    apply_cli_version_options(&mut options, version_options);
-
-    if let Some(ref cs) = args.compress_streams {
-        match cs.as_str() {
-            "y" => options.compress_streams = Some(CompressStreams::Yes),
-            "n" => options.compress_streams = Some(CompressStreams::No),
-            other => {
-                emit_logger_error(format!(
-                    "flpdf: --compress-streams must be y or n, got: {:?}\n",
-                    other
-                ));
-                std::process::exit(2);
-            }
-        }
-    }
-
-    apply_encryption_options(
-        &mut options,
-        EncryptionCliOptions {
-            encrypt: args.raw_encrypt.as_deref(),
-            encrypt_segments: args.raw_encrypt_segments.as_deref(),
-            parsed_encrypt_segments: args.parsed_encrypt_segments.as_deref(),
-            copy_encryption: args.copy_encryption.as_deref(),
-            encryption_file_password: args.raw_encryption_file_password.as_deref(),
-            password_args: &args.password,
-            suppress_warnings: args.no_warn,
-            last_mode: args.last_encryption_mode,
-        },
-    );
-    if args.decrypt {
-        options.preserve_encryption = false;
-    }
-    options
 }
 
 fn parse_compression_level(value: Option<&str>) -> CliResult<Option<i32>> {
@@ -2242,20 +2167,6 @@ enum CliYesNo {
     No,
 }
 
-/// Resolve qpdf's two-bit content-normalization state.
-///
-/// qpdf's `QPDFJob` only calls its content-normalization setter for an
-/// explicit `--normalize-content` option. The writer then enables normalization
-/// for QDF only when no explicit value was set, so `--qdf
-/// --normalize-content=n` must remain distinguishable from an absent option.
-fn normalize_content_enabled(setting: Option<CliYesNo>, qdf: bool) -> bool {
-    match setting {
-        Some(CliYesNo::Yes) => true,
-        Some(CliYesNo::No) => false,
-        None => qdf,
-    }
-}
-
 /// Map `--newline-before-endstream` flag presence onto the writer setting.
 ///
 /// qpdf registers the option through `QPDFArgParser::addBare`
@@ -2404,21 +2315,7 @@ impl From<CliPasswordMode> for PasswordMode {
 /// switch).
 const STATIC_ID_QUIET_ENV: &str = "FLPDF_STATIC_ID_QUIET";
 
-/// Returns true when `--static-id` was requested via flpdf's native
-/// `rewrite` subcommand. The top-level qpdf-shaped alias deliberately does
-/// *not* count here: it mirrors qpdf, which is silent for `--static-id`.
-fn static_id_warning_applies(args: &Cli) -> bool {
-    matches!(&args.command, Some(Commands::Rewrite(cmd)) if cmd.static_id)
-}
-
-/// Emit the test-only warning for `--static-id` exactly once, unless
-/// suppressed via [`STATIC_ID_QUIET_ENV`]. Writes to stderr only and never
-/// changes the process exit code. Only the native `rewrite` surface warns;
-/// the top-level qpdf-shaped alias stays silent for qpdf parity.
-fn warn_if_static_id(args: &Cli) {
-    if !static_id_warning_applies(args) {
-        return;
-    }
+fn warn_if_static_id() {
     if std::env::var_os(STATIC_ID_QUIET_ENV).is_some() {
         return;
     }
@@ -2440,15 +2337,10 @@ fn preprocess_qpdf_args<T: Into<OsString>>(args: Vec<T>) -> CliResult<Preprocess
     } = segment_handler;
     let arg_parser::ParsedArgs {
         residual_args,
-        original_residual_args,
         raw_residual_args,
         raw_named_segments,
-        native_subcommand_mode,
-        expanded_arg_count,
-        first_unknown_option,
         ..
     } = parsed;
-    let mut attachment_segments = Vec::new();
     let mut raw_encrypt = None;
     let mut raw_encrypt_segments = Vec::new();
     let mut raw_pages = None;
@@ -2464,7 +2356,6 @@ fn preprocess_qpdf_args<T: Into<OsString>>(args: Vec<T>) -> CliResult<Preprocess
             .collect::<Vec<_>>();
         match option.as_str() {
             "overlay" | "underlay" => {}
-            "add-attachment" => attachment_segments.push(tokens),
             "encrypt" => {
                 raw_encrypt_segments.push(tokens.clone());
                 raw_encrypt = Some(tokens);
@@ -2482,13 +2373,7 @@ fn preprocess_qpdf_args<T: Into<OsString>>(args: Vec<T>) -> CliResult<Preprocess
 
     Ok(PreprocessedArgs {
         residual_args,
-        raw_residual_args: raw_residual_args.clone(),
-        original_residual_args,
-        native_subcommand_mode,
-        expanded_arg_count,
-        first_unknown_option,
         overlay_specs,
-        attachment_segments,
         raw_overrides: RawCliOverrides {
             password: (!password_file_is_last)
                 .then(|| raw_option_value(&raw_residual_args, "password"))
@@ -2754,112 +2639,78 @@ fn cli_parse_from_mode(args: Vec<OsString>, native_subcommand_mode: bool) -> Cli
     )
 }
 
-/// Print qpdf's sole-option version response (`QPDFJob_argv.cc:99-105`).
-fn print_qpdf_version() {
-    emit_logger_info(format!(
-        "qpdf version {}\nRun qpdf --copyright to see copyright and license information.\n",
-        flpdf::qpdf_version()
-    ));
+/// Whether argv selects one of flpdf's native clap subcommands.
+///
+/// qpdf has no subcommands: every other invocation is qpdf's flat grammar and
+/// goes to [`run_qpdf_job`]. The decision is made from the literal first
+/// argument, before qpdf's `@file` expansion, because that expansion belongs
+/// to the qpdf argv parser.
+fn is_native_subcommand_invocation(raw_args: &[OsString]) -> bool {
+    let Some(first) = raw_args.get(1).and_then(|arg| arg.to_str()) else {
+        return false;
+    };
+    // qpdf-deviation: native subcommands have no qpdf counterpart.
+    first == "help"
+        || cli_command()
+            .get_subcommands()
+            .any(|command| command.get_name() == first)
 }
 
-/// Print qpdf's sole-option copyright response (`QPDFJob_argv.cc:108-135`).
-fn print_qpdf_copyright() {
-    emit_logger_info(format!(
-        "qpdf version {}\n\n\
-Copyright (c) 2005-2024 Jay Berkenbilt\n\
-QPDF is licensed under the Apache License, Version 2.0 (the \"License\");\n\
-you may not use this file except in compliance with the License.\n\
-You may obtain a copy of the License at\n\n  http://www.apache.org/licenses/LICENSE-2.0\n\n\
-Unless required by applicable law or agreed to in writing, software\n\
-distributed under the License is distributed on an \"AS IS\" BASIS,\n\
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n\
-See the License for the specific language governing permissions and\n\
-limitations under the License.\n\n\
-Versions of qpdf prior to version 7 were released under the terms\n\
-of version 2.0 of the Artistic License. At your option, you may\n\
-continue to consider qpdf to be licensed under those terms. Please\n\
-        see the manual for additional information.\n",
-        flpdf::qpdf_version()
-    ));
+/// Return qpdf's `QUtil::getWhoami(argv[0])`: the last path component.
+fn qpdf_whoami(argv0: &[u8]) -> Vec<u8> {
+    let start = argv0
+        .iter()
+        .rposition(|byte| *byte == b'/' || (cfg!(windows) && *byte == b'\\'))
+        .map_or(0, |index| index + 1);
+    argv0[start..].to_vec()
 }
 
-/// Return the value of a sole top-level qpdf help option, preserving raw
-/// bytes so an unknown topic can be sent through the qpdf usage boundary.
-/// `None` means plain `--help`/`-help`; `Some(bytes)` means `--help=...`.
-fn qpdf_sole_help_topic(preprocessed: &PreprocessedArgs) -> Option<Option<Vec<u8>>> {
-    if preprocessed.expanded_arg_count != 2 || preprocessed.original_residual_args.len() != 2 {
-        return None;
+/// qpdf's `qpdf/qpdf.cc` `realmain`: initialize one [`QPDFJob`] from argv,
+/// run it, and exit with its exit code.
+///
+/// `QPDFUsage` goes through qpdf's `usageExit` block, and any other failure
+/// is printed as `whoami: what` with exit status 2.
+fn run_qpdf_job(raw_args: Vec<OsString>) -> ! {
+    let mut argv = raw_args
+        .iter()
+        .map(|arg| arg_parser::os_bytes(arg))
+        .collect::<Vec<_>>();
+    // qtest and other harnesses run this binary under qpdf's name. qpdf
+    // derives every diagnostic prefix from argv[0], so present that name as
+    // argv[0] to the job.
+    if let Some(name) = std::env::var_os("FLPDF_PROGNAME").filter(|name| !name.is_empty()) {
+        argv[0] = arg_parser::os_bytes(&name);
     }
-    let bytes = preprocessed.original_residual_args[1].as_bytes();
-    if bytes == b"--help" || bytes == b"-help" {
-        return Some(None);
-    }
-    bytes
-        .strip_prefix(b"--help=")
-        .or_else(|| bytes.strip_prefix(b"-help="))
-        .map(|topic| Some(topic.to_vec()))
-}
-
-fn unknown_help_option_error(topic: &[u8]) -> UsageError {
-    let mut message = b"unknown help option".to_vec();
-    if !topic.is_empty() {
-        message.push(b' ');
-        message.extend_from_slice(topic);
-    }
-    UsageError::new(message)
-}
-
-fn unrecognized_argument_error(argument: &[u8]) -> UsageError {
-    let mut message = b"unrecognized argument ".to_vec();
-    message.extend_from_slice(argument);
-    UsageError::new(message)
-}
-
-fn qpdf_compat_help_usage_error(preprocessed: &PreprocessedArgs) -> Option<UsageError> {
-    if preprocessed.native_subcommand_mode {
-        return None;
-    }
-
-    let sole_option = preprocessed.expanded_arg_count == 2 && preprocessed.residual_args.len() == 2;
-    let args = &preprocessed.residual_args;
-    let original_args = &preprocessed.original_residual_args;
-    debug_assert_eq!(args.len(), original_args.len());
-    let mut index = 1;
-    while index < args.len() {
-        let bytes = arg_parser::os_bytes(&args[index]);
-        if is_named_segment_option(&bytes) {
-            index += 1;
-            while index < args.len() && arg_parser::os_bytes(&args[index]) != b"--" {
-                index += 1;
-            }
-            index += usize::from(index < args.len());
-            continue;
+    let whoami = qpdf_whoami(&argv[0]);
+    let mut job = QPDFJob::new();
+    let result = job.initialize_from_raw_argv(&argv).and_then(|()| job.run());
+    match result {
+        Ok(_) => std::process::exit(job.get_exit_code().as_i32()),
+        Err(flpdf::Error::Usage(error)) => {
+            // qpdf.cc `usageExit`.
+            let who = String::from_utf8_lossy(&whoami).into_owned();
+            let mut message = format!("\n{who}: ").into_bytes();
+            message.extend_from_slice(error.what_bytes());
+            message.extend_from_slice(
+                format!(
+                    "\n\nFor help:\n  {who} --help=usage       usage information\n  \
+{who} --help=topic       help on a topic\n  {who} --help=--option    help on an option\n  \
+{who} --help             general help and a topic list\n\n"
+                )
+                .as_bytes(),
+            );
+            emit_logger_error(message);
+            std::process::exit(2);
         }
-
-        let original_bytes = original_args[index].as_bytes();
-        if preprocessed
-            .first_unknown_option
-            .as_ref()
-            .is_some_and(|(unknown_index, _)| *unknown_index == index)
-        {
-            return Some(unrecognized_argument_error(original_bytes));
+        Err(error) => {
+            let mut message = whoami;
+            message.extend_from_slice(b": ");
+            message.extend_from_slice(&error.what_bytes());
+            message.push(b'\n');
+            emit_logger_error(message);
+            std::process::exit(2);
         }
-
-        let is_help_table_option = original_bytes == b"-h"
-            || original_bytes == b"--help"
-            || original_bytes == b"-help"
-            || original_bytes.starts_with(b"--help=")
-            || original_bytes.starts_with(b"-help=")
-            || original_bytes == b"--version"
-            || original_bytes == b"-version"
-            || original_bytes == b"--copyright"
-            || original_bytes == b"-copyright";
-        if is_help_table_option && (!sole_option || original_bytes == b"-h") {
-            return Some(unrecognized_argument_error(original_bytes));
-        }
-        index += 1;
     }
-    None
 }
 
 fn main() {
@@ -2883,14 +2734,12 @@ fn main() {
         }
         return;
     }
+    if !is_native_subcommand_invocation(&raw_args) {
+        run_qpdf_job(raw_args);
+    }
     let preprocessed = match preprocess_qpdf_args(raw_args) {
         Ok(parsed) => parsed,
         Err(error) => {
-            // qpdf's arg parser raises its errors through
-            // `QPDFArgParser::usage` (`QPDFArgParser.cc:506-533`), rendered by
-            // the CLI's `usageExit` blank-line + `For help:` block. Route a
-            // pre-scan UsageError (e.g. `--password value`) through the same
-            // formatter so it matches qpdf byte-for-byte.
             if let Some(usage_error) = find_usage_error(error.as_ref()) {
                 usage_exit(usage_error);
             }
@@ -2898,502 +2747,36 @@ fn main() {
             std::process::exit(2);
         }
     };
-    if let Some(topic) = qpdf_sole_help_topic(&preprocessed) {
-        match topic {
-            None => {
-                emit_logger_info(qpdf_help::render_top(&progname()));
-                return;
-            }
-            Some(topic) => {
-                if let Some(body) = qpdf_help::render(&topic, &progname()) {
-                    emit_logger_info(body);
-                    return;
-                }
-                usage_exit(&unknown_help_option_error(&topic));
-            }
-        }
-    }
-    if let Some(error) = qpdf_compat_help_usage_error(&preprocessed) {
-        usage_exit(&error);
-    }
-    // qpdf treats --version/--copyright/--help as a valid sole option only
-    // when the whole expanded argv is exactly `<prog> <option>` (argc == 2),
-    // checked after @argfile expansion but before named-group parsing
-    // (`QPDFArgParser.cc:437,478-483`). Use the expanded count, not the
-    // post-strip residual, so e.g. `--overlay f -- --version` is not mistaken
-    // for a sole --version.
-    if preprocessed.expanded_arg_count == 2 && preprocessed.original_residual_args.len() == 2 {
-        match preprocessed.original_residual_args[1].as_bytes() {
-            b"--version" | b"-version" => {
-                print_qpdf_version();
-                return;
-            }
-            b"--copyright" | b"-copyright" => {
-                print_qpdf_copyright();
-                return;
-            }
-            _ => {}
-        }
-    }
     let PreprocessedArgs {
         residual_args,
-        raw_residual_args,
-        native_subcommand_mode,
         overlay_specs,
-        attachment_segments,
         raw_overrides,
         ..
     } = preprocessed;
-    let qpdf_preflight = if native_subcommand_mode {
-        None
-    } else {
-        Some(match preflight_qpdf_cli_events(&raw_residual_args) {
-            Ok(preflight) => preflight,
-            Err(error) => exit_qpdf_parse_error(error),
-        })
-    };
-    let mut args = cli_parse_from_mode(residual_args, native_subcommand_mode);
+    let mut args = cli_parse_from_mode(residual_args, true);
     apply_raw_overrides(&mut args, raw_overrides);
-    let _ = CLI_WARNING_EXIT_ZERO.set(args.warning_exit_zero);
-    let _ = CLI_REPORT_MEMORY_USAGE.set(args.report_memory_usage);
-    // qpdf keeps --verbose on QPDFJob rather than on the password parser, but
-    // the reader owns the authentication retry boundary in flpdf. Carry the
-    // job policy through the existing PasswordArgs copy used by every open
-    // helper so the qpdf retry diagnostic is emitted before the alternate
-    // candidate is attempted.
-    args.password.verbose = args.verbose;
-    if let Err(error) = validate_keep_files_open_threshold(&args.page_ops) {
-        qpdf_usage_exit(error);
-    }
-    let top_level_version_options =
-        match parse_cli_version_options(args.min_version.as_deref(), args.force_version.as_deref())
-        {
-            Ok(options) => options,
-            Err(error) => {
-                emit_logger_error(format!("flpdf: {error}\n"));
-                std::process::exit(1);
-            }
-        };
-    let top_level_compression_level =
-        match parse_compression_level(args.compression_level.as_deref()) {
-            Ok(level) => level,
-            Err(error) => qpdf_usage_exit(error),
-        };
-    let top_level_image_options = match image_optimization_options(
-        args.keep_inline_images,
-        args.oi_min_width.as_deref(),
-        args.oi_min_height.as_deref(),
-        args.oi_min_area.as_deref(),
-        args.ii_min_bytes.as_deref(),
-    ) {
-        Ok(options) => options,
-        Err(error) => qpdf_usage_exit(error),
+    let Some(command) = args.command else {
+        // cov:ignore-start: native mode always names a subcommand; clap
+        // itself handles `help` and exits before returning here.
+        usage_exit(&missing_input_usage_error());
+        // cov:ignore-end
     };
-    let top_level_image_transform_options = ImageTransformOptions::new(
-        args.externalize_inline_images,
-        args.optimize_images,
-        top_level_image_options,
-    );
-    let top_level_rotation_parameters = args.page_ops.rotate.clone();
-    let mut top_level_inspection_transform_options = InspectionTransformOptions::new(
-        top_level_image_transform_options,
-        args.generate_appearances,
-        args.flatten_annotations,
-    )
-    .with_rotations(&top_level_rotation_parameters);
-    top_level_inspection_transform_options.flatten_rotation = args.flatten_rotation;
-    // QPDFWriter::doWriteSetup clears QDF before deriving QDF's implicit
-    // normalization defaults for linearized output (`QPDFWriter.cc:2068-2080`).
-    // Keep an explicit --normalize-content value, but do not synthesize the
-    // QDF default when --linearize will clear QDF in the writer.
-    let normalize_content =
-        normalize_content_enabled(args.normalize_content, args.qdf && !args.linearize);
-
-    // --static-id produces a fixed, non-unique trailer /ID. It exists only
-    // for deterministic test/parity output. The native `rewrite --static-id`
-    // surface warns loudly (stderr only, exit code unchanged) so it is never
-    // mistaken for a production option; the top-level qpdf-shaped alias stays
-    // silent to mirror qpdf. Done here, after clap parsing
-    // succeeds and before any rewrite work, so the warning never precedes a
-    // usage error yet is always visible.
-    warn_if_static_id(&args);
-
     // `--overlay`/`--underlay` groups are stripped from argv before clap by
     // `preprocess_qpdf_args`, so a stripped group leaves no trace for native
     // subcommand dispatch. Native commands other than `rewrite` do not own a
     // create/write consumer and must reject the group instead of silently
-    // ignoring it. The qpdf-flat top-level inspection and attachment routes
-    // are handled below by the combined QPDFJob path; keep them accepted.
-    if !overlay_specs.is_empty() {
-        let target_is_rewrite = match &args.command {
-            Some(Commands::Rewrite(_)) => true,
-            Some(_) => false,
-            None => {
-                args.json.is_none()
-                    && args.show_object.is_none()
-                    && !args.show_npages
-                    && !args.show_pages
-                    && !args.show_xref
-                    && !args.check_linearization
-                    && !args.show_linearization
-                    && !args.show_encryption
-                    && !args.check
-                    && !args.list_attachments
-                    && args.show_attachment.is_none()
-            }
-        };
-        let target_is_inspection = args.check
-            || args.show_object.is_some()
-            || args.show_npages
-            || args.show_pages
-            || args.show_xref
-            || args.check_linearization
-            || args.show_linearization
-            || args.list_attachments
-            || args.show_attachment.is_some();
-        // qpdf prepares underlay/overlay in createQPDF before JSON output is
-        // serialized (`QPDFJob.cc:428-481,484-489`), so JSON is a valid
-        // consumer for these parsed groups too.
-        let target_is_json_output = args.json.is_some() || args.json_output.is_some();
-        if !target_is_rewrite && !target_is_inspection && !target_is_json_output {
-            emit_logger_error(
-                "flpdf: --overlay/--underlay can only be used with rewrite output, \
-                 not with inspection or other commands\n",
-            );
-            std::process::exit(2);
-        }
+    // ignoring it.
+    if !overlay_specs.is_empty() && !matches!(command, Commands::Rewrite(_)) {
+        emit_logger_error(
+            "flpdf: --overlay/--underlay can only be used with rewrite output, \
+             not with inspection or other commands\n",
+        );
+        std::process::exit(2);
     }
-
-    // qpdf rejects a non-zero split size with --replace-input before opening
-    // the input (`QPDFJob.cc:572-579`). The page-operation dispatch below
-    // requires an explicit output path, so enforce the canonical job
-    // boundary here instead of falling through to its unrelated arity error.
-    if args.replace_input && split_pages_active(args.page_ops.split_pages.as_deref()) {
-        usage_exit(&UsageError::new(
-            "--split-pages may not be used with --replace-input",
-        ));
+    if matches!(&command, Commands::Rewrite(cmd) if cmd.static_id) {
+        warn_if_static_id();
     }
-    if args.replace_input
-        && (args.check
-            || args.check_linearization
-            || args.show_object.is_some()
-            || args.show_npages
-            || args.show_pages
-            || args.show_xref
-            || args.show_linearization
-            || args.show_encryption
-            || args.is_encrypted
-            || args.requires_password
-            || args.list_attachments
-            || args.show_attachment.is_some())
-    {
-        usage_exit(&UsageError::new(
-            "no output file may be given for this option",
-        ));
-    }
-
-    let json_input_inspection = (args.json_input || args.update_from_json.is_some())
-        && (args.check
-            || args.show_npages
-            || args.show_pages
-            || args.show_xref
-            || args.show_object.is_some()
-            || args.check_linearization
-            || args.show_linearization
-            || args.show_encryption
-            || args.list_attachments
-            || args.show_attachment.is_some());
-
-    // JSON-input/update inspection is routed through the already-created job
-    // document before the ordinary file-backed inspection branches. qpdf
-    // creates or updates the QPDF object first, then runs read-only consumers
-    // such as --check and --show-pages on that same object.
-    // For ordinary JSON output, the separate --json branch remains first among
-    // the non-inspection modes and retains its existing validation boundary.
-    if args.check_linearization && args.output.is_some() {
-        usage_exit(&no_output_file_for_inspection_error());
-    }
-
-    let attachment_mutation_requested = !attachment_segments.is_empty()
-        || !args.remove_attachment.is_empty()
-        || !args.copy_attachments_from.is_empty();
-
-    let result = if args.replace_input && (args.json.is_some() || args.json_output.is_some()) {
-        Err(UsageError::new("--json may not be used with --replace-input").into())
-    } else if !args.job_json_file.is_empty() {
-        run_job_json_files(
-            qpdf_preflight.expect("flat qpdf job-json route requires its preflight"),
-            args.no_warn,
-        )
-    } else if json_input_inspection {
-        run_json_input_inspection(
-            &args,
-            top_level_inspection_transform_options,
-            &overlay_specs,
-            &attachment_segments,
-        )
-    // `QPDFJob::writeQPDF` chooses one of three arms -- `doInspection`,
-    // `doSplitPages`, `writeOutfile` (`libqpdf/QPDFJob.cc:486-491`) -- and the
-    // JSON document is written from inside `writeOutfile`. A truthy
-    // `--split-pages` therefore claims the run before JSON output is
-    // reachable, so this route steps aside and the page-operation dispatch
-    // below owns the split, the way it already does for the `--empty` rewrite
-    // and `--linearize` routes above. The JSON selectors leave no trace on
-    // that output: `Config::jsonOutput` lowers `decode_level` without setting
-    // `decode_level_set` (`libqpdf/QPDFJob_config.cc:312-326`), which is the
-    // only flag `setWriterOptions` would replay (`libqpdf/QPDFJob.cc:2873`),
-    // and every other JSON option is consumed by `writeJSON` alone.
-    } else if (args.json.is_some() || args.json_output.is_some())
-        && !split_pages_active(args.page_ops.split_pages.as_deref())
-    {
-        run_json(
-            &args,
-            top_level_inspection_transform_options,
-            &attachment_segments,
-            &overlay_specs,
-            args.page_ops.empty,
-        )
-    } else if let Some(command) = args.command {
-        run_command(command, &overlay_specs)
-    } else if args.is_encrypted {
-        if args.page_ops.empty {
-            run_empty_document_encryption_status(
-                EncryptionStatusQuery::IsEncrypted,
-                &args.password,
-                args.no_warn,
-            )
-        } else {
-            match args.input.as_ref() {
-                Some(input) => run_is_encrypted(input, args.repair, &args.password, args.no_warn),
-                None => Err(missing_input_usage_error().into()),
-            }
-        }
-    } else if args.requires_password {
-        if args.page_ops.empty {
-            run_empty_document_encryption_status(
-                EncryptionStatusQuery::RequiresPassword,
-                &args.password,
-                args.no_warn,
-            )
-        } else {
-            match args.input.as_ref() {
-                Some(input) => {
-                    run_requires_password(input, args.repair, &args.password, args.no_warn)
-                }
-                None => Err(missing_input_usage_error().into()),
-            }
-        }
-    } else if top_level_inspection_combination_requested(
-        &args,
-        !overlay_specs.is_empty(),
-        attachment_mutation_requested,
-    ) {
-        run_combined_top_level_inspection(
-            &args,
-            top_level_inspection_transform_options,
-            &overlay_specs,
-            &attachment_segments,
-        )
-    } else if attachment_mutation_requested {
-        let options = top_level_writer_options(
-            &args,
-            normalize_content,
-            top_level_compression_level,
-            &top_level_version_options,
-        );
-        run_all_attachment_mutations(
-            &args,
-            &overlay_specs,
-            &attachment_segments,
-            options,
-            top_level_inspection_transform_options,
-        )
-    } else if args.page_ops.empty
-        && args.page_ops.pages.is_empty()
-        && args.page_ops.rotate.is_empty()
-        && !split_pages_active(args.page_ops.split_pages.as_deref())
-    {
-        // With --empty, qpdf has already consumed the primary-input slot, so
-        // the first positional is the output for an ordinary rewrite. Keep
-        // this route separate from --empty --pages, whose existing page-copy
-        // pipeline owns a fresh output document and source selection.
-        let options = top_level_writer_options(
-            &args,
-            normalize_content,
-            top_level_compression_level,
-            &top_level_version_options,
-        );
-        run_rewrite(
-            args.input,
-            args.output,
-            args.replace_input,
-            args.repair,
-            &args.password,
-            args.json_input,
-            args.update_from_json.as_deref(),
-            args.linearize,
-            args.linearize_pass1.as_deref(),
-            args.remove_restrictions,
-            args.decrypt,
-            normalize_content,
-            args.coalesce_contents,
-            args.remove_unreferenced_resources,
-            args.generate_appearances,
-            top_level_image_transform_options,
-            args.flatten_annotations,
-            args.flatten_rotation,
-            page_label_options(args.set_page_labels.as_deref(), args.remove_page_labels),
-            &overlay_specs,
-            args.verbose,
-            args.no_warn,
-            options,
-            true,
-        )
-    } else if args.linearize && !page_ops_active(&args.page_ops) {
-        let options = top_level_writer_options(
-            &args,
-            normalize_content,
-            top_level_compression_level,
-            &top_level_version_options,
-        );
-        let result = run_rewrite(
-            args.input,
-            args.output.clone(),
-            args.replace_input,
-            args.repair,
-            &args.password,
-            args.json_input,
-            args.update_from_json.as_deref(),
-            true,
-            args.linearize_pass1.as_deref(),
-            args.remove_restrictions,
-            args.decrypt,
-            normalize_content,
-            args.coalesce_contents,
-            args.remove_unreferenced_resources,
-            args.generate_appearances,
-            top_level_image_transform_options,
-            args.flatten_annotations,
-            args.flatten_rotation,
-            page_label_options(args.set_page_labels.as_deref(), args.remove_page_labels),
-            &overlay_specs,
-            args.verbose,
-            args.no_warn,
-            options,
-            args.page_ops.empty,
-        );
-        result
-    } else if page_ops_active(&args.page_ops) {
-        // Top-level page-operation path (qpdf-shaped invocation:
-        // `flpdf in.pdf --pages . 1-3 -- out.pdf`). Mirrors the `rewrite`
-        // subcommand's page-op dispatch below.
-        //
-        let mut options = WriterOptions {
-            static_id: args.static_id,
-            deterministic_id: args.deterministic_id,
-            static_aes_iv: args.static_aes_iv,
-            no_original_object_ids: args.no_original_object_ids,
-            preserve_unreferenced_objects: args.preserve_unreferenced,
-            progress: args.progress,
-            report_memory_usage: args.report_memory_usage,
-            recompress_flate: args.recompress_flate,
-            compression_level: top_level_compression_level,
-            object_streams: args.object_streams.into(),
-            stream_data: args.stream_data.map(Into::into),
-            content_normalization: normalize_content,
-            content_normalization_set: args.normalize_content.is_some(),
-            qdf: args.qdf,
-            // qpdf applies `--newline-before-endstream` to every output
-            // writer (`QPDFWriter.cc:1560`), including page-operation output.
-            newline_before_endstream: newline_before_endstream_setting(
-                args.newline_before_endstream,
-            ),
-            // Now that this route accepts an explicit --encrypt, it also has to
-            // honour the opt-in that lets RC4 through, exactly as
-            // `top_level_writer_options` and the `rewrite` initializer do.
-            allow_weak_crypto: args.password.allow_weak_crypto,
-            ..WriterOptions::default()
-        };
-        apply_cli_decode_level(&mut options, args.decode_level);
-        apply_cli_version_options(&mut options, &top_level_version_options);
-        if let Some(ref cs) = args.compress_streams {
-            match cs.as_str() {
-                "y" => options.compress_streams = Some(CompressStreams::Yes),
-                "n" => options.compress_streams = Some(CompressStreams::No),
-                other => {
-                    emit_logger_error(format!(
-                        "flpdf: --compress-streams must be y or n, got: {:?}\n",
-                        other
-                    ));
-                    std::process::exit(2);
-                }
-            }
-        }
-        // `--copy-encryption` is a QPDFJob writer setting, not a page-source
-        // parser setting. Leave donor opening to `write_qpdf`, which also
-        // gives the create-stage page resolver access to qpdf's
-        // encryption-file-password fallback.
-        apply_encryption_options(
-            &mut options,
-            EncryptionCliOptions {
-                encrypt: args.raw_encrypt.as_deref(),
-                encrypt_segments: args.raw_encrypt_segments.as_deref(),
-                parsed_encrypt_segments: args.parsed_encrypt_segments.as_deref(),
-                copy_encryption: None,
-                encryption_file_password: args.raw_encryption_file_password.as_deref(),
-                password_args: &args.password,
-                suppress_warnings: args.no_warn,
-                last_mode: args.last_encryption_mode,
-            },
-        );
-        if args.decrypt {
-            // qpdf applies --decrypt at the writer boundary after page
-            // selection, so page-operation output must not preserve the
-            // authenticated primary's encryption.
-            options.preserve_encryption = false;
-        }
-        run_page_operations_with_qpdf_job(
-            &args,
-            options,
-            top_level_image_transform_options,
-            &overlay_specs,
-        )
-    } else {
-        let options = top_level_writer_options(
-            &args,
-            normalize_content,
-            top_level_compression_level,
-            &top_level_version_options,
-        );
-        run_rewrite(
-            args.input,
-            args.output,
-            args.replace_input,
-            args.repair,
-            &args.password,
-            args.json_input,
-            args.update_from_json.as_deref(),
-            false,
-            None,
-            args.remove_restrictions,
-            args.decrypt,
-            normalize_content,
-            args.coalesce_contents,
-            args.remove_unreferenced_resources,
-            args.generate_appearances,
-            top_level_image_transform_options,
-            args.flatten_annotations,
-            args.flatten_rotation,
-            page_label_options(args.set_page_labels.as_deref(), args.remove_page_labels),
-            &overlay_specs,
-            args.verbose,
-            args.no_warn,
-            options,
-            args.page_ops.empty,
-        )
-    };
-
-    if let Err(error) = result {
+    if let Err(error) = run_command(command, &overlay_specs) {
         exit_with_cli_error(error);
     }
 }
@@ -3516,43 +2899,6 @@ fn usage_exit(error: &UsageError) -> ! {
     std::process::exit(2);
 }
 
-fn exit_qpdf_parse_error(error: Box<dyn std::error::Error>) -> ! {
-    // The job-JSON preflight reads the file here, so its diagnostics reach this
-    // exit path rather than the one in `main`. Keep the raw-byte branch first so
-    // a non-UTF-8 path survives instead of going through `Display`.
-    if let Some(exit_error) = error.downcast_ref::<CliRawExitError>() {
-        if !exit_error.message.is_empty() {
-            let mut line = format!("\n{}: ", progname()).into_bytes();
-            line.extend_from_slice(&exit_error.message);
-            line.push(b'\n');
-            emit_logger_error(line);
-        }
-        std::process::exit(exit_error.code.as_i32());
-    }
-    if let Some(exit_error) = error.downcast_ref::<CliExitError>() {
-        if !exit_error.message.is_empty() {
-            emit_logger_error(format!("\n{}: {}\n", progname(), exit_error.message));
-        }
-        std::process::exit(exit_error.code.as_i32());
-    }
-    if let Some(usage_error) = find_usage_error(error.as_ref()) {
-        usage_exit(usage_error);
-    }
-    emit_logger_error(format!("{}: {error}\n", progname()));
-    std::process::exit(2);
-}
-
-/// Route a qpdf-compatible CLI parameter failure through the usage renderer.
-/// The ordinary post-parse path reaches here only for values whose qpdf
-/// callback conversion was deferred until after raw argv preflight.
-fn qpdf_usage_exit(error: Box<dyn std::error::Error>) -> ! {
-    if let Some(usage_error) = find_usage_error(error.as_ref()) {
-        usage_exit(usage_error);
-    }
-    let usage_error = UsageError::new(error.to_string());
-    usage_exit(&usage_error);
-}
-
 fn missing_input_usage_error() -> UsageError {
     UsageError::new("an input file name is required")
 }
@@ -3584,371 +2930,6 @@ fn new_cli_job(suppress_warnings: bool) -> QPDFJob {
     job
 }
 
-fn top_level_inspection_combination_requested(
-    args: &Cli,
-    overlay_requested: bool,
-    attachment_mutation_requested: bool,
-) -> bool {
-    let inspection_count = [
-        args.check,
-        args.show_object.is_some(),
-        args.show_npages,
-        args.show_pages,
-        args.show_xref,
-        args.check_linearization,
-        args.show_linearization,
-        args.show_encryption,
-        args.list_attachments,
-        args.show_attachment.is_some(),
-    ]
-    .into_iter()
-    .filter(|selected| *selected)
-    .count();
-
-    // qpdf's `doInspection` (`libqpdf/QPDFJob.cc:1645-1693`) always runs
-    // every selected inspection branch through the same
-    // `initializeFromArgv`/`run()`/`getExitCode` dispatch, independent of how
-    // many branches are selected -- there is no separate qpdf code path for
-    // "exactly one inspection flag". Route every one of these ten flags
-    // through the combined job lifecycle unconditionally, matching that
-    // structure. `--show-object` no longer needs a special case: neither the
-    // generation-clamp gap nor the raw-identity-vs-xref-backed-lookup gap
-    // this comment used to describe still exists.
-    // `crate::job::lifecycle::parse_job_object_selector` accepts any
-    // non-negative generation, matching qpdf's `parse_object_id`
-    // (`libqpdf/QPDFJob.cc:929-941`, no clamp), and
-    // `JobObjectSelector::Object` resolves through
-    // `Pdf::get_object_handle_by_raw_identity` (`QPDF::getObjectByID`,
-    // `libqpdf/QPDF.cc:1973-1977`), the same primitive the CLI's own
-    // (now-removed) standalone selector used.
-    let migrated_flag_selected = args.check
-        || args.show_object.is_some()
-        || args.show_npages
-        || args.show_pages
-        || args.show_xref
-        || args.check_linearization
-        || args.show_linearization
-        || args.show_encryption
-        || args.list_attachments
-        || args.show_attachment.is_some();
-    if migrated_flag_selected {
-        return true;
-    }
-
-    if overlay_requested && inspection_count > 0 {
-        return true;
-    }
-    inspection_count > 1
-        || (inspection_count == 1 && !args.page_ops.pages.is_empty())
-        || (inspection_count == 1 && (args.remove_restrictions || args.coalesce_contents))
-        || (inspection_count == 1 && attachment_mutation_requested)
-}
-
-fn configure_top_level_inspection_job(job: &mut QPDFJob, args: &Cli) -> CliResult<()> {
-    job.set_password_is_hex_key(args.password.password_is_hex_key);
-    job.set_show_encryption_key(args.show_encryption_key);
-    job.set_with_images(args.with_images);
-    job.set_verbose(args.verbose);
-    if args.normalize_content.is_some() {
-        job.set_content_normalization(matches!(args.normalize_content, Some(CliYesNo::Yes)));
-    }
-
-    let mut configuration = job.config();
-    if args.check {
-        configuration.check();
-    }
-    if args.show_npages {
-        configuration.show_npages();
-    }
-    if args.show_encryption {
-        configuration.show_encryption();
-    }
-    if args.check_linearization {
-        configuration.check_linearization();
-    }
-    if args.show_linearization {
-        configuration.show_linearization();
-    }
-    if args.show_xref {
-        configuration.show_xref();
-    }
-    if let Some(selector) = args.show_object.as_deref() {
-        configuration.show_object(selector)?;
-        if args.raw_stream_data {
-            configuration.raw_stream_data();
-        }
-        if args.filtered_stream_data {
-            configuration.filtered_stream_data();
-        }
-    }
-    if args.show_pages {
-        configuration.show_pages();
-    }
-    if args.list_attachments {
-        configuration.list_attachments();
-    }
-    if let Some(key) = args.show_attachment.as_ref() {
-        configuration.show_attachment(arg_parser::os_bytes(key.as_os_str()).to_vec());
-    }
-    Ok(())
-}
-
-/// Queue top-level attachment mutations on the same job that owns
-/// `--check-linearization` inspection. qpdf applies these mutations inside
-/// `handleTransformations` before `doInspection`, even when no output file is
-/// requested (`libqpdf/QPDFJob.cc:473,2230-2247`).
-fn configure_top_level_attachment_mutations(
-    job: &mut QPDFJob,
-    args: &Cli,
-    attachment_segments: &[Vec<Vec<u8>>],
-) -> CliResult<()> {
-    let mut configuration = job.config();
-    for tokens in attachment_segments.iter().cloned() {
-        let attachment = parse_add_attachment_segment(tokens)?;
-        let basename = path_basename(&attachment.file)?;
-        configuration.add_attachment(AttachmentAddOptions {
-            path: attachment.file,
-            key: attachment.key.unwrap_or_else(|| basename.clone()),
-            filename: attachment.filename.unwrap_or(basename),
-            mimetype: attachment.mimetype,
-            description: attachment.description,
-            creation_date: attachment.creation_date,
-            modification_date: attachment.mod_date,
-            replace: attachment.replace,
-            verbose: args.verbose,
-        });
-    }
-    for key in &args.remove_attachment {
-        configuration.remove_attachment(arg_parser::os_bytes(key));
-    }
-
-    for tokens in args.raw_copy_attachments_from.clone().unwrap_or_default() {
-        let donor = parse_copy_attachments_segment(tokens)?;
-        configuration.copy_attachments_from(
-            donor.file,
-            donor.password,
-            donor.prefix.unwrap_or_default(),
-        );
-    }
-    Ok(())
-}
-
-/// Queue parsed CLI underlay/overlay groups on the canonical job
-/// configuration. qpdf opens these sources and runs `handleUnderOverlay` in
-/// `createQPDF` before `handleTransformations` and before the `doInspection`
-/// branch (`QPDFJob.cc:459-489`). Keeping the raw path, password, and range
-/// values on `QPDFJobConfig` lets that same lifecycle own source lifetime,
-/// warning delivery, and page-tree repair for inspection consumers.
-fn configure_cli_overlay_specs(job: &mut QPDFJob, specs: &[OverlaySpec]) -> CliResult<()> {
-    if specs.is_empty() {
-        return Ok(());
-    }
-
-    let mut configuration = job.config();
-    for spec in specs {
-        let from = match spec.from.as_deref() {
-            None => PageRange::all(),
-            Some("") => PageRange::empty(),
-            Some(range) => PageRange::parse_numrange(range)?,
-        };
-        let to = match spec.to.as_deref() {
-            None => PageRange::all(),
-            Some("") => PageRange::empty(),
-            Some(range) => PageRange::parse_numrange(range)?,
-        };
-        let repeat = match spec.repeat.as_deref() {
-            None | Some("") => None,
-            Some(range) => Some(PageRange::parse_numrange(range)?),
-        };
-        let password = spec
-            .raw_password
-            .clone()
-            .or_else(|| {
-                spec.password
-                    .as_ref()
-                    .map(|password| arg_parser::os_bytes(password).to_vec())
-            })
-            .unwrap_or_default();
-        let path = PathBuf::from(spec.file.clone());
-        match spec.kind {
-            OverlayKind::Overlay => {
-                configuration.overlay(path, password, from, to, repeat);
-            }
-            OverlayKind::Underlay => {
-                configuration.underlay(path, password, from, to, repeat);
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Run a top-level `--pages` invocation whose output is a qpdf inspection.
-///
-/// qpdf still creates and transforms the page-selected document before its
-/// inspection branch; the absence of an output file only changes the
-/// `writeQPDF` consumer. Keep this route on the public QPDFJob lifecycle so
-/// page selection cannot be silently bypassed by a standalone inspection
-/// helper.
-fn run_top_level_page_selection_inspection(
-    args: &Cli,
-    transform_options: InspectionTransformOptions<'_>,
-    overlay_specs: &[OverlaySpec],
-    attachment_segments: &[Vec<Vec<u8>>],
-) -> CliResult<()> {
-    let mut job = new_cli_job(args.no_warn);
-    let input_options = pdf_open_options(args.repair, &args.password)?;
-    job.set_password(input_options.password);
-    job.set_password_mode(args.password.password_mode.into());
-    job.set_password_is_hex_key(args.password.password_is_hex_key);
-    job.set_suppress_password_recovery(args.password.suppress_password_recovery);
-    job.set_suppress_recovery(args.password.recovery.suppress_recovery);
-    job.set_ignore_xref_streams(args.password.recovery.ignore_xref_streams);
-    job.set_verbose(args.verbose);
-    configure_top_level_inspection_job(&mut job, args)?;
-    configure_cli_overlay_specs(&mut job, overlay_specs)?;
-    if args
-        .show_attachment
-        .as_ref()
-        .is_some_and(|key| !arg_parser::os_bytes(key.as_os_str()).is_empty())
-    {
-        // qpdf reserves the save pipeline inside checkConfiguration
-        // (`QPDFJob.cc:621-626`), before any page-selection or mutation info
-        // output can claim standard output. The attachment report repeats the
-        // idempotent reservation, but it must not be the first call after an
-        // earlier info report.
-        job.logger().save_to_standard_output(true)?;
-    }
-    configure_top_level_attachment_mutations(&mut job, args, attachment_segments)?;
-    configure_top_level_inspection_transformations(
-        &mut job,
-        transform_options,
-        args.verbose,
-        args.remove_restrictions,
-        args.coalesce_contents,
-    )?;
-    configure_keep_files_open(&mut job, &args.page_ops)?;
-
-    if args.page_ops.empty {
-        reject_empty_inspection_output(args.input.as_deref())?;
-        job.config().empty_input()?;
-    } else {
-        let input = args.input.as_ref().ok_or_else(missing_input_usage_error)?;
-        job.config().input_file(input.clone())?;
-    }
-
-    let raw_specs = configured_page_specs(&args.page_ops)?;
-    {
-        let mut configuration = job.config();
-        for spec in raw_specs {
-            let password = spec.raw_password.or_else(|| {
-                spec.password
-                    .as_ref()
-                    .map(|password| arg_parser::os_bytes(password.as_os_str()))
-            });
-            configuration.add_page_spec(PathBuf::from(spec.file_token), &spec.range, password)?;
-        }
-        for parameter in &args.page_ops.rotate {
-            configuration.rotate(arg_parser::os_bytes(parameter.as_os_str()))?;
-        }
-        for parameter in &args.page_ops.collate {
-            configuration.collate(parameter.as_bytes())?;
-        }
-        configuration.remove_unreferenced_resources(args.remove_unreferenced_resources.into());
-    }
-
-    finish_job_exit_status(job.run()?)
-}
-
-fn run_combined_top_level_inspection(
-    args: &Cli,
-    transform_options: InspectionTransformOptions<'_>,
-    overlay_specs: &[OverlaySpec],
-    attachment_segments: &[Vec<Vec<u8>>],
-) -> CliResult<()> {
-    if !args.page_ops.pages.is_empty() {
-        return run_top_level_page_selection_inspection(
-            args,
-            transform_options,
-            overlay_specs,
-            attachment_segments,
-        );
-    }
-
-    let mut job = new_cli_job(args.no_warn);
-    configure_top_level_inspection_job(&mut job, args)?;
-    configure_cli_overlay_specs(&mut job, overlay_specs)?;
-    if args
-        .show_attachment
-        .as_ref()
-        .is_some_and(|key| !arg_parser::os_bytes(key.as_os_str()).is_empty())
-    {
-        // qpdf reserves the save pipeline during checkConfiguration, before
-        // doInspection emits any info output (`QPDFJob.cc:614-626`). The
-        // attachment report itself repeats the idempotent reservation, but
-        // it must not be the first call after an earlier info report.
-        job.logger().save_to_standard_output(true)?;
-    }
-
-    configure_top_level_inspection_transformations(
-        &mut job,
-        transform_options,
-        args.verbose,
-        args.remove_restrictions,
-        args.coalesce_contents,
-    )?;
-    configure_top_level_attachment_mutations(&mut job, args, attachment_segments)?;
-
-    let input = if args.page_ops.empty {
-        reject_empty_inspection_output(args.input.as_deref())?;
-        None
-    } else {
-        Some(
-            args.input
-                .as_deref()
-                .ok_or_else(missing_input_usage_error)?,
-        )
-    };
-    // qpdf's argv callback reads --password-file for empty and file input alike,
-    // before createQPDF starts. Carry the resolved password and open policy on
-    // this Job even when the primary input is empty.
-    let input_options = pdf_open_options(args.repair, &args.password)?;
-    job.set_password(input_options.password);
-    job.set_password_mode(args.password.password_mode.into());
-    job.set_password_is_hex_key(args.password.password_is_hex_key);
-    job.set_suppress_password_recovery(args.password.suppress_password_recovery);
-    job.set_suppress_recovery(args.password.recovery.suppress_recovery);
-    job.set_ignore_xref_streams(args.password.recovery.ignore_xref_streams);
-    match input {
-        Some(input) => {
-            job.config().input_file(input.to_path_buf())?;
-        }
-        None => {
-            job.config().empty_input()?;
-        }
-    }
-
-    // qpdf applies rotations before underlay/overlay and both before the
-    // create-stage transformations (`QPDFJob.cc:466-473`). Queue the raw
-    // parameters on the same job so the inspection consumer observes the
-    // fully prepared document rather than a manually opened primary.
-    {
-        let mut configuration = job.config();
-        for parameter in &args.page_ops.rotate {
-            configuration.rotate(arg_parser::os_bytes(parameter.as_os_str()))?;
-        }
-    }
-
-    // `QPDFJob::run` owns primary/donor opening, create-stage ordering, and
-    // the final configured inspection completion. This is the same lifecycle
-    // used by rewrite and page-selection routes, including donor-specific
-    // open options and path-scoped errors.
-    finish_job_exit_status(job.run()?)
-}
-
-struct QpdfCliPreflight {
-    job: QPDFJob,
-}
-
 /// Convert an error from a qpdf argv callback into the usage-error class used
 /// by `QPDFArgParser::usage` (`libqpdf/QPDFArgParser.cc:337-344`). The core
 /// library keeps numeric conversion failures as `Error::System`; at this CLI
@@ -3969,456 +2950,6 @@ fn parse_qpdf_unsigned_option(value: &[u8]) -> CliResult<usize> {
     let value = String::from_utf8_lossy(value);
     QPDFJob::parse_keep_files_open_threshold(&value)
         .map_err(|error| qpdf_argv_usage_error(Box::new(error)))
-}
-
-/// Build one canonical job from the argv/job-json boundary that qpdf's own
-/// CLI wraps directly around `QPDFJob::initializeFromArgv`
-/// (`qpdf/qpdf.cc:27-43`). Runs for every non-subcommand invocation, before
-/// clap's post-parse route selection, so qpdf's own occurrence-order
-/// immediate parameter validation (`--rotate`, `--collate`,
-/// `--compression-level`, image thresholds, `--split-pages`,
-/// `--show-object`, `--json`/`--json-output`, and every other option the
-/// canonical initializer's argv grammar covers) happens before any file is
-/// opened, matching qpdf. The prepared job becomes the real job for the
-/// `--job-json-file` route; every other route discards it after this
-/// validation pass.
-///
-/// Two flpdf-cli-only adjustments to the raw argv fed to the canonical
-/// initializer:
-/// - `--repair` (`Cli::repair`) has no qpdf counterpart (confirmed absent
-///   from `libqpdf/qpdf/auto_job_init.hh`'s 124-option registry; every other
-///   top-level `Cli` flag, including the flattened `PasswordArgs`/
-///   `PageOpArgs` fields, does have one) and is filtered out so the
-///   canonical initializer does not reject it as unrecognized.
-/// - `--password-file` is filtered out unless `--job-json-file` is also
-///   present. Its Config callback is one of only two in
-///   `libqpdf/QPDFJob_config.cc` with a discard-time file-read side effect
-///   (`passwordFile:661`, alongside `jobJsonFile:774`, confirmed by
-///   grepping that file for `read_lines_from_file`/`read_file_into_string`);
-///   running it during a validation pass whose job is later discarded would
-///   read the file (and emit its multi-line warning) a second time when the
-///   real, clap-driven non-job-json-file route processes `--password-file`
-///   again.
-///
-/// The message prefix is set from [`progname`] rather than the raw
-/// `argv[0]` element so `FLPDF_PROGNAME` keeps overriding it for the qtest
-/// harness shim: qpdf's own `getProgname()` is `argv[0]`-derived
-/// (`QPDFArgParser.cc:418-428`), but this env-var override has no qpdf
-/// counterpart and every other flpdf-cli diagnostic already goes through
-/// [`progname`] instead of the raw executable name.
-fn preflight_qpdf_cli_events(args: &[arg_parser::RawArg]) -> CliResult<QpdfCliPreflight> {
-    let has_job_json = args.iter().any(arg_parser::is_job_json_file_argument);
-    // These two are CLI-only spellings with no qpdf main-table entry, so they
-    // must not reach `initialize_from_raw_argv`. Drop them only while scanning
-    // the main table: inside a named segment qpdf's sub-parser owns the token
-    // and rejects it as `unrecognized argument <token> (<table> options must
-    // be terminated with --)`, which a byte-only filter would silence.
-    let mut in_segment = false;
-    let mut filtered: Vec<Vec<u8>> = args
-        .iter()
-        .filter(|argument| {
-            let bytes = argument.as_bytes();
-            if in_segment {
-                if bytes == b"--" {
-                    in_segment = false;
-                }
-                return true;
-            }
-            if is_named_segment_option(bytes) {
-                in_segment = true;
-                return true;
-            }
-            bytes != b"--repair" && (has_job_json || !bytes.starts_with(b"--password-file="))
-        })
-        .map(|argument| argument.as_bytes().to_vec())
-        .collect();
-    if let Some(program) = filtered.first_mut() {
-        *program = progname().into_bytes();
-    }
-    let mut job = QPDFJob::new();
-    // `args` has already been through `expand_arg_files` once (this
-    // function's caller builds it from `PreprocessedArgs::raw_residual_args`,
-    // which `arg_parser::ArgParser::parse_os_with_handler` produces after its
-    // own single-level `@file` expansion). Using
-    // `initialize_from_expanded_raw_argv` here, instead of
-    // `initialize_from_raw_argv`, keeps that expansion at exactly the one
-    // level qpdf's own `QPDFArgParser` performs: a literal `@file` token that
-    // survived expansion (because it came from inside an already-expanded
-    // file, per qpdf's no-recursion rule) must stay literal, not be expanded
-    // again here.
-    job.initialize_from_expanded_raw_argv(&filtered)
-        .map_err(|error| qpdf_argv_usage_error(Box::new(error)))?;
-    Ok(QpdfCliPreflight { job })
-}
-
-fn run_job_json_files(preflight: QpdfCliPreflight, suppress_warnings: bool) -> CliResult<()> {
-    let QpdfCliPreflight { mut job } = preflight;
-    // The retained job has already parsed the JSON, and qpdf's JSON handlers
-    // for these two are bare setters -- `addBare([this]() { c_main->noWarn(); })`
-    // (`auto_job_json_init.hh:287-289`) and the `warningExit0` entry at `:469`
-    // -- so neither source can ever clear the flag. Setting the CLI value
-    // unconditionally would let its `false` default erase what the JSON asked
-    // for. Only turn the flag on, never off.
-    if cli_warning_exit_zero() {
-        job.set_warnings_exit_zero(true);
-    }
-    job.set_logger(cli_logger());
-    if suppress_warnings {
-        job.set_suppress_warnings(true);
-    }
-    // The library JSON entry point uses qpdfjob's C-helper prefix while the
-    // CLI's QPDFJob caller uses the ordinary qpdf prefix. Set the CLI
-    // boundary after initialization, before any input warning or completion
-    // summary is emitted.
-    job.set_message_prefix(progname());
-    finish_job_exit_status(job.run()?)
-}
-
-fn run_json(
-    cli: &Cli,
-    transform_options: InspectionTransformOptions<'_>,
-    attachment_segments: &[Vec<Vec<u8>>],
-    overlay_specs: &[OverlaySpec],
-    empty: bool,
-) -> CliResult<()> {
-    const QPDF_JSON_KEY_NAMES: &[&str] = &[
-        "acroform",
-        "attachments",
-        "encrypt",
-        "objectinfo",
-        "objects",
-        "outlines",
-        "pagelabels",
-        "pages",
-        "qpdf",
-    ];
-
-    let json_output_mode = cli.json_output.is_some();
-    let json_version = cli
-        .json_output
-        .as_deref()
-        .or(cli.json.as_deref())
-        .unwrap_or("2");
-    let json_version = match json_version {
-        "1" => 1,
-        "2" | "latest" => 2,
-        other => return Err(format!("unsupported json version {other}").into()),
-    };
-
-    // 1. Validate --json-key values before doing any I/O.
-    let mut json_keys: Vec<JsonKey> = Vec::new();
-    for raw in &cli.json_key {
-        // Both checks are `QPDFJob::checkConfiguration` usage errors
-        // (`QPDFJob.cc:633-641`), so they take qpdf's usage exit — the leading
-        // blank line, the program name, and the trailing `For help:` block.
-        if json_version != 1 && matches!(raw.as_str(), "objects" | "objectinfo") {
-            usage_exit(&UsageError::new(
-                "json keys \"objects\" and \"objectinfo\" are only valid for json version 1",
-            ));
-        }
-        if json_version == 1 && raw == "qpdf" {
-            usage_exit(&UsageError::new(
-                "json key \"qpdf\" is only valid for json version > 1",
-            ));
-        }
-        match JsonKey::from_str(raw.as_str()) {
-            Some(k) => json_keys.push(k),
-            None => {
-                let names = QPDF_JSON_KEY_NAMES.join(",");
-                emit_logger_error(format!(
-                    "flpdf: --json-key must be given as --json-key={{{names}}}\n"
-                ));
-                std::process::exit(2);
-            }
-        }
-    }
-    // qpdf's json-output mode also always selects the qpdf key in addition to
-    // any explicitly requested keys (`QPDFJob_config.cc:312-326`); the job
-    // configuration's own `json_output` selector owns that addition.
-    if json_output_mode && json_version == 1 {
-        emit_logger_error("flpdf: --json-output requires JSON version 2\n");
-        std::process::exit(2);
-    }
-
-    // 2. Retain --json-object selectors in their raw qpdf spelling. qpdf
-    // parses them from `getWantedJSONObjects` only when the object section is
-    // emitted (`QPDFJob.cc:929-997`), after earlier JSON sections have reached
-    // stdout. The JSON job boundary owns that deferred conversion.
-    let json_objects = cli.json_object.clone();
-
-    // 3. Parse an explicit stream-data mode.
-    //
-    // Ordinary `--json` follows the job configuration's default of no stream
-    // payloads; qpdf's `--json-output` mode selects inline stream data unless
-    // `--json-stream-data` was given (`QPDFJob_config.cc:312-326`), so the job
-    // configuration owns both defaults.
-    let stream_data = cli.json_stream_data.as_deref().map(|value| match value {
-        "none" => JsonStreamData::None,
-        "inline" => JsonStreamData::Inline,
-        "file" => JsonStreamData::File,
-        other => {
-            emit_logger_error(format!(
-                "flpdf: --json-stream-data must be none, inline, or file; got: {other}\n"
-            ));
-            std::process::exit(2);
-        }
-    });
-
-    // 4. Resolve the input and output positions. With --empty, the first
-    // positional is the output rather than an input because qpdf already has
-    // its primary input from `Config::emptyInput`. An output that identifies
-    // the input is rejected by `check_configuration` below, where qpdf rejects
-    // it (`QUtil::same_file`, `libqpdf/QPDFJob.cc:626-630`).
-    let input = if empty {
-        None
-    } else {
-        Some(cli.input.as_ref().ok_or_else(missing_input_usage_error)?)
-    };
-    let output_path = if empty {
-        if let Some(extra) = cli.output.as_ref() {
-            return Err(UsageError::new(format!("unknown argument {}", extra.display())).into());
-        }
-        cli.input.as_deref()
-    } else {
-        cli.output.as_deref()
-    };
-    let mut job = QPDFJob::new();
-    job.set_warnings_exit_zero(cli_warning_exit_zero());
-    // This route builds its job directly rather than through `new_cli_job`,
-    // so it needs the same carry (`QPDFJob.cc:505-509` prints from whichever
-    // job finished the run, and `--json` finishes one like any other route).
-    job.set_report_memory_usage(cli_report_memory_usage());
-    job.set_logger(cli_logger());
-    job.set_message_prefix(progname());
-    job.set_suppress_warnings(cli.no_warn);
-    // qpdf applies these global input policies to every QPDF created by the
-    // job, including attachment donors opened by copyAttachments
-    // (`QPDFJob.cc:651-665,1695-1711`). The JSON route opens its primary
-    // document directly, but its donors still cross `open_job_source`, which
-    // reads these values from the job configuration.
-    job.set_password_mode(cli.password.password_mode.into());
-    job.set_password_is_hex_key(cli.password.password_is_hex_key);
-    job.set_suppress_password_recovery(cli.password.suppress_password_recovery);
-    job.set_suppress_recovery(cli.password.recovery.suppress_recovery);
-    job.set_ignore_xref_streams(cli.password.recovery.ignore_xref_streams);
-    // `create_qpdf`'s primary-input open reads the password from the job's
-    // own configuration rather than an argument, unlike the CLI-local
-    // `open_pdf_from_file`/`pdf_open_options` helper this route used before.
-    // Reuse that helper only for its `--password`/`--password-file` decoding
-    // (hex-key parsing, `-` for stdin, and so on) and set the resulting bytes
-    // on the job.
-    let input_options = pdf_open_options(cli.repair, &cli.password)?;
-    job.set_password(input_options.password);
-    // qpdf builds this diagnostic from `pdf.getFilename()`
-    // (`libqpdf/QPDFJob.cc:2129-2130`), so the create-stage job needs the
-    // same input name the write routes already set.
-    if let Some(input) = input {
-        job.set_input_name_bytes(path_description(input));
-    }
-    // qpdf gates its attachment reports on the job's own verbosity
-    // (`QPDFJob::doIfVerbose`, `libqpdf/QPDFJob.cc:340-345`, used by the
-    // attach report at `:2067-2070`). The inspection-transformation
-    // configurator sets it only when it has a transformation to install.
-    job.set_verbose(cli.verbose);
-    configure_top_level_attachment_mutations(&mut job, cli, attachment_segments)?;
-    configure_cli_overlay_specs(&mut job, overlay_specs)?;
-    // The page-source file lifetime is a property of the job that runs the
-    // merge, not of the write route: `QPDFJob::handlePageSpecs` consults
-    // `m->keep_files_open` when it decides whether to hold every donor open
-    // (`QPDFJob.cc:2404-2434`), and that runs inside `createQPDF` for JSON
-    // output as much as for a PDF write. Without this the explicit
-    // `--keep-files-open=n` is dropped and the job re-derives the policy from
-    // the source count, announcing a selection qpdf never makes.
-    configure_keep_files_open(&mut job, &cli.page_ops)?;
-
-    // qpdf applies page selection, rotations, and underlay/overlay before the
-    // remaining create-stage transformations inside `createQPDF`
-    // (`libqpdf/QPDFJob.cc:428-481`), and only then does `writeQPDF` serialize
-    // JSON (`libqpdf/QPDFJob.cc:428-480,484-489`). Queue every create-stage
-    // configuration on this job so all three JSON input branches
-    // (empty/json-input/plain) share the same canonical `create_qpdf`
-    // boundary that `QPDFJob::prepare_document` already implements for the
-    // rewrite/page-operation routes, instead of hand-rolling a narrower,
-    // primary-input-only page-spec path here.
-    //
-    // The JSON output selectors belong to the same configuration: `writeQPDF`
-    // dispatches on `createsOutput()` and `writeOutfile` chooses `writeJSON`'s
-    // destination from the job's own output name
-    // (`libqpdf/QPDFJob.cc:484-489,3031-3042,3093-3115`), so the destination
-    // never travels as a separate argument.
-    {
-        let mut configuration = job.config();
-        if !cli.page_ops.pages.is_empty() {
-            let raw_specs = configured_page_specs(&cli.page_ops)?;
-            for spec in &raw_specs {
-                let password = spec.raw_password.clone().or_else(|| {
-                    spec.password
-                        .as_ref()
-                        .map(|password| arg_parser::os_bytes(password))
-                });
-                configuration.add_page_spec(
-                    PathBuf::from(&spec.file_token),
-                    &spec.range,
-                    password,
-                )?;
-            }
-        }
-        for parameter in &cli.page_ops.collate {
-            configuration.collate(parameter.as_bytes())?;
-        }
-        for parameter in &cli.page_ops.rotate {
-            configuration.rotate(arg_parser::os_bytes(parameter.as_os_str()))?;
-        }
-        // An explicit `--remove-unreferenced-resources` must reach the job, or
-        // it stays at `Auto` and the shared-resource heuristic decides instead
-        // -- which qpdf only does when the option was not given
-        // (`QPDFJob.cc:2484-2510`). The other `create_qpdf` page-selection
-        // routes set this the same way.
-        configuration.remove_unreferenced_resources(cli.remove_unreferenced_resources.into());
-        // qpdf reuses `--encryption-file-password` for a page source whose
-        // filename matches the `--copy-encryption` donor
-        // (`QPDFJob.cc:1240-1252`). That fallback needs the donor configured
-        // on this job; otherwise the donor opens with an empty password.
-        if let Some(path) = cli.copy_encryption.as_ref() {
-            let password = cli
-                .raw_encryption_file_password
-                .clone()
-                .or_else(|| {
-                    cli.encryption_file_password
-                        .as_ref()
-                        .map(|password| arg_parser::os_bytes(password))
-                })
-                .unwrap_or_default();
-            configuration.copy_encryption(path.clone(), password);
-        }
-        if empty {
-            configuration.empty_input()?;
-        } else {
-            configuration.input_file(
-                input
-                    .expect("a non-empty JSON job has an input")
-                    .to_path_buf(),
-            )?;
-        }
-        if cli.json_input {
-            configuration.json_input();
-        }
-        if let Some(update_from_json) = cli.update_from_json.as_deref() {
-            configuration.update_from_json(update_from_json.to_path_buf());
-        }
-        if let Some(path) = output_path {
-            configuration.output_file(path.to_path_buf())?;
-        }
-        if json_output_mode {
-            configuration.json_output(json_version);
-        } else {
-            configuration.json(json_version);
-        }
-        for key in &json_keys {
-            configuration.json_key(*key);
-        }
-        for object in &json_objects {
-            configuration.json_object(object.clone());
-        }
-        if let Some(stream_data) = stream_data {
-            configuration.json_stream_data(stream_data);
-        }
-        if let Some(prefix) = cli.json_stream_prefix.as_deref() {
-            configuration.json_stream_prefix(arg_parser::os_bytes(prefix));
-        }
-        if cli.test_json_schema {
-            configuration.test_json_schema();
-        }
-        if let Some(decode_level) = cli.decode_level {
-            configuration.decode_level(StreamDecodeLevel::from(decode_level));
-        }
-    }
-    // `create_qpdf`'s `prepare_document` already applies every create-stage
-    // transformation queued on the configuration (rotations, copy-attachments,
-    // page selection, ...) exactly once (`libqpdf/QPDFJob.cc:428-481`).
-    // Queue the inspection-only transformations (image externalization,
-    // appearance generation, annotation/rotation flattening,
-    // remove-restrictions, coalesce-contents) here too, on the *same*
-    // configuration, instead of applying them a second time afterward through
-    // `QPDFJob::apply_transformations` -- that second pass would re-run
-    // `prepare_document_transformations` against the unchanged configuration
-    // and re-execute already-applied, non-idempotent steps such as
-    // `copy_attachments_from`.
-    configure_top_level_inspection_transformations(
-        &mut job,
-        transform_options,
-        cli.verbose,
-        cli.remove_restrictions,
-        cli.coalesce_contents,
-    )?;
-    job.set_show_encryption_key(cli.show_encryption_key);
-    // `QPDFJob::run` enters `create_qpdf`, which owns configuration checks,
-    // implicit JSON destination selection, and stdout reservation before the
-    // primary input opens. It then writes JSON and completes warnings on the
-    // same job (`QPDFJob.cc:428-431,484-503,582-586,613-625`).
-    finish_job_exit_status(job.run()?)
-}
-
-fn run_json_input_inspection(
-    cli: &Cli,
-    transform_options: InspectionTransformOptions<'_>,
-    overlay_specs: &[OverlaySpec],
-    attachment_segments: &[Vec<Vec<u8>>],
-) -> CliResult<()> {
-    if cli.page_ops.empty {
-        reject_empty_inspection_output(cli.input.as_deref())?;
-    }
-
-    let mut job = new_cli_job(cli.no_warn);
-    configure_top_level_inspection_job(&mut job, cli)?;
-    configure_cli_overlay_specs(&mut job, overlay_specs)?;
-    configure_top_level_inspection_transformations(
-        &mut job,
-        transform_options,
-        cli.verbose,
-        cli.remove_restrictions,
-        cli.coalesce_contents,
-    )?;
-    if cli
-        .show_attachment
-        .as_ref()
-        .is_some_and(|key| !arg_parser::os_bytes(key.as_os_str()).is_empty())
-    {
-        job.logger().save_to_standard_output(true)?;
-    }
-    configure_top_level_attachment_mutations(&mut job, cli, attachment_segments)?;
-
-    if cli.page_ops.empty {
-        job.config().empty_input()?;
-    } else {
-        let input = cli.input.as_ref().ok_or_else(missing_input_usage_error)?;
-        job.set_input_file(input.clone())?;
-    }
-
-    // qpdf's argv callback reads --password-file even for JSON/empty input,
-    // before createQPDF starts. Resolve it before run and carry the resulting
-    // bytes plus the remaining open policy onto this Job.
-    let input_options = pdf_open_options(cli.repair, &cli.password)?;
-    job.set_password(input_options.password);
-    job.set_password_mode(cli.password.password_mode.into());
-    job.set_password_is_hex_key(cli.password.password_is_hex_key);
-    job.set_suppress_password_recovery(cli.password.suppress_password_recovery);
-    job.set_suppress_recovery(cli.password.recovery.suppress_recovery);
-    job.set_ignore_xref_streams(cli.password.recovery.ignore_xref_streams);
-    {
-        let mut configuration = job.config();
-        if cli.json_input {
-            configuration.json_input();
-        }
-        if let Some(update_from_json) = cli.update_from_json.as_deref() {
-            configuration.update_from_json(update_from_json.to_path_buf());
-        }
-    }
-
-    // The Job owns JSON/file/empty input creation, JSON updates, create-stage
-    // transformations, configured inspection, warning completion, and status
-    // in qpdf's `run` order (`QPDFJob.cc:429-520,1645-1714`).
-    finish_job_exit_status(job.run()?)
 }
 
 fn run_command(command: Commands, overlay_specs: &[OverlaySpec]) -> CliResult<()> {
@@ -5717,180 +4248,6 @@ fn run_rewrite(
     )
 }
 
-/// Execute top-level page operations through qpdf's one-job create/write
-/// lifecycle.
-///
-/// qpdf parses page specifications during `createQPDF`, applies rotations and
-/// all document transformations to that same primary, and only then lets
-/// `writeQPDF` select ordinary or split output and configure encryption
-/// (`QPDFJob.cc:428-520`). Keeping this route on [`QPDFJob`] is observable for
-/// `--copy-encryption`: `handlePageSpecs` reuses the encryption-file password
-/// for an unqualified page source whose raw filename is the donor filename
-/// (`QPDFJob.cc:2405-2410`), while `writeQPDF` opens that donor at its own
-/// writer boundary (`QPDFJob.cc:2891-2899`).
-#[allow(clippy::too_many_arguments)]
-fn run_page_operations_with_qpdf_job(
-    args: &Cli,
-    options: WriterOptions,
-    image_options: ImageTransformOptions,
-    overlay_specs: &[OverlaySpec],
-) -> CliResult<()> {
-    let (input, output) = if args.page_ops.empty {
-        if args.replace_input && (args.input.is_some() || args.output.is_some()) {
-            return Err(UsageError::new(
-                "replace-input can't be used since output file has already been given",
-            )
-            .into());
-        }
-        if args.replace_input {
-            return Err(UsageError::new("--replace-input may not be used with --empty").into());
-        }
-        match (args.input.clone(), args.output.clone()) {
-            (Some(output), None) | (None, Some(output)) => (None, output),
-            (Some(_), Some(_)) => {
-                return Err(UsageError::new(
-                    "empty input can't be used since input file has already been given",
-                )
-                .into())
-            }
-            (None, None) => return Err(missing_output_usage_error().into()),
-        }
-    } else {
-        let input = args.input.clone().ok_or_else(missing_input_usage_error)?;
-        let output = if args.replace_input {
-            // QPDFJob owns the temporary output and in-place swap when
-            // replace_input is set; the writer-facing path is ignored by that
-            // configuration. Keep the input as a placeholder so page ops can
-            // share the same job setup without inventing a user-visible file.
-            input.clone()
-        } else {
-            args.output.clone().ok_or_else(missing_output_usage_error)?
-        };
-        // qpdf exempts a split run from the same-file check
-        // (`QPDFJob.cc:627`: `if ((!m->split_pages) && QUtil::same_file(...))`).
-        // A split never opens the output path itself -- it is a template that
-        // derives `input-1.pdf` and so on -- so naming the input there is not
-        // the overwrite this check exists to prevent.
-        if !args.replace_input && args.page_ops.split_pages.is_none() {
-            reject_same_job_output(&input, &output)?;
-        }
-        (Some(input), output)
-    };
-
-    let page_labels = page_label_options(args.set_page_labels.as_deref(), args.remove_page_labels);
-    let job_options = options;
-
-    let mut job = configure_rewrite_job(
-        input.as_deref(),
-        &output,
-        args.replace_input,
-        &args.password,
-        args.linearize,
-        args.linearize_pass1.as_deref(),
-        args.remove_restrictions,
-        image_options,
-        args.generate_appearances,
-        args.flatten_annotations,
-        args.coalesce_contents,
-        args.flatten_rotation,
-        &page_labels,
-        overlay_specs,
-        args.verbose,
-        args.no_warn,
-        &job_options,
-    )?;
-
-    if let Some(input) = input {
-        if !args.replace_input {
-            job.set_input_file(input)?;
-        }
-    } else {
-        job.config().empty_input()?;
-    }
-
-    {
-        let mut configuration = job.config();
-        if args.json_input {
-            configuration.json_input();
-        }
-        if let Some(update_from_json) = args.update_from_json.as_ref() {
-            configuration.update_from_json(update_from_json.clone());
-        }
-    }
-
-    let input_options = pdf_open_options(args.repair, &args.password)?;
-    job.set_password(input_options.password);
-
-    let raw_specs = if args.page_ops.pages.is_empty() {
-        Vec::new()
-    } else {
-        configured_page_specs(&args.page_ops)?
-    };
-    if (args.json_input || args.update_from_json.is_some()) && !args.page_ops.empty {
-        // The JSON-input/update page consumer historically accepts only page
-        // specs that resolve to the already-created primary. Preserve that
-        // command-boundary contract while the actual create-stage work is
-        // owned by QPDFJob; a distinct source would require a JSON-aware
-        // source factory rather than silently substituting the primary.
-        let primary = args.input.as_ref().ok_or_else(missing_input_usage_error)?;
-        let primary_canonical = std::fs::canonicalize(primary).unwrap_or_else(|_| primary.clone());
-        let has_external_source = raw_specs.iter().any(|spec| {
-            if spec.file_token == OsStr::new(".") {
-                return false;
-            }
-            let path = PathBuf::from(&spec.file_token);
-            let canonical = std::fs::canonicalize(&path).unwrap_or(path);
-            canonical != primary_canonical
-        });
-        if has_external_source {
-            return Err(
-                "--pages: cross-document page merge is not supported at this layer \
-                 (an explicit --pages source differs from the --json-input/\
-                 --update-from-json primary input). Single-document extraction \
-                 ('.' or the primary input's own path) is supported; cross-doc \
-                 merge with a JSON-created/updated primary is tracked in a \
-                 separate issue."
-                    .into(),
-            );
-        }
-    }
-    if args.page_ops.empty
-        && raw_specs
-            .iter()
-            .any(|spec| spec.file_token == OsStr::new("."))
-    {
-        return Err("--pages: '.' cannot refer to a primary input with --empty".into());
-    }
-
-    {
-        let mut configuration = job.config();
-        if let Some(path) = args.copy_encryption.as_ref() {
-            let password = args
-                .raw_encryption_file_password
-                .clone()
-                .or_else(|| {
-                    args.encryption_file_password
-                        .as_ref()
-                        .map(|password| arg_parser::os_bytes(password))
-                })
-                .unwrap_or_default();
-            configuration.copy_encryption(path.clone(), password);
-        }
-        if args.coalesce_contents {
-            configuration.coalesce_contents();
-        }
-    }
-
-    let writer_configuration = writer_configuration_unnormalized(
-        &job_options,
-        args.linearize,
-        args.linearize_pass1.as_deref(),
-    )?;
-    job.set_writer_configuration(writer_configuration);
-
-    run_page_operation_job(job, &args.page_ops, args.remove_unreferenced_resources)
-}
-
 /// Configure the page-selection controls shared by both CLI surfaces.
 fn configure_page_selection_job(
     job: &mut QPDFJob,
@@ -6596,20 +4953,8 @@ impl OverlaySegmentParser {
 
 struct PreprocessedArgs {
     residual_args: Vec<OsString>,
-    /// Raw residual argv after qpdf named-segment removal, preserving the
-    /// occurrence order needed by the partial job-JSON route.
-    raw_residual_args: Vec<arg_parser::RawArg>,
-    /// Raw residual argv before qpdf-to-clap canonicalization. qpdf's usage
-    /// diagnostics echo this spelling, including a single leading dash.
-    original_residual_args: Vec<arg_parser::RawArg>,
-    native_subcommand_mode: bool,
     overlay_specs: Vec<OverlaySpec>,
-    attachment_segments: Vec<Vec<Vec<u8>>>,
     raw_overrides: RawCliOverrides,
-    /// argv token count after `@argfile` expansion, before named-segment
-    /// stripping (qpdf's `m->argc` at the sole-option check).
-    expanded_arg_count: usize,
-    first_unknown_option: Option<(usize, arg_parser::RawArg)>,
 }
 
 #[derive(Debug, Default)]
@@ -7642,16 +5987,6 @@ fn run_encryption_status_query(
     finish_job_exit_status(job.run()?)
 }
 
-/// `--empty --is-encrypted`/`--empty --requires-password` use the same Job
-/// status dispatch as ordinary input, with qpdf's empty-input setup.
-fn run_empty_document_encryption_status(
-    query: EncryptionStatusQuery,
-    password: &PasswordArgs,
-    suppress_warnings: bool,
-) -> CliResult<()> {
-    run_encryption_status_query(None, true, query, false, password, suppress_warnings)
-}
-
 /// `is-encrypted FILE`: exit 0 if encrypted, exit 2 if not.
 ///
 /// qpdf `--is-encrypted` (qpdf manual): exit 0 = encrypted, exit 2 = not
@@ -8170,445 +6505,6 @@ fn actionable_password_error(error: flpdf::Error) -> Box<dyn std::error::Error> 
 
 // ── Attachment helpers ──────────────────────────────────────────
 
-/// Parse and retain the PDF timestamp syntax accepted by qpdf's
-/// `QUtil::pdf_time_to_qpdf_time` (`libqpdf/QUtil.cc:960-983`). qpdf checks
-/// only this exact regex and does not validate calendar ranges. Keep the raw
-/// value so the spelling written to `/Params` remains unchanged.
-fn parse_pdf_date_arg(value: &str) -> CliResult<Vec<u8>> {
-    let bytes = value.as_bytes();
-    let valid_body =
-        bytes.len() >= 16 && bytes[..2] == *b"D:" && bytes[2..16].iter().all(u8::is_ascii_digit);
-    let valid_suffix = match bytes.len() {
-        16 => true,
-        17 => bytes[16] == b'Z',
-        23 => {
-            matches!(bytes[16], b'+' | b'-')
-                && bytes[17].is_ascii_digit()
-                && bytes[18].is_ascii_digit()
-                && bytes[19] == b'\''
-                && bytes[20].is_ascii_digit()
-                && bytes[21].is_ascii_digit()
-                && bytes[22] == b'\''
-        }
-        _ => false,
-    };
-    if !valid_body || !valid_suffix {
-        return Err(format!("{value} is not a valid PDF timestamp").into());
-    }
-    Ok(bytes.to_vec())
-}
-
-/// Parsed sub-flags for the `--add-attachment FILE [sub-flags] --` segment.
-struct AddAttachmentArgs {
-    /// Path to the file whose bytes will be embedded.
-    file: PathBuf,
-    /// Name-tree key (default: basename of `file`).
-    key: Option<Vec<u8>>,
-    /// Filename stored in both `/F` and `/UF` by qpdf's `createFileSpec` path.
-    filename: Option<Vec<u8>>,
-    /// MIME type for `/EmbeddedFile /Subtype`.
-    mimetype: Option<Vec<u8>>,
-    /// Human-readable description for `/Filespec /Desc`.
-    description: Option<Vec<u8>>,
-    /// `/Params /CreationDate` as the raw PDF date string.
-    creation_date: Option<Vec<u8>>,
-    /// `/Params /ModDate` as the raw PDF date string.
-    mod_date: Option<Vec<u8>>,
-    /// When true, replace an existing attachment with the same key.
-    replace: bool,
-}
-
-/// Parse the raw token Vec captured by `--add-attachment … --` into
-/// [`AddAttachmentArgs`].
-///
-/// Expected token order: FILE [--key=K] [--filename=F] [--mimetype=M]
-/// [--description=D] [--creationdate=D] [--moddate=D] [--replace]
-fn parse_add_attachment_segment<T: RawCliArg>(tokens: Vec<T>) -> CliResult<AddAttachmentArgs> {
-    let mut iter = tokens.into_iter();
-    let file: PathBuf = iter
-        .next()
-        .ok_or("add attachment: no file specified")?
-        .os_string()
-        .into();
-
-    let mut key: Option<Vec<u8>> = None;
-    let mut filename: Option<Vec<u8>> = None;
-    let mut mimetype: Option<Vec<u8>> = None;
-    let mut description: Option<Vec<u8>> = None;
-    let mut creation_date: Option<Vec<u8>> = None;
-    let mut mod_date: Option<Vec<u8>> = None;
-    let mut replace = false;
-
-    for token in iter {
-        let token_bytes = token.raw_bytes();
-        if let Some(v) = token_bytes.strip_prefix(b"--key=") {
-            key = Some(v.to_vec());
-        } else if let Some(v) = token_bytes.strip_prefix(b"--filename=") {
-            filename = Some(v.to_vec());
-        } else if let Some(v) = token_bytes.strip_prefix(b"--mimetype=") {
-            let bytes = v.to_vec();
-            if !bytes.contains(&b'/') {
-                return Err("mime type should be specified as type/subtype".into());
-            }
-            mimetype = Some(bytes);
-        } else if let Some(v) = token_bytes.strip_prefix(b"--description=") {
-            description = Some(v.to_vec());
-        } else if let Some(v) = token_bytes.strip_prefix(b"--creationdate=") {
-            let value = std::str::from_utf8(v)
-                .map_err(|_| "--add-attachment --creationdate must be valid UTF-8")?;
-            creation_date = Some(parse_pdf_date_arg(value)?);
-        } else if let Some(v) = token_bytes.strip_prefix(b"--moddate=") {
-            let value = std::str::from_utf8(v)
-                .map_err(|_| "--add-attachment --moddate must be valid UTF-8")?;
-            mod_date = Some(parse_pdf_date_arg(value)?);
-        } else if token_bytes == b"--replace" {
-            replace = true;
-        } else {
-            return Err(format!(
-                "--add-attachment: unknown sub-flag or unexpected token {:?}",
-                token.os_string()
-            )
-            .into());
-        }
-    }
-
-    Ok(AddAttachmentArgs {
-        file,
-        key,
-        filename,
-        mimetype,
-        description,
-        creation_date,
-        mod_date,
-        replace,
-    })
-}
-
-/// Parsed sub-flags for the `--copy-attachments-from FILE [sub-flags] --` segment.
-struct CopyAttachmentsArgs {
-    /// Source PDF path.
-    file: PathBuf,
-    /// Password for the source PDF (empty = no password).
-    password: Vec<u8>,
-    /// Prefix prepended to each copied key.
-    prefix: Option<Vec<u8>>,
-}
-
-/// Parse the raw token Vec captured by `--copy-attachments-from … --` into
-/// [`CopyAttachmentsArgs`].
-///
-/// Expected token order: FILE [--password=P] [--prefix=X]
-fn parse_copy_attachments_segment<T: RawCliArg>(tokens: Vec<T>) -> CliResult<CopyAttachmentsArgs> {
-    let mut iter = tokens.into_iter();
-    let file: PathBuf = iter
-        .next()
-        .ok_or("--copy-attachments-from: missing FILE argument")?
-        .os_string()
-        .into();
-
-    let mut password: Vec<u8> = Vec::new();
-    let mut prefix: Option<Vec<u8>> = None;
-
-    for token in iter {
-        let token_bytes = token.raw_bytes();
-        if let Some(v) = token_bytes.strip_prefix(b"--password=") {
-            password = v.to_vec();
-        } else if let Some(v) = token_bytes.strip_prefix(b"--prefix=") {
-            prefix = Some(v.to_vec());
-        } else {
-            return Err(format!(
-                "--copy-attachments-from: unknown sub-flag or unexpected token {:?}",
-                token.os_string()
-            )
-            .into());
-        }
-    }
-
-    Ok(CopyAttachmentsArgs {
-        file,
-        password,
-        prefix,
-    })
-}
-
-/// Return the basename of `path` as raw bytes, or error if the path has no
-/// valid file name component.
-fn path_basename(path: &std::path::Path) -> CliResult<Vec<u8>> {
-    path.file_name()
-        .ok_or_else(|| format!("cannot determine filename from path {:?}", path).into())
-        .map(arg_parser::os_bytes)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn configure_attachment_job(
-    input: Option<&Path>,
-    output: Option<&Path>,
-    page_ops: &PageOpArgs,
-    copy_encryption: Option<(&Path, Vec<u8>)>,
-    remove_unreferenced_resources: CliRemoveUnreferencedResources,
-    replace_input: bool,
-    repair: bool,
-    password: &PasswordArgs,
-    verbose: bool,
-    suppress_warnings: bool,
-    remove_restrictions: bool,
-    linearize: bool,
-    linearize_pass1: Option<&Path>,
-    writer_options: &WriterOptions,
-    transform_options: InspectionTransformOptions<'_>,
-) -> CliResult<QPDFJob> {
-    let mut job = new_cli_job(suppress_warnings);
-    if page_ops.empty {
-        job.config().empty_input()?;
-    } else {
-        let input = input.ok_or_else(missing_input_usage_error)?;
-        job.set_input_file(input.to_path_buf())?;
-    }
-    if replace_input {
-        // Selecting replacement mode without looking at `output` would discard
-        // a second positional path and overwrite the input instead, which is
-        // the one outcome the user cannot undo. qpdf refuses the combination
-        // (`QPDFJob_config.cc:59`), and so do the other replace-input routes
-        // in this binary.
-        if output.is_some() {
-            return Err(UsageError::new(
-                "replace-input can't be used since output file has already been given",
-            )
-            .into());
-        }
-        job.config().replace_input()?;
-    } else {
-        job.set_output_file(output.ok_or_else(missing_output_usage_error)?.to_path_buf())?;
-    }
-
-    // qpdf runs handlePageSpecs and handleRotations before
-    // handleTransformations, which is where addAttachments/copyAttachments
-    // live (`libqpdf/QPDFJob.cc:465-474,2243,2246`). Queue both on the job so
-    // the attachment routes observe the same ordering the rewrite route does.
-    configure_keep_files_open(&mut job, page_ops)?;
-    {
-        // qpdf calls handlePageSpecs only when page_specs is non-empty
-        // (`libqpdf/QPDFJob.cc:466`); an empty list must not initialize the
-        // page-selection machinery at all.
-        let raw_specs = if page_ops.parsed_page_specs.is_none() {
-            Vec::new()
-        } else {
-            configured_page_specs(page_ops)?
-        };
-        let mut configuration = job.config();
-        // qpdf falls back to --encryption-file-password for a page source that
-        // names the copy-encryption file without its own password, so the job
-        // needs these fields, not only the already-opened writer source.
-        if let Some((path, password)) = copy_encryption {
-            // Only the page-spec fallback needs these: the writer
-            // configuration this route installs already carries the opened
-            // donor, so letting the job reopen it would parse the same file a
-            // second time and repeat every repair warning.
-            configuration.copy_encryption(path.to_path_buf(), password);
-            configuration.clear_copy_encryption_for_writer();
-        }
-        configuration.remove_unreferenced_resources(remove_unreferenced_resources.into());
-        for spec in raw_specs {
-            let password = spec.raw_password.or_else(|| {
-                spec.password
-                    .as_ref()
-                    .map(|password| arg_parser::os_bytes(password.as_os_str()))
-            });
-            configuration.add_page_spec(PathBuf::from(spec.file_token), &spec.range, password)?;
-        }
-        for parameter in &page_ops.rotate {
-            configuration.rotate(arg_parser::os_bytes(parameter.as_os_str()))?;
-        }
-        // `--collate` is consumed inside handlePageSpecs itself
-        // (`libqpdf/QPDFJob.cc:2474-2502`), so it has to reach the job
-        // alongside the specs rather than with the later transformations.
-        for parameter in &page_ops.collate {
-            configuration.collate(parameter.as_bytes())?;
-        }
-        // qpdf dispatches split-pages after all transformations, including
-        // attachment mutation (`QPDFJob.cc:473,483-489`). Keep the output
-        // path installed above as the split filename template and let the
-        // canonical Job writer create each numbered chunk.
-        if let Some(parameter) = page_ops.split_pages.as_deref() {
-            configuration.split_pages(parameter.as_bytes())?;
-        }
-    }
-
-    let input_options = pdf_open_options(repair, password)?;
-    job.set_password(input_options.password);
-    job.set_password_mode(password.password_mode.into());
-    job.set_password_is_hex_key(password.password_is_hex_key);
-    job.set_suppress_password_recovery(password.suppress_password_recovery);
-    job.set_suppress_recovery(password.recovery.suppress_recovery);
-    job.set_ignore_xref_streams(password.recovery.ignore_xref_streams);
-    job.set_allow_weak_crypto(writer_options.allow_weak_crypto);
-    job.set_allow_insecure(writer_options.allow_insecure);
-    job.set_accessibility_disabled(writer_options.accessibility_disabled);
-    job.set_progress(writer_options.progress);
-    job.set_report_memory_usage(writer_options.report_memory_usage);
-    job.set_verbose(verbose);
-    job.set_linearization(linearize, linearize_pass1.map(Path::to_path_buf));
-    configure_top_level_inspection_transformations(
-        &mut job,
-        transform_options,
-        verbose,
-        remove_restrictions,
-        false,
-    )?;
-    Ok(job)
-}
-
-fn run_configured_attachment_job(
-    mut job: QPDFJob,
-    writer_options: &WriterOptions,
-    linearize: bool,
-    linearize_pass1: Option<&Path>,
-) -> CliResult<()> {
-    // The page merge inside `create_qpdf` consults the writer configuration
-    // (for instance `preserves_unreferenced_objects`), so it has to be
-    // installed first -- otherwise the merge runs against the defaults and
-    // silently discards orphans despite an explicit `--preserve-unreferenced`.
-    job.set_writer_configuration(writer_configuration_unnormalized(
-        writer_options,
-        linearize,
-        linearize_pass1,
-    )?);
-    finish_job_exit_status(job.run()?)
-}
-
-/// `--add-attachment FILE [sub-flags] -- output.pdf`
-#[allow(clippy::too_many_arguments)]
-/// qpdf lets a page spec that names the `--copy-encryption` file fall back to
-/// `--encryption-file-password`, so the job needs these fields even when the
-/// writer already holds the opened encryption source.
-///
-/// qpdf keeps the two uses apart: `--decrypt` and `--encrypt` clear only the
-/// `copy_encryption` flag that gates the writer
-/// (`libqpdf/QPDFJob_config.cc:146-148,155-157,1164-1166`), while
-/// `encryption_file` and its password are never cleared and stay available to
-/// the page-spec fallback at `QPDFJob.cc:2405-2410`. The attachment routes
-/// need only that fallback -- their writer configuration already owns the
-/// opened donor -- so the caller disables the job's writer side outright.
-fn cli_copy_encryption(args: &Cli) -> Option<(&Path, Vec<u8>)> {
-    let path = args.copy_encryption.as_deref()?;
-    let password = args
-        .raw_encryption_file_password
-        .clone()
-        .or_else(|| {
-            args.encryption_file_password
-                .as_ref()
-                .map(|password| arg_parser::os_bytes(password))
-        })
-        .unwrap_or_default();
-    Some((path, password))
-}
-
-/// Apply qpdf's `--empty` positional remapping to attachment output routes.
-/// `Config::emptyInput` consumes the primary-input slot, so with one
-/// positional path qpdf treats it as the output; two paths are a usage error.
-fn attachment_input_output(
-    input: Option<PathBuf>,
-    output: Option<PathBuf>,
-    page_ops: &PageOpArgs,
-    replace_input: bool,
-) -> CliResult<(Option<PathBuf>, Option<PathBuf>)> {
-    if !page_ops.empty {
-        return Ok((input, output));
-    }
-    if replace_input && (input.is_some() || output.is_some()) {
-        return Err(UsageError::new(
-            "replace-input can't be used since output file has already been given",
-        )
-        .into());
-    }
-    if replace_input {
-        return Err(UsageError::new("--replace-input may not be used with --empty").into());
-    }
-    match (input, output) {
-        (Some(output), None) | (None, Some(output)) => Ok((None, Some(output))),
-        (Some(_), Some(_)) => Err(UsageError::new(
-            "empty input can't be used since input file has already been given",
-        )
-        .into()),
-        (None, None) => Err(missing_output_usage_error().into()),
-    }
-}
-
-/// Run every top-level attachment mutation through one qpdf-shaped job.
-/// qpdf queues remove, add, and copy operations independently and applies them
-/// after page/overlay preparation, so the CLI must not select one operation by
-/// an `else if` branch or reject the combination at argument parsing time.
-fn run_all_attachment_mutations(
-    args: &Cli,
-    overlay_specs: &[OverlaySpec],
-    attachment_segments: &[Vec<Vec<u8>>],
-    writer_options: WriterOptions,
-    transform_options: InspectionTransformOptions<'_>,
-) -> CliResult<()> {
-    let (input, output) = attachment_input_output(
-        args.input.clone(),
-        args.output.clone(),
-        &args.page_ops,
-        args.replace_input,
-    )?;
-    if let Some(output) = output.as_deref() {
-        let _ = prepare_pdf_standard_output(output)?;
-    }
-
-    let copy_encryption_storage =
-        cli_copy_encryption(args).map(|(path, password)| (path.to_path_buf(), password));
-    let copy_encryption = copy_encryption_storage
-        .as_ref()
-        .map(|(path, password)| (path.as_path(), password.clone()));
-    let mut job = configure_attachment_job(
-        input.as_deref(),
-        output.as_deref(),
-        &args.page_ops,
-        copy_encryption,
-        args.remove_unreferenced_resources,
-        args.replace_input,
-        args.repair,
-        &args.password,
-        args.verbose,
-        args.no_warn,
-        args.remove_restrictions,
-        args.linearize,
-        args.linearize_pass1.as_deref(),
-        &writer_options,
-        transform_options,
-    )?;
-    {
-        let mut configuration = job.config();
-        if args.json_input {
-            configuration.json_input();
-        }
-        if let Some(update_from_json) = args.update_from_json.as_ref() {
-            configuration.update_from_json(update_from_json.clone());
-        }
-        if args.coalesce_contents {
-            configuration.coalesce_contents();
-        }
-        if args.remove_page_labels {
-            configuration.remove_page_labels();
-        }
-        if let Some(specs) = args.set_page_labels.as_ref() {
-            configuration.set_page_labels(
-                specs
-                    .iter()
-                    .map(|spec| arg_parser::os_bytes(spec.as_os_str())),
-            )?;
-        }
-    }
-    configure_cli_overlay_specs(&mut job, overlay_specs)?;
-    configure_top_level_attachment_mutations(&mut job, args, attachment_segments)?;
-    run_configured_attachment_job(
-        job,
-        &writer_options,
-        args.linearize,
-        args.linearize_pass1.as_deref(),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -8703,81 +6599,6 @@ mod tests {
         v.iter().map(|s| OsString::from(*s)).collect()
     }
 
-    fn empty_page_ops() -> PageOpArgs {
-        PageOpArgs {
-            empty: true,
-            ..PageOpArgs::default()
-        }
-    }
-
-    #[test]
-    fn attachment_input_output_maps_empty_positional_to_output() {
-        let page_ops = empty_page_ops();
-        let output = PathBuf::from("out.pdf");
-        assert_eq!(
-            attachment_input_output(Some(output.clone()), None, &page_ops, false).unwrap(),
-            (None, Some(output.clone()))
-        );
-        assert_eq!(
-            attachment_input_output(None, Some(output.clone()), &page_ops, false).unwrap(),
-            (None, Some(output))
-        );
-    }
-
-    #[test]
-    fn attachment_input_output_preserves_nonempty_input_and_output() {
-        let page_ops = PageOpArgs::default();
-        let input = PathBuf::from("in.pdf");
-        let output = PathBuf::from("out.pdf");
-        assert_eq!(
-            attachment_input_output(Some(input.clone()), Some(output.clone()), &page_ops, false,)
-                .unwrap(),
-            (Some(input), Some(output))
-        );
-    }
-
-    #[test]
-    fn attachment_input_output_matches_empty_usage_errors() {
-        let page_ops = empty_page_ops();
-        let error = attachment_input_output(
-            Some(PathBuf::from("in.pdf")),
-            Some(PathBuf::from("out.pdf")),
-            &page_ops,
-            false,
-        )
-        .err()
-        .unwrap()
-        .to_string();
-        assert_eq!(
-            error,
-            "empty input can't be used since input file has already been given"
-        );
-
-        let error = attachment_input_output(Some(PathBuf::from("out.pdf")), None, &page_ops, true)
-            .err()
-            .unwrap()
-            .to_string();
-        assert_eq!(
-            error,
-            "replace-input can't be used since output file has already been given"
-        );
-
-        let error = attachment_input_output(None, None, &page_ops, true)
-            .err()
-            .unwrap()
-            .to_string();
-        assert_eq!(error, "--replace-input may not be used with --empty");
-
-        let error = attachment_input_output(None, None, &page_ops, false)
-            .err()
-            .unwrap()
-            .to_string();
-        assert_eq!(
-            error,
-            "an output file name is required; use - for standard output"
-        );
-    }
-
     #[test]
     fn cli_flatten_modes_use_the_canonical_job_masks() {
         assert_eq!(
@@ -8792,23 +6613,6 @@ mod tests {
             CliFlattenMode::Print.flags(),
             FlattenAnnotationsMode::Print.qpdf_flags()
         );
-    }
-
-    #[test]
-    fn preprocess_qpdf_args_routes_raw_segments_through_arg_parser() {
-        let PreprocessedArgs {
-            residual_args: residual,
-            overlay_specs,
-            attachment_segments,
-            ..
-        } = preprocess_qpdf_args(strs(&["flpdf", "--overlay", "source.pdf", "--to=1", "--"]))
-            .expect("qpdf preprocessing should succeed");
-
-        assert_eq!(residual, os_strs(&["flpdf"]));
-        assert_eq!(overlay_specs.len(), 1);
-        assert_eq!(overlay_specs[0].file, "source.pdf");
-        assert_eq!(overlay_specs[0].to.as_deref(), Some("1"));
-        assert!(attachment_segments.is_empty());
     }
 
     #[test]
@@ -8918,127 +6722,6 @@ mod tests {
     }
 
     #[test]
-    fn preprocess_qpdf_args_preserves_every_add_attachment_group_in_raw_residual_args() {
-        // The `--job-json-file` route (`preflight_qpdf_cli_events`) parses
-        // `raw_residual_args` through the qpdf-compatible argv parser
-        // directly, unlike every other route, which reads attachment data
-        // from `attachment_segments` instead. Every `--add-attachment` group
-        // must therefore survive in `raw_residual_args`, the same as every
-        // `--copy-attachments-from` group already does.
-        let preprocessed = preprocess_qpdf_args(strs(&[
-            "flpdf",
-            "--job-json-file=job.json",
-            "--add-attachment",
-            "a1.txt",
-            "--",
-            "--add-attachment",
-            "a2.txt",
-            "--",
-        ]))
-        .expect("qpdf accepts repeated add-attachment groups");
-        let count = preprocessed
-            .raw_residual_args
-            .iter()
-            .filter(|argument| argument.as_bytes() == b"--add-attachment")
-            .count();
-        assert_eq!(
-            count, 2,
-            "raw_residual_args must retain every --add-attachment group"
-        );
-    }
-
-    #[test]
-    fn preprocess_qpdf_args_retains_overlay_group_in_raw_residual_args_under_job_json() {
-        // Unlike every other segment kind, `--overlay`/`--underlay` are
-        // stripped from `raw_residual_args` outside job-json mode
-        // (flpdf-cli's own native overlay application reads `overlay_specs`
-        // from `SegmentHandler`, not from the reconstructed residual
-        // tokens), because flpdf-cli's own subcommand routing -- not
-        // qpdf -- rejects `--overlay`/`--underlay` on subcommands other than
-        // `rewrite`, and clap must not see the raw token there. Under
-        // `--job-json-file`, though, `preflight_qpdf_cli_events` parses
-        // `raw_residual_args` through the qpdf-compatible unified argv
-        // parser directly, so a group left out here is silently dropped
-        // instead of applied (this was flpdf-g9uy9).
-        let preprocessed = preprocess_qpdf_args(strs(&[
-            "flpdf",
-            "--job-json-file=job.json",
-            "--overlay",
-            "src.pdf",
-            "--",
-            "in.pdf",
-            "out.pdf",
-        ]))
-        .expect("qpdf accepts an overlay group under --job-json-file");
-        let count = preprocessed
-            .raw_residual_args
-            .iter()
-            .filter(|argument| argument.as_bytes() == b"--overlay")
-            .count();
-        assert_eq!(
-            count, 1,
-            "raw_residual_args must retain the --overlay group under --job-json-file"
-        );
-    }
-
-    #[test]
-    fn preprocess_qpdf_args_retains_overlay_group_under_the_single_dash_job_json_spelling() {
-        // `QPDFArgParser::parseArgs` strips one leading `-` and then one
-        // more if it is there (`libqpdf/QPDFArgParser.cc:460-476`), so
-        // `-job-json-file=` names the same option as `--job-json-file=` and
-        // real qpdf applies the overlay under both. A scan keyed to the
-        // double-dash spelling alone left the single-dash form dropping the
-        // group again, silently.
-        for spelling in ["--job-json-file=job.json", "-job-json-file=job.json"] {
-            let preprocessed = preprocess_qpdf_args(strs(&[
-                "flpdf",
-                spelling,
-                "--overlay",
-                "src.pdf",
-                "--",
-                "in.pdf",
-                "out.pdf",
-            ]))
-            .expect("qpdf accepts an overlay group under either spelling");
-            let count = preprocessed
-                .raw_residual_args
-                .iter()
-                .filter(|argument| argument.as_bytes() == b"--overlay")
-                .count();
-            assert_eq!(
-                count, 1,
-                "raw_residual_args must retain the --overlay group under `{spelling}`"
-            );
-        }
-    }
-
-    #[test]
-    fn preprocess_qpdf_args_drops_overlay_group_from_raw_residual_args_without_job_json() {
-        // Outside job-json mode the native route applies overlay via
-        // `overlay_specs`, and retaining the raw tokens here would leak an
-        // `--overlay` token into clap's view of a subcommand that never
-        // declared it (see the job-json variant above).
-        let preprocessed = preprocess_qpdf_args(strs(&[
-            "flpdf",
-            "--overlay",
-            "src.pdf",
-            "--",
-            "in.pdf",
-            "out.pdf",
-        ]))
-        .expect("qpdf accepts a bare overlay group");
-        let count = preprocessed
-            .raw_residual_args
-            .iter()
-            .filter(|argument| argument.as_bytes() == b"--overlay")
-            .count();
-        assert_eq!(
-            count, 0,
-            "raw_residual_args must not retain --overlay outside job-json mode"
-        );
-    }
-
-    #[test]
     fn preprocess_qpdf_args_does_not_promote_segment_password_to_top_level() {
         let directory = tempfile::tempdir().expect("create argument-file directory");
         let path = directory.path().join("pages-args");
@@ -9058,27 +6741,6 @@ mod tests {
             preprocessed.raw_overrides.raw_pages.as_ref().unwrap()[1],
             b"--password=page-\xff"
         );
-    }
-
-    #[test]
-    fn raw_passwords_reach_pages_overlay_and_copy_segment_parsers() {
-        let page_tokens = vec![b"source.pdf".to_vec(), b"--password=page-\xff".to_vec()];
-        let pages = parse_pages_segment(&page_tokens).expect("page segment should parse");
-        assert_eq!(pages[0].raw_password, Some(b"page-\xff".to_vec()));
-
-        let overlay = parse_overlay_segment(
-            OverlayKind::Overlay,
-            &[b"source.pdf".to_vec(), b"--password=overlay-\xff".to_vec()],
-        )
-        .expect("overlay segment should parse");
-        assert_eq!(overlay.raw_password, Some(b"overlay-\xff".to_vec()));
-
-        let copy = parse_copy_attachments_segment(vec![
-            b"source.pdf".to_vec(),
-            b"--password=copy-\xff".to_vec(),
-        ])
-        .expect("copy-attachments segment should parse");
-        assert_eq!(copy.password, b"copy-\xff".to_vec());
     }
 
     #[test]
@@ -9146,36 +6808,6 @@ mod tests {
         assert_eq!(qpdf_open_io_error_message(&error), "native fallback");
     }
 
-    #[test]
-    fn parse_add_attachment_rejects_mimetype_without_type_subtype_separator() {
-        let Err(error) =
-            parse_add_attachment_segment(strs(&["payload.txt", "--mimetype=textplain"]))
-        else {
-            panic!("the CLI parser must reject a mimetype without a slash"); // cov:ignore: parser regression guard
-        };
-
-        assert_eq!(
-            error.to_string(),
-            "mime type should be specified as type/subtype"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn attachment_segment_paths_preserve_non_utf8_bytes() {
-        use std::os::unix::ffi::{OsStrExt, OsStringExt};
-
-        let add =
-            parse_add_attachment_segment(vec![OsString::from_vec(b"payload-\xff.bin".to_vec())])
-                .expect("raw attachment path should parse");
-        assert_eq!(add.file.as_os_str().as_bytes(), b"payload-\xff.bin");
-
-        let copy =
-            parse_copy_attachments_segment(vec![OsString::from_vec(b"source-\xff.pdf".to_vec())])
-                .expect("raw copy source path should parse");
-        assert_eq!(copy.file.as_os_str().as_bytes(), b"source-\xff.pdf");
-    }
-
     #[cfg(unix)]
     #[test]
     fn overlay_file_option_preserves_non_utf8_bytes() {
@@ -9198,49 +6830,6 @@ mod tests {
             .expect("Cli::command must not overflow a small stack");
 
         assert_eq!(command.get_name(), "flpdf");
-    }
-
-    #[test]
-    fn every_migrated_inspection_flag_requests_the_combined_route_on_its_own() {
-        // qpdf uses one `run()` call sequence for every flag combination
-        // (`qpdf/qpdf.cc:26-44`), so each of these flags must reach the
-        // canonical job route even when it is the only one given. The
-        // end-to-end oracle tests compare output; this pins the predicate
-        // itself, which is what decides the route.
-        for flag in [
-            "--check",
-            "--show-npages",
-            "--show-pages",
-            "--show-xref",
-            "--check-linearization",
-            "--show-linearization",
-            "--show-encryption",
-            "--list-attachments",
-            "--show-attachment=attachment.txt",
-            "--show-object=1",
-        ] {
-            let args = cli_parse_from(vec![
-                OsString::from("flpdf"),
-                OsString::from(flag),
-                OsString::from("in.pdf"),
-            ]);
-            assert!(
-                top_level_inspection_combination_requested(&args, false, false),
-                "{flag} alone must route through the combined job lifecycle"
-            );
-        }
-    }
-
-    #[test]
-    fn a_bare_invocation_does_not_request_the_combined_route() {
-        let args = cli_parse_from(vec![
-            OsString::from("flpdf"),
-            OsString::from("in.pdf"),
-            OsString::from("out.pdf"),
-        ]);
-        assert!(!top_level_inspection_combination_requested(
-            &args, false, false
-        ));
     }
 
     #[test]
@@ -10597,29 +8186,5 @@ mod tests {
             "integer out of range converting 2147483648 from a 8-byte signed type to a 4-byte signed type"
         );
         assert!(narrowing.downcast_ref::<UsageError>().is_some());
-    }
-
-    #[test]
-    fn show_object_selector_parses_before_checking_for_an_input_file() {
-        // qpdf's Config::showObject parses the selector during argv parsing,
-        // before QPDFJob::run() ever opens an input file, so a usage error in
-        // the selector must surface even when no input file was given.
-        // `run_combined_top_level_inspection` preserves this ordering: it
-        // calls `configure_top_level_inspection_job` (which parses
-        // `--show-object` eagerly through `configuration.show_object`)
-        // before it checks for a missing input file.
-        let args = cli_parse_from(vec![
-            OsString::from("flpdf"),
-            OsString::from("--show-object=2147483648"),
-        ]);
-        assert!(args.input.is_none());
-        let mut job = new_cli_job(false);
-        let error = configure_top_level_inspection_job(&mut job, &args)
-            .expect_err("overflow selector with no input file");
-        assert!(
-            find_usage_error(error.as_ref()).is_some(),
-            "got {error} instead of a UsageError -- the missing-input-file check must not \
-             run before selector parsing"
-        );
     }
 }

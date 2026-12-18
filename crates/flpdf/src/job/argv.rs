@@ -987,12 +987,6 @@ fn required_choice<'a>(
     let value = required_value(name, value, &choice_name)?;
     if choices.contains(&value) {
         Ok(value)
-    } else if name == b"keep-files-open" {
-        Err(UsageError::new(format!(
-            "invalid value for --keep-files-open: {}",
-            String::from_utf8_lossy(value)
-        ))
-        .into())
     } else {
         Err(UsageError::new(format!(
             "--{} must be given as --{}={{{}}}",
@@ -1004,8 +998,14 @@ fn required_choice<'a>(
     }
 }
 
+/// Join choices the way qpdf's `QPDFArgParser` prints them: its
+/// `OptionEntry::choices` is a `std::set<std::string>`, so the list is in
+/// byte order whatever order the option table declared it in
+/// (`QPDFArgParser.cc:508-520`).
 fn choices_text(choices: &[&[u8]]) -> String {
-    choices
+    let mut sorted = choices.to_vec();
+    sorted.sort_unstable();
+    sorted
         .iter()
         .map(|choice| String::from_utf8_lossy(choice).into_owned())
         .collect::<Vec<_>>()
@@ -1177,10 +1177,20 @@ impl PagesState {
             return Ok(());
         }
 
+        // qpdf's argPagesPositional tries `QUtil::parse_numrange(arg, 0)` and
+        // treats only a `std::runtime_error` as "not a range"; an allocation
+        // failure (`std::bad_alloc`) escapes to the caller
+        // (`QPDFJob_argv.cc:253-272`).
         if let Ok(range) = std::str::from_utf8(argument) {
-            if PageRange::parse_numrange(range).is_ok() {
-                self.add_range(range, true)?;
-                return Ok(());
+            match PageRange::parse_numrange(range) {
+                Ok(_) => {
+                    self.add_range(range, true)?;
+                    return Ok(());
+                }
+                Err(Error::System(message)) if message == "std::bad_alloc" => {
+                    return Err(Error::System(message));
+                }
+                Err(_) => {}
             }
         }
         let path = path_from_bytes(argument);
@@ -1209,7 +1219,8 @@ impl PagesState {
         if !current.range.is_empty() {
             return Err(UsageError::new("--range already specified for this file").into());
         }
-        PageRange::parse_numrange(range).map_err(|error| UsageError::new(error.to_string()))?;
+        // qpdf's PagesConfig::range stores the text without parsing it
+        // (`QPDFJob_config.cc:979-992`); handlePageSpecs validates it later.
         current.range = range.to_owned();
         if positional {
             self.called_range = true;
@@ -1535,7 +1546,6 @@ struct EncryptionState {
     inherited: EncryptionDefaults,
     positional: Vec<Vec<u8>>,
     dashed_mode: bool,
-    positional_mode: bool,
     user_password: Option<Vec<u8>>,
     owner_password: Option<Vec<u8>>,
     key_len: Option<u32>,
@@ -1548,7 +1558,6 @@ impl EncryptionState {
             inherited,
             positional: Vec::new(),
             dashed_mode: false,
-            positional_mode: false,
             user_password: None,
             owner_password: None,
             key_len: None,
@@ -1568,21 +1577,36 @@ impl EncryptionState {
     fn push(&mut self, argument: &[u8]) -> Result<()> {
         if let Some((name, value)) = option_parts(argument) {
             if matches!(name, b"user-password" | b"owner-password" | b"bits") {
-                if self.key_len.is_some() || self.positional_mode {
+                if self.key_len.is_some() {
                     return Err(self.unknown(argument).into());
                 }
                 let parameter = match name {
                     b"user-password" => "user_password",
                     b"owner-password" => "owner_password",
-                    b"bits" => "{40,128,256}",
+                    b"bits" => "{128,256,40}",
                     _ => unreachable!(), // cov:ignore: the selector is limited to user-password, owner-password, and bits
                 };
                 let value = required_value(name, value, parameter)?;
+                // qpdf's argEncUserPassword/argEncOwnerPassword/argEncBits
+                // reject a dashed argument while positional arguments are
+                // still accumulating (`QPDFJob_argv.cc:189-206`).
+                if !self.positional.is_empty() {
+                    return Err(UsageError::new(
+                        "positional and dashed encryption arguments may not be mixed",
+                    )
+                    .into());
+                }
                 self.dashed_mode = true;
                 match name {
                     b"user-password" => self.user_password = Some(value.to_vec()),
                     b"owner-password" => self.owner_password = Some(value.to_vec()),
-                    b"bits" => self.key_len = Some(parse_encryption_key_len(value)?),
+                    b"bits" => {
+                        // `--bits` is a choices option in qpdf's encryption
+                        // table, so QPDFArgParser rejects a bad value before
+                        // argEncBits runs (`QPDFArgParser.cc:505-520`).
+                        let value = required_choice(name, Some(value), &[b"40", b"128", b"256"])?;
+                        self.key_len = Some(parse_encryption_key_len(value)?)
+                    }
                     _ => unreachable!(), // cov:ignore: the selector is limited to user-password, owner-password, and bits
                 }
                 return Ok(());
@@ -1615,7 +1639,6 @@ impl EncryptionState {
             .into());
         }
         if self.positional.len() < 3 {
-            self.positional_mode = true;
             self.positional.push(argument.to_vec());
             if self.positional.len() == 3 {
                 self.key_len = Some(parse_encryption_key_len(argument)?);

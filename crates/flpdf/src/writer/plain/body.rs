@@ -2678,12 +2678,6 @@ fn canonical_stream_filter_plan(
     if !handle.get_filter_on_write()? {
         return Ok(None);
     }
-    // The CLI may have already normalized and replaced this stream's bytes.
-    // Keep that state as an effective normalization request so qpdf's
-    // normalization branch still suppresses compression, while avoiding a
-    // second tokenizer pass on the same bytes.
-    let normalization_applied = normalize_content && handle.content_normalization_applied();
-    let normalize_content = normalize_content && !normalization_applied;
     let source_has_lone_flate = canonical_is_lone_flate(&stream_dict)?;
     let is_metadata_stream = apply_full_rewrite_metadata_policy
         && stream_dict.try_is_dictionary_of_type(b"Metadata")?
@@ -2696,7 +2690,6 @@ fn canonical_stream_filter_plan(
             .as_ref()
             .is_none_or(|source| !crate::writer::copy_encryption_encrypts_metadata(source));
     let normalize_content = normalize_content && !is_metadata_stream;
-    let normalized_content = (normalize_content || normalization_applied) && !is_metadata_stream;
     let policy = if is_metadata_stream {
         Some(CompressStreams::No)
     } else {
@@ -2711,7 +2704,7 @@ fn canonical_stream_filter_plan(
         && source_has_lone_flate
         && !handle.is_data_modified()
         && !options.recompress_flate
-        && !normalized_content;
+        && !normalize_content;
     // qpdf's writer policy inspects only the stream's `/Filter` value; the
     // external-file `/F`, `/FFilter`, and `/FDecodeParms` entries remain
     // ordinary dictionary keys and do not veto this optimization
@@ -2723,7 +2716,7 @@ fn canonical_stream_filter_plan(
     // qpdf's `normalize_content` branch is an `else if` before the ordinary
     // `compress_streams` branch (`QPDFWriter.cc:1279-1284`), so normalization
     // must not also request Flate re-encoding.
-    let mut encode_flags = if matches!(policy, Some(CompressStreams::Yes)) && !normalized_content {
+    let mut encode_flags = if matches!(policy, Some(CompressStreams::Yes)) && !normalize_content {
         crate::object_handle::STREAM_ENCODE_COMPRESS
     } else {
         0
@@ -2743,7 +2736,7 @@ fn canonical_stream_filter_plan(
     Ok(Some((
         encode_flags,
         decode_level,
-        normalized_content,
+        normalize_content,
         outer_filter,
     )))
 }

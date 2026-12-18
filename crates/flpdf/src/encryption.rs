@@ -32,6 +32,7 @@
 //! testing is the separate `--static-aes-iv` flag.
 
 use crate::ObjectHandle;
+mod allow;
 pub(crate) mod crypt_filters;
 pub(crate) mod keys;
 pub(crate) mod password;

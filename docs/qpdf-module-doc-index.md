@@ -15,6 +15,7 @@
 | `crates/flpdf/src/document_json.rs` | correspondence | QPDF_json.cc output side — the free function \`writeJSONStreamFile\` and both \`QPDF::writeJSON\` overloads. The input-side \`JSONReactor\`, \`createFromJSON\`, \`updateFromJSON\`, and \`importJSON\` boundary lives in the private JSON document module (the output and input paths remain separate qpdf responsibilities) |
 | `crates/flpdf/src/embedded_files.rs` | correspondence | \`EmbeddedFileDocumentHelper\` implements QPDFEmbeddedFileDocumentHelper.hh's public API (hasEmbeddedFiles, getEmbeddedFiles, getEmbeddedFile, replaceEmbeddedFile, removeEmbeddedFile) |
 | `crates/flpdf/src/encryption.rs` | correspondence | \`QPDF_encryption.cc\` encryption facade and domain configuration |
+| `crates/flpdf/src/encryption/allow.rs` | correspondence | \`QPDF::isEncrypted(int& R, int& P)\` and the nine \`QPDF::allow*\` methods (\`include/qpdf/QPDF.hh:528-544\`, \`libqpdf/QPDF_encryption.cc:1232-1420\`) |
 | `crates/flpdf/src/encryption/crypt_filters.rs` | correspondence | \`QPDF_encryption.cc:700-716,860-904\` crypt-filter interpretation and \`/CF\` table construction |
 | `crates/flpdf/src/encryption/keys.rs` | correspondence | \`QPDF_encryption.cc\` file/object-key ownership |
 | `crates/flpdf/src/encryption/password.rs` | correspondence | QPDF_encryption.cc password normalization |
@@ -36,7 +37,6 @@
 | `crates/flpdf/src/job/attachment_list.rs` | correspondence | QPDFJob.cc attachment enumeration and display formatting |
 | `crates/flpdf/src/job/attachments.rs` | correspondence | \`QPDFJob::copyAttachments\`, \`QPDFJob::addAttachments\`, \`QPDFJob::doListAttachments\`, and \`QPDFJob::doShowAttachment\` |
 | `crates/flpdf/src/job/check.rs` | correspondence | \`QPDFJob::doCheck\` and \`QPDFJob::doInspection\` (\`libqpdf/QPDFJob.cc:745-803,1646-1693\`) |
-| `crates/flpdf/src/job/content_normalization.rs` | correspondence | \`QPDFJob::setWriterOptions\` (\`QPDFJob.cc:2847-2863\`) |
 | `crates/flpdf/src/job/image_optimization.rs` | correspondence | QPDFJob::ImageOptimizer and Pl_DCT image compression |
 | `crates/flpdf/src/job/inspection.rs` | correspondence | \`QPDFJob::doShowObj\`, \`doShowPages\`, and object/stream inspection helpers (\`libqpdf/QPDFJob.cc:805-874\`) |
 | `crates/flpdf/src/job/json.rs` | correspondence | \`QPDFJob.cc:1545-1640\` (\`doJSON\` fixed section order) and \`QPDFJob.cc:3094-3115\` (\`writeJSON\` output/stream-prefix selection) |

@@ -571,21 +571,6 @@ fn suppress_recovery_matches_qpdf_on_a_recoverable_xref_error() {
 }
 
 #[test]
-fn repair_conflicts_with_suppress_recovery() {
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args([
-            "--repair",
-            "--suppress-recovery",
-            "--check",
-            "../../tests/fixtures/minimal.pdf",
-        ])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::contains("cannot be used with"));
-}
-
-#[test]
 fn suppress_recovery_applies_to_an_overlay_source() {
     let temp = tempfile::tempdir().unwrap();
     let source = temp.path().join("overlay-corrupt.pdf");
@@ -993,7 +978,6 @@ fn check_repair_encrypted_fixture_rejects_wrong_password_actionably() {
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     cmd.args([
         "--check",
-        "--repair",
         "--password=wrong",
         "../../tests/fixtures/compat/encrypted-r4-three-page.pdf",
     ])
@@ -1051,11 +1035,25 @@ fn check_encrypted_fixture_reads_password_file_and_strips_newline() {
 }
 
 #[test]
-fn password_file_overrides_password_like_qpdf() {
+fn empty_password_file_keeps_an_earlier_password_like_qpdf() {
+    // qpdf's Config::passwordFile only replaces the password when the file
+    // has at least one line (`QPDFJob_config.cc:661-681`), so an empty file
+    // leaves `--password=wrong` in effect.
     let temp = tempfile::tempdir().unwrap();
     let password_file = temp.path().join("password.txt");
     std::fs::write(&password_file, b"").unwrap();
 
+    let mut cmd = Command::cargo_bin("flpdf").unwrap();
+    cmd.env("FLPDF_PROGNAME", "qpdf")
+        .args(["--check", "--password=wrong"])
+        .arg(format!("--password-file={}", password_file.display()))
+        .arg("../../tests/fixtures/compat/encrypted-r4-three-page.pdf")
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("invalid password"));
+
+    let password_file = temp.path().join("one-line.txt");
+    std::fs::write(&password_file, b"\n").unwrap();
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     cmd.args(["--check", "--password=wrong"])
         .arg(format!("--password-file={}", password_file.display()))
@@ -1460,16 +1458,12 @@ fn rewrite_repaired_fixture_with_repair_flag() {
 
     let output = temp.path().join("out.pdf");
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    cmd.args([
-        "--repair",
-        input.to_str().unwrap(),
-        output.to_str().unwrap(),
-    ])
-    .assert()
-    .code(3)
-    .stderr(predicate::str::contains(
-        "flpdf: operation succeeded with warnings; resulting file may have some problems",
-    ));
+    cmd.args([input.to_str().unwrap(), output.to_str().unwrap()])
+        .assert()
+        .code(3)
+        .stderr(predicate::str::contains(
+            "flpdf: operation succeeded with warnings; resulting file may have some problems",
+        ));
 
     assert!(output.exists());
     assert!(std::fs::metadata(output).unwrap().len() > 0);
@@ -2163,18 +2157,23 @@ fn top_level_linearize_normalize_content_preserves_warning_exit() {
     assert_eq!(result.status.code(), Some(3));
     assert!(output.exists(), "qpdf warning exit must retain output");
     assert_eq!(first_page_content(&output), b"\n<0g");
-    assert_eq!(
-        String::from_utf8(result.stderr).unwrap(),
+    assert_eq!(String::from_utf8(result.stderr).unwrap(), {
+        // qpdf 11.9.0 prints this warning block three times for
+        // linearized output (observed with the real qpdf binary); the
+        // writer-time normalization reproduces that stderr exactly.
+        let once = format!(
+                "WARNING: {} (offset {offset}): content normalization encountered bad tokens{EOL}\
+                 WARNING: {} (offset {offset}): normalized content ended with a bad token; you may be able to resolve this by coalescing content streams in combination with normalizing content. From the command line, specify --coalesce-contents{EOL}\
+                 WARNING: {} (offset {offset}): Resulting stream data may be corrupted but is may still useful for manual inspection. For more information on this warning, search for content normalization in the manual.{EOL}",
+                input.display(),
+                input.display(),
+                input.display(),
+            );
         format!(
-            "WARNING: {} (offset {offset}): content normalization encountered bad tokens{EOL}\
-             WARNING: {} (offset {offset}): normalized content ended with a bad token; you may be able to resolve this by coalescing content streams in combination with normalizing content. From the command line, specify --coalesce-contents{EOL}\
-             WARNING: {} (offset {offset}): Resulting stream data may be corrupted but is may still useful for manual inspection. For more information on this warning, search for content normalization in the manual.{EOL}\
-             flpdf: operation succeeded with warnings; resulting file may have some problems{EOL}",
-            input.display(),
-            input.display(),
-            input.display(),
-        )
-    );
+                "{}flpdf: operation succeeded with warnings; resulting file may have some problems{EOL}",
+                once.repeat(3)
+            )
+    });
 }
 
 #[test]
@@ -2897,7 +2896,7 @@ fn check_with_repair_accepts_corrupt_xref() {
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     // Repair produces a "xref repaired" warning → exit 3 (qpdf-compatible:
     // warnings found, no errors).
-    cmd.args(["--repair", "--check", input.to_str().unwrap()])
+    cmd.args(["--check", input.to_str().unwrap()])
         .assert()
         .code(3)
         .stdout(predicate::str::contains(format!(
@@ -3848,7 +3847,7 @@ fn json_qpdf_preparation_keeps_historical_refs_when_repair_stops_a_prev_cycle() 
 
     let repaired = Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["--repair", "--json=2", "--json-key=qpdf"])
+        .args(["--json=2", "--json-key=qpdf"])
         .arg(fixture.path())
         .output()
         .unwrap();
@@ -3873,7 +3872,7 @@ fn json_repair_preserves_refs_and_xref_stream_after_a_late_malformed_prev() {
         .unwrap();
     let output = Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["--repair", "--json=2", "--json-key=qpdf"])
+        .args(["--json=2", "--json-key=qpdf"])
         .arg(fixture.path())
         .output()
         .unwrap();
@@ -3899,7 +3898,7 @@ fn json_open_warnings_precede_fatal_output_error_without_success_summary() {
     let output_directory = tempfile::tempdir().unwrap();
     let output = Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["--repair", "--json=2", "--json-key=qpdf", "--json-output=2"])
+        .args(["--json=2", "--json-key=qpdf", "--json-output=2"])
         .arg(fixture.path())
         .arg(output_directory.path())
         .output()
@@ -3996,7 +3995,7 @@ fn live_qpdf_prev_cycle_historical_trailer_json_matches() {
         .unwrap();
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["--repair", "--json=2", "--json-key=qpdf"])
+        .args(["--json=2", "--json-key=qpdf"])
         .arg(fixture.path())
         .env("FLPDF_PROGNAME", "qpdf")
         .output()
@@ -4023,7 +4022,7 @@ fn live_qpdf_malformed_late_prev_json_matches() {
         .unwrap();
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["--repair", "--json=2", "--json-key=qpdf"])
+        .args(["--json=2", "--json-key=qpdf"])
         .arg(fixture.path())
         .env("FLPDF_PROGNAME", "qpdf")
         .output()
@@ -4474,7 +4473,7 @@ fn json_processing_warnings_do_not_repeat_open_time_warnings() {
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     let assert = cmd
-        .args(["--repair", "--json=2", "--json-key=outlines"])
+        .args(["--json=2", "--json-key=outlines"])
         .arg(fixture.path())
         .assert()
         .code(3);
@@ -7207,7 +7206,6 @@ fn pages_repaired_input_keeps_output_and_exits_three_with_output_summary() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["--repair"])
         .arg(&input)
         .args(["--pages", ".", "1", "--"])
         .arg(&output)
@@ -7330,7 +7328,6 @@ fn rotate_repaired_input_keeps_output_and_exits_three_with_output_summary() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["--repair"])
         .arg(&input)
         .arg(&output)
         .arg("--rotate=90")
@@ -7411,7 +7408,7 @@ fn split_pages_preserves_a_repair_warning_from_the_original_input() {
 
     let result = Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["--repair", "--split-pages=1"])
+        .args(["--split-pages=1"])
         .arg(&input)
         .arg(&output)
         .output()
@@ -7452,7 +7449,7 @@ fn pages_split_pages_preserves_a_repair_warning_from_the_original_input() {
 
     let result = Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["--repair", "--split-pages=1"])
+        .args(["--split-pages=1"])
         .arg(&input)
         .args(["--pages", ".", "1", "--"])
         .arg(&output)
@@ -8460,7 +8457,6 @@ fn add_attachment_repaired_input_keeps_output_and_exits_three_with_output_summar
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["--repair"])
         .arg(&input)
         .args(["--add-attachment"])
         .arg(&attachment)
@@ -8798,7 +8794,6 @@ fn list_attachments_repaired_input_exits_three_with_inspection_summary() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "--repair",
             "--list-attachments",
             "../../tests/fixtures/test_driver/repairable_input.pdf",
         ])

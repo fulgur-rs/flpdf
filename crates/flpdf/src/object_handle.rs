@@ -1443,9 +1443,6 @@ pub(crate) struct StreamValue {
     pub(crate) stream_length: usize,
     /// qpdf's stream-local token-filter list.
     pub(crate) stream_token_filters: StreamTokenFilterList,
-    /// flpdf's writer-only completed content-normalization marker.
-    // qpdf-deviation: no qpdf QPDF_Stream field records this external marker.
-    pub(crate) content_normalization_applied: bool,
 }
 
 /// The value payload of a direct `ObjectHandle`, mirroring qpdf's
@@ -2553,7 +2550,6 @@ impl ObjectHandle {
                 filter_on_write: stream.filter_on_write,
                 stream_length: stream.stream_length,
                 stream_token_filters: StreamTokenFilterList::default(),
-                content_normalization_applied: false,
             })),
             other => other.clone(),
         }))
@@ -4555,7 +4551,6 @@ impl ObjectHandle {
                 stream_provider: None,
                 filter_on_write: true,
                 stream_token_filters: Default::default(),
-                content_normalization_applied: false,
                 stream_length: 0,
             })),
             NO_PARSED_OFFSET,
@@ -6399,7 +6394,6 @@ impl ObjectHandle {
                 "operation for stream attempted on object of type {type_name}"
             )));
         }
-        self.set_content_normalization_applied(false);
         let length = data.len();
         self.with_value_mut(|v| {
             if let Some(ObjectValue::Stream(stream)) = v {
@@ -6441,7 +6435,6 @@ impl ObjectHandle {
                 type_name
             )));
         }
-        self.set_content_normalization_applied(false);
         if !self.is_indirect() {
             return Err(Error::System(
                 STREAM_DATA_PROVIDER_REQUIRES_INDIRECT_ERROR.to_owned(),
@@ -6705,33 +6698,6 @@ impl ObjectHandle {
             Some(ObjectValue::Stream(stream)) => !stream.stream_token_filters.is_empty(),
             _ => false,
         })
-    }
-
-    /// Whether the current stream bytes have already passed the explicit
-    /// content-normalization consumer. This is intentionally not inferred
-    /// from `replaceStreamData`: qpdf's replacement API is also used for
-    /// arbitrary caller data that still needs QDF normalization.
-    pub(crate) fn content_normalization_applied(&self) -> bool {
-        self.with_value(|value| match value {
-            Some(ObjectValue::Stream(stream)) => stream.content_normalization_applied,
-            _ => false,
-        })
-    }
-
-    /// Mark the current stream bytes as normalized by the content consumer.
-    /// The marker follows the shared payload state, just like qpdf's stream
-    /// token-filter list, so aliases do not cause a second normalization pass.
-    #[doc(hidden)]
-    pub fn mark_content_normalization_applied(&self) {
-        self.set_content_normalization_applied(true);
-    }
-
-    fn set_content_normalization_applied(&self, applied: bool) {
-        self.with_value_mut(|value| {
-            if let Some(ObjectValue::Stream(stream)) = value {
-                stream.content_normalization_applied = applied;
-            }
-        });
     }
 
     /// Register a qpdf-style lazy token filter on this stream. The original
@@ -8727,7 +8693,6 @@ mod object_json_writer_tests {
                 stream_provider: None,
                 filter_on_write: true,
                 stream_token_filters: Default::default(),
-                content_normalization_applied: false,
                 stream_length: 0,
             })));
             Ok(())
@@ -9718,7 +9683,6 @@ pub(crate) mod identity_tests {
                 stream_provider: None,
                 filter_on_write: true,
                 stream_token_filters: Default::default(),
-                content_normalization_applied: false,
                 stream_length: 3,
             })));
             Ok(())
@@ -11344,7 +11308,6 @@ mod uniform_identity_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: stream_data.len(),
         })));
         let root = ObjectHandle::array(vec![array_child.clone(), stream.clone()]);
@@ -11895,9 +11858,6 @@ mod stream_payload_sharing_tests {
             ObjectHandle::direct_stream(ObjectHandle::dictionary(vec![]), Rc::new(b"abc".to_vec()));
         let alias = stream.clone();
 
-        stream.mark_content_normalization_applied();
-        assert!(alias.content_normalization_applied());
-
         let filter: Rc<RefCell<dyn TokenFilter>> = Rc::new(RefCell::new(NoopTokenFilter));
         alias.add_token_filter(filter).unwrap();
         assert!(stream.is_data_modified());
@@ -11907,7 +11867,6 @@ mod stream_payload_sharing_tests {
         alias
             .replace_stream_data(Rc::new(b"replacement".to_vec()), None, None)
             .expect("replace stream data");
-        assert!(!stream.content_normalization_applied());
         assert!(stream.is_data_modified());
     }
 
@@ -12089,7 +12048,6 @@ mod stream_payload_sharing_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 4096,
         })));
         let dictionary = ObjectHandle::dictionary(vec![(b"Nested".to_vec(), stream.clone())]);
@@ -12637,7 +12595,6 @@ mod resolution_state_tests {
             filter_on_write: true,
             stream_length: 0,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
         })));
         assert!(stream.has_stream_data_provider());
         assert_eq!(source.strong_count(), 2);
@@ -12908,7 +12865,6 @@ mod type_code_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 0,
         })));
         assert_eq!(stream.type_code().expect("type code"), 10);
@@ -13017,7 +12973,6 @@ mod type_code_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 0,
         })));
         let inner_dict = ObjectHandle::dictionary(vec![
@@ -13080,7 +13035,6 @@ mod type_code_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 0,
         })));
         assert_eq!(handle.unparse().unwrap(), b"9 0 R");
@@ -13145,7 +13099,6 @@ mod type_code_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 0,
         })));
         assert!(matches!(
@@ -13302,7 +13255,6 @@ mod unparse_handle_identity_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 0,
         })));
 
@@ -13381,7 +13333,6 @@ mod mutation_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 0,
         })));
         let original = ObjectHandle::dictionary(vec![(b"Stream".to_vec(), stream.clone())]);
@@ -13661,7 +13612,6 @@ mod mutation_tests {
                 stream_provider: None,
                 filter_on_write: true,
                 stream_token_filters: Default::default(),
-                content_normalization_applied: false,
                 stream_length: encoded.len(),
             })),
             bytes: encoded,
@@ -13708,7 +13658,6 @@ mod mutation_tests {
                 stream_provider: None,
                 filter_on_write: true,
                 stream_token_filters: Default::default(),
-                content_normalization_applied: false,
                 stream_length: raw.len(),
             })),
             bytes: raw,
@@ -13758,7 +13707,6 @@ mod mutation_tests {
                 stream_provider: None,
                 filter_on_write: true,
                 stream_token_filters: Default::default(),
-                content_normalization_applied: false,
                 stream_length: raw.len(),
             })),
             bytes: raw,
@@ -13867,7 +13815,6 @@ mod mutation_tests {
                 stream_provider: None,
                 filter_on_write: true,
                 stream_token_filters: Default::default(),
-                content_normalization_applied: false,
                 stream_length: raw.len(),
             })),
             bytes: raw.clone(),
@@ -13965,7 +13912,6 @@ mod mutation_tests {
                 stream_provider: None,
                 filter_on_write: true,
                 stream_token_filters: Default::default(),
-                content_normalization_applied: false,
                 stream_length: raw.len(),
             })),
             bytes: raw.clone(),
@@ -14021,7 +13967,6 @@ mod mutation_tests {
                 stream_provider: None,
                 filter_on_write: true,
                 stream_token_filters: Default::default(),
-                content_normalization_applied: false,
                 stream_length: raw.len(),
             })),
             bytes: raw.clone(),
@@ -14178,7 +14123,6 @@ mod mutation_tests {
                 stream_provider: None,
                 filter_on_write: true,
                 stream_token_filters: Default::default(),
-                content_normalization_applied: false,
                 stream_length: raw.len(),
             })),
             bytes: raw,
@@ -14241,7 +14185,6 @@ mod mutation_tests {
                 stream_provider: None,
                 filter_on_write: true,
                 stream_token_filters: Default::default(),
-                content_normalization_applied: false,
                 stream_length: raw.len(),
             })),
             bytes: raw.clone(),
@@ -14464,7 +14407,6 @@ mod mutation_tests {
                 stream_provider: None,
                 filter_on_write: true,
                 stream_token_filters: Default::default(),
-                content_normalization_applied: false,
                 stream_length: raw.len(),
             })),
             bytes: raw.clone(),
@@ -14517,7 +14459,6 @@ mod mutation_tests {
                 stream_provider: None,
                 filter_on_write: true,
                 stream_token_filters: Default::default(),
-                content_normalization_applied: false,
                 stream_length: raw.len(),
             })),
             bytes: raw.clone(),
@@ -15558,7 +15499,6 @@ mod mutation_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 0,
         })));
         owner.set_resolved(ObjectValue::Dictionary(
@@ -15573,7 +15513,6 @@ mod mutation_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 0,
         })));
         assert!(old_dictionary.containing_object_refs().is_empty());
@@ -16346,7 +16285,6 @@ mod mutation_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 37,
         })));
         stream
@@ -16373,7 +16311,6 @@ mod mutation_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 37,
         })));
 
@@ -16393,7 +16330,6 @@ mod mutation_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 3,
         })));
 
@@ -16413,7 +16349,6 @@ mod mutation_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 3,
         })));
 
@@ -16442,7 +16377,6 @@ mod mutation_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 0,
         })));
         let filter = ObjectHandle::name(b"FlateDecode".to_vec());
@@ -16471,7 +16405,6 @@ mod mutation_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 0,
         })));
         stream
@@ -16595,7 +16528,6 @@ mod mutation_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 3,
         })));
         stream.set_parsed_offset_if_unset(0);
@@ -16667,7 +16599,6 @@ mod mutation_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 3,
         })));
 
@@ -16687,7 +16618,6 @@ mod mutation_tests {
                 stream_provider: None,
                 filter_on_write: true,
                 stream_token_filters: Default::default(),
-                content_normalization_applied: false,
                 stream_length: 3,
             })),
         );
@@ -16904,7 +16834,6 @@ mod mutation_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 0,
         })));
 
@@ -17640,7 +17569,6 @@ mod stream_provider_contract_tests {
                 if stream.stream_provider.is_none()
                     && stream.filter_on_write
                     && stream.stream_token_filters.is_empty()
-                    && !stream.content_normalization_applied
         )));
     }
 
@@ -17823,7 +17751,6 @@ mod stream_provider_contract_tests {
                 stream_provider: None,
                 filter_on_write: true,
                 stream_token_filters: Default::default(),
-                content_normalization_applied: false,
                 stream_length: 0,
             })));
             Ok(())
@@ -17846,7 +17773,6 @@ mod stream_provider_contract_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 0,
         })));
 
@@ -19155,7 +19081,6 @@ pub(crate) mod warning_emission_tests {
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 0,
         })));
 
@@ -19648,7 +19573,6 @@ pub(crate) mod warning_emission_tests {
                 stream_provider: None,
                 filter_on_write: true,
                 stream_token_filters: Default::default(),
-                content_normalization_applied: false,
                 stream_length: 0,
             })));
         stream.try_dereference().unwrap();
@@ -19814,18 +19738,6 @@ mod qpdf_mutator_api_tests {
 mod filter_on_write_tests {
     use super::*;
     use std::rc::Rc;
-
-    #[test]
-    fn non_stream_values_do_not_carry_stream_normalization_state() {
-        let value = ObjectHandle::integer(7);
-
-        value.mark_content_normalization_applied();
-
-        assert!(
-            !value.content_normalization_applied(),
-            "stream normalization state must not be stored on a scalar value"
-        );
-    }
 
     #[test]
     fn filter_on_write_defaults_true_and_is_shared_by_aliases() {

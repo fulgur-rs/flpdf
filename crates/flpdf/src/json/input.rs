@@ -617,7 +617,6 @@ where
                 stream_provider: None,
                 filter_on_write: true,
                 stream_token_filters: Default::default(),
-                content_normalization_applied: false,
             })))
     }
 

@@ -1061,7 +1061,8 @@ fn argv_keep_files_open_rejects_an_unknown_choice() {
     assert!(matches!(
         &error,
         Error::Usage(usage)
-            if usage.to_string() == "invalid value for --keep-files-open: maybe"
+            if usage.to_string()
+                == "--keep-files-open must be given as --keep-files-open={n,y}"
     ));
 }
 
@@ -1518,7 +1519,7 @@ fn raw_argv_initializer_preserves_qpdf_parameter_and_choice_boundaries() {
     assert!(matches!(
         error,
         Error::Usage(usage)
-            if usage.to_string() == "--object-streams must be given as --object-streams={disable,preserve,generate}"
+            if usage.to_string() == "--object-streams must be given as --object-streams={disable,generate,preserve}"
     ));
 
     let mut job = QPDFJob::new();
@@ -7060,5 +7061,52 @@ fn argv_initialization_rejects_positional_for_preconfigured_input_slot() {
     assert_duplicate_input(
         "second argv initialization with two positionals",
         init(&mut job, &["p", "x.pdf", "y.pdf"]),
+    );
+}
+
+#[test]
+fn argv_rejects_dashed_encryption_argument_after_partial_positionals() {
+    // qpdf 11.9.0 `arg-parsing.test` "mixed encryption args": a dashed
+    // password/bits argument while positional arguments are still
+    // accumulating is a usage error, not an unrecognized argument.
+    for tail in [
+        &["u", "--owner-password=x"][..],
+        &["u", "o", "--bits=128"][..],
+        &["u", "--user-password=x"][..],
+    ] {
+        let mut argv = vec!["qpdf".to_owned(), "--encrypt".to_owned()];
+        argv.extend(tail.iter().map(|arg| (*arg).to_owned()));
+        let mut job = QPDFJob::new();
+        let error = job.initialize_from_argv(&argv).unwrap_err();
+        assert!(
+            matches!(
+                &error,
+                Error::Usage(usage)
+                    if usage.to_string()
+                        == "positional and dashed encryption arguments may not be mixed"
+            ),
+            "{tail:?}: {error}"
+        );
+    }
+
+    // A missing value is still reported before the mixing check, and once
+    // three positionals selected a key-length table the dashed option is
+    // simply not in that table.
+    let mut job = QPDFJob::new();
+    let error = job
+        .initialize_from_argv(&[
+            "qpdf".to_owned(),
+            "--encrypt".to_owned(),
+            "u".to_owned(),
+            "o".to_owned(),
+            "128".to_owned(),
+            "--bits=128".to_owned(),
+        ])
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("unrecognized argument --bits=128"),
+        "{error}"
     );
 }

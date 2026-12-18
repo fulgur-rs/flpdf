@@ -4946,7 +4946,10 @@ fn top_level_json_conflicts_with_show_encryption() {
 /// exclude `--show-encryption`, or the overlay would be silently dropped
 /// instead of producing the usage-error diagnostic.
 #[test]
-fn top_level_overlay_rejected_with_show_encryption() {
+fn top_level_overlay_with_show_encryption_inspects_like_qpdf() {
+    // qpdf's createQPDF always runs handleUnderOverlay, and writeQPDF sends
+    // a no-output job to doInspection, so --show-encryption still reports
+    // (`QPDFJob.cc:428-511`).
     Command::cargo_bin("flpdf")
         .unwrap()
         .arg("--overlay")
@@ -4955,11 +4958,9 @@ fn top_level_overlay_rejected_with_show_encryption() {
         .arg("--show-encryption")
         .arg(fixture(UNENCRYPTED_FIXTURE))
         .assert()
-        .failure()
-        .code(2)
-        .stderr(predicate::str::contains(
-            "--overlay/--underlay can only be used with rewrite output",
-        ));
+        .success()
+        .stdout(format!("File is not encrypted{EOL}"))
+        .stderr("");
 }
 
 /// `--show-encryption` must reject an output file argument outright, matching
