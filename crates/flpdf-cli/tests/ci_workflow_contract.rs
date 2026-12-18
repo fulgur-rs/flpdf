@@ -6,14 +6,14 @@ use yaml_rust2::{Yaml, YamlLoader};
 const CI_WORKFLOW: &str = include_str!("../../../.github/workflows/ci.yml");
 const WHOLE_FILE_ZLIB_GATE: &str = "#![cfg(feature = \"qpdf-zlib-compat\")]";
 const REQUIRED_TEST_MATRIX_OS: [&str; 4] = [
-    "ubuntu-latest",
+    "ubuntu-24.04",
     "ubuntu-24.04-arm",
     "macos-latest",
     "windows-latest",
 ];
 const TEST_JOB_RUNS_ON: &str = "${{ matrix.os }}";
 const RELEASE_JOB_NAME: &str = "release";
-const RELEASE_JOB_RUNS_ON: &str = "ubuntu-latest";
+const RELEASE_JOB_RUNS_ON: &str = "ubuntu-24.04";
 const RELEASE_TEST_COMMAND: &str = "cargo test --workspace --profile release-ci";
 const FILTERED_TEST_CONTRACT_COMMAND: &str =
     "cargo test -p flpdf-cli --test ci_workflow_contract -- --ignored";
@@ -1274,7 +1274,7 @@ fn stack_gated_release_job_fields(condition: &str, needs: &str) -> String {
         "\
 needs: {needs}
 if: \"{condition}\"
-runs-on: ubuntu-latest
+runs-on: ubuntu-24.04
 steps:
   - shell: bash
     run: |
@@ -1386,7 +1386,7 @@ steps:
 fn release_job_contract_rejects_missing_quality_dependency() {
     let workflow = release_job_workflow(
         "\
-runs-on: ubuntu-latest
+runs-on: ubuntu-24.04
 steps:
   - shell: bash
     run: |
@@ -1406,7 +1406,7 @@ fn release_job_contract_rejects_conditional_or_allowed_failure_execution() {
     let workflow = release_job_workflow(
         "\
 needs: quality
-runs-on: ubuntu-latest
+runs-on: ubuntu-24.04
 continue-on-error: true
 steps:
   - if: runner.os == 'Linux'
@@ -1770,7 +1770,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
           - os: ubuntu-24.04-arm
           - os: macos-latest
           - os: windows-latest
@@ -1794,7 +1794,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
           - os: ubuntu-24.04-arm
           - os: macos-latest
           - os: windows-latest
@@ -1820,7 +1820,7 @@ jobs:
     strategy:
       matrix:
         os:
-          - ubuntu-latest
+          - ubuntu-24.04
           - ubuntu-24.04-arm
           - macos-latest
           - windows-latest
@@ -1844,7 +1844,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
           - os: ubuntu-24.04-arm
           - os: macos-latest
           - os: windows-latest
@@ -1876,7 +1876,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
           - os: ubuntu-24.04-arm
           - os: macos-latest
           - os: windows-latest
@@ -1931,7 +1931,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
           - os: ubuntu-24.04-arm
           - os: macos-latest
           - os: macos-13
