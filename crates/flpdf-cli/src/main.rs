@@ -2656,15 +2656,6 @@ fn is_native_subcommand_invocation(raw_args: &[OsString]) -> bool {
             .any(|command| command.get_name() == first)
 }
 
-/// Return qpdf's `QUtil::getWhoami(argv[0])`: the last path component.
-fn qpdf_whoami(argv0: &[u8]) -> Vec<u8> {
-    let start = argv0
-        .iter()
-        .rposition(|byte| *byte == b'/' || (cfg!(windows) && *byte == b'\\'))
-        .map_or(0, |index| index + 1);
-    argv0[start..].to_vec()
-}
-
 /// qpdf's `qpdf/qpdf.cc` `realmain`: initialize one [`QPDFJob`] from argv,
 /// run it, and exit with its exit code.
 ///
@@ -2681,7 +2672,7 @@ fn run_qpdf_job(raw_args: Vec<OsString>) -> ! {
     if let Some(name) = std::env::var_os("FLPDF_PROGNAME").filter(|name| !name.is_empty()) {
         argv[0] = arg_parser::os_bytes(&name);
     }
-    let whoami = qpdf_whoami(&argv[0]);
+    let whoami = flpdf::qutil::get_whoami(&argv[0]).to_vec();
     let mut job = QPDFJob::new();
     let result = job.initialize_from_raw_argv(&argv).and_then(|()| job.run());
     match result {

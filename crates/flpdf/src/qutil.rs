@@ -14,6 +14,34 @@ pub(crate) use real::{atof, stod_decimal};
 use std::fs::{File, OpenOptions};
 use std::path::Path;
 
+/// Return the program name qpdf derives from `argv[0]`.
+///
+/// This is qpdf's `QUtil::getWhoami` (`libqpdf/QUtil.cc:788-803`): the text
+/// after the last `/`, or after the last `\` when there is no `/`, with a
+/// trailing `.exe` removed when the remaining name is longer than four bytes.
+///
+/// # Examples
+///
+/// ```
+/// use flpdf::qutil::get_whoami;
+///
+/// assert_eq!(get_whoami(b"/usr/bin/qpdf"), b"qpdf");
+/// assert_eq!(get_whoami(b"C:\\tools\\qpdf.exe"), b"qpdf");
+/// ```
+#[must_use]
+pub fn get_whoami(argv0: &[u8]) -> &[u8] {
+    let separator = argv0
+        .iter()
+        .rposition(|byte| *byte == b'/')
+        .or_else(|| argv0.iter().rposition(|byte| *byte == b'\\'));
+    let name = separator.map_or(argv0, |index| &argv0[index + 1..]);
+    if name.len() > 4 && name.ends_with(b".exe") {
+        &name[..name.len() - 4]
+    } else {
+        name
+    }
+}
+
 /// Return whether two existing paths identify the same filesystem object.
 ///
 /// This is qpdf's `QUtil::same_file` (`libqpdf/QUtil.cc:574-610`): missing or

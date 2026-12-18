@@ -2204,18 +2204,7 @@ fn known_help_target(value: &[u8]) -> bool {
 }
 
 fn program_name_bytes(argv0: &[u8]) -> &[u8] {
-    // qpdf's getWhoami checks the last '/' first and only falls back to the
-    // last '\\' when no '/' exists (QUtil.cc:788-803).
-    let separator = argv0
-        .iter()
-        .rposition(|byte| *byte == b'/')
-        .or_else(|| argv0.iter().rposition(|byte| *byte == b'\\'));
-    let name = separator.map_or(argv0, |index| &argv0[index + 1..]);
-    if name.len() > 4 && name.ends_with(b".exe") {
-        &name[..name.len() - 4]
-    } else {
-        name
-    }
+    crate::qutil::get_whoami(argv0)
 }
 
 fn help_top(program: &[u8]) -> Vec<u8> {
