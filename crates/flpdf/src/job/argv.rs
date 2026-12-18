@@ -1187,9 +1187,12 @@ impl PagesState {
                     self.add_range(range, true)?;
                     return Ok(());
                 }
+                // cov:ignore-start: needs an allocation failure while
+                // materializing the range, which tests cannot force.
                 Err(Error::System(message)) if message == "std::bad_alloc" => {
                     return Err(Error::System(message));
                 }
+                // cov:ignore-end
                 Err(_) => {}
             }
         }

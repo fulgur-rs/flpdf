@@ -10958,6 +10958,14 @@ pub(crate) mod identity_tests {
     }
 
     #[test]
+    fn try_is_name_dereferences_and_tests_the_value_type() {
+        let (name, _r1) = resolver_bearing_handle(ObjectValue::Name(b"N".to_vec()));
+        assert!(name.try_is_name().unwrap());
+        let (integer, _r2) = resolver_bearing_handle(ObjectValue::Integer(1));
+        assert!(!integer.try_is_name().unwrap());
+    }
+
+    #[test]
     fn infallible_accessors_dereference_like_qpdf() {
         // qpdf's accessors all begin with `dereference()`
         // (`libqpdf/QPDFObjectHandle.cc:240-446`).
