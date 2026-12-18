@@ -482,3 +482,94 @@ fn assert_coalesce_qdf_byte_identical(stem: &str) {
 fn cli_multi_contents_coalesce_qdf_byte_identical() {
     assert_coalesce_qdf_byte_identical("multi-contents-one-page");
 }
+
+// ── Linearized content normalization with bad tokens ─────────────────────────
+//
+// qpdf normalizes page content only at write time, so the linearized writer's
+// two passes each report the bad-token warnings (`QPDFJob.cc:2862`,
+// `QPDFWriter.cc:1277-1284`). The output bytes and the full stderr must match.
+
+fn bad_token_pdf() -> Vec<u8> {
+    let content: &[u8] = b"BT /F1 12 Tf 72 720 Td (x) Tj ET\n<0g";
+    let mut pdf = b"%PDF-1.3\n".to_vec();
+    let mut offsets = Vec::new();
+    let objects: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>".to_vec(),
+        [
+            format!("<< /Length {} >>\nstream\n", content.len()).as_bytes(),
+            content,
+            b"\nendstream",
+        ]
+        .concat(),
+    ];
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+        pdf.extend_from_slice(body);
+        pdf.extend_from_slice(b"\nendobj\n");
+    }
+    let xref = pdf.len();
+    pdf.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
+    for offset in offsets {
+        pdf.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    pdf.extend_from_slice(
+        format!(
+            "trailer << /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    pdf
+}
+
+#[test]
+fn cli_linearize_normalize_content_bad_tokens_matches_qpdf_warnings_and_bytes() {
+    if !qpdf_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.pdf");
+    std::fs::write(&input, bad_token_pdf()).unwrap();
+    let qpdf_out = dir.path().join("qpdf.pdf");
+    let flpdf_out = dir.path().join("flpdf.pdf");
+    let args = ["--static-id", "--linearize", "--normalize-content=y"];
+
+    let qpdf = StdCommand::new("qpdf")
+        .args(args)
+        .arg(&input)
+        .arg(&qpdf_out)
+        .output()
+        .expect("spawn qpdf");
+    let flpdf = Command::cargo_bin("flpdf")
+        .unwrap()
+        .env("FLPDF_PROGNAME", "qpdf")
+        .args(args)
+        .arg(&input)
+        .arg(&flpdf_out)
+        .output()
+        .expect("spawn flpdf");
+
+    assert_eq!(flpdf.status.code(), qpdf.status.code());
+    assert_eq!(flpdf.stdout, qpdf.stdout);
+    assert_eq!(
+        String::from_utf8_lossy(&flpdf.stderr),
+        String::from_utf8_lossy(&qpdf.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&qpdf.stderr)
+            .matches("content normalization encountered bad tokens")
+            .count()
+            >= 2,
+        "the oracle reports once per linearization pass"
+    );
+    #[cfg(feature = "qpdf-zlib-compat")]
+    assert_eq!(
+        std::fs::read(&flpdf_out).unwrap(),
+        std::fs::read(&qpdf_out).unwrap()
+    );
+}

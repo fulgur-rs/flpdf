@@ -139,7 +139,7 @@ impl AnnotationObjectHelper {
     pub fn get_subtype(&mut self) -> Result<Vec<u8>> {
         Ok(self
             .resolved_key(b"/Subtype")?
-            .as_name()
+            .peek_as_name()
             .unwrap_or_else(|| QPDF_FAKE_NAME.to_vec()))
     }
 
@@ -219,7 +219,10 @@ impl AnnotationObjectHelper {
     ///
     /// Propagates any error from resolving the annotation object or `/AS`.
     pub fn get_appearance_state(&mut self) -> Result<Vec<u8>> {
-        Ok(self.resolved_key(b"/AS")?.as_name().unwrap_or_default())
+        Ok(self
+            .resolved_key(b"/AS")?
+            .peek_as_name()
+            .unwrap_or_default())
     }
 
     // -----------------------------------------------------------------------
@@ -237,7 +240,7 @@ impl AnnotationObjectHelper {
     ///
     /// Propagates any error from resolving the annotation object or `/F`.
     pub fn get_flags(&mut self) -> Result<i64> {
-        Ok(self.resolved_key(b"/F")?.as_integer().unwrap_or(0))
+        Ok(self.resolved_key(b"/F")?.peek_as_integer().unwrap_or(0))
     }
 
     // -----------------------------------------------------------------------
@@ -481,16 +484,16 @@ fn dict_key(name: &[u8]) -> Vec<u8> {
 fn as_number(handle: &ObjectHandle) -> Result<Option<f64>> {
     handle.try_dereference()?;
     Ok(handle
-        .as_integer()
+        .peek_as_integer()
         .map(|n| n as f64)
-        .or_else(|| handle.as_real()))
+        .or_else(|| handle.peek_as_real()))
 }
 
 /// Resolve `handle` as a 4-element numeric array into a [`Rectangle`],
 /// mirroring `QPDFObjectHandle::getArrayAsRectangle`.
 fn array_as_rectangle(handle: &ObjectHandle) -> Result<Rectangle> {
     let zero = Rectangle::default();
-    let Some(items) = handle.as_array() else {
+    let Some(items) = handle.peek_as_array() else {
         return Ok(zero);
     };
     if items.len() != 4 {

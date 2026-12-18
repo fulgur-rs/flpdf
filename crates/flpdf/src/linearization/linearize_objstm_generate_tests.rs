@@ -231,10 +231,10 @@ fn three_page_generate_keeps_catalog_standalone() {
     let obj = pdf
         .resolve_canonical_object(root)
         .expect("catalog resolves");
-    let dict = obj.as_dictionary().expect("catalog is a dictionary");
+    let dict = obj.peek_as_dictionary().expect("catalog is a dictionary");
     let is_catalog = dict
         .get(b"/Type".as_slice())
-        .and_then(|t| t.as_name())
+        .and_then(|t| t.peek_as_name())
         .map(|n| n == b"Catalog")
         .unwrap_or(false);
     assert!(is_catalog, "root object must be the /Catalog");

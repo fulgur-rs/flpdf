@@ -488,7 +488,6 @@ fn unparse_object_inlines_only_the_dictionary_of_a_direct_stream_value() {
         stream_provider: None,
         filter_on_write: true,
         stream_token_filters: Default::default(),
-        content_normalization_applied: false,
         stream_length: 0,
     })));
     let mut out = Vec::new();
@@ -517,7 +516,6 @@ fn unparse_object_on_an_indirect_handle_resolving_to_a_stream_inlines_the_dictio
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 0,
         })));
     let mut out = Vec::new();
@@ -947,7 +945,6 @@ fn unparse_object_qdf_on_an_indirect_handle_resolving_to_a_stream_inlines_the_di
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 0,
         })));
     let mut out = Vec::new();
@@ -1259,7 +1256,6 @@ fn mapped_stream_writers_cover_qdf_length_and_filter_variants() {
         stream_provider: None,
         filter_on_write: true,
         stream_token_filters: Default::default(),
-        content_normalization_applied: false,
         stream_length: 3,
     })));
     let mut removed_refs = BTreeSet::new();
@@ -1507,7 +1503,6 @@ fn unparse_stream_body_uses_the_dictionary_of_a_direct_stream_value() {
         stream_provider: None,
         filter_on_write: true,
         stream_token_filters: Default::default(),
-        content_normalization_applied: false,
         stream_length: 0,
     })));
     let mut out = Vec::new();
@@ -1532,7 +1527,6 @@ fn unparse_stream_body_on_an_indirect_handle_resolving_to_a_stream_uses_the_dict
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 0,
         })));
     let mut out = Vec::new();
@@ -1818,7 +1812,6 @@ fn unparse_stream_body_qdf_uses_the_dictionary_of_a_direct_stream_value() {
         stream_provider: None,
         filter_on_write: true,
         stream_token_filters: Default::default(),
-        content_normalization_applied: false,
         stream_length: 0,
     })));
     let mut out = Vec::new();
@@ -1840,7 +1833,6 @@ fn unparse_stream_body_qdf_on_an_indirect_handle_resolving_to_a_stream_uses_the_
             stream_provider: None,
             filter_on_write: true,
             stream_token_filters: Default::default(),
-            content_normalization_applied: false,
             stream_length: 0,
         })));
     let mut out = Vec::new();

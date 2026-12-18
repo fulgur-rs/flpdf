@@ -78,7 +78,7 @@ impl ResourceFinder {
         offset: usize,
         _length: usize,
     ) -> Result<ParseControl> {
-        if let Some(name) = object.as_name() {
+        if let Some(name) = object.peek_as_name() {
             self.last_name = Some((name, offset));
         } else if let Some(operator) = object.as_operator() {
             if let Some(resource_type) = operator_resource_type(&operator) {

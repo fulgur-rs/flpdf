@@ -37,6 +37,7 @@ fn qpdf_copyright_output() -> String {
 fn qpdf_version_prints_the_pinned_qpdf_version_without_opening_input() {
     Command::cargo_bin("flpdf")
         .expect("flpdf binary")
+        .env("FLPDF_PROGNAME", "qpdf")
         .arg("--version")
         .assert()
         .success()
@@ -48,6 +49,7 @@ fn qpdf_version_prints_the_pinned_qpdf_version_without_opening_input() {
 fn qpdf_copyright_prints_the_pinned_license_text_without_opening_input() {
     Command::cargo_bin("flpdf")
         .expect("flpdf binary")
+        .env("FLPDF_PROGNAME", "qpdf")
         .arg("--copyright")
         .assert()
         .success()
@@ -63,6 +65,7 @@ fn qpdf_version_from_argfile_is_handled_after_expansion() {
 
     Command::cargo_bin("flpdf")
         .expect("flpdf binary")
+        .env("FLPDF_PROGNAME", "qpdf")
         .arg(format!("@{}", path.display()))
         .assert()
         .success()
@@ -103,9 +106,34 @@ fn qpdf_copyright_from_argfile_is_handled_after_expansion() {
 
     Command::cargo_bin("flpdf")
         .expect("flpdf binary")
+        .env("FLPDF_PROGNAME", "qpdf")
         .arg(format!("@{}", path.display()))
         .assert()
         .success()
         .stdout(qpdf_copyright_output())
         .stderr("");
+}
+
+#[test]
+fn version_and_copyright_name_the_invoking_program_like_qpdf() {
+    // qpdf's argVersion/argCopyright print `ap.getProgname()`, the basename
+    // of argv[0] (`QPDFJob_argv.cc:99-135`), not a fixed "qpdf".
+    Command::cargo_bin("flpdf")
+        .expect("flpdf binary")
+        .env_remove("FLPDF_PROGNAME")
+        .arg("--version")
+        .assert()
+        .success()
+        .stdout(format!(
+            "flpdf version 11.9.0{EOL}Run flpdf --copyright to see copyright and license information.{EOL}"
+        ));
+    Command::cargo_bin("flpdf")
+        .expect("flpdf binary")
+        .env_remove("FLPDF_PROGNAME")
+        .arg("--copyright")
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with(format!(
+            "flpdf version 11.9.0{EOL}{EOL}Copyright (c) 2005-2024 Jay Berkenbilt{EOL}"
+        )));
 }

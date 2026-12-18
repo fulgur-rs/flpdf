@@ -1780,7 +1780,7 @@ fn validate_classic_trailer(
     // (`QPDF.cc:907-912`). Match that order explicitly so a missing object
     // discovered during xref reconstruction is reported as a missing /Size.
     let size = trailer
-        .as_dictionary()
+        .peek_as_dictionary()
         .and_then(|entries| entries.get(b"/Size".as_slice()).cloned());
     let Some(size) = size else {
         return Err(Error::parse(
@@ -2143,7 +2143,7 @@ fn resolve_previous_xref_offset_with_context(
 ) -> Result<(Option<u64>, Diagnostics, Option<Error>)> {
     context.ensure_source_for_resolution(trailer);
     if let Some(previous) = trailer
-        .as_dictionary()
+        .peek_as_dictionary()
         .and_then(|entries| entries.get(b"/Prev".as_slice()).cloned())
     {
         context.ensure_source_for_resolution(&previous);
@@ -2185,9 +2185,9 @@ fn collect_trailer_references(trailer: &ObjectHandle) -> BTreeSet<ObjectRef> {
             references.insert(object_ref);
             continue;
         }
-        if let Some(children) = handle.as_array() {
+        if let Some(children) = handle.peek_as_array() {
             stack.extend(children);
-        } else if let Some(entries) = handle.as_dictionary() {
+        } else if let Some(entries) = handle.peek_as_dictionary() {
             stack.extend(entries.into_values());
         } else if let Some(stream_dict) = handle.as_stream_dict() {
             stack.push(stream_dict);
@@ -4165,7 +4165,7 @@ fn build_xref_stream(
 
     let trailer = handle_stream_dict.clone();
     let size_value = handle_stream_dict
-        .as_dictionary()
+        .peek_as_dictionary()
         .and_then(|entries| entries.get(b"/Size".as_slice()).cloned())
         .ok_or(Error::Missing("XRef stream /Size"))?;
     context.ensure_source_for_resolution(&size_value);
@@ -4198,7 +4198,7 @@ fn build_xref_stream(
     // `ensure_source_for_resolution` is a no-op for the canonical-owner
     // context: its resolver reads indirect `/Filter`/`/DecodeParms` values
     // live through `get_stream_data`.
-    let stream_dictionary = handle_stream_dict.as_dictionary();
+    let stream_dictionary = handle_stream_dict.peek_as_dictionary();
     if let Some(filter) = stream_dictionary
         .as_ref()
         .and_then(|dictionary| dictionary.get(b"/Filter".as_slice()))
@@ -4395,7 +4395,7 @@ fn parse_xref_widths_handle(
 ) -> Result<XrefWidths> {
     context.ensure_source_for_resolution(stream_dict);
     let value = stream_dict
-        .as_dictionary()
+        .peek_as_dictionary()
         .and_then(|entries| entries.get(b"/W".as_slice()).cloned())
         .ok_or(Error::Missing("XRef stream /W"))?;
     context.ensure_source_for_resolution(&value);
@@ -7502,7 +7502,7 @@ mod final_handle_tests {
             .expect("a malformed cached xref slot still returns a null handle");
 
         assert_eq!(read.object_ref(), Some(object_ref));
-        assert!(read.is_null());
+        assert!(read.peek_is_null());
         assert!(!resolver.get_object_handle(object_ref).is_resolved());
     }
 

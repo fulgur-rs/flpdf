@@ -15,6 +15,12 @@
 
 /// Standard security handler permission bits read from an encrypted
 /// document's `/P` entry.
+///
+/// Each `can_*` accessor tests one fixed `/P` bit and does not look at the
+/// security handler revision. For the revision-aware answers qpdf reports
+/// (where revision 2 derives accessibility, assembly, and form filling from
+/// bits 5, 4, and 6), use [`Pdf::allow_accessibility`](crate::Pdf::allow_accessibility)
+/// and the other `Pdf::allow_*` methods.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Permissions {
     raw: i32,

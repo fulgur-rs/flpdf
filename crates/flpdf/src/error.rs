@@ -337,6 +337,19 @@ pub enum Error {
     },
 }
 
+/// The bytes of a path as the operating system holds them.
+#[cfg(unix)]
+fn native_path_bytes(path: &std::path::Path) -> Vec<u8> {
+    use std::os::unix::ffi::OsStrExt;
+    path.as_os_str().as_bytes().to_vec()
+}
+
+/// The bytes of a path as the operating system holds them.
+#[cfg(not(unix))]
+fn native_path_bytes(path: &std::path::Path) -> Vec<u8> {
+    path.to_string_lossy().into_owned().into_bytes()
+}
+
 impl Error {
     /// Convenience constructor for [`Error::Parse`].
     pub fn parse(offset: usize, message: impl Into<String>) -> Self {
@@ -409,6 +422,34 @@ impl Error {
             Self::Usage(error) => Some(error.what_bytes()),
             Self::OpenFailure { source, .. } => source.raw_message(),
             _ => None,
+        }
+    }
+
+    /// Return qpdf's `what()` text for this error as raw bytes.
+    ///
+    /// This is [`Error::raw_message`] when the error carries one, and the
+    /// `Display` text otherwise, except that an [`Error::FileIo`] path is
+    /// rendered from its native bytes so a non-UTF-8 file name survives the
+    /// way it does in qpdf's `QPDFSystemError` message.
+    pub fn what_bytes(&self) -> std::borrow::Cow<'_, [u8]> {
+        if let Some(raw) = self.raw_message() {
+            return std::borrow::Cow::Borrowed(raw);
+        }
+        match self {
+            Self::FileIo {
+                operation,
+                path,
+                source,
+            } => {
+                let mut message = operation.as_bytes().to_vec();
+                message.push(b' ');
+                message.extend_from_slice(&native_path_bytes(path));
+                message.extend_from_slice(b": ");
+                message.extend_from_slice(crate::qutil::strerror_text(source).as_bytes());
+                std::borrow::Cow::Owned(message)
+            }
+            Self::OpenFailure { source, .. } => source.what_bytes(),
+            _ => std::borrow::Cow::Owned(self.to_string().into_bytes()),
         }
     }
 
@@ -647,6 +688,42 @@ mod tests {
         assert!(matches!(error, Error::Parse { offset: 9, .. }));
         assert!(error.open_failure().is_none());
         assert!(error.source().is_none());
+    }
+
+    #[test]
+    fn what_bytes_matches_qpdf_what_text_for_each_error_shape() {
+        let raw = Error::SystemBytes(b"raw-\xff".to_vec());
+        assert_eq!(raw.what_bytes().as_ref(), b"raw-\xff");
+
+        #[cfg(unix)]
+        let path = {
+            use std::os::unix::ffi::OsStrExt;
+            std::path::PathBuf::from(std::ffi::OsStr::from_bytes(b"/missing/\xff.pdf"))
+        };
+        #[cfg(not(unix))]
+        let path = std::path::PathBuf::from("/missing/x.pdf");
+        let file_io = Error::file_io(
+            "open",
+            path.clone(),
+            std::io::Error::from(std::io::ErrorKind::NotFound),
+        );
+        let mut expected = b"open ".to_vec();
+        expected.extend_from_slice(&super::native_path_bytes(&path));
+        expected.extend_from_slice(b": No such file or directory");
+        assert_eq!(file_io.what_bytes().as_ref(), expected.as_slice());
+
+        let wrapped = Error::OpenFailure {
+            source: Box::new(Error::file_io(
+                "open",
+                path,
+                std::io::Error::from(std::io::ErrorKind::NotFound),
+            )),
+            diagnostics: crate::Diagnostics::default(),
+        };
+        assert_eq!(wrapped.what_bytes().as_ref(), expected.as_slice());
+
+        let other = Error::Internal("logic".to_owned());
+        assert_eq!(other.what_bytes().as_ref(), other.to_string().as_bytes());
     }
 
     #[test]

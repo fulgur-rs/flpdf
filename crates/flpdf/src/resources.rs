@@ -373,11 +373,11 @@ mod final_handle_tests {
             .try_get_key(b"/Resources")
             .expect("resources");
         let fonts = resources.try_get_key(b"/Font").expect("fonts");
-        assert!(!fonts.try_get_key(b"/F1").expect("used font").is_null());
+        assert!(!fonts.try_get_key(b"/F1").expect("used font").peek_is_null());
         assert!(fonts
             .try_get_key(b"/Unused")
             .expect("unused font")
-            .is_null());
+            .peek_is_null());
     }
 
     #[test]
@@ -404,7 +404,7 @@ mod final_handle_tests {
         assert!(!fonts
             .try_get_key(b"/Unused")
             .expect("unused font")
-            .is_null());
+            .peek_is_null());
     }
 
     #[test]

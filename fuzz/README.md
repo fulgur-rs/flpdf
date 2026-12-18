@@ -47,6 +47,16 @@ such as setup, corpus seeding, crash triage, and regression fixtures.
   Its seeds are small PDFs copied from `tests/fixtures/` whose xref entries
   include compressed objects. The target adds no fuzz-only or public parser
   API.
+- **`json`** — mirrors qpdf's `fuzz/json_fuzzer.cc`: parses each input with
+  `Json::parse` (qpdf `JSON::parse`), then imports it with
+  `Pdf::create_from_json_with_options` (qpdf `QPDF::createFromJSON`). Its seeds
+  in `fuzz/seeds/json/` are qpdf 11.9.0's `json_fuzzer_seed_corpus`.
+
+qpdf's OSS-Fuzz crash reproducers (`fuzz/qpdf_extra/*.fuzz`) are in
+`tests/fixtures/fuzz_regressions/qpdf/`, and qpdf's per-filter seed corpora are
+in `fuzz/seeds/qpdf_filters/`. `crates/flpdf/tests/fuzz_regression_tests.rs`
+replays all of them on stable, like qpdf's `fuzz/qtest/fuzz.test`; see
+`fuzz/seeds/QPDF-NOTICE.md` for their source and license.
 
 The `filter_pipeline` seed format is: first byte selects one to seventeen
 requested stages; the next bytes select filter IDs in this order: Flate,
@@ -58,7 +68,7 @@ the TIFF predictor's overflow preflight.
 
 ### Seed sources and local corpora
 
-Run `tools/seed-corpus.sh` to populate all five gitignored writable corpora.
+Run `tools/seed-corpus.sh` to populate all six gitignored writable corpora.
 It copies every PDF fixture to `roundtrip` and `xref`, test-driver PDFs to
 `primitive_parser`, small ObjStm PDFs to `objstm`, and committed synthetic inputs
 to the matching targets. Inputs use content-hash names; rerunning the script

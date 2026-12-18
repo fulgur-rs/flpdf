@@ -516,7 +516,7 @@ fn rebuild_page_tree_canonical<R: Read + Seek>(
     // dictionary embedded in the catalog. Keep the ownership boundary through
     // this rebuild instead of requiring catalog.get_ref("Pages").
     let root_candidate = pdf.trailer_key_handle(b"Root");
-    if root_candidate.is_null() {
+    if root_candidate.peek_is_null() {
         return Err(Error::Missing("/Root"));
     }
     pdf.root_handle()?;
@@ -870,12 +870,12 @@ mod tests {
 
     fn integer_array(value: ObjectHandle) -> Vec<i64> {
         resolved_handle_value(value)
-            .as_array()
+            .peek_as_array()
             .expect("array")
             .into_iter()
             .map(|item| {
                 resolved_handle_value(item)
-                    .as_integer()
+                    .peek_as_integer()
                     .expect("integer array item")
             })
             .collect()
@@ -1054,12 +1054,15 @@ mod tests {
         );
 
         let pages = resolved_handle(&mut pdf, ObjectRef::new(2, 0));
-        assert_eq!(pages.try_get_key(b"/Count").unwrap().as_integer(), Some(0));
+        assert_eq!(
+            pages.try_get_key(b"/Count").unwrap().peek_as_integer(),
+            Some(0)
+        );
         assert_eq!(
             pages
                 .try_get_key(b"/Kids")
                 .unwrap()
-                .as_array()
+                .peek_as_array()
                 .expect("empty /Kids array")
                 .len(),
             0
@@ -1091,9 +1094,9 @@ mod tests {
         );
 
         let root = handle_of(&mut pdf, ObjectRef::new(2, 0));
-        assert_eq!(resolved_key(&root, b"/Count").as_integer(), Some(2));
+        assert_eq!(resolved_key(&root, b"/Count").peek_as_integer(), Some(2));
         let kids = resolved_key(&root, b"/Kids")
-            .as_array()
+            .peek_as_array()
             .expect("root /Kids array");
         assert_eq!(
             kids.into_iter()
@@ -1112,7 +1115,7 @@ mod tests {
             .expect("/Pages dictionary should be shallow-copyable");
         let catalog = handle_of(&mut pdf, ObjectRef::new(1, 0));
         assert!(
-            catalog.as_dictionary().is_some(),
+            catalog.peek_as_dictionary().is_some(),
             "catalog must be a dictionary"
         );
         catalog
@@ -1126,7 +1129,7 @@ mod tests {
         let catalog = handle_of(&mut pdf, ObjectRef::new(1, 0));
         let root = resolved_key(&catalog, b"/Pages");
         assert!(root.is_direct(), "catalog /Pages must remain direct");
-        assert_eq!(resolved_key(&root, b"/Count").as_integer(), Some(2));
+        assert_eq!(resolved_key(&root, b"/Count").peek_as_integer(), Some(2));
         for page_ref in result.new_kids {
             let page = handle_of(&mut pdf, page_ref);
             let parent = resolved_key(&page, b"/Parent");
@@ -1253,7 +1256,7 @@ mod tests {
         assert_eq!(
             root.try_get_key(b"/Count")
                 .expect("live root /Count lookup must succeed")
-                .as_integer(),
+                .peek_as_integer(),
             Some(1)
         );
         let kids = root
@@ -1351,12 +1354,12 @@ mod tests {
             .get_all_objects()
             .expect("canonical object enumeration must succeed")
             .into_iter()
-            .filter_map(|handle| handle.as_array())
+            .filter_map(|handle| handle.peek_as_array())
             .any(|items| {
                 items.len() == 4
                     && items
                         .iter()
-                        .map(ObjectHandle::as_integer)
+                        .map(ObjectHandle::peek_as_integer)
                         .collect::<Vec<_>>()
                         == vec![Some(0), Some(0), Some(200), Some(300)]
             });
@@ -1396,7 +1399,7 @@ mod tests {
         );
 
         let root = handle_of(&mut pdf, ObjectRef::new(2, 0));
-        assert_eq!(resolved_key(&root, b"/UserUnit").as_integer(), Some(1));
+        assert_eq!(resolved_key(&root, b"/UserUnit").peek_as_integer(), Some(1));
     }
 
     #[test]
@@ -1432,7 +1435,7 @@ mod tests {
         rebuild_page_tree(&mut pdf, &[ObjectRef::new(4, 0)]).unwrap();
 
         let leaf = handle_of(&mut pdf, ObjectRef::new(4, 0));
-        assert_eq!(resolved_key(&leaf, b"/Rotate").as_integer(), Some(90));
+        assert_eq!(resolved_key(&leaf, b"/Rotate").peek_as_integer(), Some(90));
         let media_box = resolved_key(&leaf, b"/MediaBox");
         assert!(
             media_box.is_indirect(),
@@ -1465,7 +1468,7 @@ mod tests {
             vec![0, 0, 400, 500],
             "own /MediaBox must win over inherited [0 0 200 300]"
         );
-        assert_eq!(resolved_key(&leaf, b"/Rotate").as_integer(), Some(90));
+        assert_eq!(resolved_key(&leaf, b"/Rotate").peek_as_integer(), Some(90));
     }
 
     #[test]
@@ -1499,10 +1502,10 @@ mod tests {
             resolved_key(&original, b"/Contents").object_ref(),
             Some(ObjectRef::new(7, 0))
         );
-        assert_eq!(resolved_key(&clone, b"/Rotate").as_integer(), Some(90));
+        assert_eq!(resolved_key(&clone, b"/Rotate").peek_as_integer(), Some(90));
 
         let root = handle_of(&mut pdf, ObjectRef::new(2, 0));
-        assert_eq!(resolved_key(&root, b"/Count").as_integer(), Some(2));
+        assert_eq!(resolved_key(&root, b"/Count").peek_as_integer(), Some(2));
     }
 
     #[test]
@@ -1526,7 +1529,7 @@ mod tests {
 
         let root = handle_of(&mut pdf, ObjectRef::new(2, 0));
         let kids = resolved_key(&root, b"/Kids")
-            .as_array()
+            .peek_as_array()
             .expect("rebuilt /Kids array");
         assert_eq!(
             kids.into_iter()
@@ -1551,7 +1554,7 @@ mod tests {
         // Each leaf must carry the materialized inherited attrs after reopen.
         for page_ref in refs {
             let leaf = handle_of(&mut pdf2, page_ref);
-            assert_eq!(resolved_key(&leaf, b"/Rotate").as_integer(), Some(90));
+            assert_eq!(resolved_key(&leaf, b"/Rotate").peek_as_integer(), Some(90));
             assert!(leaf.try_has_key(b"/MediaBox").unwrap());
         }
 

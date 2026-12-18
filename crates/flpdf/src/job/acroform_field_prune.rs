@@ -585,7 +585,7 @@ mod tests {
         let handle = pdf.get_object_handle(r);
         handle.try_is_scalar().unwrap();
         handle
-            .as_dictionary()
+            .peek_as_dictionary()
             .unwrap_or_else(|| panic!("{r} is not a dictionary: {handle:?}"))
     }
 
@@ -598,13 +598,13 @@ mod tests {
         catalog.try_is_scalar().unwrap();
         let acroform = catalog.try_get_key(b"/AcroForm").unwrap();
         acroform.try_is_scalar().unwrap();
-        if acroform.as_dictionary().is_none() {
+        if acroform.peek_as_dictionary().is_none() {
             return vec![];
         }
         let fields = acroform.try_get_key(b"/Fields").unwrap();
         fields.try_is_scalar().unwrap();
         fields
-            .as_array()
+            .peek_as_array()
             .unwrap_or_default()
             .into_iter()
             .filter_map(|field| field.object_ref())
@@ -662,7 +662,7 @@ mod tests {
 
         assert!(!widget.try_has_key(b"/P").unwrap());
         assert!(widget
-            .as_dictionary()
+            .peek_as_dictionary()
             .unwrap()
             .contains_key(b"/P".as_slice()));
         assert_eq!(widget.unparse_resolved().unwrap(), b"<< >>");
@@ -722,7 +722,7 @@ mod tests {
         assert_eq!(
             dict_of(&mut pdf, ObjectRef::new(7, 0))
                 .get(b"/P".as_slice())
-                .and_then(ObjectHandle::as_integer),
+                .and_then(ObjectHandle::peek_as_integer),
             Some(7),
             "qpdf writer does not infer page ownership from a non-reference /P value"
         );
@@ -1283,7 +1283,7 @@ mod tests {
         let field_b = dict_of(&mut pdf, ObjectRef::new(8, 0));
         match field_b
             .get(b"/Kids".as_slice())
-            .and_then(ObjectHandle::as_array)
+            .and_then(ObjectHandle::peek_as_array)
         {
             Some(kids) => {
                 assert_eq!(

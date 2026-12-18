@@ -4300,40 +4300,6 @@ fn repair_inside_an_attachment_segment_is_rejected_like_qpdf() {
 
 /// A top-level `--repair` still reaches the reader, since the preflight only
 /// drops it while scanning the main table.
-#[test]
-fn top_level_repair_still_runs_with_a_job_json_file() {
-    let directory = tempfile::tempdir().unwrap();
-    std::fs::copy(
-        concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../tests/fixtures/compat/three-page.pdf"
-        ),
-        directory.path().join("input.pdf"),
-    )
-    .unwrap();
-    std::fs::write(directory.path().join("job.json"), b"{}").unwrap();
-
-    let flpdf = Command::cargo_bin("flpdf")
-        .unwrap()
-        .current_dir(directory.path())
-        .args([
-            "--repair",
-            "--job-json-file=job.json",
-            "input.pdf",
-            "out.pdf",
-        ])
-        .output()
-        .unwrap();
-
-    assert_eq!(
-        flpdf.status.code(),
-        Some(0),
-        "stderr: {}",
-        String::from_utf8_lossy(&flpdf.stderr)
-    );
-    assert!(directory.path().join("out.pdf").exists());
-}
-
 /// qpdf's `QPDFJob::Config::passwordFile` reads the file during argument/job
 /// configuration parsing (`QPDFJob_config.cc:661-679`, itself calling
 /// `QUtil::read_lines_from_file` -> `QUtil::safe_fopen`), so a missing

@@ -498,7 +498,7 @@ impl<'a, R: Read + Seek> FormFieldObjectHelper<'a, R> {
             return Ok(());
         }
 
-        let value = if let Some(string) = value.as_string() {
+        let value = if let Some(string) = value.peek_as_string() {
             ObjectHandle::string(crate::pdf_string::new_unicode_string(
                 &crate::pdf_string::utf8_value(&string),
             ))
@@ -572,7 +572,7 @@ impl<'a, R: Read + Seek> FormFieldObjectHelper<'a, R> {
         }
         let need_appearances = acroform.try_get_key(b"/NeedAppearances")?;
         need_appearances.try_dereference()?;
-        if need_appearances.as_boolean() != Some(true) {
+        if need_appearances.peek_as_boolean() != Some(true) {
             return Ok(());
         }
         acroform.remove_key(b"/NeedAppearances")?;
@@ -915,7 +915,9 @@ impl<'a, R: Read + Seek> FormFieldObjectHelper<'a, R> {
             return Ok(None);
         };
         let value = self.dereferenced(value)?;
-        Ok(value.as_string().map(|value| Self::utf8_string(&value)))
+        Ok(value
+            .peek_as_string()
+            .map(|value| Self::utf8_string(&value)))
     }
 
     fn dereferenced(&mut self, handle: ObjectHandle) -> Result<ObjectHandle> {
@@ -972,7 +974,7 @@ mod tests {
             .expect("a scalar parent warns and terminates the top-level walk");
         drop(helper);
 
-        assert_eq!(top_level.as_integer(), Some(42));
+        assert_eq!(top_level.peek_as_integer(), Some(42));
         assert!(is_different);
         let warnings = pdf.get_warnings();
         assert_eq!(warnings.len(), 1);
@@ -992,7 +994,7 @@ mod tests {
             .expect("qpdf getKeyIfDict short-circuits a null receiver");
         drop(helper);
 
-        assert!(top_level.is_null());
+        assert!(top_level.peek_is_null());
         assert!(!is_different);
         assert!(pdf.get_warnings().is_empty());
     }
@@ -1066,11 +1068,11 @@ mod tests {
             .expect("set direct merged checkbox value");
 
         assert_eq!(
-            field.try_get_key(b"/V").unwrap().as_name(),
+            field.try_get_key(b"/V").unwrap().peek_as_name(),
             Some(b"Chosen".to_vec())
         );
         assert_eq!(
-            field.try_get_key(b"/AS").unwrap().as_name(),
+            field.try_get_key(b"/AS").unwrap().peek_as_name(),
             Some(b"Chosen".to_vec()),
             "a direct merged field/widget checkbox must have /AS synced, not just /V"
         );

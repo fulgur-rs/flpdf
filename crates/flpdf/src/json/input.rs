@@ -389,7 +389,7 @@ fn json_string_to_handle<R: Read + Seek + 'static>(
     if string.starts_with(b"n:/") && string.len() > 3 {
         let parsed = ObjectHandle::parse(&string[2..])?;
         let name = parsed
-            .as_name()
+            .peek_as_name()
             .ok_or_else(|| Error::Internal("PDF name parser returned a non-name".into()))?;
         return Ok(pdf.resolver.direct_object_handle(ObjectValue::Name(name)));
     }
@@ -403,7 +403,7 @@ fn json_string_to_handle<R: Read + Seek + 'static>(
 fn json_dictionary_key(key: &[u8]) -> Result<Vec<u8>> {
     if key.starts_with(b"n:/") && key.len() > 3 {
         let parsed = ObjectHandle::parse(&key[2..])?;
-        let name = parsed.as_name().ok_or_else(|| {
+        let name = parsed.peek_as_name().ok_or_else(|| {
             // cov:ignore-start: a successful parse of slash-prefixed input cannot yield a non-name
             Error::Internal("PDF dictionary key parser returned a non-name".into())
             // cov:ignore-end
@@ -617,7 +617,6 @@ where
                 stream_provider: None,
                 filter_on_write: true,
                 stream_token_filters: Default::default(),
-                content_normalization_applied: false,
             })))
     }
 

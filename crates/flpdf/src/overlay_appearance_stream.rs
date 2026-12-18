@@ -287,7 +287,7 @@ mod tests {
     }
 
     fn handle_dictionary(handle: ObjectHandle) -> Option<HandleDict> {
-        handle.as_dictionary().map(HandleDict)
+        handle.peek_as_dictionary().map(HandleDict)
     }
 
     trait HandleObjectAccess {
@@ -298,7 +298,9 @@ mod tests {
     impl HandleObjectAccess for ObjectHandle {
         fn get(&self, key: &str) -> Option<ObjectHandle> {
             let key = format!("/{}", key.strip_prefix('/').unwrap_or(key)).into_bytes();
-            self.try_get_key(&key).ok().filter(|value| !value.is_null())
+            self.try_get_key(&key)
+                .ok()
+                .filter(|value| !value.peek_is_null())
         }
 
         fn get_ref(&self, key: &str) -> Option<ObjectRef> {
@@ -610,7 +612,7 @@ mod tests {
             .try_get_key(b"/F1_1")
             .unwrap();
         assert_eq!(font.object_ref(), Some(font_ref));
-        assert!(resources.try_get_key(b"/F1").unwrap().is_null());
+        assert!(resources.try_get_key(b"/F1").unwrap().peek_is_null());
 
         let decoded = ap
             .get_stream_data(crate::writer::DecodeLevel::Generalized)
@@ -710,7 +712,7 @@ mod tests {
             .unwrap()
             .try_get_key(b"/Resources")
             .unwrap()
-            .is_null());
+            .peek_is_null());
     }
 
     #[test]
@@ -737,11 +739,11 @@ mod tests {
             .as_stream_dict()
             .expect("expected live stream dictionary");
         let resources = stream_dict.try_get_key(b"/Resources").unwrap();
-        assert!(resources.as_dictionary().is_some());
+        assert!(resources.peek_as_dictionary().is_some());
         assert!(resources.object_ref().is_none());
         let fonts = resources.try_get_key(b"/Font").unwrap();
-        assert!(!fonts.try_get_key(b"/F1_1").unwrap().is_null());
-        assert!(fonts.try_get_key(b"/F1").unwrap().is_null());
+        assert!(!fonts.try_get_key(b"/F1_1").unwrap().peek_is_null());
+        assert!(fonts.try_get_key(b"/F1").unwrap().peek_is_null());
     }
 
     #[test]
@@ -765,7 +767,7 @@ mod tests {
             .try_get_key(b"/Resources")
             .unwrap();
         assert_eq!(
-            resources.try_get_key(b"/Font").unwrap().as_integer(),
+            resources.try_get_key(b"/Font").unwrap().peek_as_integer(),
             Some(7)
         );
     }
@@ -795,7 +797,7 @@ mod tests {
             .unwrap()
             .try_get_key(b"/Resources")
             .unwrap();
-        assert_eq!(resources.as_integer(), Some(7));
+        assert_eq!(resources.peek_as_integer(), Some(7));
     }
 
     #[test]
@@ -837,13 +839,13 @@ mod tests {
             .unwrap()
             .try_get_key(b"/F1_1")
             .unwrap()
-            .is_null());
+            .peek_is_null());
         assert!(resources
             .try_get_key(b"/Font")
             .unwrap()
             .try_get_key(b"/F1")
             .unwrap()
-            .is_null());
+            .peek_is_null());
     }
 
     #[test]
@@ -1365,7 +1367,7 @@ mod tests {
             .expect("Resources should stay a direct (embedded) dictionary");
         let font = resources.get("Font").and_then(handle_dictionary).unwrap();
         assert_eq!(
-            font.get("F2").and_then(|value| value.as_integer()),
+            font.get("F2").and_then(|value| value.peek_as_integer()),
             Some(1),
             "unrelated existing key is untouched"
         );
@@ -1425,7 +1427,7 @@ mod tests {
             .expect("Resources should stay a direct (embedded) dictionary");
         let font = resources.get("Font").and_then(handle_dictionary).unwrap();
         assert_eq!(
-            font.get("F1_1").and_then(|value| value.as_integer()),
+            font.get("F1_1").and_then(|value| value.peek_as_integer()),
             Some(1),
             "the /Resources dict rename (steps 1-4) still applies even though \
              the content (step 5) could not be rewritten"
@@ -1479,7 +1481,7 @@ mod tests {
         assert_eq!(
             stream_dict(&stream)
                 .get("Filter")
-                .and_then(|value| value.as_name()),
+                .and_then(|value| value.peek_as_name()),
             Some(b"DCTDecode".to_vec()),
             "the filter must stay untouched since qpdf never installs a \
              decode pipeline for it at this decode level"
@@ -1490,7 +1492,7 @@ mod tests {
             .expect("Resources should stay a direct (embedded) dictionary");
         let font = resources.get("Font").and_then(handle_dictionary).unwrap();
         assert_eq!(
-            font.get("F1_1").and_then(|value| value.as_integer()),
+            font.get("F1_1").and_then(|value| value.peek_as_integer()),
             Some(1),
             "the /Resources dict rename still applies independently of the \
              (never attempted) content rewrite"
@@ -2014,7 +2016,7 @@ mod tests {
             .expect("Resources should stay a direct (embedded) dictionary");
         let font = resources.get("Font").and_then(handle_dictionary).unwrap();
         assert_eq!(
-            font.get("F1_1").and_then(|value| value.as_integer()),
+            font.get("F1_1").and_then(|value| value.peek_as_integer()),
             Some(1)
         );
         assert!(font.get("F1").is_none());
@@ -2022,7 +2024,7 @@ mod tests {
         assert_eq!(
             stream_dict(&stream)
                 .get("Filter")
-                .and_then(|value| value.as_name()),
+                .and_then(|value| value.peek_as_name()),
             Some(b"LZWDecode".to_vec()),
             "qpdf keeps the source filter when only a token filter is attached"
         );
@@ -2042,7 +2044,7 @@ mod tests {
         assert_eq!(
             stream_dict(&stream)
                 .get("Length")
-                .and_then(|value| value.as_integer()),
+                .and_then(|value| value.peek_as_integer()),
             None,
             "/Length must remain absent until the writer emits the filtered stream"
         );

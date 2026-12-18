@@ -635,8 +635,8 @@ fn substitute_da_tf_operand(default_appearance: &[u8], resolved_font_size: f64) 
             length: usize,
         ) -> Result<ParseControl> {
             if let Some(value) = object
-                .as_real()
-                .or_else(|| object.as_integer().map(|number| number as f64))
+                .peek_as_real()
+                .or_else(|| object.peek_as_integer().map(|number| number as f64))
             {
                 // qpdf's TfFinder keeps this number across every token and
                 // operator; it does not clear the candidate at `rg`, `g`, or
@@ -1041,8 +1041,8 @@ mod tests {
         let dict = stream.as_stream_dict().expect("stream dictionary");
         let resources = dict.try_get_key(b"/Resources").unwrap();
         resources.try_is_scalar().expect("resolve resources");
-        assert!(resources.try_get_key(b"/Font").unwrap().is_null());
-        assert!(dict.try_get_key(b"/FormType").unwrap().is_null());
+        assert!(resources.try_get_key(b"/Font").unwrap().peek_is_null());
+        assert!(dict.try_get_key(b"/FormType").unwrap().peek_is_null());
     }
 
     #[test]
@@ -1082,7 +1082,7 @@ mod tests {
             .try_get_key(b"/Resources")
             .unwrap();
         resources.try_is_scalar().expect("resolve resources");
-        assert!(resources.try_get_key(b"/Font").unwrap().is_null());
+        assert!(resources.try_get_key(b"/Font").unwrap().peek_is_null());
     }
 
     #[test]

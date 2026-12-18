@@ -337,7 +337,7 @@ fn resolve_dict<RT: Read + Seek>(
 ) -> Result<ObjectHandle> {
     let handle = target.get_object_handle(r);
     handle.try_is_scalar()?;
-    if handle.as_dictionary().is_some() {
+    if handle.peek_as_dictionary().is_some() {
         Ok(handle)
     } else {
         Err(Error::Missing(ctx))
@@ -409,7 +409,7 @@ mod tests {
         let handle = resolve_dict(&mut pdf, ObjectRef::new(3, 0), "not a dict")
             .expect("dictionary resolves through the canonical handle route");
         assert_eq!(
-            handle.try_get_key(b"/Marker").unwrap().as_integer(),
+            handle.try_get_key(b"/Marker").unwrap().peek_as_integer(),
             Some(7)
         );
     }
