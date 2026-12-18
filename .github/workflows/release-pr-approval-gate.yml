@@ -2,18 +2,24 @@ name: Release PR approval gate
 
 # Require a maintainer approval on release-plz Release PRs before they can be
 # merged — merging a Release PR is what triggers the actual crates.io release
-# (release-plz.yml's `release` job). This is enforced by reporting a
-# `release-pr-approval` commit status that the `main` branch ruleset marks as a
-# required status check. Ordinary (non-release) PRs get an immediate `success`,
-# so this gate never blocks normal contributions and does not require approvals
-# on your own PRs.
+# (release-plz.yml's `release` job). The `release-pr-approval` job below is the
+# check that the `main` branch ruleset marks as required. Ordinary
+# (non-release) PRs pass it immediately, so this gate never blocks normal
+# contributions and does not require approvals on your own PRs.
 #
-# SECURITY: this uses `pull_request_target` (a writable token, available even for
-# fork PRs) so it can set the status on every PR — but it NEVER checks out or
-# executes PR-authored code. It only reads reviews and writes a commit status
-# through the API, so there is no untrusted-code-with-secrets exposure.
+# SECURITY: this runs on the unprivileged `pull_request` /
+# `pull_request_review` events with a read-only token. It never checks out or
+# executes PR code; it only reads the PR's reviews through the API and reports
+# its verdict as the job's own pass/fail. No privileged trigger
+# (`pull_request_target`, `workflow_run`) is used on this public repository.
+#
+# Trade-off of the unprivileged trigger: the workflow definition comes from the
+# PR's own head, so a PR that edits this file can change its own verdict. Such
+# a PR still needs a maintainer to merge it (the edit is visible in its diff),
+# and the crates.io publish stays behind the `release` environment approval
+# (gate ② in docs/RELEASE_SETUP.md).
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize]
   pull_request_review:
     types: [submitted, dismissed]
@@ -21,42 +27,44 @@ on:
 permissions:
   contents: read
   pull-requests: read
-  statuses: write
 
 concurrency:
   group: release-pr-approval-${{ github.event.pull_request.number }}
   cancel-in-progress: false
 
 jobs:
-  gate:
-    name: Require maintainer approval (release PRs)
+  release-pr-approval:
+    # The job name is the check-run name the `main` ruleset requires.
+    name: release-pr-approval
     runs-on: ubuntu-latest
     steps:
-      - name: Evaluate approval and report status
+      - name: Evaluate approval
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           set -euo pipefail
-          CONTEXT="release-pr-approval"
 
-          set_status() {
-            gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" \
-              -f state="$1" -f context="$CONTEXT" -f description="$2" >/dev/null
-          }
-
-          # Only release-plz Release PRs (head branch `release-plz-*`) are gated.
+          # Only release-plz Release PRs (head branch `release-plz-*` in this
+          # repository) are gated. A fork branch with the same name is not a
+          # Release PR and cannot trigger a release (release-plz.yml checks
+          # the merged PR's head ref), so it is not gated either.
           case "$HEAD_REF" in
             release-plz-*) : ;;
             *)
-              set_status success "Not a release PR — not gated"
+              echo "Not a release PR — not gated."
               exit 0
               ;;
           esac
+          if [ "$HEAD_REPO" != "$REPO" ]; then
+            echo "Head branch is in $HEAD_REPO, not $REPO — not a release PR."
+            exit 0
+          fi
 
           # An approval counts only if it is: the reviewer's latest review, made
           # on the CURRENT head commit (a new push re-closes the gate), by an
@@ -78,11 +86,11 @@ jobs:
                 | length')
 
           if [ "${approvals:-0}" -ge 1 ]; then
-            set_status success "Approved by a maintainer on the current commit"
+            echo "Approved by a maintainer on the current commit."
           else
-            # `pending` (not `failure`): a Release PR awaiting approval is not a
-            # broken build. A required check must be `success` to merge, so
-            # `pending` still blocks the merge — but it shows a neutral "waiting"
-            # indicator instead of a red ✗ that looks like a CI failure.
-            set_status pending "Waiting for a maintainer approval on the current commit"
+            # A job cannot end `pending`, so a Release PR awaiting approval
+            # fails this check. Submitting an approving review re-runs it
+            # through the `pull_request_review` trigger.
+            echo "::error::Release PR is waiting for a maintainer approval on the current commit ($HEAD_SHA)."
+            exit 1
           fi
