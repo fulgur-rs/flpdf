@@ -1,11 +1,8 @@
 //! test_88 through test_98 (`qpdf/test_driver.cc:3106-3454`).
 //!
-//! Several bodies in this range open on a qpdf primitive with no flpdf
-//! counterpart at any visibility (`QPDF::createFromJSON`/`updateFromJSON`,
-//! `QPDFPageObjectHelper`'s identity-preserving box getters). Those bodies
-//! are `// GAP(...)` stubs per this crate's translation contract; every
-//! `GAP` comment below names the missing qpdf symbol and stops at the exact
-//! line that needs it.
+//! Every body in this range is a full translation of its qpdf counterpart,
+//! including the JSON-input paths (`QPDF::createFromJSON`/`updateFromJSON`)
+//! and `QPDFPageObjectHelper`'s identity-preserving box getters.
 
 use std::ffi::OsStr;
 use std::io::{Read, Seek, Write};

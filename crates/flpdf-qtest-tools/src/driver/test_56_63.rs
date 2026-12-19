@@ -498,13 +498,10 @@ pub(crate) fn run_test_61(
 /// read back through `getIntValue`/`getUIntValue`/`getIntValueAsInt`/
 /// `getUIntValueAsUInt`.
 ///
-/// `t.replaceKey(...)` here is real, unlike the `run_test_26`/`run_test_60`
-/// GAP: `Pdf::trailer()` is memoized (`pdf.rs:286-296`, "Repeated
-/// calls return the same shared handle"), so `ObjectHandle::replace_key` on
-/// it mutates the one shared handle every later `trailer()`/
-/// `get_key` call observes — the missing piece in the other tests'
-/// GAP is specifically that `PdfWriter` never reads that bridge back, which
-/// is irrelevant here since this test never writes a file.
+/// `t.replaceKey(...)` mutates the live trailer: `Pdf::trailer()` is
+/// memoized (`pdf.rs:286-296`, "Repeated calls return the same shared
+/// handle"), so `ObjectHandle::replace_key` on it is observed by every later
+/// `trailer()`/`get_key` call, as with qpdf's `getTrailer()`.
 ///
 /// `getIntValue` (unclamped `i64`, no warning path exercised for a plain
 /// integer) is real via [`ObjectHandle::try_get_int_value`]. The three
