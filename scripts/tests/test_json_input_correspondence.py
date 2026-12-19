@@ -39,7 +39,8 @@ class JsonInputCorrespondenceTests(unittest.TestCase):
         for name in ("validate_pdf_version", "JsonDescription"):
             self.assertIn(name, row)
             self.assertIn(name, module_doc)
-        self.assertIn("⚪ (B)", row)
+        self.assertRegex(row, r"⚪[?✔✘] `dev:json-validate-pdf-version` \(B\)")
+        self.assertRegex(row, r"⚪[?✔✘] `dev:json-description` \(B\)")
         self.assertIn("category (B)", module_doc)
 
 

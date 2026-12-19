@@ -94,6 +94,12 @@ jobs:
       - name: Check qpdf-deviation markers
         run: python3 scripts/check-qpdf-deviation-markers.py --check
 
+      - name: Test qpdf deviation registry checker
+        run: python3 -m unittest scripts/tests/test_check_qpdf_deviation_registry.py
+
+      - name: Check qpdf deviation registry
+        run: python3 scripts/check-qpdf-deviation-registry.py --check
+
       - name: Test qpdf route matrix and correspondence citation checker
         run: python3 -m unittest scripts/tests/test_check_qpdf_route_matrix.py
 
