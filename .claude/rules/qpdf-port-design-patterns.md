@@ -88,6 +88,12 @@ flpdf の既存コードは「既に qpdf に合っているもの」と「未�
   ⚪ が付いていることを承認済みの根拠にしない。逆に、確定済みの逸脱は
   ✅ 等の行の本文にインラインで書かれていることがあるため、分類記号だけを
   見て「逸脱なし」と判断しない。行の注記と承認状態の両方を読む。
+- ⚪ の承認状態は機械可読で、`⚪?`（承認待ち）/ `⚪✔`（承認済み）/ `⚪✘`（却下）と
+  `` `dev:<id>` `` タグで書く。正本は
+  [`docs/qpdf-deviation-registry.toml`](../../docs/qpdf-deviation-registry.toml)
+  で、`⚪✔` 以外を承認済みの根拠にしない。新しい ⚪ を足すときは registry に
+  `status = "pending"` で登録し、`scripts/check-qpdf-deviation-registry.py --check`
+  を通す。
 
 ### 該当例
 `TokenFilter` が `PipelineResult` を返しているから `StreamDataProvider` も、

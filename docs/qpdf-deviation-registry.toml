@@ -1,0 +1,274 @@
+# Approval registry for qpdf deviation candidates (the ⚪ entries of
+# docs/qpdf-correspondence.md).
+#
+# Every ⚪ in docs/qpdf-correspondence.md is written as
+#
+#     ⚪<status> `dev:<id>`
+#
+# where <status> is `?` (pending), `✔` (approved) or `✘` (rejected), and <id>
+# names an entry below. scripts/check-qpdf-deviation-registry.py --check keeps
+# the two in sync and rejects an approval that has no byte gate.
+#
+# Fields:
+#   id         stable slug used in `dev:<id>` tags
+#   title      one line
+#   class      CLAUDE.md deviation class: "A" (changes output bytes; DEFLATE
+#              only), "B" (container replacement, no byte change) or "C" (no
+#              qpdf counterpart, no byte change)
+#   status     "pending" | "approved" | "rejected"
+#   locations  where the deviation lives (flpdf paths or doc anchors)
+#   gate       for approved entries: tests that prove the path is byte-neutral,
+#              as "<repo-relative path>::<test function name>"; required
+#              (non-empty) when status is "approved"
+#   decision   who decided and when, required unless status is "pending"
+#
+# Approving an entry is the maintainer's decision. Do not flip a status from
+# "pending" without that decision recorded in `decision`.
+
+[[deviation]]
+id = "deflate-backend"
+title = "DEFLATE backend: miniz_oxide by default, zlib behind qpdf-zlib-compat"
+class = "A"
+status = "approved"
+locations = ["crates/flpdf/Cargo.toml (feature qpdf-zlib-compat)"]
+gate = ["crates/flpdf-cli/tests/compat_matrix_baseline.rs::compat_matrix_baseline"]
+decision = "CLAUDE.md deviation class (A): the one sanctioned byte-changing exception"
+
+[[deviation]]
+id = "input-source"
+title = "InputSource hierarchy replaced by Read + Seek generics"
+class = "B"
+status = "pending"
+locations = ["crates/flpdf/src/reader/resolver.rs (ResolverCore)"]
+gate = []
+
+[[deviation]]
+id = "argparser-clap"
+title = "QPDFArgParser / QPDFJob_* argv handling replaced by arg_parser.rs + clap"
+class = "B"
+status = "pending"
+locations = ["crates/flpdf-cli/src/arg_parser.rs", "crates/flpdf-cli/src/main.rs"]
+gate = []
+
+[[deviation]]
+id = "crypto-provider"
+title = "QPDFCryptoProvider abstraction replaced by direct aes/cbc/md-5/sha2/getrandom crates"
+class = "B"
+status = "pending"
+locations = [
+  "crates/flpdf/src/encryption/primitives.rs",
+  "crates/flpdf/src/pipeline/aes.rs",
+  "crates/flpdf/src/pipeline/sha2.rs",
+]
+gate = []
+
+[[deviation]]
+id = "buffer-vec"
+title = "Buffer / Pl_Buffer / generic Pl_* sinks replaced by Vec<u8> and Write"
+class = "B"
+status = "pending"
+locations = ["crates/flpdf/src/pipeline/buffer.rs"]
+gate = []
+
+[[deviation]]
+id = "helper-base-trait"
+title = "QPDFDocumentHelper / QPDFObjectHelper base classes have no trait counterpart"
+class = "B"
+status = "pending"
+locations = ["crates/flpdf/src/*_helper.rs"]
+gate = []
+
+[[deviation]]
+id = "value-shared-ptr"
+title = "std::shared_ptr<QPDFValue> replaced by Rc<RefCell<..>>"
+class = "B"
+status = "pending"
+locations = ["crates/flpdf/src/object_handle.rs"]
+gate = []
+
+[[deviation]]
+id = "stream-data-rc"
+title = "QPDF_Stream::stream_data shared_ptr<Buffer> replaced by Rc<Vec<u8>>"
+class = "B"
+status = "pending"
+locations = ["crates/flpdf/src/object_handle.rs (ObjectValue::Stream)"]
+gate = []
+
+[[deviation]]
+id = "array-borrow-name"
+title = "QPDF_Array borrow and slash-prefixed names replaced by child clones and decoded bytes"
+class = "B"
+status = "pending"
+locations = ["crates/flpdf/src/object_handle.rs"]
+gate = []
+
+[[deviation]]
+id = "value-enum"
+title = "QPDF_* value-class family folded into the ObjectValue enum"
+class = "B"
+status = "pending"
+locations = ["crates/flpdf/src/object_handle.rs (ObjectValue)"]
+gate = []
+
+[[deviation]]
+id = "real-atof"
+title = "qutil/real.rs implements atof-compatible parsing with the standard library"
+class = "B"
+status = "pending"
+locations = ["crates/flpdf/src/qutil/real.rs"]
+gate = []
+
+[[deviation]]
+id = "error-axis"
+title = "qpdf exception classes carried as Error variants (route matrix B32)"
+class = "B"
+status = "pending"
+locations = ["crates/flpdf/src/error.rs"]
+gate = []
+
+[[deviation]]
+id = "pipeline-ref"
+title = "Pipeline next slot held as PipelineRef (borrowed or owned)"
+class = "B"
+status = "pending"
+locations = ["crates/flpdf/src/pipeline.rs"]
+gate = []
+
+[[deviation]]
+id = "pipeline-stage-owner"
+title = "Stream filter stages owned by the caller instead of the filter instance"
+class = "B"
+status = "pending"
+locations = ["crates/flpdf/src/pipeline.rs", "crates/flpdf/src/stream_filter.rs"]
+gate = []
+
+[[deviation]]
+id = "png-lazy-row-buffer"
+title = "Pl_PNGFilter row buffer allocated on first write, not in the constructor"
+class = "B"
+status = "pending"
+locations = ["crates/flpdf/src/pipeline/png_filter.rs"]
+gate = []
+
+[[deviation]]
+id = "sha2-bits-zero"
+title = "Pl_SHA2 with bits=0 is defined behaviour instead of qpdf's null-provider dereference"
+class = "C"
+status = "pending"
+locations = ["crates/flpdf/src/pipeline/sha2.rs"]
+gate = []
+
+[[deviation]]
+id = "rc4-zero-buffer"
+title = "Pl_RC4 rejects a zero-sized output buffer"
+class = "C"
+status = "pending"
+locations = ["crates/flpdf/src/pipeline/rc4.rs"]
+gate = []
+
+[[deviation]]
+id = "json-validate-pdf-version"
+title = "QPDF_json validate_pdf_version is a byte-slice replacement of QPDF::validatePDFVersion"
+class = "B"
+status = "pending"
+locations = ["crates/flpdf/src/json/input.rs"]
+gate = []
+
+[[deviation]]
+id = "json-description"
+title = "QPDF_json description sharing replaced by per-handle JsonDescription values"
+class = "B"
+status = "pending"
+locations = ["crates/flpdf/src/json/input.rs"]
+gate = []
+
+[[deviation]]
+id = "open-options-verbose"
+title = "PdfOpenOptions::verbose / message_prefix carry QPDFJob private members"
+class = "B"
+status = "pending"
+locations = ["crates/flpdf/src/job/lifecycle.rs"]
+gate = []
+
+[[deviation]]
+id = "encryption-params-bool-fold"
+title = "EncryptionParameters encrypted/encryption_initialized folded into Option<EncryptionState>"
+class = "B"
+status = "pending"
+locations = ["crates/flpdf/src/reader/resolver.rs (ResolverCore::encryption_parameters)"]
+gate = []
+
+[[deviation]]
+id = "object-copy-direct-visiting"
+title = "Foreign object copy bounds direct-container identity cycles (direct_visiting)"
+class = "C"
+status = "pending"
+locations = ["crates/flpdf/src/object_copy.rs"]
+gate = []
+
+[[deviation]]
+id = "object-copy-owner-recheck"
+title = "reserve_objects re-checks each node's owning document"
+class = "C"
+status = "pending"
+locations = ["crates/flpdf/src/object_copy.rs"]
+gate = []
+
+[[deviation]]
+id = "object-copy-stack-growth"
+title = "Foreign object copy recursion wrapped in stacker::maybe_grow"
+class = "C"
+status = "pending"
+locations = ["crates/flpdf/src/object_copy.rs"]
+gate = []
+
+[[deviation]]
+id = "deep-drop-worklist"
+title = "Deep direct containers released with a heap worklist instead of recursive destructors"
+class = "C"
+status = "pending"
+locations = ["crates/flpdf/src/object_handle.rs"]
+gate = []
+
+[[deviation]]
+id = "logger-thread-overlay"
+title = "Thread-scoped overlay on the default logger"
+class = "C"
+status = "pending"
+locations = ["crates/flpdf/src/logger.rs (qpdf-deviation marker)"]
+gate = []
+
+[[deviation]]
+id = "job-json-recursion-guard"
+title = "Recursive jobJsonFile includes rejected instead of recursing"
+class = "C"
+status = "pending"
+locations = ["crates/flpdf/src/job/lifecycle.rs (qpdf-deviation marker)"]
+gate = []
+
+[[deviation]]
+id = "fix-qdf-objstm-reject"
+title = "fix-qdf rejects an object stream reached in qpdf's st_at_xref state"
+class = "C"
+status = "pending"
+locations = ["crates/flpdf/src/qdf_fix.rs (qpdf-deviation marker)"]
+gate = []
+
+[[deviation]]
+id = "libstdcxx-diagnostics"
+title = "libstdc++ exception text that qpdf leaks is replaced by a fixed message"
+class = "C"
+status = "pending"
+locations = [
+  "crates/flpdf/src/job/argv.rs (qpdf-deviation marker)",
+  "crates/flpdf/src/job/page_plan.rs",
+]
+gate = []
+
+[[deviation]]
+id = "dct-diagnostics"
+title = "Generic libjpeg-turbo-rs diagnostics may differ from system libjpeg messages"
+class = "C"
+status = "pending"
+locations = ["crates/flpdf/src/pipeline/dct.rs (qpdf-deviation marker)"]
+gate = []
