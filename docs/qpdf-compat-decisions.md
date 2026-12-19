@@ -1,25 +1,35 @@
 # qpdf compat decisions registry
 
-This document tracks where flpdf deliberately deviates (or might deviate)
-from qpdf's byte-for-byte output, and records the current policy decision
-for each known deviation point.
+This document records, for each historical deviation point between flpdf and
+qpdf's output, the current policy decision and the evidence behind it.
 
-Each entry corresponds to a `needs-review` subtask in the beads tracker
-(epic `flpdf-9hc`); the entry ID matches the bd issue ID.
+Each entry ID matches the beads issue that raised the question (mostly epic
+`flpdf-9hc`).
+
+## Policy (supersedes earlier "observable" decisions)
+
+The pre-v1.0 policy in `CLAUDE.md` is **qpdf byte-identical**: any byte that
+differs from qpdf 11.9.0 is an flpdf bug. Earlier versions of this registry
+accepted "observable" (structural / semantic) equivalence for several
+writers. Those decisions predate the policy and are void; every entry below
+has been re-evaluated against it. The only byte-changing exception is the
+DEFLATE backend (`CLAUDE.md` deviation class (A)): the default miniz_oxide
+build may differ, the `qpdf-zlib-compat` build must not.
 
 ## Conventions
 
 Decision states:
-- **byte-identical**: flpdf must match qpdf bytes (no flexibility)
-- **observable**: flpdf must match qpdf at a structural / semantic level
-  (e.g. qpdf --json equivalence), bytes may differ
-- **deferred**: decision pending; current behaviour is whatever flpdf
-  emits today, recorded for future investigation
-- **divergent**: flpdf deliberately differs from qpdf (rationale captured
-  below)
+- **byte-identical**: flpdf matches qpdf bytes. Evidence names the gate
+  (qtest suite rows in `flpdf-qtest/parity/qtest-11.9.0.jsonl`, or a
+  `qpdf-zlib-compat` byte test in this repository).
+- **byte-identical (A)**: byte-identical under `qpdf-zlib-compat`; the default
+  miniz_oxide build differs only in DEFLATE bytes, per deviation class (A).
+- **not applicable**: qpdf has no such behaviour, and neither does flpdf.
+- **divergent**: flpdf differs from qpdf. Every divergent entry names the
+  tracking issue (Plane `FLPDF-n`) that will close it or the reason it
+  cannot be closed.
 
-When a subtask's decision is settled, update the entry from `deferred` to
-the final state and add a short rationale.
+`observable` and `deferred` are no longer valid states.
 
 ## Entries
 
@@ -65,41 +75,43 @@ explicitly adopted.
 
 #### `flpdf-9hc.5.4` — ObjStm stream wrapping with FlateDecode
 
-**Decision:** deferred  
-**Owner:** unassigned  
-**Rationale:** Wrapping ObjStm bodies with FlateDecode requires byte-identical zlib output to match qpdf; this is unlikely without vendoring qpdf's exact deflate variant. Decision between accepting observable equivalence (structurally valid ObjStm that qpdf can decode) vs. byte-identical compression is pending measurements.
+**Decision:** byte-identical (A)  
+**Evidence:** qtest `object-stream` (175 rows) and `xref-streams` (5 rows) all
+pass; `tests/golden/compat-matrix.md` is `byte-equal: match` for every row
+under `qpdf-zlib-compat`.
 
 #### `flpdf-9hc.7.2` — LZWEncode encoder
 
-**Decision:** deferred  
-**Owner:** unassigned  
-**Rationale:** LZW encoding strategy (table reset cadence, code emission boundaries) is implementation-defined within the PDF spec; byte-identical output to qpdf is unlikely. Decision pending on whether to accept observable equivalence, mirror qpdf via a vendored encoder, or skip LZWEncode entirely and rely only on FlateDecode for new compression.
+**Decision:** not applicable  
+**Evidence:** qpdf has no LZW encoder (only `Pl_LZWDecoder`); it never writes
+`/LZWDecode` data it did not read. flpdf likewise ships only the decoder
+(`crates/flpdf/src/pipeline/lzw.rs`).
 
 #### `flpdf-9hc.10.4` — Add attachment from disk (compressed stream bytes-compat)
 
-**Decision:** deferred  
-**Owner:** unassigned  
-**Rationale:** Embedded file streams use FlateDecode compression; /CheckSum (MD5 of raw bytes) is deterministic but FlateDecode bytes are not. This is the same zlib parity question as `.5.4`; the decision for both should be made together. Observable equivalence (qpdf can list and extract the attachment) may be sufficient.
+**Decision:** byte-identical (A)  
+**Evidence:** qtest `attachments` (37 rows) all pass; the compat matrix's
+`attachment-two-page.pdf` rows are `byte-equal: match`.
 
 ### CLI flag behaviour
 
 #### `flpdf-9hc.12.2` — --normalize-content writer (whitespace/layout)
 
-**Decision:** deferred  
-**Owner:** unassigned  
-**Rationale:** Re-emitting content streams in normalized form (one operator per line, consistent token formatting) must match qpdf's exact whitespace and token-emission policy for byte-identical output. Decision pending on whether observable equivalence (same operator sequence when parsed) is acceptable.
+**Decision:** byte-identical  
+**Evidence:** every qtest suite that uses `--normalize-content`
+(`basic-parsing`, `content-preservation`, `extraction`) passes in full.
 
 #### `flpdf-9hc.12.5` — --compress-streams=y/n (FlateDecode on/off)
 
-**Decision:** deferred  
-**Owner:** unassigned  
-**Rationale:** The global FlateDecode compression toggle inherits the same zlib-parity problem as `.5.4`, `.7.2`, and `.10.4`. The policy decision applies project-wide; this entry cross-links to those issues and defers until the project-wide zlib parity policy is settled.
+**Decision:** byte-identical (A)  
+**Evidence:** qtest `compression-level`, `decode-levels` and
+`disable-filter-on-write` all pass.
 
 #### `flpdf-9hc.13.3` — --deterministic-id (MD5 over output bytes)
 
-**Decision:** deferred  
-**Owner:** unassigned  
-**Rationale:** qpdf derives /ID from MD5 over output bytes; reproducing qpdf's exact deterministic /ID requires byte-identical output up to the trailer. flpdf's deterministic-id will be stable across runs but NOT equal to qpdf's value on the same input. Decision between shipping a self-stable deterministic /ID, attempting full byte parity, or explicitly documenting the divergence.
+**Decision:** byte-identical  
+**Evidence:** qtest `deterministic-id` (19 rows) all pass, so the derived
+`/ID` equals qpdf's. See also `flpdf-9hc.13.10` for the linearized case.
 
 #### `flpdf-9hc.13.10` — linearized --deterministic-id /ID[1] (reproduce qpdf's first-pass digest)
 
@@ -116,189 +128,97 @@ explicitly adopted.
 
 ### Appearance generation
 
-#### `flpdf-9hc.9.5` — Tx (text field) appearance stream renderer
+#### `flpdf-9hc.9.5` / `.9.6` / `.9.7` — Tx, Btn and Ch appearance stream renderers
 
-**Decision:** deferred  
-**Owner:** unassigned  
-**Rationale:** Generating /AP/N streams for text fields involves token ordering, whitespace, and optional padding that differ from qpdf's exact instruction sequence. Byte-identical match is unlikely; decision pending on whether observable equivalence (field value renders correctly) is sufficient.
-
-#### `flpdf-9hc.9.6` — Btn (checkbox/radio/pushbutton) appearance renderer
-
-**Decision:** deferred  
-**Owner:** unassigned  
-**Rationale:** Button widget appearances (/AP/N + /AP/D for checked/unchecked states and captions) share the same byte-parity caveat as `.9.5`. Decision on byte-level vs. observable parity applies uniformly across all appearance renderers.
-
-#### `flpdf-9hc.9.7` — Ch (combo/list) appearance renderer
-
-**Decision:** deferred  
-**Owner:** unassigned  
-**Rationale:** Choice field appearances (selected value in combo, highlighted entries in list) share the same byte-parity caveat as `.9.5` and depend on that issue's decision. Observable equivalence (correct rendering of selection) is the working assumption.
+**Decision:** byte-identical  
+**Evidence:** qtest `appearance-streams` (27 rows) and the
+`--generate-appearances` rows of `copy-annotations` pass. The approximations
+an earlier revision listed here (auto-size `(bbox_h - 2.0).clamp(4.0, 12.0)`,
+ZapfDingbats `0.7 x em` centering, unrendered `/MK/BG` and `/MK/BC`) no longer
+exist in the code.
 
 ### Annotation / form rendering
 
 #### `flpdf-9hc.9.8` — Annotation flattening (Form XObject + Do op into page content)
 
-**Decision:** deferred  
-**Owner:** unassigned  
-**Rationale:** Flattening annotations by inserting `q cm Do Q` into the page content stream introduces CTM precision and layout differences versus qpdf. Byte-identical output is unlikely; visual rendering equivalence is the practical target pending a formal decision.
+**Decision:** byte-identical  
+**Evidence:** qtest `flatten-annotations` (20 rows) all pass.
 
 #### `flpdf-9hc.9.9` — /Rotate flattening (CTM + box transform)
 
-**Decision:** deferred  
-**Owner:** unassigned  
-**Rationale:** Clearing /Rotate by prepending a `cm` transform and rotating all page boxes involves floating-point values and content stream whitespace that will not match qpdf byte-for-byte. Decision consistent with `.9.8` and `.12.2` normalize policy.
+**Decision:** byte-identical  
+**Evidence:** the `--flatten-rotation` rows of `page-api` and `rotate-pages`
+pass in full.
 
 #### `flpdf-9hc.16.3` — Destination content stream patching (q cm Do Q)
 
-**Decision:** deferred  
-**Owner:** unassigned  
-**Rationale:** Overlay/underlay compositing appends or prepends `q cm Do Q` to destination page content; float formatting in the `cm` matrix and content stream whitespace will not match qpdf. Decision should be consistent with the `.12.2` normalize-content policy.
+**Decision:** byte-identical  
+**Evidence:** every qtest suite that uses `--overlay`/`--underlay`
+(`arg-parsing`, `copy-annotations`, `form-xobject`) passes in full.
 
 ### JSON output
 
 #### `flpdf-9hc.11.1` — JSON formatting policy (key order, indentation)
 
-**Decision:** observable (structural equivalence)  
-**Owner:** flpdf-9hc.11.1  
-**Rationale:** Byte-identical JSON output requires reproducing qpdf's exact key-ordering policy and serializer quirks (2-space indent, fixed internal key order, trailing newlines). These are fragile to qpdf upstream changes and add no information value for consumers, since all real consumers route bytes through a JSON parser. Decision: pursue structural equivalence (same parsed JSON value) rather than byte-identical output. Concessions kept for maximum compatibility: shared-handle `Json` values retain qpdf's encoded-key ordering, and the fixed-order streaming JSON writer emits the mandated v2 sections and members; it also keeps 2-space indent, LF line endings, UTF-8, and a trailing LF. Byte-identical output can be revisited as a separate issue if a downstream measurement shows it is required.
+**Decision:** byte-identical  
+**Evidence:** qtest `json` (69 rows) and `qpdf-json` (139 passing rows; the
+other 6 are represented by Rust tests) compare flpdf's JSON output with qpdf's
+fixtures byte for byte. The earlier "structural equivalence" decision is void.
 
 ### Identifier generation
 
 #### `flpdf-9hc.4.4` — File key generation (random vs deterministic)
 
-**Decision:** deferred  
-**Owner:** unassigned  
-**Rationale:** For V=5 R=6 the file key is 32 independent random bytes; byte-identical output with qpdf is fundamentally not achievable except via fixed seeds. Decision pending on whether to use random keys + provide a `--deterministic-id` mode that matches qpdf's deterministic seed derivation, or always use random keys and forgo byte equality. Linked to `.13.3`.
+**Decision:** divergent (unobservable), tracked as FLPDF-23  
+**Rationale:** For V=5 R=6 both qpdf and flpdf draw the file key from a CSPRNG,
+so no two runs of either tool agree and the bytes are not comparable. The
+remaining gap is structural: qpdf draws through `QUtil::initializeWithRandomBytes`
+and an injectable `RandomDataProvider`, flpdf calls `getrandom` directly
+(`writer.rs`). FLPDF-23 ports the provider seam so a fixed provider reproduces
+qpdf's bytes.
 
 #### `flpdf-9hc.13.2` — default /ID generation (random per save)
 
-**Decision:** observable  
-**Owner:** Mitsuru Hayasaka  
-**Rationale:** The default trailer `/ID` is freshly randomized per save (ISO 32000-1 §14.4): element 1 preserved from a well-formed source `/ID` on re-save, element 2 always fresh. This matches qpdf's *observable* default behaviour (random `/ID`s differ between runs); exact byte parity with qpdf's `/ID` is inherently impossible because both tools randomize independently. Consequence for the byte-identical safety net: `tests/golden/compat-matrix.md`'s `flpdf-sha` fingerprint and `byte-equal` column are computed with the trailer `/ID` array **elided** — fingerprinting it verbatim would be non-deterministic. `plain` vs `static-id` fixtures share a fingerprint, proving the only inter-mode difference is `/ID`. (The matrix has since been re-gated on `qpdf-zlib-compat` and re-blessed against zlib output under flpdf-u32a, so `byte-equal` now records qpdf byte-parity rather than miniz drift; the `/ID` elision above still applies.) Deterministic / static `/ID` modes are tracked separately under `.13.3` (deferred) and `.13.4` (--static-id, byte-parity with qpdf's pi-digit constant, accepted).
+**Decision:** divergent (unobservable), tracked as FLPDF-23  
+**Rationale:** Without `--static-id` or `--deterministic-id`, qpdf's
+`generateID` (`QPDFWriter.cc:1823-1909`) MD5-hashes the current time in
+seconds, the output file name and the `/Info` string values, so its `/ID`
+changes from run to run. flpdf seeds the changing `/ID` from plain random
+bytes (`writer.rs` `generate_id_handle`). Neither output is reproducible, but
+the algorithms differ; FLPDF-23 ports qpdf's seed construction.
+`tests/golden/compat-matrix.md` elides the `/ID` array for this reason. The
+static and deterministic modes are byte-identical (`.13.3`, `.13.10`).
 
-## AcroForm & annotation transforms (flpdf-9hc.9)
+### Object renumbering
 
-This section documents the deliberate divergences between flpdf and qpdf for
-the appearance-generation and annotation-flattening transforms introduced in
-subepic `flpdf-9hc.9` (subtasks .9.5 through .9.9).  The integration test
-suite (`crates/flpdf-cli/tests/cli_acroform_transforms.rs`) verifies observable
-equivalence for each of the categories below.
+#### `flpdf-9hc.32` — Plain-rewrite object renumbering (Catalog-first)
 
-### Appearance streams (general) — `.9.5` / `.9.6` / `.9.7`
+**Decision:** byte-identical (A)  
+**Evidence:** every row of `tests/golden/compat-matrix.md` is
+`byte-equal: match` under `qpdf-zlib-compat`, which includes the renumbered
+object order, stream-dictionary key order (the former `flpdf-tqu1`) and
+DEFLATE bytes (the former `flpdf-onao`). `crates/flpdf/tests/cmp_diff_zero_tests.rs`
+holds the per-fixture assertions.
 
-**Decision:** observable  
-**Applies to:** `flpdf-9hc.9.5` (Tx renderer), `flpdf-9hc.9.6` (Btn renderer),
-`flpdf-9hc.9.7` (Ch renderer)  
-**Rationale:** Appearance-stream generation targets **observable equivalence**:
-the generated `/AP/N` XObject must render the correct value/state in a standard
-viewer, but byte-level or instruction-level identity with qpdf output is not a
-goal.  Specific known divergences:
+### Program name
 
-- **Token order and whitespace**: flpdf emits its own operator sequence
-  (e.g. `BT Tf Td Tj ET`) with LF-separated lines; qpdf may produce a different
-  ordering or spacing.
-- **Auto-size heuristic**: font size is chosen by `(bbox_h − 2.0).clamp(4.0, 12.0)`
-  for single-line fields — an approximation that matches common viewers but not
-  qpdf's exact computation.
-- **Vertical centering and quadding**: centering approximations may differ from
-  qpdf's pixel-level layout.
-- **ZapfDingbats glyph positioning** (Btn checkbox/radio): glyph advance-width
-  approximation (`0.7 × em`) is used for centering; qpdf may use embedded metrics.
+#### FLPDF-5 — program name from `FLPDF_PROGNAME`
 
-**needs-review caveat:** `.9.5`, `.9.6`, `.9.7` are tagged `needs-review`; the
-observable-equivalence policy adopted here supersedes the prior `deferred` state
-pending a formal sign-off.
-
-### Btn widget limitations — `.9.6`
-
-**Decision:** divergent (known limitation)  
-**Applies to:** `flpdf-9hc.9.6`  
-**Rationale:** The following qpdf features are **not implemented** in the Btn
-appearance renderer:
-
-- `/MK/BG` (background fill colour): not rendered.  The appearance background
-  is transparent.
-- `/MK/BC` (border colour): not rendered.  No border is drawn around the widget.
-- ZapfDingbats defaults: checkbox on-state uses glyph `4` (✔, U+0034 in
-  ZapfDingbats); radio on-state uses glyph `l` (●, U+006C).  These match the
-  most common viewer defaults but may differ from qpdf if a document uses
-  non-standard `/MK/CA` overrides that qpdf respects differently.
-
-### Annotation flattening (content-stream layout) — `.9.8`
-
-**Decision:** observable  
-**Applies to:** `flpdf-9hc.9.8`  
-**Rationale:** `--flatten-annotations` burns each annotation's `/AP/N` Form
-XObject into the page content stream via `q {cm} Do Q`.  The resulting content
-stream differs from qpdf in:
-
-- **Matrix precision**: CTM values are formatted with up to 6 significant
-  figures; qpdf may use fewer or more.
-- **Content stream layout**: flpdf appends the `q cm Do Q` block with LF
-  separators; qpdf's exact whitespace and line structure may differ.
-- **XObject registration**: flpdf assigns a fresh name in `/Resources/XObject`;
-  qpdf may reuse existing names or emit them in a different order.
-
-The test suite verifies that the `Do` operator is present in the decoded page
-content and that the annotation is absent from `/Annots` — visual equivalence.
-
-**needs-review caveat:** `.9.8` is tagged `needs-review`; the observable policy
-adopted here supersedes the prior `deferred` state.
-
-### /Rotate flattening — `.9.9`
-
-**Decision:** observable  
-**Applies to:** `flpdf-9hc.9.9`  
-**Rationale:** `--flatten-rotation` removes `/Rotate` by prepending a `cm`
-rotation matrix to the page content and adjusting `/MediaBox` and other page
-boxes.  Float formatting in the `cm` matrix and the rewritten box values will
-differ from qpdf byte-for-byte.  See also existing entry `flpdf-9hc.9.9` above
-(this entry cross-links for completeness).
-
-### Plain-rewrite object renumbering (Catalog-first) — `.32`
-
-**Decision:** byte-identical (intent) — **renumber order achieved; full byte
-parity pending two follow-ups**  
-**Applies to:** `flpdf-9hc.32`  
-**Rationale:** The plain (non-linearized) full-rewrite path now renumbers output
-objects in qpdf's Catalog-first breadth-first order (seed the trailer `/Root`
-then remaining trailer indirect refs in sorted-key order; BFS descending into
-dictionary keys in lexicographic order and arrays in element order;
-first-encounter-wins; new numbers `1..=N`). This matches `qpdf --static-id`
-byte-for-byte for **all non-stream objects** (Catalog, Info, Pages, Page
-objects) and reproduces qpdf's exact object order and trailer
-(`/Info 2 0 R /Root 1 0 R`).
-
-**Behavior changes (qpdf-consistent):**
-- **Unreferenced objects are dropped.** The renumber numbers only objects
-  reachable from the trailer seed; unreachable ("orphan") objects are not
-  emitted, matching qpdf's default (no `--preserve-unreferenced`) and flpdf's
-  qdf/disable paths. ObjStm batches are filtered to reachable members so
-  generate/preserve modes drop orphans rather than failing.
-- **qdf `%% Original object ID: A`** now records the *input* number `A` while the
-  object header carries the renumbered *output* number `N` (`A != N` in general),
-  matching `qpdf --qdf`.
-
-**Full byte-identity is NOT yet reached.** Two further divergences remain,
-tracked as siblings under `flpdf-9hc.20`:
-- `flpdf-tqu1` — stream dictionaries must serialize with `/Length` first (qpdf
-  order); flpdf currently emits lexicographic key order.
-- `flpdf-onao` — deflate output parity. Standard zlib level 6 (the default)
-  reproduces qpdf's bytes exactly; available via the existing `qpdf-zlib-compat`
-  feature (classic libz), pinned to the linked libz version. The default
-  `miniz_oxide` backend diverges.
-
-Because `byte-equal` is all-or-nothing, the `tests/golden/compat-matrix.md`
-`byte-equal`/`qpdf-json` verdicts stay `diverge` until both land; only the
-`flpdf-sha` fingerprints were re-blessed for the renumber, and
-`structural=match` is preserved for all static-id rows.
+**Decision:** divergent, tracked as FLPDF-5  
+**Rationale:** qpdf derives `whoami` from `argv[0]`. flpdf's qpdf-compatible
+route (`run_qpdf_job` in `crates/flpdf-cli/src/main.rs`) also uses `argv[0]`
+but lets the `FLPDF_PROGNAME` environment variable override it so the qtest
+shim can present flpdf as `qpdf`; the native subcommand surface (`progname()`)
+defaults to `flpdf`. This changes only diagnostic prefixes, and only when the
+variable is set.
 
 ## Cross-references
 
-- Subepic `flpdf-9hc.20`: bytes-identical roadmap (this registry is the
-  consolidation point for that epic's writer + harness work).
-- The compat matrix at `tests/golden/compat-matrix.md` is the empirical
-  baseline for current divergences.
+- `docs/qpdf-correspondence.md`: per-file qpdf correspondence, including
+  approved and pending (⚪) structural deviations.
+- `tests/golden/compat-matrix.md`: the writer byte-parity baseline.
+- `flpdf-qtest/parity/qtest-11.9.0.jsonl`: per-row qtest state; the evidence
+  above cites its suite counts as of 2026-12-19.
 
 ## Stale-entry check (manual)
 
@@ -310,4 +230,4 @@ bd list --label=needs-review
 
 Compare the IDs with this document's `#### \`<id>\`` headers. New
 `needs-review` subtasks must be added here within the PR that introduces
-them. Full CI automation of this check is tracked separately.
+them.
