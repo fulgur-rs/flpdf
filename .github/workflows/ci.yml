@@ -617,8 +617,17 @@ jobs:
       # attachment-two-page.pdf) not block the coverage gate — the gate is the
       # changed-line diff, and the `test` matrix job runs the full suite with a
       # proper pass/fail gate separately.
+      #
+      # The OpenSSL crypto backend is only compiled with `crypto-openssl`, so
+      # its own unit tests run in a second pass that is merged into the same
+      # report (the default provider differs under that feature, so the whole
+      # suite is not re-run with it).
       - name: Run tests with coverage
-        run: cargo llvm-cov --workspace --features qpdf-zlib-compat --ignore-run-fail --lcov --output-path target/patch-cov.lcov
+        run: |
+          cargo llvm-cov clean --workspace
+          cargo llvm-cov --no-report --workspace --features qpdf-zlib-compat --ignore-run-fail
+          cargo llvm-cov --no-report -p flpdf --features qpdf-zlib-compat,crypto-openssl --lib -- crypto_
+          cargo llvm-cov report --lcov --output-path target/patch-cov.lcov
 
       # Authoritative changed-line coverage gate: 100% for crates/flpdf/src/,
       # report-only for crates/flpdf-cli/src/.  Understands // cov:ignore markers
