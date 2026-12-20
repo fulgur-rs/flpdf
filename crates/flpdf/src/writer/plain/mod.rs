@@ -238,7 +238,7 @@ fn write_plain_live<R: Read + Seek>(
         Some(crate::writer::generate_id_handle(
             source_id0.as_deref(),
             options.static_id,
-        )?)
+        )?) // cov:ignore: needs a source /ID that differs from the setup /ID, which the writer API cannot arrange
     };
     let trailer_handle = crate::writer::build_writer_trailer_handle(
         pdf,

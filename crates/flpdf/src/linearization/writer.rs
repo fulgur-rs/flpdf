@@ -4131,7 +4131,7 @@ fn write_linearized_impl<R: Read + Seek>(
             source_id0.as_deref(),
             det_id_source_id0.as_deref(),
             options.copy_encryption.as_ref(),
-        )?,
+        )?, // cov:ignore: writes reuse the setup /ID; only in-crate tests, which share the process-wide provider, get here
     };
     source_trailer_handle.replace_key(b"/ID", finalized_id)?;
     let pass1_source_trailer = source_trailer_handle.shallow_copy()?;

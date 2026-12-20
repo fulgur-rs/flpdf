@@ -3228,7 +3228,7 @@ fn apply_encrypt_trailer_handle_entries<R: Read + Seek>(
             let id1 = if options.static_id {
                 QPDF_STATIC_ID.to_vec()
             } else {
-                fresh_id_bytes()?.to_vec()
+                fresh_id_bytes()?.to_vec() // cov:ignore: writes reuse the setup /ID; only in-crate tests, which share the process-wide provider, get here
             };
             trailer.replace_key(
                 b"/ID",

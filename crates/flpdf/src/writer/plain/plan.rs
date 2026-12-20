@@ -525,11 +525,11 @@ impl PlainWritePlan {
             None
         } else {
             match setup_generated_id.cloned() {
-                Some(id) => Some(id),
+                Some(id) => Some(id), // cov:ignore: no caller hands this plan a setup /ID
                 None => Some(crate::writer::generate_id_handle(
                     source_id0.as_deref(),
                     options.static_id,
-                )?),
+                )?), // cov:ignore: writes reuse the setup /ID; only in-crate tests, which share the process-wide provider, get here
             }
         };
         let max_output = placement
