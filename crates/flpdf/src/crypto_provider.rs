@@ -1,5 +1,7 @@
 //! Registry of crypto implementations.
 //!
+//! qpdf correspondence: `libqpdf/QPDFCryptoProvider.cc`, with a lock in place of the static singleton.
+//!
 //! This is qpdf's `QPDFCryptoProvider` (`include/qpdf/QPDFCryptoProvider.hh`,
 //! `libqpdf/QPDFCryptoProvider.cc`). Built-in implementations are registered
 //! when the registry is first used:

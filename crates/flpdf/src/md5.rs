@@ -1,4 +1,6 @@
-//! Incremental MD5, qpdf's `MD5` class (`libqpdf/MD5.cc`).
+//! Incremental MD5, qpdf's `MD5` class.
+//!
+//! qpdf correspondence: `libqpdf/MD5.cc`, without its file and stream helpers.
 //!
 //! Every MD5 in flpdf goes through this type, which takes its implementation
 //! from [`CryptoProvider::get_impl`], as qpdf's does.

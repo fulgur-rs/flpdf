@@ -1,7 +1,9 @@
 //! Low-level cryptographic primitives used by the PDF security handler.
 //!
-//! qpdf correspondence: `QPDF_encryption.cc` helpers; MD5 goes through
-//! [`crate::md5::Md5`], which uses the configured crypto provider.
+//! qpdf correspondence: `libqpdf/QPDF_encryption.cc` key-derivation helpers.
+//!
+//! MD5 goes through [`crate::md5::Md5`], which uses the configured crypto
+//! provider.
 //!
 //! All functions are `pub(crate)`; no dependency types from RustCrypto crates
 //! are exposed through the `flpdf` public API.

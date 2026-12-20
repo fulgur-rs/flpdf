@@ -1,6 +1,8 @@
 //! Stateful RC4 compatibility component for legacy PDF encryption.
 //!
-//! Mirrors qpdf 11.9.0 `libqpdf/RC4.cc`: a thin wrapper that takes a crypto
+//! Mirrors qpdf 11.9.0 libqpdf/RC4.cc.
+//!
+//! A thin wrapper that takes a crypto
 //! implementation from [`CryptoProvider::get_impl`] and drives its
 //! `RC4_init`/`RC4_process`. The key schedule itself (qpdf's `RC4_native`)
 //! lives in the `native` crypto implementation.

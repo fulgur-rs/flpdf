@@ -1,8 +1,10 @@
 //! The built-in pure-Rust crypto implementation, registered as `native`.
 //!
-//! qpdf correspondence: `libqpdf/QPDFCrypto_native.cc` with the helper classes
-//! it delegates to — `MD5_native`, `SHA2_native`, `RC4_native`,
-//! `AES_PDF_native` and `SecureRandomDataProvider`.
+//! qpdf correspondence: `libqpdf/QPDFCrypto_native.cc` on RustCrypto hashes and AES.
+//!
+//! It also covers the helper classes that file delegates to: `MD5_native`,
+//! `SHA2_native`, `RC4_native`, `AES_PDF_native` and
+//! `SecureRandomDataProvider`.
 //!
 //! Deviation (B): the MD5, SHA-2 and AES block primitives come from the
 //! RustCrypto `md-5`, `sha2` and `aes` crates instead of qpdf's bundled C

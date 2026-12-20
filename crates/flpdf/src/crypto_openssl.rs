@@ -1,8 +1,9 @@
 //! The OpenSSL crypto implementation, registered as `openssl` when flpdf is
 //! built with the `crypto-openssl` feature.
 //!
-//! qpdf correspondence: `libqpdf/QPDFCrypto_openssl.cc` for OpenSSL 3. RC4 is
-//! fetched from the OpenSSL `legacy` provider in a private library context, as
+//! qpdf correspondence: `libqpdf/QPDFCrypto_openssl.cc` for OpenSSL 3, via the `openssl` crate.
+//!
+//! RC4 is fetched from the OpenSSL `legacy` provider in a private library context, as
 //! qpdf's `RC4Loader` does.
 //!
 //! Deviation (B): the `openssl` crate's safe wrappers stand in for the raw

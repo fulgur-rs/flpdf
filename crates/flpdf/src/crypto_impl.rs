@@ -1,5 +1,7 @@
 //! Pluggable crypto implementation interface.
 //!
+//! qpdf correspondence: the `QPDFCryptoImpl` interface, which has no `.cc` file.
+//!
 //! This is qpdf's `QPDFCryptoImpl` (`include/qpdf/QPDFCryptoImpl.hh`): the
 //! random-number, MD5, SHA-2, RC4 and AES ("rijndael") operations every
 //! encryption, hashing and ID-generation path goes through. Most users never
