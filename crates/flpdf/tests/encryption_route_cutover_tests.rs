@@ -83,3 +83,62 @@ fn aes_production_consumers_have_one_pipeline_owner() {
         "AES block helpers remain outside pipeline/aes.rs"
     );
 }
+
+/// Every hash, cipher and random draw goes through the crypto provider, as in
+/// qpdf; only the provider implementations name the crypto crates.
+#[test]
+fn crypto_crates_are_reached_only_through_the_provider() {
+    fn visit(dir: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("read source directory") {
+            let path = entry.expect("directory entry").path();
+            if path.is_dir() {
+                visit(&path, files);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                files.push(path);
+            }
+        }
+    }
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    visit(&src, &mut files);
+    let mut offenders = Vec::new();
+    for path in files {
+        let relative = path.strip_prefix(&src).expect("under src");
+        if relative == std::path::Path::new("crypto_native.rs")
+            || relative == std::path::Path::new("crypto_openssl.rs")
+        {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("read source file");
+        // Unit tests may use the crates as independent oracles.
+        let production: String = text
+            .split("#[cfg(test)]\nmod tests")
+            .next()
+            .unwrap_or("")
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for forbidden in [
+            "getrandom::",
+            "sha2::",
+            "aes::",
+            "cbc::",
+            "md5::Md5",
+            "md5::Digest",
+            "openssl::",
+        ] {
+            // A crate path, not a module path such as `crate::pipeline::aes::`.
+            let crate_path = production.match_indices(forbidden).any(|(at, _)| {
+                !production[..at]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| c == ':' || c == '_' || c.is_alphanumeric())
+            });
+            if crate_path {
+                offenders.push(format!("{}: {forbidden}", relative.display()));
+            }
+        }
+    }
+    assert!(offenders.is_empty(), "direct crypto use: {offenders:?}");
+}

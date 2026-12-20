@@ -1646,7 +1646,7 @@ fn finalize_linearized_id(
     source_id0: Option<&[u8]>,
     det_id_source_id0: Option<&[u8]>,
     copy_encryption: Option<&crate::encryption::CopyEncryptionSource>,
-) -> ObjectHandle {
+) -> Result<ObjectHandle> {
     if crate::writer::uses_deterministic_id(options) {
         // Size the all-zero permanent-identifier placeholder to the source
         // `/ID[0]` length so the serialized `/ID` array reaches its FINAL width
@@ -1658,20 +1658,20 @@ fn finalize_linearized_id(
         // already-captured source `/ID[0]` (`None` -> 16, the fallback changing
         // identifier's width), which matches what the writer emits.
         let len0 = det_id_source_id0.map(<[u8]>::len).unwrap_or(16);
-        ObjectHandle::array(vec![
+        Ok(ObjectHandle::array(vec![
             ObjectHandle::string(vec![0u8; len0]),
             ObjectHandle::string(vec![0u8; 16]),
-        ])
+        ]))
     } else if let Some(source) = copy_encryption {
-        let generated = crate::writer::generate_id_handle(None, options.static_id);
+        let generated = crate::writer::generate_id_handle(None, options.static_id)?;
         let id1 = generated
             .as_array()
             .and_then(|values| values.get(1).and_then(ObjectHandle::peek_as_string))
             .unwrap_or_else(|| source.id0.clone());
-        ObjectHandle::array(vec![
+        Ok(ObjectHandle::array(vec![
             ObjectHandle::string(source.id0.clone()),
             ObjectHandle::string(id1),
-        ])
+        ]))
     } else {
         crate::writer::generate_id_handle(source_id0, options.static_id)
     }
@@ -4124,14 +4124,15 @@ fn write_linearized_impl<R: Read + Seek>(
         (None, Vec::new())
     };
     let pass1_id = linearization_pass1_id(source_id0.as_deref());
-    let finalized_id = generated_id.unwrap_or_else(|| {
-        finalize_linearized_id(
+    let finalized_id = match generated_id {
+        Some(id) => id,
+        None => finalize_linearized_id(
             options,
             source_id0.as_deref(),
             det_id_source_id0.as_deref(),
             options.copy_encryption.as_ref(),
-        )
-    });
+        )?,
+    };
     source_trailer_handle.replace_key(b"/ID", finalized_id)?;
     let pass1_source_trailer = source_trailer_handle.shallow_copy()?;
     pass1_source_trailer.replace_key(b"/ID", pass1_id)?;
@@ -4484,16 +4485,7 @@ fn write_linearized_impl<R: Read + Seek>(
         Some(ctx) if ctx.static_aes_iv => crate::pipeline::aes::static_initialization_vector(),
         Some(ctx) if crate::writer::cipher_needs_aes_iv(ctx.cipher) => {
             let mut iv = [0u8; 16];
-            // cov:ignore-start: defensive — the OS CSPRNG does not fail on
-            // any platform this crate's test suite runs on; mirrors the
-            // same untested-in-practice getrandom failure arm in the writer's
-            // canonical stream pipeline.
-            getrandom::fill(&mut iv).map_err(|e| {
-                crate::Error::Unsupported(format!(
-                    "OS CSPRNG (getrandom) unavailable for AES IV generation: {e}"
-                ))
-            })?;
-            // cov:ignore-end
+            crate::qutil::initialize_with_random_bytes(&mut iv)?;
             iv
         }
         _ => [0u8; 16],
@@ -4726,7 +4718,7 @@ fn write_linearized_impl<R: Read + Seek>(
     let mut pass1_target = Pass1OutputTarget::new(pass1_path)?;
     let mut pass1_sink = OutputSink::new(&mut pass1_target);
     if deterministic_id {
-        pass1_sink.begin_digest();
+        pass1_sink.begin_digest()?;
     }
     let pass1_result = do_write_pass(
         plan,
@@ -4773,7 +4765,7 @@ fn write_linearized_impl<R: Read + Seek>(
             pass1_digest.expect("deterministic pass-1 digest is enabled"),
             &det_id_info_suffix,
             det_id_source_id0.as_deref(),
-        ))
+        )?)
     } else {
         None
     };
@@ -5584,7 +5576,8 @@ mod tests {
             id0: b"donor-id0".to_vec(),
             object_key_alg: crate::encryption::standard::ObjectKeyAlg::Rc4,
         };
-        let id = finalize_linearized_id(&WriterOptions::default(), None, None, Some(&source));
+        let id =
+            finalize_linearized_id(&WriterOptions::default(), None, None, Some(&source)).unwrap();
         let items = id.as_array().expect("/ID array");
         assert_eq!(items[0].as_string(), Some(b"donor-id0".to_vec()));
         assert_eq!(items[1].as_string().map(|id1| id1.len()), Some(16));
@@ -5963,7 +5956,7 @@ mod tests {
     fn pass1_target_is_forward_only_and_counted() {
         let mut target = Pass1OutputTarget::discard();
         let mut sink = OutputSink::new(&mut target);
-        sink.begin_digest();
+        sink.begin_digest().unwrap();
         sink.write_bytes(b"pass-1")
             .expect("pass-1 bytes are accepted");
 

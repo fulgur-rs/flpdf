@@ -58,7 +58,7 @@ fn linearization_id_construction_is_handle_native() {
         .and_then(|(_, rest)| rest.split_once("/// Build qpdf's pass-1 `/ID`"))
         .map(|(function, _)| function)
         .expect("linearization final ID helper exists");
-    assert!(finalize.contains("-> ObjectHandle"));
+    assert!(finalize.contains("-> Result<ObjectHandle>"));
     assert!(!finalize.contains("Object::"));
 
     let pass1 = source

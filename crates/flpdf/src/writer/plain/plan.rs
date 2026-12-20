@@ -524,12 +524,13 @@ impl PlainWritePlan {
         let generated_id = if deterministic_id || options.copy_encryption.is_some() {
             None
         } else {
-            setup_generated_id.cloned().or_else(|| {
-                Some(crate::writer::generate_id_handle(
+            match setup_generated_id.cloned() {
+                Some(id) => Some(id),
+                None => Some(crate::writer::generate_id_handle(
                     source_id0.as_deref(),
                     options.static_id,
-                ))
-            })
+                )?),
+            }
         };
         let max_output = placement
             .objects

@@ -4,7 +4,7 @@
 //!
 
 use super::{Pipeline, PipelineError, PipelineResult};
-use md5::{Digest, Md5};
+use crate::md5::Md5;
 
 const MAX_UPDATE_BYTES: usize = 1 << 30;
 
@@ -18,15 +18,20 @@ pub(crate) struct PlMd5<'a> {
 }
 
 impl<'a> PlMd5<'a> {
-    pub(crate) fn new(identifier: impl Into<String>, next: &'a mut dyn Pipeline) -> Self {
-        Self {
+    /// qpdf `Pl_MD5::Pl_MD5` (`Pl_MD5.cc:5-12`), whose `MD5` member takes
+    /// its crypto implementation from the provider.
+    pub(crate) fn new(
+        identifier: impl Into<String>,
+        next: &'a mut dyn Pipeline,
+    ) -> PipelineResult<Self> {
+        Ok(Self {
             identifier: identifier.into(),
             next,
             in_progress: false,
-            md5: Md5::new(),
+            md5: Md5::new().map_err(PipelineError::from_error)?,
             enabled: true,
             persist_across_finish: false,
-        }
+        })
     }
 
     #[cfg(test)]
@@ -46,7 +51,7 @@ impl<'a> PlMd5<'a> {
             ));
         }
         self.in_progress = false;
-        Ok(hex::encode(self.md5.clone().finalize()))
+        self.md5.unparse().map_err(PipelineError::from_error)
     }
 }
 
@@ -58,11 +63,13 @@ impl Pipeline for PlMd5<'_> {
     fn write(&mut self, data: &[u8]) -> PipelineResult<()> {
         if self.enabled {
             if !self.in_progress {
-                self.md5 = Md5::new();
+                self.md5.reset().map_err(PipelineError::from_error)?;
                 self.in_progress = true;
             }
             for chunk in data.chunks(MAX_UPDATE_BYTES) {
-                self.md5.update(chunk);
+                self.md5
+                    .encode_data_incrementally(chunk)
+                    .map_err(PipelineError::from_error)?;
             }
         }
         self.next.write(data)
@@ -86,7 +93,7 @@ mod tests {
     #[test]
     fn preserves_the_pipeline_identifier() {
         let mut sink = RecordingSink::new(&[], &[]);
-        let md5 = PlMd5::new("embedded-file-md5", &mut sink);
+        let md5 = PlMd5::new("embedded-file-md5", &mut sink).unwrap();
         let pipeline: &dyn Pipeline = &md5;
 
         assert_eq!(pipeline.identifier(), "embedded-file-md5");
@@ -97,7 +104,7 @@ mod tests {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace.clone(), &[], &[]);
         let digest = {
-            let mut md5 = PlMd5::new("md5", &mut sink);
+            let mut md5 = PlMd5::new("md5", &mut sink).unwrap();
             md5.write(b"ab").unwrap();
             md5.write(b"c").unwrap();
             md5.finish().unwrap();
@@ -125,7 +132,7 @@ mod tests {
     #[test]
     fn successful_finish_makes_the_next_write_start_a_new_digest() {
         let mut sink = RecordingSink::new(&[], &[]);
-        let mut md5 = PlMd5::new("md5", &mut sink);
+        let mut md5 = PlMd5::new("md5", &mut sink).unwrap();
         md5.write(b"a").unwrap();
         md5.finish().unwrap();
         md5.write(b"b").unwrap();
@@ -139,7 +146,7 @@ mod tests {
     #[test]
     fn persistent_mode_accumulates_across_finish_boundaries() {
         let mut sink = RecordingSink::new(&[], &[]);
-        let mut md5 = PlMd5::new("md5", &mut sink);
+        let mut md5 = PlMd5::new("md5", &mut sink).unwrap();
         md5.persist_across_finish(true);
         md5.write(b"a").unwrap();
         md5.finish().unwrap();
@@ -156,7 +163,7 @@ mod tests {
     #[test]
     fn repeated_digest_is_stable_and_a_later_write_resets() {
         let mut sink = RecordingSink::new(&[], &[]);
-        let mut md5 = PlMd5::new("md5", &mut sink);
+        let mut md5 = PlMd5::new("md5", &mut sink).unwrap();
         md5.write(b"abc").unwrap();
         assert_eq!(
             md5.get_hex_digest().unwrap(),
@@ -177,7 +184,7 @@ mod tests {
     fn disabled_mode_forwards_but_rejects_digest_without_losing_progress() {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace.clone(), &[], &[]);
-        let mut md5 = PlMd5::new("md5", &mut sink);
+        let mut md5 = PlMd5::new("md5", &mut sink).unwrap();
         md5.write(b"a").unwrap();
         md5.enable(false);
         md5.write(b"b").unwrap();
@@ -202,7 +209,7 @@ mod tests {
     #[test]
     fn downstream_write_failure_still_leaves_the_chunk_in_the_digest() {
         let mut sink = RecordingSink::new(&[1], &[]);
-        let mut md5 = PlMd5::new("md5", &mut sink);
+        let mut md5 = PlMd5::new("md5", &mut sink).unwrap();
         assert!(matches!(
             md5.write(b"abc").unwrap_err(),
             PipelineError::Runtime(_)
@@ -217,7 +224,7 @@ mod tests {
     #[test]
     fn downstream_finish_failure_keeps_the_digest_in_progress() {
         let mut sink = RecordingSink::new(&[], &[1]);
-        let mut md5 = PlMd5::new("md5", &mut sink);
+        let mut md5 = PlMd5::new("md5", &mut sink).unwrap();
         md5.write(b"a").unwrap();
         assert!(matches!(
             md5.finish().unwrap_err(),
@@ -235,7 +242,7 @@ mod tests {
     fn no_data_and_an_empty_write_both_report_the_empty_digest() {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace.clone(), &[], &[]);
-        let mut md5 = PlMd5::new("md5", &mut sink);
+        let mut md5 = PlMd5::new("md5", &mut sink).unwrap();
         assert_eq!(
             md5.get_hex_digest().unwrap(),
             "d41d8cd98f00b204e9800998ecf8427e"

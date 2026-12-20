@@ -27,8 +27,9 @@
 //!
 //! AES-CBC stream/string encryption requires a fresh IV per ciphertext
 //! (IV reuse with the same key under CBC leaks plaintext XORs — a well-
-//! known weakness). The writer fills IVs via [`getrandom::fill`]
-//! (OS CSPRNG). The deterministic-IV opt-in for byte-identical CI
+//! known weakness). The writer draws IVs from the default crypto
+//! implementation ([`crate::qutil::initialize_with_random_bytes`]). The
+//! deterministic-IV opt-in for byte-identical CI
 //! testing is the separate `--static-aes-iv` flag.
 
 use crate::ObjectHandle;

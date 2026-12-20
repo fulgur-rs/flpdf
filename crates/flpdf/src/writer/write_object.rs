@@ -181,7 +181,7 @@ pub(crate) trait WriteObject {
                 self.write_bytes(b"\n")?;
             }
             self.open_object(new_id)?;
-            self.encryption_state().set_data_key(new_id);
+            self.encryption_state().set_data_key(new_id)?;
             self.unparse_object(object, false)?;
             self.encryption_state().clear_data_key();
             self.close_object(new_id, qdf.is_some())?;
@@ -403,7 +403,7 @@ mod tests {
     fn member_adds_one_newline_without_object_framing_or_key_changes() {
         let (_pdf, object) = indirect(ObjectHandle::integer(42));
         let mut writer = MemoryWriter::new();
-        writer.encryption.set_data_key(8);
+        writer.encryption.set_data_key(8).unwrap();
         let original_key = writer.encryption.current_data_key().unwrap().to_vec();
         writer.write_object(&object, Some(0)).unwrap();
         assert_eq!(writer.bytes, b"42\n");

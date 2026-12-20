@@ -140,6 +140,7 @@ jobs:
         with:
           toolchain: 1.97.1
           components: rustfmt, clippy
+          targets: wasm32-wasip1
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
@@ -149,6 +150,12 @@ jobs:
 
       - name: Lint
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      # The library's default build is pure Rust (the `native` crypto
+      # provider, miniz_oxide DEFLATE), so it must keep building for
+      # WebAssembly. A C dependency such as OpenSSL would fail here.
+      - name: WebAssembly build
+        run: cargo check -p flpdf --target wasm32-wasip1
 
       # flpdf is published to docs.rs, so broken intra-doc links are a quality
       # regression. --document-private-items is required: these breaks can live
@@ -434,10 +441,15 @@ jobs:
           # (QPDF_encryption.cc:1180-1198), matches everywhere qpdf is
           # reproducible (flpdf-cqd44).
           cargo test -p flpdf-cli --features qpdf-zlib-compat --test cli_encrypt_split_pages_qpdf
-          # Byte gate for the crypto-provider replacement: R2/R3/R4 encrypt,
-          # R5/R6 via --copy-encryption of committed qpdf sources, and AESv3
-          # decrypt, all against qpdf 11.9.0 goldens.
+          # Byte gate for the crypto providers: R2/R3/R4 encrypt, R5/R6 via
+          # --copy-encryption of committed qpdf sources, and AESv3 decrypt,
+          # all against qpdf 11.9.0 goldens. It runs once with the default
+          # pure-Rust `native` provider and once with the optional `openssl`
+          # provider (the default when the crypto-openssl feature is on).
           cargo test -p flpdf-cli --features qpdf-zlib-compat --test encryption_byte_gate
+          cargo test -p flpdf-cli --features qpdf-zlib-compat,crypto-openssl --test encryption_byte_gate
+          # The openssl provider's own unit tests compare it with native.
+          cargo test -p flpdf --features crypto-openssl --lib crypto_
           # Pins the valid V=2/R=3 --copy-encryption donor route: the copied
           # /Encrypt parameters must reproduce qpdf's output bytes exactly.
           # The byte comparison is behind qpdf-zlib-compat, so it only runs

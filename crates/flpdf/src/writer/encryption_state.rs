@@ -62,12 +62,15 @@ impl WriterEncryptionState {
         emitted_object_number: u32,
         object_stream_index: Option<u32>,
         emit: impl FnOnce(&mut Self) -> Result<T, E>,
-    ) -> Result<T, E> {
+    ) -> Result<T, E>
+    where
+        E: From<crate::Error>,
+    {
         if object_stream_index.is_some() {
             return emit(self);
         }
 
-        self.set_data_key(emitted_object_number);
+        self.set_data_key(emitted_object_number)?;
         let result = emit(self);
         self.cur_data_key = None;
         result
@@ -78,14 +81,15 @@ impl WriterEncryptionState {
         self.cur_data_key = None;
     }
 
-    pub(crate) fn set_data_key(&mut self, emitted_object_number: u32) {
+    pub(crate) fn set_data_key(&mut self, emitted_object_number: u32) -> crate::Result<()> {
         self.cur_data_key = Some(compute_data_key(
             &self.encryption_key,
             emitted_object_number,
             0,
             self.encrypt_use_aes,
             i64::from(self.encryption_v),
-        ));
+        )?);
+        Ok(())
     }
 }
 
@@ -97,7 +101,7 @@ mod tests {
     fn rc4_data_key_uses_emitted_number_and_generation_zero() {
         let mut state = WriterEncryptionState::new(true, vec![0x01; 5], false, 2, 3);
 
-        state.set_data_key(1);
+        state.set_data_key(1).unwrap();
 
         assert!(!state.encrypt_use_aes());
         assert_eq!(
@@ -110,7 +114,7 @@ mod tests {
     fn aes128_data_key_appends_pdf_aes_salt() {
         let mut state = WriterEncryptionState::new(true, vec![0x42; 16], true, 4, 4);
 
-        state.set_data_key(10);
+        state.set_data_key(10).unwrap();
 
         assert!(state.encrypt_use_aes());
         assert_eq!(
@@ -129,7 +133,7 @@ mod tests {
     fn aes_short_file_key_uses_qpdfs_salted_output_length() {
         let mut state = WriterEncryptionState::new(true, vec![0x42; 7], true, 4, 4);
 
-        state.set_data_key(10);
+        state.set_data_key(10).unwrap();
 
         assert_eq!(
             state.current_data_key(),
@@ -148,7 +152,7 @@ mod tests {
         let file_key: Vec<u8> = (0..32).collect();
         let mut state = WriterEncryptionState::new(true, file_key.clone(), true, 5, 6);
 
-        state.set_data_key(27);
+        state.set_data_key(27).unwrap();
 
         assert_eq!(state.current_data_key(), Some(file_key.as_slice()));
     }
@@ -157,12 +161,24 @@ mod tests {
     fn writer_state_still_follows_qpdf_set_data_key_order() {
         let mut state = WriterEncryptionState::new(false, Vec::new(), false, 0, 0);
 
-        state.set_data_key(7);
+        state.set_data_key(7).unwrap();
 
         assert_eq!(
             state.current_data_key(),
             Some([0xd7, 0x6b, 0x6e, 0x2a, 0x6e].as_slice())
         );
+    }
+
+    /// A callback error type that a crypto failure can convert into.
+    #[derive(Debug, PartialEq)]
+    struct Failed(&'static str);
+
+    impl From<crate::Error> for Failed {
+        // cov:ignore-start: only reached when the crypto provider fails
+        fn from(_: crate::Error) -> Self {
+            Self("crypto")
+        }
+        // cov:ignore-end
     }
 
     #[test]
@@ -172,7 +188,7 @@ mod tests {
 
         let result = state.with_object_data_key(1, None, |state| {
             observed = state.current_data_key().map(<[u8]>::to_vec);
-            Ok::<_, &'static str>("written")
+            Ok::<_, Failed>("written")
         });
 
         assert_eq!(result, Ok("written"));
@@ -191,10 +207,10 @@ mod tests {
 
         let result = state.with_object_data_key(10, None, |state| {
             assert!(state.current_data_key().is_some());
-            Err::<(), _>("emission failed")
+            Err::<(), _>(Failed("emission failed"))
         });
 
-        assert_eq!(result, Err("emission failed"));
+        assert_eq!(result, Err(Failed("emission failed")));
         assert_eq!(state.current_data_key(), None);
     }
 
@@ -205,7 +221,7 @@ mod tests {
 
         let result = state.with_object_data_key(10, Some(3), |state| {
             observed = state.current_data_key().map(<[u8]>::to_vec);
-            Ok::<_, &'static str>(())
+            Ok::<_, Failed>(())
         });
 
         assert_eq!(result, Ok(()));
@@ -221,7 +237,7 @@ mod tests {
 
         let result = state.with_object_data_key(44, None, |state| {
             observed = state.current_data_key().map(<[u8]>::to_vec);
-            Ok::<_, &'static str>(())
+            Ok::<_, Failed>(())
         });
 
         assert_eq!(result, Ok(()));

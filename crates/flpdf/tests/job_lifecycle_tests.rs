@@ -585,11 +585,15 @@ fn raw_argv_help_table_and_completion_emit_qpdf_output() {
             .unwrap();
         let output = info.lock().unwrap().bytes.clone();
         if option == "--show-crypto" {
-            // qpdf enumerates the providers compiled into the process. The
-            // pinned qpdf binary has gnutls on Linux and gnutls+openssl on
-            // macOS; flpdf's library boundary intentionally does not own a
-            // process-global provider registry.
-            assert!(!output.is_empty(), "{option} must report a provider");
+            // qpdf enumerates the providers compiled into the process, so
+            // the oracle's list (gnutls on the pinned Linux build) differs
+            // from flpdf's: the default first, then the others, sorted.
+            let expected = if cfg!(feature = "crypto-openssl") {
+                "openssl\nnative\n"
+            } else {
+                "native\n"
+            };
+            assert_eq!(String::from_utf8_lossy(&output), expected, "{option}");
         } else {
             assert_eq!(output, normalize_text_newlines(&oracle.stdout), "{option}");
         }

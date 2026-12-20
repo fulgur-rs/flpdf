@@ -73,6 +73,7 @@ path = "src/lib.rs"
 default = []
 qpdf-zlib-compat = ["flpdf/qpdf-zlib-compat"]
 qpdf-libjpeg-compat = ["flpdf/qpdf-libjpeg-compat"]
+crypto-openssl = ["flpdf/crypto-openssl"]
 
 [dependencies]
 flpdf = { path = "../flpdf", features = ["qtest-driver"] }

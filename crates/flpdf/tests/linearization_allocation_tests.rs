@@ -3,6 +3,10 @@
 //! The file installs a `#[global_allocator]` that records allocation sizes on
 //! the measuring thread only, so libtest's concurrent tests cannot sample each
 //! other's windows.
+//!
+//! The bounds are measured with the default pure-Rust `native` crypto
+//! implementation; the `openssl` one allocates differently.
+#![cfg(not(feature = "crypto-openssl"))]
 
 use flpdf::{
     EncryptParams, ObjectHandle, ObjectRef, ObjectStreamMode, PageDocumentHelper, PageInput, Pdf,
@@ -292,14 +296,17 @@ const SMALL_PAGE_COUNT: usize = 2;
 const LARGE_PAGE_COUNT: usize = 8;
 const SMALL_PAGE_OBJECT_COUNT: usize = 2;
 const LARGE_PAGE_OBJECT_COUNT: usize = 16;
-// The route without a direct-nesting counter measures 2,147 allocated bytes
-// per added page-private object and 2,144 bytes per page/object edge on the
+// The route without a direct-nesting counter measures 2,419 allocated bytes
+// per added page-private object and 2,433 bytes per page/object edge on the
 // page-count axis. A synthetic duplicate `Vec<BTreeSet<ObjectRef>>` measures
-// 2,173 and 2,180, respectively. Each bound sits between the current route
+// 2,445 and 2,469, respectively. Each bound sits between the current route
 // and that retired ownership table, with the allocation sizes taken from
-// `Layout`.
-const PAGE_PRIVATE_OBJECT_ALLOCATED_BYTES_BOUND: usize = 2_160;
-const PAGE_PRIVATE_PAGE_ALLOCATED_BYTES_BOUND: usize = 2_162;
+// `Layout`. Both figures include 272 bytes (two allocations) per object for
+// qpdf's `setDataKey`, which derives every written object's key through MD5
+// with a fresh crypto implementation in each of the two layout passes
+// (`QPDFWriter.cc:843-847`), encrypted or not.
+const PAGE_PRIVATE_OBJECT_ALLOCATED_BYTES_BOUND: usize = 2_432;
+const PAGE_PRIVATE_PAGE_ALLOCATED_BYTES_BOUND: usize = 2_434;
 
 #[test]
 fn linearization_page_private_cost_scales_with_pages_and_objects() {
@@ -522,12 +529,14 @@ fn linearized_passes_retain_no_document_sized_body() {
 
 const TOTAL_ALLOCATED_BYTES_PER_OBJECT_BOUND: usize = 3760;
 const TOTAL_ALLOCATIONS_PER_OBJECT_BOUND: f64 = 36.0;
-const ENCRYPTED_TOTAL_ALLOCATED_BYTES_PER_OBJECT_BOUND: usize = 3600;
-const ENCRYPTED_TOTAL_ALLOCATIONS_PER_OBJECT_BOUND: f64 = 50.0;
+const ENCRYPTED_TOTAL_ALLOCATED_BYTES_PER_OBJECT_BOUND: usize = 4144;
+const ENCRYPTED_TOTAL_ALLOCATIONS_PER_OBJECT_BOUND: f64 = 54.0;
 
 /// Before writer-state reuse, the same 256-to-4096 object workload measured
 /// 3,921.2 allocated bytes and 37.39 allocation calls per object. The gates
 /// below require a material reduction after the per-object maps are removed.
+/// The route now measures 3,369 bytes and 35.39 calls, which include the
+/// per-object MD5 crypto implementation described above.
 #[test]
 fn linearized_body_emission_reuses_writer_owned_allocation_state() {
     let small = linearized_allocation_stats_for_object_count(SMALL_OBJECT_COUNT);
@@ -555,9 +564,11 @@ fn linearized_body_emission_reuses_writer_owned_allocation_state() {
     );
 }
 
-/// The shared-state encrypted route measures 3,581 bytes and 49.39 allocation
-/// calls per object. A diagnostic mutation that cloned the file key in each
-/// object emitter measured 3,613 bytes per object and fails this bound.
+/// The shared-state encrypted route measures 4,117 bytes and 53.39 allocation
+/// calls per object, including two crypto implementations per object and pass
+/// (the MD5 object key and the cipher). A diagnostic mutation that clones the
+/// 32-byte file key in each object emitter adds 32 bytes per object and fails
+/// this bound.
 #[test]
 fn encrypted_linearized_body_emission_reuses_writer_file_key_state() {
     let small = encrypted_linearized_allocation_stats_for_object_count(SMALL_OBJECT_COUNT);

@@ -3,8 +3,8 @@
 //! qpdf correspondence: QPDFWriter.cc pipeline ownership, Pl_Count accepted-byte accounting, PipelinePopper segment scopes, and deterministic-ID digest boundaries.
 //!
 
+use crate::md5::Md5;
 use crate::{Error, ObjectRef, Result};
-use md5::{Digest as _, Md5};
 use std::io::{self, ErrorKind, Write};
 use std::ops::Range;
 
@@ -97,6 +97,7 @@ enum DigestState {
 enum WriteFailure {
     Io(io::Error),
     PositionOverflow,
+    Crypto(Error),
 }
 
 impl<'a> OutputSink<'a> {
@@ -120,6 +121,7 @@ impl<'a> OutputSink<'a> {
             WriteFailure::PositionOverflow => {
                 Error::Unsupported("writer output position exceeds u64 range".to_string())
             }
+            WriteFailure::Crypto(error) => error, // cov:ignore: only a failing crypto provider reaches this
         })
     }
 
@@ -141,8 +143,9 @@ impl<'a> OutputSink<'a> {
     }
 
     /// Begin the final-output MD5 used to derive a deterministic trailer ID.
-    pub(crate) fn begin_digest(&mut self) {
-        self.digest = DigestState::Active(Md5::new());
+    pub(crate) fn begin_digest(&mut self) -> Result<()> {
+        self.digest = DigestState::Active(Md5::new()?);
+        Ok(())
     }
 
     /// Stop digesting immediately after the final `/ID [` marker.
@@ -163,10 +166,8 @@ impl<'a> OutputSink<'a> {
                 ));
             }
         };
-        let digest = digest.finalize();
-        let mut result = [0; 16];
-        result.copy_from_slice(&digest);
-        Ok(result)
+        let mut digest = digest;
+        digest.digest()
     }
 
     pub(crate) fn finish_segment(&mut self) -> Result<()> {
@@ -209,7 +210,9 @@ impl<'a> OutputSink<'a> {
                 .ok_or(WriteFailure::PositionOverflow)?;
             let accepted = &bytes[..written];
             if let DigestState::Active(digest) = &mut self.digest {
-                digest.update(accepted);
+                digest
+                    .encode_data_incrementally(accepted)
+                    .map_err(WriteFailure::Crypto)?;
             }
             self.position = position;
             self.last_byte = accepted.last().copied();
@@ -226,6 +229,7 @@ impl Write for OutputSink<'_> {
             WriteFailure::PositionOverflow => {
                 io::Error::other("writer output position exceeds u64 range")
             }
+            WriteFailure::Crypto(error) => io::Error::other(error.to_string()), // cov:ignore: only a failing crypto provider reaches this
         })?;
         Ok(bytes.len())
     }
@@ -555,7 +559,7 @@ mod tests {
     fn pass1_digest_counts_forward_bytes_without_requiring_a_body_buffer() {
         let mut target = VecOutputTarget::default();
         let mut sink = OutputSink::new(&mut target);
-        sink.begin_digest();
+        sink.begin_digest().unwrap();
         sink.write_bytes(b"pass-1")
             .expect("pass-1 bytes are accepted");
 
@@ -571,7 +575,7 @@ mod tests {
     fn digest_stops_after_identifier_opening_marker() {
         let mut target = VecOutputTarget::default();
         let mut sink = OutputSink::new(&mut target);
-        sink.begin_digest();
+        sink.begin_digest().unwrap();
 
         sink.write_bytes(b"trailer /ID [")
             .expect("write identifier opening");
@@ -653,7 +657,7 @@ mod tests {
     fn segment_finish_preserves_position_and_active_digest() {
         let mut target = VecOutputTarget::default();
         let mut sink = OutputSink::new(&mut target);
-        sink.begin_digest();
+        sink.begin_digest().unwrap();
         sink.write_bytes(b"body-stream")
             .expect("write stream bytes");
         sink.finish_segment().expect("finish stream segment");

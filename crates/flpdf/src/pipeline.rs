@@ -112,6 +112,17 @@ impl PipelineError {
         Self::Runtime(PipelineErrorDetail(message.into()))
     }
 
+    /// Carry a crypto implementation's error through a pipeline stage: a
+    /// logic error stays one and anything else becomes a runtime error, the
+    /// reverse of the `PipelineError` to [`crate::Error`] conversion.
+    pub(crate) fn from_error(error: crate::Error) -> Self {
+        match error {
+            crate::Error::Internal(message) => Self::logic(message),
+            crate::Error::System(message) => Self::runtime(message),
+            other => Self::runtime(other.to_string()),
+        }
+    }
+
     pub fn message(&self) -> Cow<'_, str> {
         match self {
             Self::Logic(message) | Self::Runtime(message) => {

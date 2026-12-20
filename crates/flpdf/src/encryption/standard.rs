@@ -436,12 +436,12 @@ pub(crate) fn compute_encryption_key_from_password(
     })?;
 
     // Step 3: Take the MD5 digest.
-    let mut digest = md5(&md5_input);
+    let mut digest = md5(&md5_input)?;
 
     // Step 4: If revision ≥ 3, do 50 iterations of MD5 on the first key_len bytes.
     if inputs.r >= 3 {
         for _ in 0..50 {
-            digest = md5(&digest[..key_len]);
+            digest = md5(&digest[..key_len])?;
         }
     }
 
@@ -556,7 +556,7 @@ pub(crate) fn check_user_password(
         // Encrypt the padding string with the file key using RC4.
         let mut encrypted = PASSWORD_PADDING;
         let mut cipher = Rc4::new(&file_key)?;
-        cipher.process_in_place(&mut encrypted);
+        cipher.process_in_place(&mut encrypted)?;
         // Compare against /U (all 32 bytes).
         if encrypted[..] != inputs.u[..] {
             return Err(EncryptedError::BadPassword.into());
@@ -567,12 +567,12 @@ pub(crate) fn check_user_password(
         let mut md5_input = Vec::with_capacity(32 + inputs.id0.len());
         md5_input.extend_from_slice(&PASSWORD_PADDING);
         md5_input.extend_from_slice(inputs.id0);
-        let digest = md5(&md5_input);
+        let digest = md5(&md5_input)?;
 
         // 2. Encrypt that 16-byte digest with the file key.
         let mut data = digest;
         let mut cipher = Rc4::new(&file_key)?;
-        cipher.process_in_place(&mut data);
+        cipher.process_in_place(&mut data)?;
 
         // 3. Apply 19 further RC4 passes with (file_key XOR i) for i = 1..=19.
         let mut xor_key = file_key.clone();
@@ -581,7 +581,7 @@ pub(crate) fn check_user_password(
                 *byte = orig ^ i;
             }
             let mut cipher = Rc4::new(&xor_key)?;
-            cipher.process_in_place(&mut data);
+            cipher.process_in_place(&mut data)?;
         }
 
         // 4. Compare the 16-byte result with the first 16 bytes of /U.
@@ -603,18 +603,18 @@ pub(crate) fn check_user_password_v4(
     let mut md5_input = Vec::with_capacity(32 + inputs.id0.len());
     md5_input.extend_from_slice(&PASSWORD_PADDING);
     md5_input.extend_from_slice(inputs.id0);
-    let digest = md5(&md5_input);
+    let digest = md5(&md5_input)?;
 
     let mut data = digest;
     let mut cipher = Rc4::new(&file_key)?;
-    cipher.process_in_place(&mut data);
+    cipher.process_in_place(&mut data)?;
     let mut xor_key = file_key.clone();
     for i in 1_u8..=19 {
         for (byte, &orig) in xor_key.iter_mut().zip(&file_key) {
             *byte = orig ^ i;
         }
         let mut cipher = Rc4::new(&xor_key)?;
-        cipher.process_in_place(&mut data);
+        cipher.process_in_place(&mut data)?;
     }
 
     if data[..] != inputs.u[..16] {
@@ -638,7 +638,7 @@ pub(crate) fn check_owner_password_with_user_password(
     let n = validate_inputs(inputs)?;
 
     // Steps 1-2: derive the RC4 key from the (padded) owner password.
-    let rc4_key = derive_owner_password_rc4_key(password, inputs.r, n);
+    let rc4_key = derive_owner_password_rc4_key(password, inputs.r, n)?;
 
     // Step 3: Use the RC4 key to decrypt /O and recover the (padded) user password.
     let mut candidate = *inputs.o; // 32 bytes
@@ -646,7 +646,7 @@ pub(crate) fn check_owner_password_with_user_password(
     if inputs.r == 2 {
         // Single RC4 pass.
         let mut cipher = Rc4::new(&rc4_key)?;
-        cipher.process_in_place(&mut candidate);
+        cipher.process_in_place(&mut candidate)?;
     } else {
         // 20 passes in DESCENDING order (i = 19..=0).
         let mut xor_key = rc4_key.clone();
@@ -655,7 +655,7 @@ pub(crate) fn check_owner_password_with_user_password(
                 *byte = orig ^ i;
             }
             let mut cipher = Rc4::new(&xor_key)?;
-            cipher.process_in_place(&mut candidate);
+            cipher.process_in_place(&mut candidate)?;
         }
     }
 
@@ -673,9 +673,9 @@ pub(crate) fn check_owner_password_v4_with_user_password(
 ) -> Result<(Vec<u8>, Vec<u8>)> {
     let n = validate_v4_inputs(inputs)?;
     let padded_owner = pad_password(password);
-    let mut digest = md5(&padded_owner);
+    let mut digest = md5(&padded_owner)?;
     for _ in 0..50 {
-        digest = md5(&digest);
+        digest = md5(&digest)?;
     }
     let rc4_key = &digest[..n];
     let mut candidate = *inputs.o;
@@ -685,7 +685,7 @@ pub(crate) fn check_owner_password_v4_with_user_password(
             *byte = orig ^ i;
         }
         let mut cipher = Rc4::new(&xor_key)?;
-        cipher.process_in_place(&mut candidate);
+        cipher.process_in_place(&mut candidate)?;
     }
     let file_key = check_user_password_v4(&candidate, inputs)?;
     Ok((file_key, candidate.to_vec()))
@@ -749,15 +749,15 @@ pub(crate) struct V1V2EncryptParams<'a> {
 /// MD5 passes over the FULL 16-byte digest (NOT the n-truncated prefix; see
 /// the `alg3_owner_key_iteration_uses_full_digest_for_short_keys` regression
 /// test). Returns the first `n` bytes.
-fn derive_owner_password_rc4_key(password: &[u8], r: i64, n: usize) -> Vec<u8> {
+fn derive_owner_password_rc4_key(password: &[u8], r: i64, n: usize) -> Result<Vec<u8>> {
     let padded = pad_password(password);
-    let mut digest = md5(&padded);
+    let mut digest = md5(&padded)?;
     if r >= 3 {
         for _ in 0..50 {
-            digest = md5(&digest);
+            digest = md5(&digest)?;
         }
     }
-    digest[..n].to_vec()
+    Ok(digest[..n].to_vec())
 }
 
 /// Compute the first 16 bytes of `/U` for R≥3 (Algorithm 5, steps 1-4).
@@ -770,17 +770,17 @@ fn compute_u_first_16_r3plus(file_key: &[u8], id0: &[u8]) -> Result<[u8; 16]> {
     let mut md5_input = Vec::with_capacity(32 + id0.len());
     md5_input.extend_from_slice(&PASSWORD_PADDING);
     md5_input.extend_from_slice(id0);
-    let mut data = md5(&md5_input);
+    let mut data = md5(&md5_input)?;
 
     let mut cipher = Rc4::new(file_key)?;
-    cipher.process_in_place(&mut data);
+    cipher.process_in_place(&mut data)?;
     let mut xor_key = file_key.to_vec();
     for i in 1_u8..=19 {
         for (byte, &orig) in xor_key.iter_mut().zip(file_key) {
             *byte = orig ^ i;
         }
         let mut cipher = Rc4::new(&xor_key)?;
-        cipher.process_in_place(&mut data);
+        cipher.process_in_place(&mut data)?;
     }
     Ok(data)
 }
@@ -876,12 +876,12 @@ pub(crate) fn compute_o_entry(
         owner_password
     };
 
-    let rc4_key = derive_owner_password_rc4_key(effective_owner, r, n);
+    let rc4_key = derive_owner_password_rc4_key(effective_owner, r, n)?;
 
     let mut buf: [u8; 32] = pad_password(user_password);
     if r == 2 {
         let mut cipher = Rc4::new(&rc4_key)?;
-        cipher.process_in_place(&mut buf);
+        cipher.process_in_place(&mut buf)?;
     } else {
         let mut xor_key = rc4_key.clone();
         for i in 0_u8..=19 {
@@ -889,7 +889,7 @@ pub(crate) fn compute_o_entry(
                 *byte = orig ^ i;
             }
             let mut cipher = Rc4::new(&xor_key)?;
-            cipher.process_in_place(&mut buf);
+            cipher.process_in_place(&mut buf)?;
         }
     }
     Ok(buf)
@@ -916,7 +916,7 @@ pub(crate) fn compute_u_entry(file_key: &[u8], id0: &[u8], r: i64) -> Result<[u8
     if r == 2 {
         let mut buf = PASSWORD_PADDING;
         let mut cipher = Rc4::new(file_key)?;
-        cipher.process_in_place(&mut buf);
+        cipher.process_in_place(&mut buf)?;
         Ok(buf)
     } else {
         let first16 = compute_u_first_16_r3plus(file_key, id0)?;
@@ -1537,7 +1537,7 @@ pub(crate) fn decrypt_cipher_bytes(bytes: &mut Vec<u8>, cipher: StringCipher<'_>
     match cipher {
         StringCipher::Rc4 { key } => {
             let mut cipher = Rc4::new(key)?;
-            cipher.process_in_place(bytes);
+            cipher.process_in_place(bytes)?;
             Ok(())
         }
         // qpdf has exactly one AES implementation, `Pl_AES_PDF`, and reaches it
@@ -1609,7 +1609,7 @@ pub(crate) fn encrypt_cipher_bytes(
     match cipher {
         StringEncryptCipher::Rc4 { key } => {
             let mut cipher = Rc4::new(key)?;
-            cipher.process_in_place(bytes);
+            cipher.process_in_place(bytes)?;
             Ok(())
         }
         StringEncryptCipher::Aes { key } => {

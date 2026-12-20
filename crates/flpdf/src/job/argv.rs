@@ -2063,7 +2063,6 @@ const QPDF_HELP_TOPICS: &[&[u8]] = &[
 
 const QPDF_HELP_ALL: &str = include_str!("../../qpdf-help-all.txt");
 const QPDF_COPYRIGHT: &str = include_str!("../../qpdf-copyright.txt");
-const QPDF_SHOW_CRYPTO: &[u8] = include_bytes!("../../qpdf-show-crypto.txt");
 const QPDF_JSON_HELP_1: &[u8] = include_bytes!("../../qpdf-json-help-1.txt");
 const QPDF_JSON_HELP_2: &[u8] = include_bytes!("../../qpdf-json-help-2.txt");
 const QPDF_JSON_HELP_LATEST: &[u8] = include_bytes!("../../qpdf-json-help-latest.txt");
@@ -2357,55 +2356,29 @@ fn completion(job: &QPDFJob, argv0: &[u8], zsh: bool) -> Result<()> {
     )
 }
 
-fn show_crypto_provider(job: &QPDFJob, provider: &str) -> Result<()> {
-    let registered = registered_crypto_providers();
-    if !registered.iter().any(|name| name == provider) {
-        // qpdf's provider registry raises std::logic_error here
-        // (`QPDFCryptoProvider.cc:91-99`), not QPDFUsage.
-        return Err(Error::Internal(format!(
-            "QPDFCryptoProvider: request to set default provider to unknown implementation \"{provider}\""
-        )));
-    }
+/// qpdf `ArgParser::argShowCrypto` (`QPDFJob_argv.cc:153-163`): the default
+/// crypto implementation, then every other registered one in sorted order.
+fn show_crypto(job: &QPDFJob) -> Result<()> {
+    let crypto = crate::crypto_provider::CryptoProvider::get_registered_impls()?;
+    let default_crypto = crate::crypto_provider::CryptoProvider::get_default_provider()?;
     job.logger
-        .info(crypto_provider_output(provider, &registered))
+        .info(crypto_provider_output(&default_crypto, &crypto))
 }
 
-fn registered_crypto_providers() -> Vec<String> {
-    // qpdf registers providers selected by the build (`QPDFCryptoProvider.cc:49-62`;
-    // `libqpdf/CMakeLists.txt:207-270`). The pinned Linux oracle asset is GnuTLS;
-    // the CI Windows and macOS qpdf builds use their required OpenSSL provider.
-    QPDF_CRYPTO_REGISTRY
-        .split(|byte| *byte == b'\n')
-        .filter(|name| !name.is_empty())
-        .map(|name| String::from_utf8_lossy(name).into_owned())
-        .collect()
-}
-
-#[cfg(any(target_os = "windows", target_os = "macos"))]
-const QPDF_CRYPTO_REGISTRY: &[u8] = b"openssl\n";
-
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
-const QPDF_CRYPTO_REGISTRY: &[u8] = QPDF_SHOW_CRYPTO;
-
-fn crypto_provider_output(provider: &str, registered: &[String]) -> String {
+fn crypto_provider_output<'a>(
+    default_crypto: &str,
+    registered: impl IntoIterator<Item = &'a String>,
+) -> String {
     let mut output = String::new();
-    output.push_str(provider);
+    output.push_str(default_crypto);
     output.push('\n');
     for name in registered {
-        if name != provider {
+        if name != default_crypto {
             output.push_str(name);
             output.push('\n');
         }
     }
     output
-}
-
-fn show_crypto(job: &QPDFJob) -> Result<()> {
-    let registered = registered_crypto_providers();
-    let provider = std::env::var_os("QPDF_CRYPTO_PROVIDER")
-        .map(|value| value.to_string_lossy().into_owned())
-        .unwrap_or_else(|| registered.first().cloned().unwrap_or_default());
-    show_crypto_provider(job, &provider)
 }
 
 fn help_from_generated_table(value: Option<&[u8]>, program: &[u8]) -> Option<Vec<u8>> {
@@ -2563,14 +2536,6 @@ mod tests {
     use super::*;
     use crate::QPDFLogger;
     use std::ffi::OsString;
-
-    #[test]
-    fn show_crypto_rejects_a_provider_outside_the_pinned_registry() {
-        let job = QPDFJob::new();
-        let error = show_crypto_provider(&job, "unknown-provider").unwrap_err();
-        assert!(matches!(error, Error::Internal(message) if message
-            .contains("unknown implementation \"unknown-provider\"")));
-    }
 
     #[test]
     fn crypto_provider_output_puts_the_default_first() {

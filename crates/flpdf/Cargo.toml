@@ -26,7 +26,6 @@ thiserror.workspace = true
 flate2.workspace = true
 zlib-rs.workspace = true
 aes.workspace = true
-cbc.workspace = true
 md-5.workspace = true
 sha2.workspace = true
 hex.workspace = true
@@ -43,11 +42,13 @@ same-file.workspace = true
 ar_archive_writer.workspace = true
 libjpeg-turbo-rs.workspace = true
 flpdf-libjpeg-compat = { path = "../flpdf-libjpeg-compat", version = "0.10.0", optional = true }
+openssl = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_System_SystemInformation", "Win32_System_Time"] }
 
 [dev-dependencies]
+cbc.workspace = true
 tempfile.workspace = true
 syn.workspace = true
 proc-macro2.workspace = true
@@ -64,3 +65,8 @@ qpdf-libjpeg-compat = ["dep:flpdf-libjpeg-compat", "flpdf-libjpeg-compat/system-
 # matches qpdf's compress2() at level 6 byte-for-byte. Used by bytes-identical
 # tests only — production builds stay Pure Rust.
 qpdf-zlib-compat = ["flate2/zlib"]
+# Opt-in: register an `openssl` crypto provider backed by the system OpenSSL
+# (qpdf's QPDFCrypto_openssl) and make it the default, as qpdf builds with
+# OpenSSL do. The pure-Rust `native` provider is always registered, so builds
+# without this feature (including WebAssembly) need no C library.
+crypto-openssl = ["dep:openssl"]

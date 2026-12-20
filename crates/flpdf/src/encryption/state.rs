@@ -130,7 +130,7 @@ impl EncryptionState {
         use_aes: Option<bool>,
     ) -> Result<()> {
         if let Some(use_aes) = use_aes {
-            let key = self.key_for_qpdf_obj_gen(object_gen, use_aes).to_vec();
+            let key = self.key_for_qpdf_obj_gen(object_gen, use_aes)?.to_vec();
             if !use_aes {
                 decrypt_cipher_bytes(bytes, StringCipher::Rc4 { key: &key })?;
             } else {
@@ -160,11 +160,11 @@ impl EncryptionState {
     /// object/generation pair; `use_aes` is intentionally omitted.
     #[cfg(test)]
     #[allow(dead_code)]
-    pub(crate) fn key_for_object(&mut self, og: ObjectRef, use_aes: bool) -> &[u8] {
+    pub(crate) fn key_for_object(&mut self, og: ObjectRef, use_aes: bool) -> Result<&[u8]> {
         self.key_for_qpdf_obj_gen(QpdfObjGen::from_valid_object_ref_for_test(og), use_aes)
     }
 
-    pub(crate) fn key_for_qpdf_obj_gen(&mut self, og: QpdfObjGen, use_aes: bool) -> &[u8] {
+    pub(crate) fn key_for_qpdf_obj_gen(&mut self, og: QpdfObjGen, use_aes: bool) -> Result<&[u8]> {
         if self.cached_key_og != Some(og) {
             self.cached_object_encryption_key =
                 crate::encryption::primitives::compute_data_key_qpdf_obj_gen(
@@ -173,10 +173,10 @@ impl EncryptionState {
                     i64::from(og.get_gen()),
                     use_aes,
                     self.encryption_v,
-                );
+                )?;
             self.cached_key_og = Some(og);
         }
-        &self.cached_object_encryption_key
+        Ok(&self.cached_object_encryption_key)
     }
 }
 

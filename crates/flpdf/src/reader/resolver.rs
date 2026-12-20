@@ -4965,10 +4965,10 @@ fn pipe_stream_data_from_qpdf_obj_gen<R: Read + Seek + 'static>(
                 let stage = match use_aes {
                     None => StreamDecryption::None,
                     Some(false) => StreamDecryption::Rc4(
-                        encryption.key_for_qpdf_obj_gen(object_gen, false).to_vec(),
+                        encryption.key_for_qpdf_obj_gen(object_gen, false)?.to_vec(),
                     ),
                     Some(true) => StreamDecryption::Aes(
-                        encryption.key_for_qpdf_obj_gen(object_gen, true).to_vec(),
+                        encryption.key_for_qpdf_obj_gen(object_gen, true)?.to_vec(),
                     ),
                 };
                 Some(stage)
@@ -7328,11 +7328,15 @@ mod tests {
         encryption: &EncryptionState,
     ) -> Vec<u8> {
         let mut key_derivation = encryption.clone();
-        let key = key_derivation.key_for_object(object_ref, false).to_vec();
+        let key = key_derivation
+            .key_for_object(object_ref, false)
+            .unwrap()
+            .to_vec();
         let mut ciphertext = plaintext.to_vec();
         crate::encryption::rc4::Rc4::new(&key)
             .expect("authenticated RC4 key is non-empty")
-            .process_in_place(&mut ciphertext);
+            .process_in_place(&mut ciphertext)
+            .unwrap();
         ciphertext
     }
 
@@ -7633,6 +7637,7 @@ mod tests {
         let mut key_derivation = encryption.clone();
         let key: [u8; 16] = key_derivation
             .key_for_object(object_ref, true)
+            .unwrap()
             .try_into()
             .expect("V4 AES object key");
         let plaintext = b"V4 /StmF AES plaintext";
@@ -7669,6 +7674,7 @@ mod tests {
         let mut key_derivation = encryption.clone();
         let key: [u8; 32] = key_derivation
             .key_for_object(object_ref, true)
+            .unwrap()
             .try_into()
             .expect("V5 AES object key");
         let plaintext = b"V5 /StmF AES-256 plaintext";
@@ -7710,7 +7716,10 @@ mod tests {
         encryption.cf_string = EncryptionMode::Rc4;
 
         let mut oracle_key_state = encryption.clone();
-        let cached_string_key = oracle_key_state.key_for_object(object_ref, false).to_vec();
+        let cached_string_key = oracle_key_state
+            .key_for_object(object_ref, false)
+            .unwrap()
+            .to_vec();
         let plaintext = b"AES stream with the string's cached key";
         let key: [u8; 16] = cached_string_key.clone().try_into().expect("V4 object key");
         let mut ciphertext = plaintext.to_vec();
@@ -7726,7 +7735,8 @@ mod tests {
         let mut encrypted_string = b"string first".to_vec();
         crate::encryption::rc4::Rc4::new(&cached_string_key)
             .expect("RC4 object key")
-            .process_in_place(&mut encrypted_string);
+            .process_in_place(&mut encrypted_string)
+            .unwrap();
         resolver
             .encryption_parameters()
             .borrow_mut()
@@ -7762,7 +7772,10 @@ mod tests {
         encryption.cf_string = EncryptionMode::Rc4;
 
         let mut oracle_key_state = encryption.clone();
-        let cached_stream_key = oracle_key_state.key_for_object(object_ref, true).to_vec();
+        let cached_stream_key = oracle_key_state
+            .key_for_object(object_ref, true)
+            .unwrap()
+            .to_vec();
         let key: [u8; 16] = cached_stream_key
             .clone()
             .try_into()
@@ -7797,7 +7810,8 @@ mod tests {
         let mut string_ciphertext = string_plaintext.to_vec();
         crate::encryption::rc4::Rc4::new(&cached_stream_key)
             .expect("cached object key")
-            .process_in_place(&mut string_ciphertext);
+            .process_in_place(&mut string_ciphertext)
+            .unwrap();
         resolver
             .encryption_parameters()
             .borrow_mut()
@@ -7820,6 +7834,7 @@ mod tests {
         let mut key_derivation = encryption.clone();
         let key: [u8; 16] = key_derivation
             .key_for_object(object_ref, true)
+            .unwrap()
             .try_into()
             .expect("V4 AES object key");
         let plaintext = b"unknown /StmF defaults to AES";
@@ -8166,6 +8181,7 @@ mod tests {
         let mut key_derivation = encryption.clone();
         let key: [u8; 16] = key_derivation
             .key_for_object(object_ref, true)
+            .unwrap()
             .try_into()
             .expect("V4 AES object key");
         let plaintext = b"unknown Crypt falls through to unknown /StmF";
@@ -15957,11 +15973,15 @@ mod tests {
     fn raw_generation_string_decryption_uses_the_original_qpdf_identity() {
         let object_gen = QpdfObjGen::new(5, 65_536);
         let mut encryption = authenticated_v2_rc4_encryption();
-        let key = encryption.key_for_qpdf_obj_gen(object_gen, false).to_vec();
+        let key = encryption
+            .key_for_qpdf_obj_gen(object_gen, false)
+            .unwrap()
+            .to_vec();
         let mut ciphertext = b"raw generation string".to_vec();
         crate::encryption::rc4::Rc4::new(&key)
             .expect("object key")
-            .process_in_place(&mut ciphertext);
+            .process_in_place(&mut ciphertext)
+            .unwrap();
         let encoded: String = ciphertext
             .iter()
             .map(|byte| format!("{byte:02X}"))
