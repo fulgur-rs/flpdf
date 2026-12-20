@@ -212,7 +212,7 @@ mod tests {
                 .unwrap()
                 .try_get_key(b"/Desc")
                 .unwrap()
-                .peek_as_string(),
+                .as_string(),
             Some(b"persisted through owner".to_vec())
         );
     }
@@ -339,7 +339,7 @@ mod tests {
         let stream_dict = stream.as_stream_dict().expect("stream dictionary");
         // No /Filter in uncompressed stream
         assert!(
-            stream_dict.try_get_key(b"/Filter").unwrap().peek_is_null(),
+            stream_dict.try_get_key(b"/Filter").unwrap().is_null(),
             "uncompressed stream must have no /Filter"
         );
         let decoded = stream
@@ -357,19 +357,16 @@ mod tests {
             .expect("build");
 
         let fs_dict = resolved_handle(&mut pdf, fs_ref);
-        assert!(
-            fs_dict.peek_as_dictionary().is_some(),
-            "expected dictionary"
-        );
+        assert!(fs_dict.as_dictionary().is_some(), "expected dictionary");
         let f = fs_dict
             .try_get_key(b"/F")
             .unwrap()
-            .peek_as_string()
+            .as_string()
             .expect("missing /F");
         let uf = fs_dict
             .try_get_key(b"/UF")
             .unwrap()
-            .peek_as_string()
+            .as_string()
             .expect("missing /UF");
         assert_eq!(f, b"myfile.txt", "/F must be the filename");
         assert_eq!(uf, b"myfile.txt", "/UF must use qpdf newUnicodeString");
@@ -385,19 +382,16 @@ mod tests {
             .expect("build");
 
         let fs_dict = resolved_handle(&mut pdf, fs_ref);
-        assert!(
-            fs_dict.peek_as_dictionary().is_some(),
-            "expected dictionary"
-        );
+        assert!(fs_dict.as_dictionary().is_some(), "expected dictionary");
         let f = fs_dict
             .try_get_key(b"/F")
             .unwrap()
-            .peek_as_string()
+            .as_string()
             .expect("missing /F");
         let uf = fs_dict
             .try_get_key(b"/UF")
             .unwrap()
-            .peek_as_string()
+            .as_string()
             .expect("missing /UF");
 
         assert_eq!(f, b"____.pdf", "/F must be ASCII fallback");
@@ -481,7 +475,7 @@ mod tests {
         let stream = embedded_file_stream_handle(&mut pdf, fs_ref);
         let stream_dict = stream.as_stream_dict().expect("stream dictionary");
         assert!(
-            stream_dict.try_get_key(b"/Filter").unwrap().peek_is_null(),
+            stream_dict.try_get_key(b"/Filter").unwrap().is_null(),
             "attachment construction must not install a helper-local filter"
         );
         assert_eq!(
@@ -506,12 +500,12 @@ mod tests {
         let size = params
             .try_get_key(b"/Size")
             .unwrap()
-            .peek_as_integer()
+            .as_integer()
             .expect("missing /Params /Size");
         let checksum = params
             .try_get_key(b"/CheckSum")
             .unwrap()
-            .peek_as_string()
+            .as_string()
             .expect("missing /Params /CheckSum");
         assert_eq!(
             size,
@@ -538,16 +532,16 @@ mod tests {
         let fs_ref = add_attachment_from_path(&mut pdf, b"report.pdf", &file_path).expect("attach");
 
         let fs_dict = resolved_handle(&mut pdf, fs_ref);
-        assert!(fs_dict.peek_as_dictionary().is_some(), "expected dict");
+        assert!(fs_dict.as_dictionary().is_some(), "expected dict");
         let f = fs_dict
             .try_get_key(b"/F")
             .unwrap()
-            .peek_as_string()
+            .as_string()
             .expect("missing /F");
         let uf = fs_dict
             .try_get_key(b"/UF")
             .unwrap()
-            .peek_as_string()
+            .as_string()
             .expect("missing /UF");
         assert_eq!(f, b"report.pdf", "/F must be basename");
         assert_eq!(uf, b"report.pdf", "/UF must use qpdf's PDFDocEncoding form");
@@ -577,16 +571,16 @@ mod tests {
             .expect("attach non-ASCII basename");
 
         let fs_dict = resolved_handle(&mut pdf, fs_ref);
-        assert!(fs_dict.peek_as_dictionary().is_some(), "expected dict");
+        assert!(fs_dict.as_dictionary().is_some(), "expected dict");
         let f = fs_dict
             .try_get_key(b"/F")
             .unwrap()
-            .peek_as_string()
+            .as_string()
             .expect("missing /F");
         let uf = fs_dict
             .try_get_key(b"/UF")
             .unwrap()
-            .peek_as_string()
+            .as_string()
             .expect("missing /UF");
 
         assert_eq!(f, b"____.pdf", "/F must be ASCII-safe fallback");

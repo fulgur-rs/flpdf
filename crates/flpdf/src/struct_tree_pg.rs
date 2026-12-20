@@ -407,7 +407,7 @@ mod tests {
         let elem = pdf.get_object_handle(ObjectRef::new(num, 0));
         elem.try_is_scalar().expect("resolve elem");
         assert!(
-            elem.peek_as_dictionary().is_some(),
+            elem.as_dictionary().is_some(),
             "object {num} is not a dictionary"
         );
         elem
@@ -467,14 +467,10 @@ mod tests {
         );
 
         let elem = elem_dict(&mut pdf, 20);
-        let kids = elem
-            .try_get_key(b"/K")
-            .unwrap()
-            .peek_as_array()
-            .expect("kids");
+        let kids = elem.try_get_key(b"/K").unwrap().as_array().expect("kids");
         let mcr = kids[0].clone();
         assert!(
-            mcr.peek_as_dictionary().is_some(),
+            mcr.as_dictionary().is_some(),
             "inline MCR must be a dictionary"
         );
         assert!(
@@ -569,14 +565,10 @@ mod tests {
         drop_struct_elem_dangling_pg(&mut pdf, &result).expect("pg remap");
 
         let elem = elem_dict(&mut pdf, 20);
-        let kids = elem
-            .try_get_key(b"/K")
-            .unwrap()
-            .peek_as_array()
-            .expect("kids");
+        let kids = elem.try_get_key(b"/K").unwrap().as_array().expect("kids");
         let mcr = kids[0].clone();
         assert!(
-            mcr.peek_as_dictionary().is_some(),
+            mcr.as_dictionary().is_some(),
             "inline MCR must be a dictionary"
         );
         assert!(
@@ -652,7 +644,7 @@ mod tests {
         let root = elem_dict(&mut pdf, 10);
         let kid = root.try_get_key(b"/K").unwrap();
         assert!(
-            kid.peek_as_dictionary().is_some(),
+            kid.as_dictionary().is_some(),
             "direct kid must be a dictionary"
         );
         assert!(
@@ -726,12 +718,12 @@ mod tests {
         let catalog = elem_dict(&mut pdf, 1);
         let root = catalog.try_get_key(b"/StructTreeRoot").unwrap();
         assert!(
-            root.peek_as_dictionary().is_some(),
+            root.as_dictionary().is_some(),
             "direct root must be a dictionary"
         );
         let kid = root.try_get_key(b"/K").unwrap();
         assert!(
-            kid.peek_as_dictionary().is_some(),
+            kid.as_dictionary().is_some(),
             "direct kid must be a dictionary"
         );
         assert!(
@@ -847,12 +839,10 @@ mod tests {
 
         let arr_handle = pdf.get_object_handle(ObjectRef::new(25, 0));
         arr_handle.try_is_scalar().expect("array");
-        let arr = arr_handle
-            .peek_as_array()
-            .expect("object 25 is not an array");
+        let arr = arr_handle.as_array().expect("object 25 is not an array");
         let kid = arr[0].clone();
         assert!(
-            kid.peek_as_dictionary().is_some(),
+            kid.as_dictionary().is_some(),
             "direct kid must be a dictionary"
         );
         assert!(
@@ -860,7 +850,7 @@ mod tests {
             "direct-dict kid in an indirect /K array must have /Pg dropped"
         );
         assert!(
-            arr[1].peek_as_string() == Some(b"noise".to_vec()),
+            arr[1].as_string() == Some(b"noise".to_vec()),
             "non-kid array entry must round-trip unchanged"
         );
     }

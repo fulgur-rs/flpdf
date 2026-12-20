@@ -100,6 +100,12 @@ jobs:
       - name: Check qpdf deviation registry
         run: python3 scripts/check-qpdf-deviation-registry.py --check
 
+      - name: Test peek_* caller checker
+        run: python3 -m unittest scripts/tests/test_check_peek_callers.py
+
+      - name: Check peek_* stays in the object layer
+        run: python3 scripts/check-peek-callers.py --check
+
       - name: Test qpdf route matrix and correspondence citation checker
         run: python3 -m unittest scripts/tests/test_check_qpdf_route_matrix.py
 
@@ -428,6 +434,10 @@ jobs:
           # (QPDF_encryption.cc:1180-1198), matches everywhere qpdf is
           # reproducible (flpdf-cqd44).
           cargo test -p flpdf-cli --features qpdf-zlib-compat --test cli_encrypt_split_pages_qpdf
+          # Byte gate for the crypto-provider replacement: R2/R3/R4 encrypt,
+          # R5/R6 via --copy-encryption of committed qpdf sources, and AESv3
+          # decrypt, all against qpdf 11.9.0 goldens.
+          cargo test -p flpdf-cli --features qpdf-zlib-compat --test encryption_byte_gate
           # Pins the valid V=2/R=3 --copy-encryption donor route: the copied
           # /Encrypt parameters must reproduce qpdf's output bytes exactly.
           # The byte comparison is behind qpdf-zlib-compat, so it only runs

@@ -60,7 +60,14 @@ locations = [
   "crates/flpdf/src/pipeline/aes.rs",
   "crates/flpdf/src/pipeline/sha2.rs",
 ]
-gate = []
+gate = [
+  "crates/flpdf-cli/tests/encryption_byte_gate.rs::rc4_40_r2_is_byte_identical_to_qpdf",
+  "crates/flpdf-cli/tests/encryption_byte_gate.rs::rc4_128_r3_is_byte_identical_to_qpdf",
+  "crates/flpdf-cli/tests/encryption_byte_gate.rs::aesv2_r4_is_byte_identical_to_qpdf",
+  "crates/flpdf-cli/tests/encryption_byte_gate.rs::aesv3_r5_copied_parameters_are_byte_identical_to_qpdf",
+  "crates/flpdf-cli/tests/encryption_byte_gate.rs::aesv3_r6_copied_parameters_are_byte_identical_to_qpdf",
+  "crates/flpdf-cli/tests/encryption_byte_gate.rs::aesv3_r6_user_password_decrypt_is_byte_identical_to_qpdf",
+]
 
 [[deviation]]
 id = "buffer-vec"

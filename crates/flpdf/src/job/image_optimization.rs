@@ -270,7 +270,7 @@ impl ImageOptimizer {
 
         let colorspace = dictionary.try_get_key(b"/ColorSpace")?;
         colorspace.try_dereference()?;
-        let Some(colorspace) = colorspace.peek_as_name() else {
+        let Some(colorspace) = colorspace.as_name() else {
             return Ok(PrepareResult::Skip(SkipReason::Colorspace));
         };
         let pixel_format = match colorspace.as_slice() {

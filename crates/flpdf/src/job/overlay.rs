@@ -1612,7 +1612,7 @@ mod tests {
             annots[0]
                 .try_get_key(b"/Subtype")
                 .expect("read copied annotation subtype")
-                .peek_as_name(),
+                .as_name(),
             Some(b"Link".to_vec())
         );
 

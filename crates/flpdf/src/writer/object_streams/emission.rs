@@ -472,10 +472,7 @@ mod final_handle_tests {
 
         assert_eq!(data.as_ptr(), expected_ptr);
         assert_eq!(
-            dictionary
-                .try_get_key(b"/Length")
-                .unwrap()
-                .peek_as_integer(),
+            dictionary.try_get_key(b"/Length").unwrap().as_integer(),
             Some(4096)
         );
     }

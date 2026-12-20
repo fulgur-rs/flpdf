@@ -1653,7 +1653,7 @@ mod v5_dictionary_tests {
             dictionary
                 .try_get_key(b"/EncryptMetadata")
                 .expect("dictionary lookup")
-                .peek_as_boolean(),
+                .as_boolean(),
             Some(false)
         );
     }

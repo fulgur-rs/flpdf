@@ -3084,17 +3084,17 @@ where
             let is_signature = entries
                 .iter()
                 .find(|(key, _)| key.as_slice() == b"/Type")
-                .is_some_and(|(_, value)| value.peek_as_name().as_deref() == Some(b"Sig"));
+                .is_some_and(|(_, value)| value.as_name().as_deref() == Some(b"Sig"));
             let has_byte_range = is_signature
                 && entries
                     .iter()
                     .find(|(key, _)| key.as_slice() == b"/ByteRange")
-                    .is_some_and(|(_, value)| !value.peek_is_null());
+                    .is_some_and(|(_, value)| !value.is_null());
             let force_hex_contents = is_signature && has_byte_range;
 
             out.write_bytes(b"<<")?;
             for (key, child) in entries {
-                if child.peek_is_null() {
+                if child.is_null() {
                     continue;
                 }
                 out.write_bytes(b" ")?;

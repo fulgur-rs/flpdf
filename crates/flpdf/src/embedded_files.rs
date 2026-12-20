@@ -548,7 +548,7 @@ mod tests {
                 };
                 let kind = dict.try_get_key(b"/Type").unwrap();
                 kind.try_is_scalar().expect("resolve embedded stream type");
-                kind.peek_as_name().as_deref() == Some(b"EmbeddedFile")
+                kind.as_name().as_deref() == Some(b"EmbeddedFile")
             })
             .count()
     }
@@ -675,10 +675,10 @@ mod tests {
         let pairs = retained_root
             .try_get_key(b"/Names")
             .unwrap()
-            .peek_as_array()
+            .as_array()
             .expect("retained names array");
         assert_eq!(pairs.len(), 4, "the retained root must observe insertion");
-        assert_eq!(pairs[2].peek_as_string(), Some(b"new.txt".to_vec()));
+        assert_eq!(pairs[2].as_string(), Some(b"new.txt".to_vec()));
     }
 
     #[test]
@@ -715,15 +715,12 @@ mod tests {
         );
 
         assert_eq!(
-            retained_af
-                .peek_as_array()
-                .expect("retained AF array")
-                .len(),
+            retained_af.as_array().expect("retained AF array").len(),
             1,
             "qpdf keeps the retained AF array element"
         );
         assert!(
-            resolved_handle(&mut pdf, filespec_ref).peek_is_null(),
+            resolved_handle(&mut pdf, filespec_ref).is_null(),
             "qpdf replaces the removed Filespec with null"
         );
     }
@@ -754,13 +751,13 @@ mod tests {
             retained_root
                 .try_get_key(b"/Names")
                 .unwrap()
-                .peek_as_array()
+                .as_array()
                 .is_some_and(|pairs| pairs.len() == 2),
             "a retained direct root must observe helper replacement"
         );
         assert_eq!(
             retained_pairs
-                .peek_as_array()
+                .as_array()
                 .expect("retained names array")
                 .len(),
             2,
@@ -775,7 +772,7 @@ mod tests {
             retained_root
                 .try_get_key(b"/Names")
                 .unwrap()
-                .peek_as_array()
+                .as_array()
                 .expect("names array")
                 .len(),
             0,
@@ -783,7 +780,7 @@ mod tests {
         );
         assert_eq!(
             retained_pairs
-                .peek_as_array()
+                .as_array()
                 .expect("retained names array")
                 .len(),
             0,
@@ -825,7 +822,7 @@ mod tests {
         let retained_filespec = retained_root
             .try_get_key(b"/Names")
             .unwrap()
-            .peek_as_array()
+            .as_array()
             .expect("names array")[1]
             .clone();
 
@@ -858,14 +855,11 @@ mod tests {
         let current_filespec = retained_root
             .try_get_key(b"/Names")
             .unwrap()
-            .peek_as_array()
+            .as_array()
             .expect("updated names array")[1]
             .clone();
         assert_eq!(
-            current_filespec
-                .try_get_key(b"/F")
-                .unwrap()
-                .peek_as_string(),
+            current_filespec.try_get_key(b"/F").unwrap().as_string(),
             Some(b"new.txt".to_vec())
         );
     }
@@ -911,7 +905,7 @@ mod tests {
             retained_root
                 .try_get_key(b"/Kids")
                 .unwrap()
-                .peek_as_array()
+                .as_array()
                 .and_then(|kids| kids.first().cloned())
                 .is_some_and(|kid| kid.is_indirect()),
             "a retained direct /Kids root must observe direct-kid repair"
@@ -941,7 +935,7 @@ mod tests {
         let retained_filespec = retained_root
             .try_get_key(b"/Names")
             .unwrap()
-            .peek_as_array()
+            .as_array()
             .expect("names array")[1]
             .clone();
 
@@ -958,14 +952,11 @@ mod tests {
         let current_filespec = retained_root
             .try_get_key(b"/Names")
             .unwrap()
-            .peek_as_array()
+            .as_array()
             .expect("updated names array")[1]
             .clone();
         assert_eq!(
-            current_filespec
-                .try_get_key(b"/F")
-                .unwrap()
-                .peek_as_string(),
+            current_filespec.try_get_key(b"/F").unwrap().as_string(),
             Some(b"new.txt".to_vec())
         );
     }
@@ -1030,7 +1021,7 @@ mod tests {
         let ef_dict = filespec
             .try_get_key(b"/EF")
             .unwrap()
-            .peek_as_dictionary()
+            .as_dictionary()
             .expect("/EF dict");
         let ef_ref = ObjectRef::new(fs_ref.number + 100, 0);
         let ef_handle = ObjectHandle::dictionary(ef_dict.into_iter().collect());
@@ -1136,7 +1127,7 @@ mod tests {
             "catalog /AF must remain in place"
         );
         assert!(
-            resolved_handle(&mut pdf, fs_ref).peek_is_null(),
+            resolved_handle(&mut pdf, fs_ref).is_null(),
             "Filespec must be nulled, not removed"
         );
 
@@ -1184,7 +1175,7 @@ mod tests {
         // The shared array object must still resolve for every parent and keep
         // the removed Filespec reference.
         let af_after = resolved_handle(&mut pdf, af_array_ref)
-            .peek_as_array()
+            .as_array()
             .expect("shared indirect /AF array must still resolve (not deleted)");
         assert_eq!(
             af_after.len(),
@@ -1208,7 +1199,7 @@ mod tests {
             "page /AF must still point at the surviving shared array"
         );
         assert!(
-            resolved_handle(&mut pdf, fs_ref).peek_is_null(),
+            resolved_handle(&mut pdf, fs_ref).is_null(),
             "Filespec must be nulled, not removed"
         );
     }
@@ -1262,7 +1253,7 @@ mod tests {
             "the null Filespec ref remains reachable through /Dests"
         );
         assert!(
-            resolved_handle(&mut pdf, fs_ref).peek_is_null(),
+            resolved_handle(&mut pdf, fs_ref).is_null(),
             "qpdf replaces the shared Filespec with null"
         );
 
@@ -1271,7 +1262,7 @@ mod tests {
         let names = leaf
             .try_get_key(b"/Names")
             .unwrap()
-            .peek_as_array()
+            .as_array()
             .expect("dests leaf names");
         assert!(
             names.iter().any(|value| value.object_ref() == Some(fs_ref)),
@@ -1416,10 +1407,7 @@ mod tests {
         // The builder points /EF /F and /EF /UF at one stream; capture it.
         let filespec = resolved_handle(&mut pdf, fs_ref);
         let ef = filespec.try_get_key(b"/EF").unwrap();
-        assert!(
-            ef.peek_as_dictionary().is_some(),
-            "expected inline /EF dict"
-        );
+        assert!(ef.as_dictionary().is_some(), "expected inline /EF dict");
         let stream_f = ef
             .try_get_key(b"/F")
             .unwrap()
@@ -1565,7 +1553,7 @@ mod tests {
         let catalog_af = catalog2
             .try_get_key(b"/AF")
             .unwrap()
-            .peek_as_array()
+            .as_array()
             .expect("catalog /AF");
         assert_eq!(
             catalog_af.len(),
@@ -1575,7 +1563,7 @@ mod tests {
         assert_eq!(catalog_af[0].object_ref(), Some(fs_ref));
 
         assert!(
-            resolved_handle(&mut pdf, fs_ref).peek_is_null(),
+            resolved_handle(&mut pdf, fs_ref).is_null(),
             "qpdf replaces the removed Filespec with null"
         );
 
@@ -1584,7 +1572,7 @@ mod tests {
         let page_af = page_dict2
             .try_get_key(b"/AF")
             .unwrap()
-            .peek_as_array()
+            .as_array()
             .expect("page /AF");
         assert_eq!(
             page_af.len(),
@@ -1722,9 +1710,9 @@ mod tests {
         let filespec = entries
             .get(b"direct".as_slice())
             .expect("direct Filespec entry");
-        assert!(filespec.peek_as_dictionary().is_some());
+        assert!(filespec.as_dictionary().is_some());
         assert_eq!(
-            filespec.try_get_key(b"/F").unwrap().peek_as_string(),
+            filespec.try_get_key(b"/F").unwrap().as_string(),
             Some(b"direct.txt".to_vec())
         );
     }
@@ -1819,7 +1807,7 @@ mod tests {
         let names_after = catalog_after
             .try_get_key(b"/Names")
             .unwrap()
-            .peek_as_dictionary()
+            .as_dictionary()
             .expect("/Names direct after insert");
         assert!(
             names_after.contains_key(b"/Dests".as_slice()),
@@ -1871,7 +1859,7 @@ mod tests {
         let names_after = catalog_after
             .try_get_key(b"/Names")
             .unwrap()
-            .peek_as_dictionary()
+            .as_dictionary()
             .expect("/Names must remain a direct dict");
         assert!(
             names_after.contains_key(b"/Dests".as_slice()),

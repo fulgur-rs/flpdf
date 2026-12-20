@@ -86,7 +86,7 @@ mod tests {
 
     fn handle_to_rectangle(obj: &ObjectHandle) -> Option<Rectangle> {
         obj.try_is_scalar().ok()?;
-        let values = obj.peek_as_array()?;
+        let values = obj.as_array()?;
         if values.len() != 4 {
             return None;
         }
@@ -94,9 +94,9 @@ mod tests {
         for (index, value) in values.iter().enumerate() {
             value.try_is_scalar().ok()?;
             numbers[index] = value
-                .peek_as_integer()
+                .as_integer()
                 .map(|value| value as f64)
-                .or_else(|| value.peek_as_real())?;
+                .or_else(|| value.as_real())?;
         }
         Some(Rectangle::new(
             numbers[0].min(numbers[2]),
@@ -132,7 +132,7 @@ mod tests {
         page.try_is_scalar().expect("page resolves");
         let rotate = page.try_get_key(b"/Rotate").unwrap();
         rotate.try_is_scalar().expect("/Rotate resolves");
-        rotate.peek_as_integer()
+        rotate.as_integer()
     }
 
     fn rotate_pages(
@@ -816,7 +816,7 @@ mod tests {
         let annots_handle = page_handle.try_get_key(b"/Annots").unwrap();
         annots_handle.try_is_scalar().unwrap();
         let annots = annots_handle
-            .peek_as_array()
+            .as_array()
             .expect("/Annots must remain an array");
         let mut rects = annots
             .iter()

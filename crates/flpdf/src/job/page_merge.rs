@@ -544,7 +544,7 @@ fn resolve_field_partial_name<R: Read + Seek>(
     // used for collision renaming rather than yielding `None`.
     let resolved = t_value.clone();
     resolved.try_dereference()?;
-    Ok(resolved.peek_as_string().map(|raw| utf8_value(&raw)))
+    Ok(resolved.as_string().map(|raw| utf8_value(&raw)))
 }
 
 /// Remove `/AcroForm` from the target's catalog, if present.
@@ -2155,7 +2155,7 @@ mod tests {
         let catalog_ref = merged.root_ref().unwrap();
         let catalog = resolved_handle(&mut merged, catalog_ref);
         assert!(
-            catalog.peek_as_dictionary().is_some(),
+            catalog.as_dictionary().is_some(),
             "catalog must be a dictionary"
         );
         let open_action_ref = catalog
@@ -2164,7 +2164,7 @@ mod tests {
             .object_ref()
             .expect("indirect /OpenAction carrier is retained");
         assert!(
-            resolved_handle(&mut merged, open_action_ref).peek_is_null(),
+            resolved_handle(&mut merged, open_action_ref).is_null(),
             "the unselected page root is copied and nulled"
         );
     }
@@ -2243,7 +2243,7 @@ mod tests {
         let catalog_ref = merged.root_ref().unwrap();
         let catalog = resolved_handle(&mut merged, catalog_ref);
         assert!(
-            catalog.peek_as_dictionary().is_some(),
+            catalog.as_dictionary().is_some(),
             "catalog must be a dictionary"
         );
         let acroform_ref = catalog
@@ -2253,13 +2253,13 @@ mod tests {
             .expect("/AcroForm");
         let acroform = resolved_handle(&mut merged, acroform_ref);
         assert!(
-            acroform.peek_as_dictionary().is_some(),
+            acroform.as_dictionary().is_some(),
             "AcroForm must be a dictionary"
         );
         let fields = acroform
             .try_get_key(b"/Fields")
             .unwrap()
-            .peek_as_array()
+            .as_array()
             .expect("/Fields array");
         let names: Vec<Vec<u8>> = fields
             .iter()
@@ -2267,12 +2267,12 @@ mod tests {
                 let field_ref = field.object_ref().expect("field is an indirect ref");
                 let field_dict = resolved_handle(&mut merged, field_ref);
                 assert!(
-                    field_dict.peek_as_dictionary().is_some(),
+                    field_dict.as_dictionary().is_some(),
                     "field must be a dictionary"
                 );
                 let name = field_dict.try_get_key(b"/T").unwrap();
                 name.try_is_scalar().expect("resolve /T");
-                name.peek_as_string().expect("/T string")
+                name.as_string().expect("/T string")
             })
             .collect();
 
@@ -2338,7 +2338,7 @@ mod tests {
             target_field
                 .try_get_key(b"/Kids")
                 .expect("kids key")
-                .peek_as_array()
+                .as_array()
                 .expect("kids array")
                 .len(),
             1

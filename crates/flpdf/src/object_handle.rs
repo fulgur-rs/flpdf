@@ -4670,6 +4670,8 @@ impl ObjectHandle {
     // `libqpdf/QPDFParser.cc:447-453`) rather than going through a
     // dereferencing `QPDFObjectHandle` accessor. Call sites that port a
     // `QPDFObjectHandle` accessor should use the public resolving methods.
+    // `scripts/check-peek-callers.py` keeps production callers to the object
+    // layer (this file, the parser, the reader/resolver and xref reading).
 
     /// The value as `bool` if this handle's value — its own if direct, or
     /// its already-resolved value if indirect — is a boolean, or `None`
