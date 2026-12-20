@@ -109,7 +109,10 @@ fn crypto_crates_are_reached_only_through_the_provider() {
         {
             continue;
         }
-        let text = std::fs::read_to_string(&path).expect("read source file");
+        // Windows checkouts may use CRLF line endings.
+        let text = std::fs::read_to_string(&path)
+            .expect("read source file")
+            .replace("\r\n", "\n");
         // Unit tests may use the crates as independent oracles.
         let production: String = text
             .split("#[cfg(test)]\nmod tests")
