@@ -9,7 +9,7 @@ use flpdf::crypto_impl::{CryptoImpl, Md5Digest, RIJNDAEL_BUF_SIZE};
 use flpdf::crypto_provider::CryptoProvider;
 use flpdf::{EncryptMethod, EncryptParams, ObjectHandle, Pdf, PdfWriter, Result};
 use std::io::Cursor;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU8, Ordering};
 
 /// Which operation fails; everything else is delegated to `native`.
 static MODE: AtomicU8 = AtomicU8::new(PASS);
@@ -18,6 +18,9 @@ const PASS: u8 = 0;
 const MD5_INIT: u8 = 1;
 /// Only the MD5 of qpdf's deterministic-ID seed fails.
 const ID_SEED: u8 = 2;
+/// Only the MD5 computation that brings [`COUNTDOWN`] to zero fails.
+const NTH: u8 = 3;
+static COUNTDOWN: AtomicI64 = AtomicI64::new(0);
 
 fn injected() -> flpdf::Error {
     flpdf::Error::System("injected crypto failure".to_owned())
@@ -45,7 +48,8 @@ impl CryptoImpl for Failing {
         self.inner().provide_random_data(data)
     }
     fn md5_init(&mut self) -> Result<()> {
-        if MODE.load(Ordering::SeqCst) == MD5_INIT {
+        let mode = MODE.load(Ordering::SeqCst);
+        if mode == MD5_INIT || (mode == NTH && COUNTDOWN.fetch_sub(1, Ordering::SeqCst) == 1) {
             return Err(injected());
         }
         self.inner().md5_init()
@@ -134,6 +138,30 @@ fn assert_injected(result: Result<Vec<u8>>, scenario: &str) {
     );
 }
 
+/// Fail the first, then the second, ... MD5 computation of one write until
+/// the write gets past every MD5 it does, so each of them is shown to report
+/// its failure.
+fn sweep(
+    scenario: &str,
+    open: impl Fn() -> Pdf<Cursor<Vec<u8>>>,
+    configure: impl Fn(&mut PdfWriter<'_, Cursor<Vec<u8>>>),
+) {
+    for n in 1..=1000 {
+        MODE.store(PASS, Ordering::SeqCst);
+        let mut pdf = open();
+        COUNTDOWN.store(n, Ordering::SeqCst);
+        MODE.store(NTH, Ordering::SeqCst);
+        let result = write(&mut pdf, &configure);
+        MODE.store(PASS, Ordering::SeqCst);
+        if result.is_ok() {
+            assert!(n > 1, "{scenario}: no MD5 was computed");
+            return;
+        }
+        assert_injected(result, &format!("{scenario}, MD5 #{n}"));
+    }
+    panic!("{scenario}: still failing after 1000 MD5 computations");
+}
+
 #[test]
 fn crypto_failures_reach_the_caller() {
     CryptoProvider::register_impl::<Failing>("failing").unwrap();
@@ -160,7 +188,8 @@ fn crypto_failures_reach_the_caller() {
         })
         .expect("write the encrypted fixture")
     };
-    let mut reopened = Pdf::open(Cursor::new(encrypted)).expect("authenticate with no password");
+    let mut reopened =
+        Pdf::open(Cursor::new(encrypted.clone())).expect("authenticate with no password");
 
     MODE.store(MD5_INIT, Ordering::SeqCst);
     // qpdf derives every written object's key with MD5, encrypted or not.
@@ -205,4 +234,19 @@ fn crypto_failures_reach_the_caller() {
     MODE.store(PASS, Ordering::SeqCst);
     assert_eq!(note.as_string(), None, "a failed decryption is not retried");
     assert!(write(&mut fixture(), |w| w.set_static_id(true)).is_ok());
+
+    let reopen = || Pdf::open(Cursor::new(encrypted.clone())).expect("reopen");
+    sweep("plain", fixture, |_| {});
+    sweep("object streams", fixture, |w| {
+        w.set_object_stream_mode(flpdf::ObjectStreamMode::Generate)
+    });
+    sweep("linearized", fixture, |w| w.set_linearization(true));
+    sweep("deterministic", fixture, |w| w.set_deterministic_id(true));
+    sweep("preserved RC4", reopen, |_| {});
+    sweep("preserved RC4, linearized", reopen, |w| {
+        w.set_linearization(true)
+    });
+    sweep("V5", fixture, |w| {
+        w.set_encryption_parameters(EncryptParams::v5_r6(b"u".to_vec(), b"o".to_vec()));
+    });
 }
