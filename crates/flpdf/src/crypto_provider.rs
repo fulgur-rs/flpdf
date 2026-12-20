@@ -58,12 +58,18 @@ impl CryptoProvider {
     /// because `QPDF_CRYPTO_PROVIDER` names an unknown implementation, or
     /// when no default is set.
     pub fn get_impl() -> Result<Box<dyn CryptoImpl>> {
-        let instance = Self::get_instance()?;
-        Self::get_impl_from(instance.as_ref().expect("get_instance initializes"))
+        let provider = Self::get_impl_from(
+            Self::get_instance()?
+                .as_ref()
+                .expect("get_instance initializes"),
+        )?;
+        Ok(provider())
     }
 
     /// The body of qpdf `QPDFCryptoProvider::getImpl()` (`QPDFCryptoProvider.cc:17-25`).
-    fn get_impl_from(members: &Members) -> Result<Box<dyn CryptoImpl>> {
+    /// Returns the constructor; the caller runs it after releasing the lock,
+    /// so a constructor may itself ask the registry for an implementation.
+    fn get_impl_from(members: &Members) -> Result<ProviderFn> {
         if members.default_provider.is_empty() {
             return Err(Error::Internal(
                 "QPDFCryptoProvider::getImpl called with no default provider.".to_owned(),
@@ -78,8 +84,13 @@ impl CryptoProvider {
     ///
     /// Returns [`Error::Internal`] when no implementation has that name.
     pub fn get_impl_named(name: &str) -> Result<Box<dyn CryptoImpl>> {
-        let instance = Self::get_instance()?;
-        Self::get_impl_internal(instance.as_ref().expect("get_instance initializes"), name)
+        let provider = Self::get_impl_internal(
+            Self::get_instance()?
+                .as_ref()
+                .expect("get_instance initializes"),
+            name,
+        )?;
+        Ok(provider())
     }
 
     /// Register `T` under `name`, replacing any implementation of that name.
@@ -173,9 +184,9 @@ impl CryptoProvider {
         Ok(members)
     }
 
-    fn get_impl_internal(members: &Members, name: &str) -> Result<Box<dyn CryptoImpl>> {
+    fn get_impl_internal(members: &Members, name: &str) -> Result<ProviderFn> {
         match members.providers.get(name) {
-            Some(provider) => Ok(provider()),
+            Some(provider) => Ok(Arc::clone(provider)),
             None => Err(Error::Internal(format!(
                 "QPDFCryptoProvider requested unknown implementation \"{name}\""
             ))),

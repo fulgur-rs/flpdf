@@ -26,20 +26,23 @@ fn injected() -> flpdf::Error {
     flpdf::Error::System("injected crypto failure".to_owned())
 }
 
-/// Delegates to `native`, fetched on first use: the registry runs this
-/// type's `Default` while it holds its lock.
-#[derive(Default)]
+/// Delegates to `native`, which its constructor asks the registry for: the
+/// registry runs constructors without holding its lock.
 struct Failing {
-    native: Option<Box<dyn CryptoImpl>>,
+    native: Box<dyn CryptoImpl>,
+}
+
+impl Default for Failing {
+    fn default() -> Self {
+        Self {
+            native: CryptoProvider::get_impl_named("native").expect("native is registered"),
+        }
+    }
 }
 
 impl Failing {
     fn inner(&mut self) -> &mut dyn CryptoImpl {
-        self.native
-            .get_or_insert_with(|| {
-                CryptoProvider::get_impl_named("native").expect("native is registered")
-            })
-            .as_mut()
+        self.native.as_mut()
     }
 }
 
