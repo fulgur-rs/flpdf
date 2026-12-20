@@ -58,7 +58,7 @@ impl Rc4Loader {
         static LOADER: OnceLock<std::result::Result<Rc4Loader, String>> = OnceLock::new();
         match LOADER.get_or_init(Rc4Loader::new) {
             Ok(loader) => Ok(&loader.rc4),
-            Err(message) => Err(Error::System(message.clone())),
+            Err(message) => Err(Error::System(message.clone())), // cov:ignore: only when OpenSSL cannot load its legacy provider or RC4
         }
     }
 

@@ -62,7 +62,7 @@ impl CryptoProvider {
             Self::get_instance()?
                 .as_ref()
                 .expect("get_instance initializes"),
-        )?;
+        )?; // cov:ignore: the default is never empty; setting it rejects unknown names
         Ok(provider())
     }
 
