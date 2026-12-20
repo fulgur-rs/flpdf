@@ -288,21 +288,30 @@ mod tests {
     #[test]
     fn unknown_names_are_logic_errors_with_qpdfs_messages() {
         let message = |error: Error| match error {
-            Error::Internal(message) => message,
-            other => panic!("expected a logic error, got {other:?}"),
+            Error::Internal(message) => Some(message),
+            _ => None,
         };
-        assert_eq!(
-            message(CryptoProvider::new_members(Some("bogus".to_owned())).err().unwrap()),
+        let unknown_default = Some(
             "QPDFCryptoProvider: request to set default provider to unknown implementation \"bogus\""
+                .to_owned(),
+        );
+        assert_eq!(
+            message(
+                CryptoProvider::new_members(Some("bogus".to_owned()))
+                    .err()
+                    .unwrap()
+            ),
+            unknown_default
         );
         assert_eq!(
             message(CryptoProvider::get_impl_named("bogus").err().unwrap()),
-            "QPDFCryptoProvider requested unknown implementation \"bogus\""
+            Some("QPDFCryptoProvider requested unknown implementation \"bogus\"".to_owned())
         );
         assert_eq!(
             message(CryptoProvider::set_default_provider("bogus").unwrap_err()),
-            "QPDFCryptoProvider: request to set default provider to unknown implementation \"bogus\""
+            unknown_default
         );
+        assert_eq!(message(Error::System(String::new())), None);
     }
 
     #[test]
@@ -312,6 +321,9 @@ mod tests {
             .unwrap()
             .contains("test-fixed"));
         let mut crypto = CryptoProvider::get_impl_named("test-fixed").unwrap();
+        crypto.md5_init().unwrap();
+        crypto.md5_update(b"ignored").unwrap();
+        crypto.md5_finalize().unwrap();
         assert_eq!(crypto.md5_digest(), [0xab; 16]);
         let mut random = [0; 3];
         crypto.provide_random_data(&mut random).unwrap();
