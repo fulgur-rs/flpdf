@@ -1856,15 +1856,16 @@ gates exit/stderr rather than claiming undefined ciphertext bytes.
 | qpdf | 行 | flpdf | 状態 |
 |---|---|---|---|
 | `QPDF_encryption.cc` | 1410 | `encryption.rs` (facade) + `encryption/state.rs` + `encryption/crypt_filters.rs` + `encryption/keys.rs` + `encryption/standard.rs`(1879) + `encryption/permissions.rs`(206) + `encryption/password.rs`(380: `password_bytes_for_read` + `password_candidates_for_read` — qpdf `QPDFJob.cc:1734-1790` の read-side hex decode、raw-byte pass-through、alternate encoding retry と suppress gate、`QUtil.cc:1821-1900` の PDFDoc/WinAnsi/MacRoman candidates、V=5 の 127-byte 切り詰めは Standard handler が担当。`--password-is-hex-key` は `QPDF_encryption.cc:933-934` の通り decoded key に通常の 32-byte 上限を適用せず、`QPDFJob.cc:1245-1252` の JSON bits も実 key 長を報告する。AES provider は 16/24/32 以外の鍵長を AES-128（先頭 16 バイト、`QPDFCrypto_gnutls.cc:197-213` / `QPDFCrypto_openssl.cc:225-244` の default arm）へ投影し、24 バイトは AES-192 を選ぶ。16 バイト未満でも raw object key を AES-128 provider へ渡し、`PlAesPdf` が不足分を zero-fill して key-length 拒否を行わない。qpdf の不足分は C++ buffer over-read で未定義のため byte 列は契約せず、`flpdf-ehl7u` が 1〜15 byte の check/status と static-id / JSON status を検証する。V=4 `/Length 040` の copy-encryption 経路も同じ provider を通り、qpdf repeat が安定した環境では byte 比較する。) | 🔀 |
-| `rijndael.cc` / `AES_PDF_native` / `MD5_native` / `SHA2_native` | 1668 | `encryption/primitives.rs`(106: AES single-block ECB と MD5) + `pipeline/sha2.rs` の `Sha2Digest`(SHA2)（外部 crate）。AES-CBC は `pipeline/aes.rs` の `PlAesPdf` に一本化済みで、`encryption/primitives.rs` には V=5 R=6 Algorithm 10/13 の single-block ECB だけが残る。qpdf は `SHA2_native` へ `Pl_SHA2` 経由でしか到達しない（`QPDF_encryption.cc:246,296` が唯一の production 利用）ため、RustCrypto の SHA-2 hasher も `Pl_SHA2` 移植の内部に閉じている。`encryption/primitives.rs` の一括 `sha256`/`sha384`/`sha512` wrapper は consumer cutover で削除済み | ⚪? `dev:crypto-provider` |
-| `RC4.cc` / `RC4_native.cc` | 63 | `encryption/rc4.rs`(80)（明示長キー / C-string キー、state 保持、separate / in-place processing） | ✅ |
-| `QPDFCryptoProvider.cc` | 116 | provider 抽象が無い（`aes` / `cbc` / `md-5` / `sha2` などの crate を直接利用） | ⚪? `dev:crypto-provider` |
-| `QPDFCrypto_native.cc` | 127 | 同上（native backend のうち AES / MD5 / SHA2 は各 crate、RC4 は `encryption/rc4.rs`、乱数は `getrandom::fill` に置換） | ⚪? `dev:crypto-provider` |
-| `QPDFCrypto_gnutls.cc` | 258 | 同上 | ⚪? `dev:crypto-provider` |
-| `QPDFCrypto_openssl.cc` | 273 | 同上 | ⚪? `dev:crypto-provider` |
-| `SecureRandomDataProvider.cc` | 121 | provider 抽象が無い。乱数は `writer.rs` / `linearization/writer.rs` / `writer/encrypted_strings.rs` / `pipeline/aes.rs` が `getrandom::fill` を直接呼ぶ | 🔀 `QUtil::setRandomDataProvider` / `initializeWithRandomBytes`（`QUtil.cc:1113-1134`）に当たる単一の seam が無い。非決定的 `/ID` の seed も `writer.rs` の `fresh_id_bytes` が独自に組み立てており、`QPDFWriter::generateID` の seed 構成と一致しない |
-| `CryptoRandomDataProvider.cc` | 17 | 同上 | 🔀 `SecureRandomDataProvider.cc` 行と同じ |
-| `InsecureRandomDataProvider.cc` | 47 | 同上 | 🔀 `SecureRandomDataProvider.cc` 行と同じ |
+| `rijndael.cc` / `AES_PDF_native` / `MD5_native` / `SHA2_native` | 1668 | `crypto_native.rs`（`aes` / `md-5` / `sha2` crate の block 演算の上に、`AES_PDF_native::update` の CBC 連鎖、`MD5_native::finalize` の冪等性、`sph_sha*_close` の finalize 後 reset を移植）。AES-CBC は `pipeline/aes.rs` の `PlAesPdf`、SHA-2 は `pipeline/sha2.rs` の `PlSha2`、MD5 は `md5.rs` の `Md5` が provider 経由で呼ぶ | ⚪? `dev:crypto-provider` |
+| `RC4.cc` / `RC4_native.cc` | 63 | `encryption/rc4.rs`（qpdf `RC4`: provider から impl を取り `rc4_init` / `rc4_process` を呼ぶ。明示長キー / C-string キー、separate / in-place processing）+ `crypto_native.rs` の `Rc4Native`（`RC4_native` の鍵スケジュールと key stream） | ✅ |
+| `QPDFCryptoImpl.hh` | — | `crypto_impl.rs` の `CryptoImpl` トレイト（`provideRandomData`、`MD5_*`、`SHA2_*`、`RC4_*`、`rijndael_*` を 1:1 で写す。生ポインタ引数はスライス/固定長配列、throw は `Result`） | ✅ |
+| `QPDFCryptoProvider.cc` | 116 | `crypto_provider.rs` の `CryptoProvider`（`getImpl` / `getImpl(name)` / `registerImpl` / `setDefaultProvider` / `getRegisteredImpls` / `getDefaultProvider`、初回利用時に `native`（と `crypto-openssl` feature 時の `openssl`）を登録し、`QPDF_CRYPTO_PROVIDER` か `DEFAULT_CRYPTO`（openssl > native）を既定にする。例外文言も qpdf と同一）。process-wide static は `Mutex` で守る | ⚪? `dev:crypto-provider` |
+| `QPDFCrypto_native.cc` | 127 | `crypto_native.rs` の `CryptoNative`（既定。C 依存なしで WebAssembly でもビルドできる）。MD5 / SHA-2 / AES の block 演算は `md-5` / `sha2` / `aes` crate、乱数は `getrandom`。RC4 の鍵スケジュールと AES の CBC 連鎖は qpdf の `RC4_native` / `AES_PDF_native` をそのまま移植。16/24/32 以外の AES 鍵は qpdf の openssl/gnutls provider と同じく先頭 16 byte の AES-128（qpdf native では未定義動作） | ⚪? `dev:crypto-provider` |
+| `QPDFCrypto_gnutls.cc` | 258 | 無し。flpdf は gnutls backend を持たない（qpdf でもビルド時に選ぶ optional backend）。このため `--show-crypto` の一覧は gnutls 版 qpdf と異なる | 🔀 provider 一覧のみ。暗号処理の出力 bytes は他の provider と同じ |
+| `QPDFCrypto_openssl.cc` | 273 | `crypto_openssl.rs` の `CryptoOpenssl`（`crypto-openssl` feature、OpenSSL 3。RC4 は qpdf の `RC4Loader` と同じく private library context に `legacy` provider を load して fetch）。`EVP_*` 直呼びの代わりに `openssl` crate の safe wrapper を使う | ⚪? `dev:crypto-provider` |
+| `SecureRandomDataProvider.cc` / `CryptoRandomDataProvider.cc` | 138 | `qutil::initialize_with_random_bytes`（`QUtil::initializeWithRandomBytes`）→ `CryptoProvider::get_impl()?.provide_random_data`。AES IV（`pipeline/aes.rs`、文字列暗号化、線形化 hint stream）と V5 の鍵・salt・`/Perms` 末尾（qpdf と同じ 4 回の呼び出し順）がここを通る | 🔀 `QUtil::setRandomDataProvider` は未移植。非決定的 `/ID` の seed は `writer.rs` の `fresh_id_bytes` が独自に組み立てており（MD5 は `crate::md5::Md5` 経由）、`QPDFWriter::generateID` の seed 構成と一致しない |
+| `InsecureRandomDataProvider.cc` | 47 | 無し（qpdf でも `USE_INSECURE_RANDOM` ビルド時のみ） | 🔀 `SecureRandomDataProvider.cc` 行と同じ |
+| `MD5.cc` | — | `md5.rs` の `Md5`（provider 経由。`Pl_MD5`、`/ID`、鍵導出の MD5 はすべてここを通る） | ✅ |
 
 ### V=5 owner-key recovery precedence (`flpdf-6ik2q.19`)
 
@@ -4328,7 +4329,7 @@ CI で走らない。ファイル全体が gated な 11 件は全て列挙済み
 |---|---|---|---|
 | ⚪? `dev:input-source` | `InputSource` 階層 → `Read + Seek` ジェネリクス | 625 | 無し（入力側のみ） |
 | ⚪? `dev:argparser-clap` | `QPDFArgParser` / `QPDFJob_*` → clap | 3,164 | 無し（CLI 挙動 parity は別途必要） |
-| ⚪? `dev:crypto-provider` | crypto provider 抽象 → 外部 crate 直接利用 | 2,442 | 無し（アルゴリズムは同一） |
+| ⚪? `dev:crypto-provider` | crypto provider の各実装の中身 → RustCrypto crate / `openssl` crate、registry の `Mutex` | 2,442 | 無し（アルゴリズムは同一） |
 | ⚪? `dev:buffer-vec` | `Buffer` / `Pl_Buffer` / 汎用 `Pl_*` → `Vec<u8>` / `Write` | 856 | 無し |
 | ⚪? `dev:helper-base-trait` | `QPDFDocumentHelper` / `QPDFObjectHelper` 基底 → トレイト無し | 12 | 無し |
 | ⚪? `dev:value-shared-ptr` | `std::shared_ptr<QPDFValue>` → `Rc<RefCell<..>>`（`object_handle.rs`） | 79 | 無し（`Rc` による共有 identity の内部所有権機構自体。live direct containment の weak reverse index は `#[cfg(test)]` 限定の containment 検査補助で、production の scheduling には関与しない（`flpdf-3yn9.48.24` で dirty bookkeeping を撤去）。共有 identity と各 object の serialization rule は変えず、Pdf identity provenance は別フィールドで保持。byte-identical suite で確認済み） |

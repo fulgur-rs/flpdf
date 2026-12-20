@@ -42,6 +42,18 @@ pub fn get_whoami(argv0: &[u8]) -> &[u8] {
     }
 }
 
+/// Fill `data` with cryptographically secure random bytes, as qpdf's
+/// `QUtil::initializeWithRandomBytes`. The bytes come from the default
+/// implementation of [`crate::crypto_provider::CryptoProvider`].
+///
+/// # Errors
+///
+/// Returns an error when no crypto implementation can be created or its random
+/// source fails.
+pub fn initialize_with_random_bytes(data: &mut [u8]) -> crate::Result<()> {
+    crate::crypto_provider::CryptoProvider::get_impl()?.provide_random_data(data)
+}
+
 /// Return whether two existing paths identify the same filesystem object.
 ///
 /// This is qpdf's `QUtil::same_file` (`libqpdf/QUtil.cc:574-610`): missing or

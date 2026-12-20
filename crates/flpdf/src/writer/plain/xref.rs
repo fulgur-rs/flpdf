@@ -718,7 +718,7 @@ mod tests {
         trailer_handle: &ObjectHandle,
     ) -> crate::Result<BTreeMap<ObjectRef, XrefEntry>> {
         let mut sink = OutputSink::new(bytes);
-        sink.begin_digest();
+        sink.begin_digest().unwrap();
         sink.write_bytes(b"body")?;
         append_xref_and_trailer(
             &mut sink,

@@ -14,7 +14,7 @@ use crate::writer::{
 };
 use crate::ObjectRef;
 
-type AesIvGenerator = dyn FnMut(&mut [u8; 16]) -> Result<(), getrandom::Error>;
+type AesIvGenerator = dyn FnMut(&mut [u8; 16]) -> crate::Result<()>;
 
 #[derive(Clone, Copy)]
 pub(crate) struct StreamDictOptions {
@@ -49,7 +49,10 @@ pub(crate) struct EncryptedStringEmitter {
 
 impl EncryptedStringEmitter {
     pub(crate) fn from_context(ctx: &EncryptionContext) -> Self {
-        Self::from_context_with_boxed_iv_generator(ctx, Box::new(|iv| getrandom::fill(iv)))
+        Self::from_context_with_boxed_iv_generator(
+            ctx,
+            Box::new(|iv| crate::qutil::initialize_with_random_bytes(iv)),
+        )
     }
 
     fn from_context_with_boxed_iv_generator(
@@ -410,11 +413,7 @@ fn encrypt_string(
 }
 
 fn fill_aes_iv(aes_iv_generator: &mut AesIvGenerator, iv: &mut [u8; 16]) -> crate::Result<()> {
-    aes_iv_generator(iv).map_err(|error| {
-        crate::Error::Unsupported(format!(
-            "OS CSPRNG (getrandom) unavailable for AES IV generation: {error}"
-        ))
-    })
+    aes_iv_generator(iv)
 }
 
 /// Serialize encrypted bytes using qpdf's cipher-specific representation:
@@ -607,10 +606,16 @@ mod tests {
 
     #[test]
     fn aes_iv_generation_errors_cross_the_writer_error_boundary() {
-        let mut generator = |_iv: &mut [u8; 16]| Err(getrandom::Error::UNEXPECTED);
+        let mut generator = |_iv: &mut [u8; 16]| {
+            Err(crate::Error::System(
+                "unable to generate secure random data".to_owned(),
+            ))
+        };
         let mut iv = [0_u8; 16];
-        let error = fill_aes_iv(&mut generator, &mut iv).expect_err("CSPRNG failure");
-        assert!(error.to_string().contains("OS CSPRNG"));
+        let error = fill_aes_iv(&mut generator, &mut iv).expect_err("random source failure");
+        assert!(error
+            .to_string()
+            .contains("unable to generate secure random data"));
     }
 
     #[test]

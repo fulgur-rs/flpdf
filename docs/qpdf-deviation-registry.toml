@@ -52,13 +52,13 @@ gate = []
 
 [[deviation]]
 id = "crypto-provider"
-title = "QPDFCryptoProvider abstraction replaced by direct aes/cbc/md-5/sha2/getrandom crates"
+title = "Crypto implementations built on RustCrypto / the openssl crate; Mutex-guarded provider registry"
 class = "B"
 status = "pending"
 locations = [
-  "crates/flpdf/src/encryption/primitives.rs",
-  "crates/flpdf/src/pipeline/aes.rs",
-  "crates/flpdf/src/pipeline/sha2.rs",
+  "crates/flpdf/src/crypto_native.rs",
+  "crates/flpdf/src/crypto_openssl.rs",
+  "crates/flpdf/src/crypto_provider.rs",
 ]
 gate = [
   "crates/flpdf-cli/tests/encryption_byte_gate.rs::rc4_40_r2_is_byte_identical_to_qpdf",

@@ -2,19 +2,14 @@
 //!
 //! qpdf correspondence: Pl_AES_PDF.cc AES-128/192/256 CBC with the PDF block padding of ISO 32000-1 section 7.6.2, streamed one 16-byte block at a time.
 //!
-//! qpdf reaches AES through `QPDFCryptoImpl::rijndael_init`/`rijndael_process`
-//! (`libqpdf/qpdf/Pl_AES_PDF.hh:47`), a provider abstraction this crate replaces
-//! with the `aes`/`cbc` crates directly — CLAUDE.md deviation class (B), the
-//! same substitution `docs/qpdf-correspondence.md` already records for the
-//! crypto provider. The block-at-a-time call shape is preserved: one
-//! `rijndael_process` per 16 bytes, with the chaining state living in the
-//! cipher rather than beside it.
+//! As in qpdf, each stage takes a crypto implementation from
+//! [`crate::crypto_provider::CryptoProvider::get_impl`] when it is built and
+//! drives it through `rijndael_init`/`rijndael_process`/`rijndael_finalize`
+//! (`libqpdf/qpdf/Pl_AES_PDF.hh:47`), one call per 16-byte block.
 
 use super::{Pipeline, PipelineError, PipelineResult};
-use aes::cipher::{
-    BlockCipherDecrypt, BlockCipherEncrypt, BlockModeDecrypt, BlockModeEncrypt, KeyInit, KeyIvInit,
-};
-use aes::{Aes128, Aes192, Aes256};
+use crate::crypto_impl::CryptoImpl;
+use crate::crypto_provider::CryptoProvider;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// qpdf `QPDFCryptoImpl::rijndael_buf_size` (`Pl_AES_PDF.hh:44`).
@@ -41,53 +36,6 @@ pub(crate) fn static_initialization_vector() -> [u8; BUF_SIZE] {
     iv
 }
 
-type Aes128CbcDec = cbc::Decryptor<Aes128>;
-type Aes192CbcDec = cbc::Decryptor<Aes192>;
-type Aes256CbcDec = cbc::Decryptor<Aes256>;
-type Aes128CbcEnc = cbc::Encryptor<Aes128>;
-type Aes192CbcEnc = cbc::Encryptor<Aes192>;
-type Aes256CbcEnc = cbc::Encryptor<Aes256>;
-
-/// The initialized cipher, standing in for the state qpdf's crypto provider
-/// holds between `rijndael_init` and `rijndael_finalize`. `None` before the
-/// first block, mirroring qpdf's `first` flag gating `rijndael_init`
-/// (`Pl_AES_PDF.cc:152-181`).
-enum Cipher {
-    Cbc128Decrypt(Box<Aes128CbcDec>),
-    Cbc192Decrypt(Box<Aes192CbcDec>),
-    Cbc256Decrypt(Box<Aes256CbcDec>),
-    Cbc128Encrypt(Box<Aes128CbcEnc>),
-    Cbc192Encrypt(Box<Aes192CbcEnc>),
-    Cbc256Encrypt(Box<Aes256CbcEnc>),
-    /// `disableCBC` leaves each block independent, with no chaining state.
-    Ecb128Decrypt(Box<Aes128>),
-    Ecb192Decrypt(Box<Aes192>),
-    Ecb256Decrypt(Box<Aes256>),
-    Ecb128Encrypt(Box<Aes128>),
-    Ecb192Encrypt(Box<Aes192>),
-    Ecb256Encrypt(Box<Aes256>),
-}
-
-impl Cipher {
-    /// qpdf `rijndael_process` (`Pl_AES_PDF.cc:182`), one block in, one out.
-    fn process(&mut self, inbuf: &[u8; BUF_SIZE], outbuf: &mut [u8; BUF_SIZE]) {
-        match self {
-            Self::Cbc128Decrypt(cipher) => cipher.decrypt_block_b2b(inbuf.into(), outbuf.into()),
-            Self::Cbc192Decrypt(cipher) => cipher.decrypt_block_b2b(inbuf.into(), outbuf.into()),
-            Self::Cbc256Decrypt(cipher) => cipher.decrypt_block_b2b(inbuf.into(), outbuf.into()),
-            Self::Cbc128Encrypt(cipher) => cipher.encrypt_block_b2b(inbuf.into(), outbuf.into()),
-            Self::Cbc192Encrypt(cipher) => cipher.encrypt_block_b2b(inbuf.into(), outbuf.into()),
-            Self::Cbc256Encrypt(cipher) => cipher.encrypt_block_b2b(inbuf.into(), outbuf.into()),
-            Self::Ecb128Decrypt(cipher) => cipher.decrypt_block_b2b(inbuf.into(), outbuf.into()),
-            Self::Ecb192Decrypt(cipher) => cipher.decrypt_block_b2b(inbuf.into(), outbuf.into()),
-            Self::Ecb256Decrypt(cipher) => cipher.decrypt_block_b2b(inbuf.into(), outbuf.into()),
-            Self::Ecb128Encrypt(cipher) => cipher.encrypt_block_b2b(inbuf.into(), outbuf.into()),
-            Self::Ecb192Encrypt(cipher) => cipher.encrypt_block_b2b(inbuf.into(), outbuf.into()),
-            Self::Ecb256Encrypt(cipher) => cipher.encrypt_block_b2b(inbuf.into(), outbuf.into()),
-        }
-    }
-}
-
 /// qpdf `Pl_AES_PDF` (`libqpdf/qpdf/Pl_AES_PDF.hh:12-60`).
 ///
 // The reader's `QPDF::pipeStreamData`-shaped decrypt path and the canonical
@@ -97,7 +45,8 @@ pub(crate) struct PlAesPdf<'a> {
     identifier: String,
     next: &'a mut dyn Pipeline,
     key: Vec<u8>,
-    cipher: Option<Cipher>,
+    /// qpdf `crypto` (`Pl_AES_PDF.hh:47`), created with the stage.
+    crypto: Box<dyn CryptoImpl>,
     /// qpdf `encrypt` (`Pl_AES_PDF.hh:49`).
     encrypt: bool,
     /// qpdf `cbc_mode` (`Pl_AES_PDF.hh:49`); PDF always uses CBC, and only
@@ -124,32 +73,15 @@ impl<'a> PlAesPdf<'a> {
         encrypt: bool,
         key: &[u8],
     ) -> PipelineResult<Self> {
-        let key = match key.len() {
-            16 | 24 | 32 => key.to_vec(),
-            len if len > 16 => {
-                // qpdf's GnuTLS and OpenSSL providers select AES-128 for every
-                // key length other than 16/24/32 and configure a 16-byte
-                // provider key (`QPDFCrypto_gnutls.cc:197-213`,
-                // `QPDFCrypto_openssl.cc:225-241`). The raw V=5 file key is
-                // retained by EncryptionState; only this provider-facing
-                // projection uses its first 16 bytes.
-                key[..16].to_vec()
-            }
-            len => {
-                // qpdf's providers still choose AES-128 and request a
-                // 16-byte provider key for a shorter raw key. Their C++ path
-                // reads past the string's logical length; give the Rust
-                // provider a bounded buffer with the same available prefix.
-                let mut provider_key = vec![0; 16];
-                provider_key[..len].copy_from_slice(key);
-                provider_key
-            }
-        };
+        // qpdf `Pl_AES_PDF::Pl_AES_PDF` (`Pl_AES_PDF.cc:12-34`). How a key
+        // that is not 16, 24 or 32 bytes long is used is up to the crypto
+        // implementation.
+        let crypto = CryptoProvider::get_impl().map_err(PipelineError::from_error)?;
         Ok(Self {
             identifier: identifier.into(),
             next,
-            key,
-            cipher: None,
+            key: key.to_vec(),
+            crypto,
             encrypt,
             cbc_mode: true,
             first: true,
@@ -327,12 +259,12 @@ impl<'a> PlAesPdf<'a> {
 
     /// qpdf `Pl_AES_PDF::initializeVector` (`Pl_AES_PDF.cc:126-143`).
     fn initialize_vector(&mut self) -> PipelineResult<()> {
-        self.initialize_vector_with(getrandom::fill)
+        self.initialize_vector_with(crate::qutil::initialize_with_random_bytes)
     }
 
     fn initialize_vector_with(
         &mut self,
-        mut fill_random: impl FnMut(&mut [u8]) -> Result<(), getrandom::Error>,
+        mut fill_random: impl FnMut(&mut [u8]) -> crate::Result<()>,
     ) -> PipelineResult<()> {
         if self.use_zero_iv {
             self.cbc_block = [0; BUF_SIZE];
@@ -342,11 +274,7 @@ impl<'a> PlAesPdf<'a> {
             self.cbc_block = static_initialization_vector();
         } else {
             // qpdf `QUtil::initializeWithRandomBytes` (`:141`).
-            fill_random(&mut self.cbc_block).map_err(|error| {
-                PipelineError::runtime(format!(
-                    "Pl_AES_PDF: OS CSPRNG unavailable for AES IV generation: {error}"
-                ))
-            })?;
+            fill_random(&mut self.cbc_block).map_err(PipelineError::from_error)?;
         }
         Ok(())
     }
@@ -384,21 +312,19 @@ impl<'a> PlAesPdf<'a> {
                     return_after_init = true;
                 }
             }
-            self.cipher = Some(self.build_cipher());
+            // qpdf `:176-177`.
+            self.crypto
+                .rijndael_init(self.encrypt, &self.key, self.cbc_mode, self.cbc_block)
+                .map_err(PipelineError::from_error)?;
             if return_after_init {
                 return Ok(());
             }
         }
 
-        let Some(cipher) = self.cipher.as_mut() else {
-            // Unreachable: `first` is cleared only where the cipher is built.
-            // cov:ignore-start: `first` is cleared only where the cipher is built
-            return Err(PipelineError::logic(
-                "AES pipeline: cipher used before initialization",
-            ));
-            // cov:ignore-end
-        };
-        cipher.process(&self.inbuf, &mut self.outbuf);
+        // qpdf `:182`.
+        self.crypto
+            .rijndael_process(&self.inbuf, &mut self.outbuf)
+            .map_err(PipelineError::from_error)?;
 
         let mut bytes = BUF_SIZE;
         if strip_padding {
@@ -415,41 +341,6 @@ impl<'a> PlAesPdf<'a> {
         }
         self.offset = 0;
         self.next.write(&self.outbuf[..bytes])
-    }
-
-    /// qpdf `rijndael_init` (`Pl_AES_PDF.cc:176-177`), dispatching on the key
-    /// size and direction the constructor already validated.
-    fn build_cipher(&self) -> Cipher {
-        let iv = &self.cbc_block;
-        let key16 = || -> &[u8; 16] { self.key.as_slice().try_into().expect("checked in new") };
-        let key24 = || -> &[u8; 24] { self.key.as_slice().try_into().expect("checked in new") };
-        let key32 = || -> &[u8; 32] { self.key.as_slice().try_into().expect("checked in new") };
-        match (self.cbc_mode, self.encrypt, self.key.len()) {
-            (true, false, 16) => {
-                Cipher::Cbc128Decrypt(Box::new(Aes128CbcDec::new(key16().into(), iv.into())))
-            }
-            (true, false, 24) => {
-                Cipher::Cbc192Decrypt(Box::new(Aes192CbcDec::new(key24().into(), iv.into())))
-            }
-            (true, false, _) => {
-                Cipher::Cbc256Decrypt(Box::new(Aes256CbcDec::new(key32().into(), iv.into())))
-            }
-            (true, true, 16) => {
-                Cipher::Cbc128Encrypt(Box::new(Aes128CbcEnc::new(key16().into(), iv.into())))
-            }
-            (true, true, 24) => {
-                Cipher::Cbc192Encrypt(Box::new(Aes192CbcEnc::new(key24().into(), iv.into())))
-            }
-            (true, true, _) => {
-                Cipher::Cbc256Encrypt(Box::new(Aes256CbcEnc::new(key32().into(), iv.into())))
-            }
-            (false, false, 16) => Cipher::Ecb128Decrypt(Box::new(Aes128::new(key16().into()))),
-            (false, false, 24) => Cipher::Ecb192Decrypt(Box::new(Aes192::new(key24().into()))),
-            (false, false, _) => Cipher::Ecb256Decrypt(Box::new(Aes256::new(key32().into()))),
-            (false, true, 16) => Cipher::Ecb128Encrypt(Box::new(Aes128::new(key16().into()))),
-            (false, true, 24) => Cipher::Ecb192Encrypt(Box::new(Aes192::new(key24().into()))),
-            (false, true, _) => Cipher::Ecb256Encrypt(Box::new(Aes256::new(key32().into()))),
-        }
     }
 }
 
@@ -505,6 +396,10 @@ impl Pipeline for PlAesPdf<'_> {
             }
             self.flush(!self.disable_padding)?;
         }
+        // qpdf `:121-122`.
+        self.crypto
+            .rijndael_finalize()
+            .map_err(PipelineError::from_error)?;
         self.next.finish()
     }
 }
@@ -795,12 +690,15 @@ mod tests {
             .expect("AES-128 key is a supported length");
 
         let error = stage
-            .initialize_vector_with(|_| Err(getrandom::Error::UNEXPECTED))
-            .expect_err("an OS CSPRNG failure must be reported");
+            .initialize_vector_with(|_| {
+                Err(crate::Error::System(
+                    "unable to generate secure random data".to_owned(),
+                ))
+            })
+            .expect_err("a random source failure must be reported");
 
-        assert!(error
-            .message()
-            .contains("OS CSPRNG unavailable for AES IV generation"));
+        assert!(matches!(error, crate::pipeline::PipelineError::Runtime(_)));
+        assert_eq!(error.message(), "unable to generate secure random data");
     }
 
     // `disableCBC` drops the chaining entirely, so each block stands alone and

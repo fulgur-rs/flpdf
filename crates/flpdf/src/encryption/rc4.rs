@@ -1,47 +1,40 @@
 //! Stateful RC4 compatibility component for legacy PDF encryption.
 //!
-//! Mirrors qpdf 11.9.0 libqpdf/RC4.cc and libqpdf/RC4_native.cc.
+//! Mirrors qpdf 11.9.0 libqpdf/RC4.cc.
 //!
+//! A thin wrapper that takes a crypto
+//! implementation from [`CryptoProvider::get_impl`] and drives its
+//! `RC4_init`/`RC4_process`. The key schedule itself (qpdf's `RC4_native`)
+//! lives in the `native` crypto implementation.
+//!
+//! [`CryptoProvider::get_impl`]: crate::crypto_provider::CryptoProvider::get_impl
 
 use std::ffi::CStr;
 
+use crate::crypto_impl::CryptoImpl;
+use crate::crypto_provider::CryptoProvider;
 use crate::encryption::primitives::PrimitiveError;
 
-/// Stateful RC4 compatibility cipher mirroring qpdf's `RC4_native`.
+/// Stateful RC4 compatibility cipher mirroring qpdf's `RC4`.
 ///
 /// RC4 is cryptographically broken and is retained only for legacy PDF
 /// compatibility. Higher layers own the weak-crypto policy.
 pub(crate) struct Rc4 {
-    state: [u8; 256],
-    x: u8,
-    y: u8,
+    crypto: Box<dyn CryptoImpl>,
 }
 
 impl Rc4 {
-    /// Initialize RC4 from an explicit non-empty key.
-    pub(crate) fn new(key: &[u8]) -> Result<Self, PrimitiveError> {
+    /// qpdf `RC4::RC4` (`RC4.cc:5-10`) with an explicit non-empty key.
+    pub(crate) fn new(key: &[u8]) -> crate::Result<Self> {
         if key.is_empty() {
-            return Err(PrimitiveError::InvalidLength);
+            return Err(PrimitiveError::InvalidLength.into());
         }
-
-        let mut state = [0; 256];
-        for (i, byte) in state.iter_mut().enumerate() {
-            *byte = i as u8;
-        }
-        let mut key_index = 0;
-        let mut state_index = 0_u8;
-        for i in 0..256 {
-            state_index = state_index
-                .wrapping_add(key[key_index])
-                .wrapping_add(state[i]);
-            state.swap(i, usize::from(state_index));
-            key_index = (key_index + 1) % key.len();
-        }
-
-        Ok(Self { state, x: 0, y: 0 })
+        let mut crypto = CryptoProvider::get_impl()?;
+        crypto.rc4_init(key)?;
+        Ok(Self { crypto })
     }
 
-    /// Initialize RC4 using qpdf's NUL-terminated key mode.
+    /// Initialize RC4 using qpdf's NUL-terminated key mode (`key_len == -1`).
     ///
     /// Retained for the qpdf-compatible stateful API and exercised by the
     /// differential/unit oracle; current PDF consumers use explicit keys.
@@ -49,7 +42,7 @@ impl Rc4 {
         not(test),
         allow(dead_code, reason = "retained for the planned qpdf-compatible API")
     )]
-    pub(crate) fn from_c_str(key: &CStr) -> Result<Self, PrimitiveError> {
+    pub(crate) fn from_c_str(key: &CStr) -> crate::Result<Self> {
         Self::new(key.to_bytes())
     }
 
@@ -61,22 +54,16 @@ impl Rc4 {
         not(test),
         allow(dead_code, reason = "retained for the planned qpdf-compatible API")
     )]
-    pub(crate) fn process(&mut self, input: &[u8]) -> Vec<u8> {
+    pub(crate) fn process(&mut self, input: &[u8]) -> crate::Result<Vec<u8>> {
         let mut output = input.to_vec();
-        self.process_in_place(&mut output);
-        output
+        self.process_in_place(&mut output)?;
+        Ok(output)
     }
 
-    /// Encrypt/decrypt `data` in place, retaining stream state.
-    pub(crate) fn process_in_place(&mut self, data: &mut [u8]) {
-        for byte in data {
-            self.x = self.x.wrapping_add(1);
-            self.y = self.y.wrapping_add(self.state[usize::from(self.x)]);
-            self.state.swap(usize::from(self.x), usize::from(self.y));
-            let key_index =
-                self.state[usize::from(self.x)].wrapping_add(self.state[usize::from(self.y)]);
-            *byte ^= self.state[usize::from(key_index)];
-        }
+    /// qpdf `RC4::process` (`RC4.cc:12-16`): encrypt/decrypt `data` in place,
+    /// retaining stream state.
+    pub(crate) fn process_in_place(&mut self, data: &mut [u8]) -> crate::Result<()> {
+        self.crypto.rc4_process(data)
     }
 }
 
@@ -162,12 +149,12 @@ mod tests {
         };
 
         let mut one_shot = new_cipher();
-        let one = one_shot.process(&case.input);
+        let one = one_shot.process(&case.input).unwrap();
         let mut split_cipher = new_cipher();
-        let mut split = split_cipher.process(&case.input[..case.split]);
-        split.extend(split_cipher.process(&case.input[case.split..]));
+        let mut split = split_cipher.process(&case.input[..case.split]).unwrap();
+        split.extend(split_cipher.process(&case.input[case.split..]).unwrap());
         let mut in_place = case.input.clone();
-        new_cipher().process_in_place(&mut in_place);
+        new_cipher().process_in_place(&mut in_place).unwrap();
         format!(
             "one\t{}\nsplit\t{}\nin-place\t{}\n",
             hex(&one),
@@ -400,7 +387,7 @@ mod tests {
     fn rfc_6229_five_byte_key_keystream() {
         let mut cipher = Rc4::new(&[1, 2, 3, 4, 5]).unwrap();
         assert_eq!(
-            cipher.process(&[0; 16]),
+            cipher.process(&[0; 16]).unwrap(),
             [
                 0xb2, 0x39, 0x63, 0x05, 0xf0, 0x3d, 0xc0, 0x27, 0xcc, 0xc3, 0x52, 0x4a, 0x0a, 0x11,
                 0x18, 0xa8,
@@ -412,7 +399,7 @@ mod tests {
     fn classic_key_plaintext_vector() {
         let mut cipher = Rc4::new(b"Key").unwrap();
         assert_eq!(
-            cipher.process(b"Plaintext"),
+            cipher.process(b"Plaintext").unwrap(),
             [0xbb, 0xf3, 0x16, 0xe8, 0xd9, 0x40, 0xaf, 0x0a, 0xd3]
         );
     }
@@ -422,7 +409,7 @@ mod tests {
         for len in [1, 5, 16, 256, 300] {
             let key = (0..len).map(|i| i as u8).collect::<Vec<_>>();
             let mut cipher = Rc4::new(&key).unwrap();
-            assert_eq!(cipher.process(&[0]).len(), 1, "key length {len}");
+            assert_eq!(cipher.process(&[0]).unwrap().len(), 1, "key length {len}");
         }
     }
 
@@ -436,18 +423,18 @@ mod tests {
 
         let mut a = Rc4::new(&key_a).unwrap();
         let mut b = Rc4::new(&key_b).unwrap();
-        assert_eq!(a.process(&[0; 64]), b.process(&[0; 64]));
+        assert_eq!(a.process(&[0; 64]).unwrap(), b.process(&[0; 64]).unwrap());
     }
 
     #[test]
     fn split_calls_retain_the_same_state_as_one_call() {
         let input = b"state must continue across process calls";
         let mut one_shot = Rc4::new(b"split-key").unwrap();
-        let expected = one_shot.process(input);
+        let expected = one_shot.process(input).unwrap();
 
         let mut split = Rc4::new(b"split-key").unwrap();
-        let mut actual = split.process(&input[..7]);
-        actual.extend(split.process(&input[7..]));
+        let mut actual = split.process(&input[..7]).unwrap();
+        actual.extend(split.process(&input[7..]).unwrap());
         assert_eq!(actual, expected);
     }
 
@@ -455,12 +442,13 @@ mod tests {
     fn allocating_and_in_place_processing_match() {
         let input = b"same input and output pointers are supported";
         let mut allocating = Rc4::new(b"in-place-key").unwrap();
-        let expected = allocating.process(input);
+        let expected = allocating.process(input).unwrap();
 
         let mut actual = input.to_vec();
         Rc4::new(b"in-place-key")
             .unwrap()
-            .process_in_place(&mut actual);
+            .process_in_place(&mut actual)
+            .unwrap();
         assert_eq!(actual, expected);
     }
 
@@ -469,27 +457,31 @@ mod tests {
         let c_key = c"Key";
         let mut c_string = Rc4::from_c_str(c_key).unwrap();
         let mut explicit = Rc4::new(b"Key").unwrap();
-        assert_eq!(c_string.process(&[0; 32]), explicit.process(&[0; 32]));
+        assert_eq!(
+            c_string.process(&[0; 32]).unwrap(),
+            explicit.process(&[0; 32]).unwrap()
+        );
     }
 
     #[test]
     fn empty_input_does_not_advance_state() {
         let mut after_empty = Rc4::new(b"Key").unwrap();
-        assert!(after_empty.process(&[]).is_empty());
+        assert!(after_empty.process(&[]).unwrap().is_empty());
         let mut empty_in_place = [];
-        after_empty.process_in_place(&mut empty_in_place);
+        after_empty.process_in_place(&mut empty_in_place).unwrap();
 
         let mut fresh = Rc4::new(b"Key").unwrap();
-        assert_eq!(after_empty.process(b"next"), fresh.process(b"next"));
+        assert_eq!(
+            after_empty.process(b"next").unwrap(),
+            fresh.process(b"next").unwrap()
+        );
     }
 
     #[test]
     fn empty_explicit_and_c_string_keys_are_rejected() {
-        assert!(matches!(Rc4::new(b""), Err(PrimitiveError::InvalidLength)));
+        let expected = crate::Error::from(PrimitiveError::InvalidLength).to_string();
+        assert_eq!(Rc4::new(b"").err().unwrap().to_string(), expected);
         let empty = c"";
-        assert!(matches!(
-            Rc4::from_c_str(empty),
-            Err(PrimitiveError::InvalidLength)
-        ));
+        assert_eq!(Rc4::from_c_str(empty).err().unwrap().to_string(), expected);
     }
 }

@@ -10,49 +10,18 @@
 //! provider, and digest access before the first `finish()` would read its uninitialized
 //! result buffer. Rust translates those memory-unsafe states into defined logic errors.
 use super::{Pipeline, PipelineError, PipelineResult};
-use sha2::{Digest, Sha256, Sha384, Sha512};
+use crate::crypto_impl::CryptoImpl;
+use crate::crypto_provider::CryptoProvider;
 
-enum Sha2Digest {
-    Bits256(Sha256),
-    Bits384(Sha384),
-    Bits512(Sha512),
-}
-
-impl Sha2Digest {
-    fn new(bits: i32) -> PipelineResult<Self> {
-        match bits {
-            256 => Ok(Self::Bits256(Sha256::new())),
-            384 => Ok(Self::Bits384(Sha384::new())),
-            512 => Ok(Self::Bits512(Sha512::new())),
-            _ => Err(PipelineError::logic(
-                "SHA2_native has bits != 256, 384, or 512",
-            )),
-        }
-    }
-
-    fn update(&mut self, data: &[u8]) {
-        match self {
-            Self::Bits256(hasher) => Digest::update(hasher, data),
-            Self::Bits384(hasher) => Digest::update(hasher, data),
-            Self::Bits512(hasher) => Digest::update(hasher, data),
-        }
-    }
-
-    fn finalize_and_reset(&mut self) -> Vec<u8> {
-        // qpdf's native close functions return the digest and reinitialize the same
-        // selected context (`sha2.c:670-673`, `sha2big.c:209-228`).
-        match self {
-            Self::Bits256(hasher) => hasher.finalize_reset().to_vec(),
-            Self::Bits384(hasher) => hasher.finalize_reset().to_vec(),
-            Self::Bits512(hasher) => hasher.finalize_reset().to_vec(),
-        }
-    }
-}
+/// qpdf `Pl_SHA2::write` hands the provider at most this many bytes per call
+/// (`Pl_SHA2.cc:25-32`).
+const MAX_UPDATE_BYTES: usize = 1 << 30;
 
 pub(crate) struct PlSha2<'a> {
     identifier: String,
     next: Option<&'a mut dyn Pipeline>,
-    digest: Option<Sha2Digest>,
+    /// qpdf `crypto` (`Pl_SHA2.hh`), created by `resetBits`.
+    crypto: Option<Box<dyn CryptoImpl>>,
     raw_digest: Option<Vec<u8>>,
     in_progress: bool,
 }
@@ -66,7 +35,7 @@ impl<'a> PlSha2<'a> {
         let mut sha2 = Self {
             identifier: identifier.into(),
             next,
-            digest: None,
+            crypto: None,
             raw_digest: None,
             in_progress: false,
         };
@@ -82,7 +51,10 @@ impl<'a> PlSha2<'a> {
                 "bit reset requested for in-progress SHA2 Pipeline",
             ));
         }
-        self.digest = Some(Sha2Digest::new(bits)?);
+        // qpdf `Pl_SHA2::resetBits` (`Pl_SHA2.cc:49-57`).
+        let mut crypto = CryptoProvider::get_impl().map_err(PipelineError::from_error)?;
+        crypto.sha2_init(bits).map_err(PipelineError::from_error)?;
+        self.crypto = Some(crypto);
         self.raw_digest = None;
         Ok(())
     }
@@ -120,8 +92,8 @@ impl Pipeline for PlSha2<'_> {
     }
 
     fn write(&mut self, data: &[u8]) -> PipelineResult<()> {
-        let digest = match self.digest.as_mut() {
-            Some(digest) => digest,
+        let crypto = match self.crypto.as_mut() {
+            Some(crypto) => crypto,
             // qpdf-deviation-start: Pl_SHA2::write (Pl_SHA2.cc:17-37) has
             // no guard here -- it unconditionally dereferences a
             // default-constructed (null) `crypto` shared_ptr when bits=0
@@ -138,7 +110,11 @@ impl Pipeline for PlSha2<'_> {
             } // qpdf-deviation-end
         };
         self.in_progress = true;
-        digest.update(data);
+        for chunk in data.chunks(MAX_UPDATE_BYTES) {
+            crypto
+                .sha2_update(chunk)
+                .map_err(PipelineError::from_error)?;
+        }
         if let Some(next) = self.next.as_deref_mut() {
             next.write(data)?;
         }
@@ -151,8 +127,11 @@ impl Pipeline for PlSha2<'_> {
         if let Some(next) = self.next.as_deref_mut() {
             next.finish()?;
         }
-        if let Some(digest) = self.digest.as_mut() {
-            self.raw_digest = Some(digest.finalize_and_reset());
+        if let Some(crypto) = self.crypto.as_mut() {
+            crypto.sha2_finalize().map_err(PipelineError::from_error)?;
+            // qpdf reads the digest from the provider in `getRawDigest`; it
+            // is fixed from here until the next finish, so take it now.
+            self.raw_digest = Some(crypto.sha2_digest().map_err(PipelineError::from_error)?);
             self.in_progress = false;
             return Ok(());
         }
@@ -386,6 +365,9 @@ mod tests {
         );
     }
 
+    // Pins the `native` crypto implementation's SHA-2 contract; the
+    // `openssl` one follows `QPDFCrypto_openssl` instead.
+    #[cfg(not(feature = "crypto-openssl"))]
     #[test]
     fn repeated_finish_starts_an_empty_cycle_and_forwards_each_time() {
         let cases = [
@@ -540,6 +522,9 @@ mod tests {
         );
     }
 
+    // Pins the `native` crypto implementation's SHA-2 contract; the
+    // `openssl` one follows `QPDFCrypto_openssl` instead.
+    #[cfg(not(feature = "crypto-openssl"))]
     #[test]
     fn invalid_bit_length_is_rejected_at_construction() {
         let error = PlSha2::new("sha2", None, 128)
@@ -551,6 +536,9 @@ mod tests {
         );
     }
 
+    // Pins the `native` crypto implementation's SHA-2 contract; the
+    // `openssl` one follows `QPDFCrypto_openssl` instead.
+    #[cfg(not(feature = "crypto-openssl"))]
     #[test]
     fn invalid_bit_length_is_rejected_by_reset_bits() {
         let mut sha2 = PlSha2::new("sha2", None, 256).unwrap();
@@ -622,6 +610,9 @@ mod tests {
         );
     }
 
+    // Pins the `native` crypto implementation's SHA-2 contract; the
+    // `openssl` one follows `QPDFCrypto_openssl` instead.
+    #[cfg(not(feature = "crypto-openssl"))]
     #[test]
     fn write_after_finish_starts_a_fresh_cycle_with_the_same_bit_size() {
         let cases = [

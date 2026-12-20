@@ -1,6 +1,9 @@
 //! Low-level cryptographic primitives used by the PDF security handler.
 //!
-//! qpdf correspondence: Rust crypto-crate substitution for qpdf's MD5 native implementation.
+//! qpdf correspondence: `libqpdf/QPDF_encryption.cc` key-derivation helpers.
+//!
+//! MD5 goes through [`crate::md5::Md5`], which uses the configured crypto
+//! provider.
 //!
 //! All functions are `pub(crate)`; no dependency types from RustCrypto crates
 //! are exposed through the `flpdf` public API.
@@ -32,8 +35,6 @@
 //! else.
 #![allow(dead_code)]
 
-use md5::{Digest, Md5};
-
 use thiserror::Error;
 
 /// Errors that can arise from the primitive layer.
@@ -46,10 +47,9 @@ pub(crate) enum PrimitiveError {
     InvalidLength,
 }
 
-/// Compute the MD5 digest of `data`.
-pub(crate) fn md5(data: &[u8]) -> [u8; 16] {
-    let result = Md5::digest(data);
-    result.into()
+/// Compute the MD5 digest of `data` with qpdf's `MD5` class.
+pub(crate) fn md5(data: &[u8]) -> crate::Result<[u8; 16]> {
+    crate::md5::Md5::digest_of(data)
 }
 
 /// qpdf `QPDF::compute_data_key` (`libqpdf/QPDF_encryption.cc:325-357`).
@@ -63,7 +63,7 @@ pub(crate) fn compute_data_key(
     generation: u16,
     use_aes: bool,
     encryption_v: i64,
-) -> Vec<u8> {
+) -> crate::Result<Vec<u8>> {
     compute_data_key_qpdf_obj_gen(
         encryption_key,
         i64::from(object_number),
@@ -83,10 +83,10 @@ pub(crate) fn compute_data_key_qpdf_obj_gen(
     generation: i64,
     use_aes: bool,
     encryption_v: i64,
-) -> Vec<u8> {
+) -> crate::Result<Vec<u8>> {
     let mut input = encryption_key.to_vec();
     if encryption_v >= 5 {
-        return input;
+        return Ok(input);
     }
 
     let object_number = object_number as u64;
@@ -100,8 +100,8 @@ pub(crate) fn compute_data_key_qpdf_obj_gen(
         input.extend_from_slice(b"sAlT");
     }
 
-    let digest = md5(&input);
-    digest[..input.len().min(16)].to_vec()
+    let digest = md5(&input)?;
+    Ok(digest[..input.len().min(16)].to_vec())
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -131,14 +131,14 @@ mod tests {
     /// RFC 1321 §A.5 test vectors
     #[test]
     fn md5_empty() {
-        let got = md5(b"");
+        let got = md5(b"").unwrap();
         let want = from_hex("d41d8cd98f00b204e9800998ecf8427e");
         assert_eq!(got.as_slice(), want.as_slice());
     }
 
     #[test]
     fn md5_abc() {
-        let got = md5(b"abc");
+        let got = md5(b"abc").unwrap();
         let want = from_hex("900150983cd24fb0d6963f7d28e17f72");
         assert_eq!(got.as_slice(), want.as_slice());
     }
@@ -203,7 +203,7 @@ mod tests {
         for (version, key_len, use_aes, expected) in vectors {
             let key = vec![0x42; key_len];
             assert_eq!(
-                compute_data_key(&key, 0x010203, 0x0405, use_aes, version),
+                compute_data_key(&key, 0x010203, 0x0405, use_aes, version).unwrap(),
                 from_hex(expected),
                 "V={version}, key_len={key_len}, AES={use_aes}"
             );

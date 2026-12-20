@@ -39,6 +39,8 @@ default = []
 # stay Pure Rust (miniz_oxide). Forwards to flpdf's own `qpdf-zlib-compat`.
 qpdf-zlib-compat = ["flpdf/qpdf-zlib-compat"]
 qpdf-libjpeg-compat = ["flpdf/qpdf-libjpeg-compat"]
+# Opt-in: add the OpenSSL crypto provider and make it the default.
+crypto-openssl = ["flpdf/crypto-openssl"]
 
 [dependencies]
 clap.workspace = true

@@ -111,7 +111,7 @@ fn write_plain_live<R: Read + Seek>(
         // QPDFWriter::writeStandard installs Pl_MD5 before writeHeader and
         // leaves it active until the inline /ID writer reaches its opening
         // bracket. The xref payload is written only after that cutoff.
-        out.begin_digest();
+        out.begin_digest()?;
     }
     // Object/string/stream encryption needs the file-key state while the live
     // queue is still assigning numbers. The /Encrypt object itself is emitted
@@ -238,7 +238,7 @@ fn write_plain_live<R: Read + Seek>(
         Some(crate::writer::generate_id_handle(
             source_id0.as_deref(),
             options.static_id,
-        ))
+        )?) // cov:ignore: needs a source /ID that differs from the setup /ID, which the writer API cannot arrange
     };
     let trailer_handle = crate::writer::build_writer_trailer_handle(
         pdf,

@@ -35,7 +35,7 @@ impl<'a> PlRc4<'a> {
         Self::from_cipher(
             identifier,
             next,
-            Rc4::from_c_str(key).map_err(|error| PipelineError::runtime(error.to_string()))?,
+            Rc4::from_c_str(key).map_err(PipelineError::from_error)?,
             DEFAULT_OUT_BUFFER_SIZE,
         )
     }
@@ -49,7 +49,7 @@ impl<'a> PlRc4<'a> {
         Self::from_cipher(
             identifier,
             next,
-            Rc4::new(key).map_err(|error| PipelineError::runtime(error.to_string()))?,
+            Rc4::new(key).map_err(PipelineError::from_error)?,
             out_buffer_size,
         )
     }
@@ -88,7 +88,9 @@ impl<'a> PlRc4<'a> {
         })?;
 
         for chunk in data.chunks_mut(chunk_size) {
-            self.rc4.process_in_place(chunk);
+            self.rc4
+                .process_in_place(chunk)
+                .map_err(PipelineError::from_error)?;
             self.next.write(chunk)?;
         }
         Ok(())
@@ -111,7 +113,9 @@ impl Pipeline for PlRc4<'_> {
         for chunk in data.chunks(outbuf.len()) {
             let output = &mut outbuf[..chunk.len()];
             output.copy_from_slice(chunk);
-            self.rc4.process_in_place(output);
+            self.rc4
+                .process_in_place(output)
+                .map_err(PipelineError::from_error)?;
             self.next.write(output)?;
         }
         Ok(())
@@ -253,7 +257,8 @@ mod tests {
         let mut expected = data.clone();
         Rc4::new(b"Key")
             .unwrap()
-            .process_in_place(expected.as_mut_slice());
+            .process_in_place(expected.as_mut_slice())
+            .unwrap();
         let mut sink = RecordingSink::default();
 
         {
@@ -313,7 +318,8 @@ mod tests {
         let mut expected = b"stateful in-place comparison".to_vec();
         Rc4::new(b"Key")
             .unwrap()
-            .process_in_place(expected.as_mut_slice());
+            .process_in_place(expected.as_mut_slice())
+            .unwrap();
         assert_eq!(
             encrypt_chunks(&[b"stateful in-place comparison"], 5),
             expected

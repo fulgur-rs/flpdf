@@ -1600,7 +1600,7 @@ pub(crate) struct WriterOptions {
     /// vector qpdf's `--static-aes-iv` uses — byte `i` is `14 * (1 + i)` —
     /// making the ciphertext deterministic and comparable with qpdf's output.
     /// Without this flag (the default `false`) every encryption call generates
-    /// a fresh random IV via the OS CSPRNG.
+    /// a fresh random IV from the default crypto implementation.
     ///
     /// Under CBC the vector is written at the head of the ciphertext, so it is
     /// part of the output bytes: a different vector means a different file.
@@ -2394,7 +2394,7 @@ pub(crate) const QPDF_STATIC_ID: [u8; 16] = [
 /// within the same nanosecond tick still produce distinct identifiers, which is
 /// what makes "every save emits a different `/ID`" hold even for back-to-back
 /// writes in a tight loop.
-fn fresh_id_bytes() -> [u8; 16] {
+fn fresh_id_bytes() -> Result<[u8; 16]> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -2405,12 +2405,11 @@ fn fresh_id_bytes() -> [u8; 16] {
     let pid = std::process::id();
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
 
-    let mut hasher = md5::Md5::new();
-    use md5::Digest as _;
-    hasher.update(nanos.to_le_bytes());
-    hasher.update(pid.to_le_bytes());
-    hasher.update(seq.to_le_bytes());
-    hasher.finalize().into()
+    let mut md5 = crate::md5::Md5::new()?;
+    md5.encode_data_incrementally(&nanos.to_le_bytes())?;
+    md5.encode_data_incrementally(&pid.to_le_bytes())?;
+    md5.encode_data_incrementally(&seq.to_le_bytes())?;
+    md5.digest()
 }
 
 // ---------------------------------------------------------------------------
@@ -2699,8 +2698,8 @@ pub(crate) fn build_encryption_parameters(
 
 /// Generate the fresh CSPRNG secret material V=5 R=6 encryption needs: the
 /// 32-byte file key, four 8-byte password salts, and the 4-byte `/Perms`
-/// tail. OS-RNG failure is surfaced as [`crate::Error::Unsupported`] rather
-/// than panicking (mirrors the AES-IV generation in the stream pass).
+/// tail, from the default crypto implementation. A random-source failure is
+/// returned as an error rather than panicking.
 fn generate_v5r6_secrets(
     _options: &WriterOptions,
 ) -> Result<crate::encryption::standard::V5R6Secrets> {
@@ -2716,12 +2715,14 @@ fn generate_v5r6_secrets(
         });
     }
 
+    // qpdf draws the file key (`QPDF_encryption.cc:1198`), then the user
+    // salts (`:610`), the owner salts (`:629`) and the `/Perms` tail
+    // (`:652`), each with its own `QUtil::initializeWithRandomBytes` call.
     let mut buf = [0u8; 68];
-    getrandom::fill(&mut buf).map_err(|e| {
-        crate::Error::Unsupported(format!(
-            "OS CSPRNG (getrandom) unavailable for V=5 R=6 secret generation: {e}"
-        ))
-    })?;
+    crate::qutil::initialize_with_random_bytes(&mut buf[0..32])?;
+    crate::qutil::initialize_with_random_bytes(&mut buf[32..48])?;
+    crate::qutil::initialize_with_random_bytes(&mut buf[48..64])?;
+    crate::qutil::initialize_with_random_bytes(&mut buf[64..68])?;
     // Each range is a fixed, exact-length slice of `buf`, so the array
     // conversions are infallible by construction.
     Ok(crate::encryption::standard::V5R6Secrets {
@@ -2803,7 +2804,7 @@ pub(crate) fn build_writer_setup<R: Read + Seek>(
     let generated_id = if uses_deterministic_id(options) {
         None
     } else if let Some(source) = options.copy_encryption.as_ref() {
-        let generated = generate_id_handle(None, options.static_id);
+        let generated = generate_id_handle(None, options.static_id)?;
         let id1 = generated
             .as_array()
             .and_then(|values| values.get(1).and_then(ObjectHandle::peek_as_string))
@@ -2814,7 +2815,10 @@ pub(crate) fn build_writer_setup<R: Read + Seek>(
         ]))
     } else {
         let source_id0 = source_permanent_id_handle(&pdf.trailer())?;
-        Some(generate_id_handle(source_id0.as_deref(), options.static_id))
+        Some(generate_id_handle(
+            source_id0.as_deref(),
+            options.static_id,
+        )?)
     };
 
     let encryption_parameters = if let Some(params) = options.encrypt.as_ref() {
@@ -3056,20 +3060,23 @@ pub(crate) fn source_permanent_id_value_handle(id: &ObjectHandle) -> Result<Opti
 /// handle, preserving the same source-permanent-id and changing-id rules as
 /// the writer's ordinary/static ID policy without crossing back through
 /// `Object`.
-pub(crate) fn generate_id_handle(source_id0: Option<&[u8]>, static_id: bool) -> ObjectHandle {
+pub(crate) fn generate_id_handle(
+    source_id0: Option<&[u8]>,
+    static_id: bool,
+) -> Result<ObjectHandle> {
     let changing_id = if static_id {
         QPDF_STATIC_ID.to_vec()
     } else {
-        fresh_id_bytes().to_vec()
+        fresh_id_bytes()?.to_vec()
     };
     let permanent_id = source_id0
         .filter(|id0| !id0.is_empty())
         .map(<[u8]>::to_vec)
         .unwrap_or_else(|| changing_id.clone());
-    ObjectHandle::array(vec![
+    Ok(ObjectHandle::array(vec![
         ObjectHandle::string(permanent_id),
         ObjectHandle::string(changing_id),
-    ])
+    ]))
 }
 
 /// Return qpdf's `QPDFWriter::generateID` logic error when deterministic ID
@@ -3159,9 +3166,7 @@ pub(crate) fn compute_deterministic_id_from_digest(
     det_data: [u8; 16],
     info_suffix: &[u8],
     source_id0: Option<&[u8]>,
-) -> (Vec<u8>, [u8; 16]) {
-    use md5::Digest as _;
-
+) -> Result<(Vec<u8>, [u8; 16])> {
     // 32 hex chars for the 16-byte digest + " QPDF " (6) + the /Info suffix.
     let mut seed = Vec::with_capacity(32 + 6 + info_suffix.len());
     push_hex_lower(&mut seed, &det_data);
@@ -3171,11 +3176,11 @@ pub(crate) fn compute_deterministic_id_from_digest(
     // stops at the first NUL. Mirror that strlen truncation; the leading hex
     // det_data and " QPDF " are NUL-free, so a NUL can only come from /Info.
     let seed_hash_input = &seed[..seed.iter().position(|&b| b == 0).unwrap_or(seed.len())];
-    let id1: [u8; 16] = md5::Md5::digest(seed_hash_input).into();
+    let id1 = crate::md5::Md5::digest_of(seed_hash_input)?;
     let id0 = source_id0
         .map(<[u8]>::to_vec)
         .unwrap_or_else(|| id1.to_vec());
-    (id0, id1)
+    Ok((id0, id1))
 }
 
 /// Direct-write qpdf's deterministic `/ID` array value INLINE at the current
@@ -3193,13 +3198,11 @@ pub(crate) fn write_deterministic_id_inline(
     info_suffix: &[u8],
     source_id0: Option<&[u8]>,
 ) -> Result<()> {
-    use md5::Digest as _;
-
     out.write_bytes(b"[")?;
     out.suspend_digest();
     let output_digest = out.take_digest()?;
     let seed = output::deterministic_id_second_seed(&output_digest, info_suffix)?;
-    let id1: [u8; 16] = md5::Md5::digest(&seed).into();
+    let id1 = crate::md5::Md5::digest_of(&seed)?;
     let id0 = source_id0.unwrap_or(&id1);
     crate::pdf_syntax::write_hex_string(out, id0)?;
     crate::pdf_syntax::write_hex_string(out, &id1)?;
@@ -3225,7 +3228,7 @@ fn apply_encrypt_trailer_handle_entries<R: Read + Seek>(
             let id1 = if options.static_id {
                 QPDF_STATIC_ID.to_vec()
             } else {
-                fresh_id_bytes().to_vec()
+                fresh_id_bytes()?.to_vec() // cov:ignore: writes reuse the setup /ID; only in-crate tests, which share the process-wide provider, get here
             };
             trailer.replace_key(
                 b"/ID",
@@ -3823,7 +3826,7 @@ mod final_handle_writer_tests {
         ))
         .expect("open specialized Generate fixture");
         let setup = WriterSetupState {
-            generated_id: Some(generate_id_handle(None, true)),
+            generated_id: Some(generate_id_handle(None, true).unwrap()),
             encryption_parameters: None,
             source_object_stream_data: BTreeMap::new(),
             generated_compressible: None,

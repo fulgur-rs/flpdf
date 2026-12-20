@@ -16,6 +16,10 @@
 //!   settings.
 //! - [`job::QPDFJob::check`] owns the qpdf-compatible document-check lifecycle and
 //!   warning/exit-status boundary.
+//! - [`crypto_provider::CryptoProvider`] selects the backend for hashing,
+//!   encryption and random numbers. The pure-Rust `native` backend is always
+//!   available (it also builds for WebAssembly); the `crypto-openssl` feature
+//!   adds an `openssl` backend and makes it the default.
 //!
 //! # End-to-end example
 //!
@@ -99,6 +103,11 @@ pub(crate) mod bit_stream;
 pub(crate) mod bit_writer;
 pub mod content_normalizer;
 pub mod content_stream;
+pub mod crypto_impl;
+mod crypto_native;
+#[cfg(feature = "crypto-openssl")]
+mod crypto_openssl;
+pub mod crypto_provider;
 pub mod default_appearance;
 pub mod diagnostics;
 pub mod document_json;
@@ -114,6 +123,7 @@ pub mod json_inspect;
 pub mod linearization;
 pub mod logger;
 pub mod matrix;
+pub(crate) mod md5;
 #[allow(unsafe_code)]
 mod memory_usage;
 mod nntree;

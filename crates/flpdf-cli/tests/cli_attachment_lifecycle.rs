@@ -1080,6 +1080,7 @@ fn lifecycle_4_copy_preserves_payload_and_metadata() {
     // exact expected value so a dropped/rewritten /CheckSum during
     // --copy-attachments-from is caught.
     let expected_checksum_hex: String = flpdf::md5_checksum(&png)
+        .expect("MD5 of the payload")
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();

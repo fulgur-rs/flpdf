@@ -10,6 +10,10 @@
 | `crates/flpdf/src/bit_writer.rs` | correspondence | BitWriter.cc and bits_functions.hh MSB-first bit packing into a Pipeline stage |
 | `crates/flpdf/src/content_normalizer.rs` | mirror | libqpdf/ContentNormalizer.cc |
 | `crates/flpdf/src/content_stream.rs` | correspondence | \`QPDFObjectHandle::ParserCallbacks\` and \`QPDFParser::warn\` content boundary |
+| `crates/flpdf/src/crypto_impl.rs` | correspondence | the \`QPDFCryptoImpl\` interface, which has no \`.cc\` file |
+| `crates/flpdf/src/crypto_native.rs` | correspondence | \`libqpdf/QPDFCrypto_native.cc\` on RustCrypto hashes and AES |
+| `crates/flpdf/src/crypto_openssl.rs` | correspondence | \`libqpdf/QPDFCrypto_openssl.cc\` for OpenSSL 3, via the \`openssl\` crate |
+| `crates/flpdf/src/crypto_provider.rs` | correspondence | \`libqpdf/QPDFCryptoProvider.cc\`, with a lock in place of the static singleton |
 | `crates/flpdf/src/default_appearance.rs` | correspondence | QPDFFormFieldObjectHelper.cc default-appearance parsing split from the form-field helper |
 | `crates/flpdf/src/diagnostics.rs` | correspondence | \`QPDF::Members::warnings\` represented as Rust values |
 | `crates/flpdf/src/document_json.rs` | correspondence | QPDF_json.cc output side — the free function \`writeJSONStreamFile\` and both \`QPDF::writeJSON\` overloads. The input-side \`JSONReactor\`, \`createFromJSON\`, \`updateFromJSON\`, and \`importJSON\` boundary lives in the private JSON document module (the output and input paths remain separate qpdf responsibilities) |
@@ -20,8 +24,8 @@
 | `crates/flpdf/src/encryption/keys.rs` | correspondence | \`QPDF_encryption.cc\` file/object-key ownership |
 | `crates/flpdf/src/encryption/password.rs` | correspondence | QPDF_encryption.cc password normalization |
 | `crates/flpdf/src/encryption/permissions.rs` | correspondence | \`QPDF_encryption.cc\` permission projection and \`/P\` encoding |
-| `crates/flpdf/src/encryption/primitives.rs` | correspondence | Rust crypto-crate substitution for qpdf's MD5 native implementation |
-| `crates/flpdf/src/encryption/rc4.rs` | mirror | libqpdf/RC4.cc, libqpdf/RC4_native.cc |
+| `crates/flpdf/src/encryption/primitives.rs` | correspondence | \`libqpdf/QPDF_encryption.cc\` key-derivation helpers |
+| `crates/flpdf/src/encryption/rc4.rs` | mirror | libqpdf/RC4.cc |
 | `crates/flpdf/src/encryption/standard.rs` | correspondence | QPDF_encryption.cc Standard security handler algorithms split from writer setup |
 | `crates/flpdf/src/encryption/state.rs` | correspondence | \`QPDF.hh:899-923\` and \`QPDF_encryption.cc:700-1205\` encryption state, crypt-filter dispatch, object-key cache, and inspection projection |
 | `crates/flpdf/src/engine.rs` | correspondence | QPDF.cc document-construction entry points (\`emptyPDF()\`, \`processFile()\`, and \`processMemoryFile()\`) and their shared construction orchestration |
@@ -82,6 +86,7 @@
 | `crates/flpdf/src/linearization/writer.rs` | correspondence | QPDFWriter.cc linearized write path split from the standard writer |
 | `crates/flpdf/src/logger.rs` | correspondence | QPDFLogger.cc shared info, warning, error, and binary-save pipeline routing |
 | `crates/flpdf/src/matrix.rs` | mirror | libqpdf/QPDFMatrix.cc |
+| `crates/flpdf/src/md5.rs` | correspondence | \`libqpdf/MD5.cc\`, without its file and stream helpers |
 | `crates/flpdf/src/memory_usage.rs` | correspondence | \`QUtil::get_max_memory_usage\` |
 | `crates/flpdf/src/nntree.rs` | correspondence | NNTree.cc behavior implemented with Rust-specific storage, error, and ownership boundaries |
 | `crates/flpdf/src/object_copy.rs` | correspondence | the canonical \`QPDF::copyForeignObject\` graph copy lives here |

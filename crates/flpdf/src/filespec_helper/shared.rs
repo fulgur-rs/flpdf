@@ -72,15 +72,16 @@ pub fn format_pdf_date(year: u16, month: u8, day: u8, hour: u8, minute: u8, seco
 }
 
 /// Compute the binary MD5 checksum used by `/Params /CheckSum`.
-pub fn md5_checksum(data: &[u8]) -> Vec<u8> {
+///
+/// # Errors
+///
+/// Returns an error when the default crypto implementation cannot be created
+/// or fails; see [`crate::crypto_provider::CryptoProvider`].
+pub fn md5_checksum(data: &[u8]) -> crate::Result<Vec<u8>> {
     let mut discard = Discard;
-    let mut md5 = PlMd5::new("EF md5", &mut discard);
-    md5.write(data)
-        .expect("embedded-file MD5 discard write is infallible");
-    md5.finish()
-        .expect("embedded-file MD5 discard finish is infallible");
-    let hex_digest = md5
-        .get_hex_digest()
-        .expect("embedded-file MD5 pipeline remains enabled");
-    hex::decode(hex_digest).expect("PlMd5 always returns lowercase hexadecimal")
+    let mut md5 = PlMd5::new("EF md5", &mut discard)?;
+    md5.write(data)?;
+    md5.finish()?;
+    let hex_digest = md5.get_hex_digest()?;
+    Ok(hex::decode(hex_digest).expect("PlMd5 always returns lowercase hexadecimal"))
 }

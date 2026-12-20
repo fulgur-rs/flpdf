@@ -96,9 +96,16 @@ if [[ -z "$LCOV" ]]; then
   # feature-only regressions.
   LCOV_MODE="fresh"
   LCOV="target/patch-cov.lcov"
-  echo "[patch-coverage] running 'cargo llvm-cov --workspace --features qpdf-zlib-compat --ignore-run-fail' (slow; pass --lcov <path> to reuse a report)..." >&2
-  cargo llvm-cov --workspace --features qpdf-zlib-compat --ignore-run-fail \
-    --lcov --output-path "$LCOV" >&2
+  echo "[patch-coverage] running 'cargo llvm-cov' (workspace with qpdf-zlib-compat, plus the crypto-openssl crypto unit tests) (slow; pass --lcov <path> to reuse a report)..." >&2
+  # `--no-report` runs accumulate profiles, so drop any left from earlier runs.
+  cargo llvm-cov clean --workspace >&2
+  cargo llvm-cov --no-report --workspace --features qpdf-zlib-compat \
+    --ignore-run-fail >&2
+  # The OpenSSL crypto backend only compiles with `crypto-openssl`; merge its
+  # unit tests into the same report (mirrors the CI Coverage job).
+  cargo llvm-cov --no-report -p flpdf --features qpdf-zlib-compat,crypto-openssl \
+    --lib -- crypto_ >&2
+  cargo llvm-cov report --lcov --output-path "$LCOV" >&2
 else
   LCOV_MODE="reused"
   # Line-level staleness of an arbitrary report cannot be detected from lcov
@@ -313,6 +320,10 @@ def excluded_lines(relpath):
 _DECL_MOD_RE = re.compile(r"^(pub(\([^)]+\))?\s+)?mod\s+\w+\s*;\s*$")
 _DECL_USE_RE = re.compile(r"^(pub(\([^)]+\))?\s+)?use\s+")
 _DECL_TYPE_RE = re.compile(r"^(pub(\([^)]+\))?\s+)?(?:enum|struct|union)\s+\w+\b")
+# Single-line `const` / type-alias items: evaluated at compile time, no regions.
+_DECL_ITEM_RE = re.compile(r"^(pub(\([^)]+\))?\s+)?(?:const\s+[A-Z_][A-Z0-9_]*\s*:|type\s+\w+).*;$")
+# A trait whose items are all signatures; any `{` inside it is a default body.
+_DECL_TRAIT_RE = re.compile(r"^(pub(\([^)]+\))?\s+)?(?:unsafe\s+)?trait\s+\w+\b[^{]*\{$")
 
 def is_declaration_only_file(relpath):
     full = os.path.join(repo_root, relpath)
@@ -320,11 +331,18 @@ def is_declaration_only_file(relpath):
         return False
     in_multiline_use = False
     in_type_decl = False
+    in_trait_decl = False
     type_brace_depth = 0
     type_saw_open_brace = False
     with open(full, encoding="utf-8", errors="replace") as fh:
         for src in fh:
             stripped = _code_before_comment(src).strip()
+            if in_trait_decl:
+                if "{" in stripped:
+                    return False
+                if stripped == "}":
+                    in_trait_decl = False
+                continue
             if in_type_decl:
                 type_brace_depth += stripped.count("{") - stripped.count("}")
                 if type_brace_depth < 0:
@@ -346,6 +364,11 @@ def is_declaration_only_file(relpath):
                 if not stripped.endswith(";"):
                     in_multiline_use = True
                 continue
+            if _DECL_ITEM_RE.match(stripped):
+                continue
+            if _DECL_TRAIT_RE.match(stripped):
+                in_trait_decl = True
+                continue
             if _DECL_TYPE_RE.match(stripped):
                 if stripped.endswith(";"):
                     continue
@@ -358,7 +381,7 @@ def is_declaration_only_file(relpath):
                     in_type_decl = False
                 continue
             return False
-    return not in_multiline_use and not in_type_decl
+    return not in_multiline_use and not in_type_decl and not in_trait_decl
 
 # Unit-test modules are compiled only under `cfg(test)`. cargo llvm-cov does
 # not emit an SF record for the source file when it measures the workspace,

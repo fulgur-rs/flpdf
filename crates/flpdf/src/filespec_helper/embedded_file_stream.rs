@@ -87,7 +87,7 @@ impl<'a, R: Read + Seek> EmbeddedFileStream<'a, R> {
         stream_dict.replace_key(b"/Type", ObjectHandle::name(b"EmbeddedFile".to_vec()))?;
 
         let mut discard = Discard;
-        let mut md5 = PlMd5::new("EF md5", &mut discard);
+        let mut md5 = PlMd5::new("EF md5", &mut discard)?;
         let (success, size, checksum) = {
             let mut count = Count::new("EF size", &mut md5);
             let mut filtering_attempted = false;
