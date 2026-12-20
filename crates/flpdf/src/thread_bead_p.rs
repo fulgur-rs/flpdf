@@ -413,10 +413,7 @@ mod tests {
     fn bead_dict(pdf: &mut Pdf<Cursor<Vec<u8>>>, num: u32) -> TestDict {
         let bead = pdf.get_object_handle(ObjectRef::new(num, 0));
         bead.try_is_scalar().expect("resolve bead");
-        TestDict(
-            bead.peek_as_dictionary()
-                .expect("bead object is a dictionary"),
-        )
+        TestDict(bead.as_dictionary().expect("bead object is a dictionary"))
     }
 
     #[test]

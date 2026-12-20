@@ -4725,7 +4725,7 @@ mod tests {
 
         let mut visited = Vec::new();
         super::collect_direct_handle_children(&stream, &mut |child, _in_array| {
-            visited.push(child.peek_as_integer());
+            visited.push(child.as_integer());
             Ok(())
         })
         .expect("an indirect stream dictionary resolves during the walk");

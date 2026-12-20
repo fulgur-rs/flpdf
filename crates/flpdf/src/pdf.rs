@@ -548,7 +548,7 @@ impl<R: Read + Seek> Pdf<R> {
         let handle = trailer
             .try_get_key(&name)
             .unwrap_or_else(|_| ObjectHandle::null());
-        if key == b"Root" && !handle.peek_is_null() {
+        if key == b"Root" && !handle.is_null() {
             self.root_handle_memo = Some(handle.clone());
         }
         handle

@@ -100,6 +100,12 @@ jobs:
       - name: Check qpdf deviation registry
         run: python3 scripts/check-qpdf-deviation-registry.py --check
 
+      - name: Test peek_* caller checker
+        run: python3 -m unittest scripts/tests/test_check_peek_callers.py
+
+      - name: Check peek_* stays in the object layer
+        run: python3 scripts/check-peek-callers.py --check
+
       - name: Test qpdf route matrix and correspondence citation checker
         run: python3 -m unittest scripts/tests/test_check_qpdf_route_matrix.py
 

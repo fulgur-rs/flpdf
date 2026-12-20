@@ -1856,7 +1856,7 @@ mod tests {
             acroform
                 .try_get_key(b"/NeedAppearances")
                 .unwrap()
-                .peek_as_boolean(),
+                .as_boolean(),
             Some(true)
         );
     }
@@ -2026,7 +2026,7 @@ mod tests {
             !resolved_object(&mut merged, root_ref)
                 .try_get_key(b"/AcroForm")
                 .unwrap()
-                .peek_is_null(),
+                .is_null(),
             "qpdf keeps /AcroForm alive through foreign annotation replay"
         );
         remove_empty_acroform_after_replay(&mut merged, true)
@@ -2035,7 +2035,7 @@ mod tests {
             resolved_object(&mut merged, root_ref)
                 .try_get_key(b"/AcroForm")
                 .unwrap()
-                .peek_is_null(),
+                .is_null(),
             "qpdf removes /AcroForm after the filtered field count reaches zero"
         );
     }
@@ -2127,7 +2127,7 @@ mod tests {
             assert!(
                 page.try_get_key(b"/Resources")
                     .unwrap()
-                    .peek_as_dictionary()
+                    .as_dictionary()
                     .is_some(),
                 "qpdf --pages default copies inherited /Resources directly onto the page"
             );
@@ -2170,7 +2170,7 @@ mod tests {
         for &page_ref in &page_refs {
             let page = resolved_object(pdf, page_ref);
             let annots = resolved_key(&page, b"/Annots");
-            let annot_array = annots.peek_as_array().expect("/Annots is an array");
+            let annot_array = annots.as_array().expect("/Annots is an array");
             assert_eq!(annot_array.len(), 1);
             let annot_ref = annot_array[0]
                 .object_ref()
@@ -2430,11 +2430,11 @@ mod tests {
         let root = resolved_object(&mut merged, root_ref);
         let acroform = resolved_key(&root, b"/AcroForm");
         assert_eq!(
-            resolved_key(&acroform, b"/NeedAppearances").peek_as_boolean(),
+            resolved_key(&acroform, b"/NeedAppearances").as_boolean(),
             Some(true)
         );
         assert!(
-            acroform.try_get_key(b"/Fields").unwrap().peek_is_null(),
+            acroform.try_get_key(b"/Fields").unwrap().is_null(),
             "no /Fields array existed originally; the merge must not manufacture one"
         );
     }
@@ -2462,7 +2462,7 @@ mod tests {
             resolved_object(&mut merged, root_ref)
                 .try_get_key(b"/AcroForm")
                 .unwrap()
-                .peek_is_null(),
+                .is_null(),
             "qpdf removes /AcroForm entirely once its filtered field count reaches zero"
         );
     }
@@ -2482,7 +2482,7 @@ mod tests {
             resolved_object(&mut pdf, root_ref)
                 .try_get_key(b"/AcroForm")
                 .unwrap()
-                .peek_is_null(),
+                .is_null(),
             "the job boundary must remove an empty AcroForm after page selection"
         );
     }
@@ -2726,14 +2726,14 @@ mod tests {
         let catalog = resolved_object(&mut output, catalog_ref);
         let page_labels = resolved_key(&catalog, b"/PageLabels");
         let nums = resolved_key(&page_labels, b"/Nums")
-            .peek_as_array()
+            .as_array()
             .expect("merged PageLabels /Nums must be an array");
         let first_label = nums.get(1).cloned().expect("first reconstructed label");
         first_label
             .try_is_scalar()
             .expect("resolve first reconstructed label");
         assert_eq!(
-            first_label.try_get_key(b"/P").unwrap().peek_as_string(),
+            first_label.try_get_key(b"/P").unwrap().as_string(),
             Some(Vec::new())
         );
     }

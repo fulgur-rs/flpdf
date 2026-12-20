@@ -446,7 +446,7 @@ pub(crate) fn materialized_id_handle(
     };
     id0.try_dereference()?;
     id1.try_dereference()?;
-    match (id0.peek_as_string(), id1.peek_as_string()) {
+    match (id0.as_string(), id1.as_string()) {
         (Some(id0), Some(id1)) => Ok(Some((id0, id1))),
         _ => Err(crate::Error::Unsupported(
             "plain writer materialized /ID must contain two strings".into(),

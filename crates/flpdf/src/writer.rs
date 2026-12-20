@@ -2805,7 +2805,7 @@ pub(crate) fn build_writer_setup<R: Read + Seek>(
     } else if let Some(source) = options.copy_encryption.as_ref() {
         let generated = generate_id_handle(None, options.static_id);
         let id1 = generated
-            .peek_as_array()
+            .as_array()
             .and_then(|values| values.get(1).and_then(ObjectHandle::peek_as_string))
             .unwrap_or_else(|| source.id0.clone());
         Some(ObjectHandle::array(vec![
@@ -2983,7 +2983,7 @@ fn copy_integer_as_int(dict: &ObjectHandle, key: &str) -> Result<i64> {
 fn copy_string(dict: &ObjectHandle, key: &str) -> Result<Vec<u8>> {
     let key = format!("/{key}");
     dict.try_get_key(key.as_bytes())?
-        .peek_as_string()
+        .as_string()
         .ok_or_else(|| {
             crate::Error::Unsupported(format!("copy-encryption /{key} must be a string"))
         })
@@ -3017,7 +3017,7 @@ pub(crate) fn copy_encryption_encrypts_metadata(
 fn copy_encryption_encrypts_metadata_from_dict(dict: &ObjectHandle) -> bool {
     dict.try_get_key(b"/EncryptMetadata")
         .ok()
-        .and_then(|value| value.peek_as_boolean())
+        .and_then(|value| value.as_boolean())
         .unwrap_or(true)
 }
 
@@ -3140,7 +3140,7 @@ pub(crate) fn deterministic_id_info_suffix<R: Read + Seek>(pdf: &mut Pdf<R>) -> 
         if value.try_dereference().is_err() {
             continue; // cov:ignore: a live-Pdf resolver failure is defensive; malformed source is rejected or normalized before this helper
         }
-        if let Some(bytes) = value.peek_as_string() {
+        if let Some(bytes) = value.as_string() {
             suffix.push(b' ');
             suffix.extend_from_slice(&bytes);
         }
@@ -4965,7 +4965,7 @@ mod final_handle_writer_tests {
             dictionary
                 .try_get_key(b"/EncryptMetadata")
                 .expect("metadata flag")
-                .peek_as_boolean(),
+                .as_boolean(),
             Some(false)
         );
     }
@@ -4997,7 +4997,7 @@ mod final_handle_writer_tests {
             dictionary
                 .try_get_key(b"/P")
                 .expect("copied /P")
-                .peek_as_integer(),
+                .as_integer(),
             Some(-4)
         );
     }
@@ -5571,7 +5571,7 @@ mod final_handle_writer_tests {
             root.unparse_root_object_with_ref_map_and_removed(out, &map, &removed, "1.7", 0, true)
         })
         .expect("root output succeeds");
-        assert!(extensions.try_get_key(b"/ADBE").unwrap().peek_is_null());
+        assert!(extensions.try_get_key(b"/ADBE").unwrap().is_null());
         assert_eq!(
             extensions
                 .try_get_key(b"/ACME")
@@ -5627,7 +5627,7 @@ mod final_handle_writer_tests {
         assert!(root
             .try_get_key(b"/Extensions")
             .expect("source Extensions")
-            .peek_is_null());
+            .is_null());
 
         let mut output = Vec::new();
         let map = |object_ref| Ok(object_ref);
@@ -5649,7 +5649,7 @@ mod final_handle_writer_tests {
         assert!(
             root.try_get_key(b"/Extensions")
                 .expect("live Extensions")
-                .peek_is_null(),
+                .is_null(),
             "output-only ADBE reconciliation must not mutate the live Catalog"
         );
     }
@@ -5671,7 +5671,7 @@ mod final_handle_writer_tests {
         assert!(
             root.try_get_key(b"/Extensions")
                 .expect("live Extensions")
-                .peek_is_null(),
+                .is_null(),
             "a failed plain write must not leave output-only ADBE on the live Catalog"
         );
     }

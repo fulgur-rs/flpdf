@@ -134,7 +134,7 @@ impl<R: Read + Seek> Pdf<R> {
         linearized.try_dereference()?;
         let value = if let Some(value) = linearized.try_as_integer()? {
             value as f64
-        } else if let Some(value) = linearized.peek_as_real() {
+        } else if let Some(value) = linearized.as_real() {
             value
         } else {
             return Ok(false);
@@ -2464,7 +2464,7 @@ mod tests {
             .try_dereference()
             .expect("first page resolves to its dictionary");
         let page_dictionary = original_page
-            .peek_as_dictionary()
+            .as_dictionary()
             .expect("first page is a dictionary");
 
         let raw_page = pdf.get_object_handle_by_raw_identity(object_number, 65_535);
@@ -2505,9 +2505,7 @@ mod tests {
             .expect("fixture page has a valid reference");
         page.try_dereference()
             .expect("first page resolves to its dictionary");
-        let page_dictionary = page
-            .peek_as_dictionary()
-            .expect("first page is a dictionary");
+        let page_dictionary = page.as_dictionary().expect("first page is a dictionary");
         pdf.replace_object(
             page_ref,
             ObjectHandle::dictionary(page_dictionary.into_iter().collect()),

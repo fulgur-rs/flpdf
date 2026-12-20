@@ -243,7 +243,7 @@ impl PlainWritePlan {
         let source_root_ref = pdf.root_ref();
         let source_root_handle = if source_root_ref.is_none() {
             let root_candidate = pdf.trailer_key_handle(b"Root");
-            if root_candidate.peek_is_null() {
+            if root_candidate.is_null() {
                 return Err(crate::Error::Missing("/Root"));
             }
             Some(pdf.root_handle()?)
@@ -861,7 +861,7 @@ pub(crate) fn live_source_id0<R: Read + Seek>(pdf: &mut Pdf<R>) -> crate::Result
         return Ok(None);
     };
     first.try_dereference()?;
-    Ok(first.peek_as_string().filter(|bytes| !bytes.is_empty()))
+    Ok(first.as_string().filter(|bytes| !bytes.is_empty()))
 }
 
 #[cfg(test)]
@@ -1301,7 +1301,7 @@ mod tests {
             .direct_root
             .as_ref()
             .expect("direct root handle");
-        assert!(direct_root.peek_as_dictionary().is_some());
+        assert!(direct_root.as_dictionary().is_some());
     }
 
     fn source(source: u32, output: u32) -> PlannedIndirectObject {
@@ -2085,7 +2085,7 @@ mod tests {
         assert!(!containers.is_empty());
         assert!(containers.iter().all(
             |origin| matches!(origin, PlannedObjectStreamOrigin::Generated(source)
-                if pdf.get_object_handle(*source).peek_is_null())
+                if pdf.get_object_handle(*source).is_null())
         ));
     }
 
@@ -2111,7 +2111,7 @@ mod tests {
         assert!(!plan.groups.is_empty());
         assert!(plan.groups.iter().all(|group| {
             matches!(group, ObjectStreamGroup::Generated { source, .. }
-                if pdf.get_object_handle(*source).peek_is_null())
+                if pdf.get_object_handle(*source).is_null())
         }));
     }
 

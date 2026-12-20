@@ -237,7 +237,7 @@ fn leaf_box_array<R: Read + Seek>(
 ) -> Result<Option<Vec<ObjectHandle>>> {
     let page = pdf.get_object_handle(page_ref);
     page.try_is_scalar()?;
-    let Some(dict) = page.peek_as_dictionary() else {
+    let Some(dict) = page.as_dictionary() else {
         return Ok(None);
     };
     // Dictionary keys carry qpdf's canonical leading `/` (see
@@ -248,7 +248,7 @@ fn leaf_box_array<R: Read + Seek>(
         None => return Ok(None),
         Some(v) => v,
     };
-    if val.peek_is_null() {
+    if val.is_null() {
         return Ok(None);
     }
     resolve_rect_array(val, page_ref, key)
@@ -278,7 +278,7 @@ fn inherited_box_array<R: Read + Seek>(
 
         let node = pdf.get_object_handle(current);
         node.try_is_scalar()?;
-        let Some(dict) = node.peek_as_dictionary() else {
+        let Some(dict) = node.as_dictionary() else {
             return Ok(None);
         };
         // Per PDF §7.3.9 a null value is equivalent to the key being absent, so
@@ -288,7 +288,7 @@ fn inherited_box_array<R: Read + Seek>(
         // key is built here.
         let lookup_key: Vec<u8> = [b"/".as_slice(), key].concat();
         let val = match dict.get(lookup_key.as_slice()).cloned() {
-            Some(v) if !v.peek_is_null() => Some(v),
+            Some(v) if !v.is_null() => Some(v),
             _ => None,
         };
         let parent_val = dict.get(b"/Parent".as_slice()).cloned();
@@ -321,8 +321,8 @@ fn resolve_rect_array(
         val.try_is_scalar()?;
     }
     let resolved = val;
-    let Some(arr) = resolved.peek_as_array() else {
-        if resolved.peek_is_null() {
+    let Some(arr) = resolved.as_array() else {
+        if resolved.is_null() {
             return Ok(None);
         }
         return Err(Error::Unsupported(format!(
@@ -357,9 +357,9 @@ fn handle_reference(handle: &ObjectHandle) -> Option<ObjectRef> {
 #[cfg(test)]
 fn rectangle_dimensions(arr: &[ObjectHandle]) -> (f64, f64) {
     let n = |o: &ObjectHandle| -> f64 {
-        o.peek_as_integer()
+        o.as_integer()
             .map(|value| value as f64)
-            .or_else(|| o.peek_as_real())
+            .or_else(|| o.as_real())
             .unwrap_or(0.0)
     };
     let llx = n(&arr[0]);
@@ -415,7 +415,7 @@ fn inherited_rotate_attribute<R: Read + Seek>(
         let (rotate_val, parent_val) = {
             let node = pdf.get_object_handle(current);
             node.try_is_scalar()?;
-            let Some(dict) = node.peek_as_dictionary() else {
+            let Some(dict) = node.as_dictionary() else {
                 return Ok((false, 0));
             };
             (
@@ -430,10 +430,10 @@ fn inherited_rotate_attribute<R: Read + Seek>(
                 val.try_is_scalar()?;
             }
             let resolved = val;
-            if let Some(n) = resolved.peek_as_integer() {
+            if let Some(n) = resolved.as_integer() {
                 return Ok((true, n as i32));
             }
-            if !resolved.peek_is_null() {
+            if !resolved.is_null() {
                 return Ok((true, 0));
             }
         }
@@ -455,7 +455,7 @@ fn inherited_rotate_attribute<R: Read + Seek>(
 fn leaf_user_unit<R: Read + Seek>(pdf: &mut Pdf<R>, page_ref: ObjectRef) -> Result<(bool, f64)> {
     let page = pdf.get_object_handle(page_ref);
     page.try_is_scalar()?;
-    let Some(dict) = page.peek_as_dictionary() else {
+    let Some(dict) = page.as_dictionary() else {
         return Ok((false, 1.0));
     };
     let uu_val = dict.get(b"/UserUnit".as_slice()).cloned();
@@ -466,15 +466,15 @@ fn leaf_user_unit<R: Read + Seek>(pdf: &mut Pdf<R>, page_ref: ObjectRef) -> Resu
         val.try_is_scalar()?;
     }
     let resolved = val;
-    if resolved.peek_is_null() {
+    if resolved.is_null() {
         Ok((false, 1.0))
     } else {
         Ok((
             true,
             resolved
-                .peek_as_integer()
+                .as_integer()
                 .map(|value| value as f64)
-                .or_else(|| resolved.peek_as_real())
+                .or_else(|| resolved.as_real())
                 .unwrap_or(1.0),
         ))
     }
@@ -537,13 +537,13 @@ fn page_group<R: Read + Seek>(
 ) -> Result<Option<ObjectHandle>> {
     let page = pdf.get_object_handle(page_ref);
     page.try_is_scalar()?;
-    let Some(dict) = page.peek_as_dictionary() else {
+    let Some(dict) = page.as_dictionary() else {
         return Ok(None);
     };
     let group_val = dict.get(b"/Group".as_slice()).cloned();
     match group_val {
         None => Ok(None),
-        Some(value) if value.peek_is_null() => Ok(None),
+        Some(value) if value.is_null() => Ok(None),
         // qpdf calls shallowCopy() on the attribute value unconditionally
         // (libqpdf/QPDFPageObjectHelper.cc:715), not only when it is
         // indirect: an indirect value is first resolved one level (ref ->
@@ -567,25 +567,25 @@ mod tests {
 
     impl TestHandle {
         fn as_dict(&self) -> Option<TestDict> {
-            self.0.peek_as_dictionary().map(TestDict)
+            self.0.as_dictionary().map(TestDict)
         }
 
         fn as_array(&self) -> Option<Vec<Self>> {
             self.0
-                .peek_as_array()
+                .as_array()
                 .map(|items| items.into_iter().map(Self).collect())
         }
 
         fn as_name(&self) -> Option<Vec<u8>> {
-            self.0.peek_as_name()
+            self.0.as_name()
         }
 
         fn as_integer(&self) -> Option<i64> {
-            self.0.peek_as_integer()
+            self.0.as_integer()
         }
 
         fn as_real(&self) -> Option<f64> {
-            self.0.peek_as_real()
+            self.0.as_real()
         }
 
         fn object_ref(&self) -> Option<ObjectRef> {
@@ -681,7 +681,7 @@ mod tests {
         let dict = stream
             .as_stream_dict()
             .expect("Form XObject must be a stream")
-            .peek_as_dictionary()
+            .as_dictionary()
             .expect("Form XObject stream dictionary");
         let data = stream
             .as_stream_data()
@@ -1412,7 +1412,7 @@ mod tests {
         let got = page_group(&mut pdf, ObjectRef::new(3, 0))
             .unwrap()
             .expect("a present direct /Group dict must be returned");
-        assert!(got.peek_as_dictionary().is_some());
+        assert!(got.as_dictionary().is_some());
     }
 
     #[test]
@@ -1438,7 +1438,7 @@ mod tests {
         let original_group = page.try_get_key(b"/Group").unwrap();
         let original_s = original_group.try_get_key(b"/S").unwrap();
         assert_eq!(
-            original_s.peek_as_name(),
+            original_s.as_name(),
             Some(b"Transparency".to_vec()),
             "mutating the returned handle must not affect the page's own /Group"
         );
@@ -1458,7 +1458,7 @@ mod tests {
             .unwrap()
             .expect("an indirect /Group must shallow-copy to a direct dict");
         assert!(got.is_direct());
-        assert!(got.peek_as_dictionary().is_some());
+        assert!(got.as_dictionary().is_some());
     }
 
     // ---- inherited_rotate_attribute (edge arms) ----------------------------

@@ -875,7 +875,7 @@ mod tests {
         let root_ref = pdf.root_ref().expect("catalog root");
         let root = pdf.get_object_handle(root_ref);
         root.try_is_scalar().expect("resolve catalog");
-        root.try_get_key(b"/PageMode").unwrap().peek_as_name()
+        root.try_get_key(b"/PageMode").unwrap().as_name()
     }
 
     #[test]
@@ -1640,7 +1640,7 @@ mod tests {
         assert!(
             root.try_get_key(b"/PageMode")
                 .expect("PageMode lookup")
-                .peek_is_null(),
+                .is_null(),
             "qpdf never reaches copyAttachments for an empty configuration"
         );
     }

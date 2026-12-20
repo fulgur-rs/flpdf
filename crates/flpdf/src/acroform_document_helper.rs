@@ -503,7 +503,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
     /// direct orphan Widgets.
     pub fn get_annotations_for_field(&mut self, field: ObjectHandle) -> Result<Vec<ObjectHandle>> {
         self.analyze()?;
-        if field.object_ref().is_none() && field.peek_is_null() {
+        if field.object_ref().is_none() && field.is_null() {
             let cache = self.cache.borrow();
             return Ok(cache
                 .as_ref()
@@ -1971,7 +1971,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
                 .unwrap_or_default(),
             quadding: quadding.try_as_integer()?.unwrap_or(0),
             resources: resources.try_is_dictionary()?.then_some(resources),
-            need_appearances: need_appearances.peek_as_boolean() == Some(true),
+            need_appearances: need_appearances.as_boolean() == Some(true),
         })
     }
 
@@ -2183,7 +2183,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         // `/Root` keeps this helper's established no-op contract; a
         // malformed catalog or a resolution failure while reaching it must
         // still propagate, matching this method's pre-existing behavior.
-        if self.pdf.trailer_key_handle(b"Root").peek_is_null() {
+        if self.pdf.trailer_key_handle(b"Root").is_null() {
             return Ok(false);
         }
         let root = self.pdf.root_handle()?;
@@ -2216,7 +2216,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         };
         let value = acroform.try_get_key(b"/NeedAppearances")?;
         value.try_dereference()?;
-        Ok(value.peek_as_boolean() == Some(true))
+        Ok(value.as_boolean() == Some(true))
     }
 
     /// Set or remove `/AcroForm /NeedAppearances`.
@@ -2336,7 +2336,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         // Only a genuinely absent `/Root` is a no-op; a malformed catalog or
         // a resolution failure while reaching it must still propagate, as
         // `resolve_dict` did before this method accepted a direct root.
-        if self.pdf.trailer_key_handle(b"Root").peek_is_null() {
+        if self.pdf.trailer_key_handle(b"Root").is_null() {
             return Ok(None);
         }
         let catalog = self.pdf.root_handle()?;
@@ -2677,7 +2677,7 @@ mod appearance_matrix_accessor_tests {
             .expect("catalog")
             .try_get_key(b"/Matrix")
             .expect("matrix handle");
-        assert!(!matrix.peek_as_array().expect("direct matrix array")[0].is_resolved());
+        assert!(!matrix.as_array().expect("direct matrix array")[0].is_resolved());
 
         assert_eq!(
             matrix_from_handle(&matrix).expect("resolve matrix components"),
@@ -2758,7 +2758,7 @@ fn transformed_annotation_rectangle(annotation: &ObjectHandle, cm: Matrix) -> Re
                 if let Some(number) = item
                     .try_as_integer()?
                     .map(|value| value as f64)
-                    .or_else(|| item.peek_as_real())
+                    .or_else(|| item.as_real())
                 {
                     numbers[index] = number;
                 } else {
@@ -3173,7 +3173,7 @@ mod final_handle_tests {
             .expect("qpdf type warning should become a PDF warning and null value");
         drop(helper);
 
-        assert!(value.peek_is_null());
+        assert!(value.is_null());
         let warnings = pdf.get_warnings();
         assert_eq!(warnings.len(), 1);
         assert_eq!(
@@ -3192,7 +3192,7 @@ mod final_handle_tests {
             .expect("type warning is delivered through the owning PDF");
         drop(helper);
 
-        assert!(value.peek_is_null());
+        assert!(value.is_null());
         let warnings = pdf.get_warnings();
         assert_eq!(warnings.len(), 1);
         assert_eq!(

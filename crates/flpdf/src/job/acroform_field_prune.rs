@@ -585,7 +585,7 @@ mod tests {
         let handle = pdf.get_object_handle(r);
         handle.try_is_scalar().unwrap();
         handle
-            .peek_as_dictionary()
+            .as_dictionary()
             .unwrap_or_else(|| panic!("{r} is not a dictionary: {handle:?}"))
     }
 
@@ -598,13 +598,13 @@ mod tests {
         catalog.try_is_scalar().unwrap();
         let acroform = catalog.try_get_key(b"/AcroForm").unwrap();
         acroform.try_is_scalar().unwrap();
-        if acroform.peek_as_dictionary().is_none() {
+        if acroform.as_dictionary().is_none() {
             return vec![];
         }
         let fields = acroform.try_get_key(b"/Fields").unwrap();
         fields.try_is_scalar().unwrap();
         fields
-            .peek_as_array()
+            .as_array()
             .unwrap_or_default()
             .into_iter()
             .filter_map(|field| field.object_ref())
@@ -662,7 +662,7 @@ mod tests {
 
         assert!(!widget.try_has_key(b"/P").unwrap());
         assert!(widget
-            .peek_as_dictionary()
+            .as_dictionary()
             .unwrap()
             .contains_key(b"/P".as_slice()));
         assert_eq!(widget.unparse_resolved().unwrap(), b"<< >>");
