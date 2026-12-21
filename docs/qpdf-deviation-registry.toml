@@ -54,7 +54,7 @@ gate = []
 id = "crypto-provider"
 title = "Crypto implementations built on RustCrypto / the openssl crate; Mutex-guarded provider registry"
 class = "B"
-status = "pending"
+status = "approved"
 locations = [
   "crates/flpdf/src/crypto_native.rs",
   "crates/flpdf/src/crypto_openssl.rs",
@@ -68,6 +68,7 @@ gate = [
   "crates/flpdf-cli/tests/encryption_byte_gate.rs::aesv3_r6_copied_parameters_are_byte_identical_to_qpdf",
   "crates/flpdf-cli/tests/encryption_byte_gate.rs::aesv3_r6_user_password_decrypt_is_byte_identical_to_qpdf",
 ]
+decision = "Approved by the maintainer 2026-12-20: qpdf's provider layer is ported as is; only the backends' block primitives (RustCrypto, openssl crate) and the registry lock differ"
 
 [[deviation]]
 id = "buffer-vec"
