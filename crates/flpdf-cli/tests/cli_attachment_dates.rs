@@ -39,7 +39,10 @@ fn attachment_dates(pdf: &Path) -> (serde_json::Value, serde_json::Value) {
     assert!(output.status.success());
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let stream = &json["attachments"]["a.txt"]["streams"]["/F"];
-    (stream["creationdate"].clone(), stream["modificationdate"].clone())
+    (
+        stream["creationdate"].clone(),
+        stream["modificationdate"].clone(),
+    )
 }
 
 #[test]
@@ -63,7 +66,10 @@ fn json_reports_null_for_a_date_qpdf_cannot_parse() {
     let mut patched = Vec::with_capacity(bytes.len());
     let mut rest = bytes.as_slice();
     let mut replaced = 0;
-    while let Some(index) = rest.windows(needle.len()).position(|window| window == needle) {
+    while let Some(index) = rest
+        .windows(needle.len())
+        .position(|window| window == needle)
+    {
         patched.extend_from_slice(&rest[..index]);
         patched.extend_from_slice(replacement);
         rest = &rest[index + needle.len()..];

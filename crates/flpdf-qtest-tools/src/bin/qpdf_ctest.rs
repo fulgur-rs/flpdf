@@ -177,6 +177,7 @@ fn run(args: &[std::ffi::OsString]) -> Result<()> {
         Some("12") => run_test12(&args[2], &args[3], &args[4]),
         Some("13") => run_test13(&args[2], &args[3], &args[4]),
         Some("15") => run_test15(&args[2], &args[3], &args[4]),
+        Some("16") => run_test16(&args[2], &args[3], &args[4]),
         Some("17") => run_test17(&args[2], &args[3], &args[4]),
         Some("18") => run_test18(&args[2], &args[3], &args[4]),
         Some("19") => run_test19(&args[2], &args[3], &args[4]),
@@ -567,6 +568,104 @@ fn run_test15(
     };
     write_with_encryption(input_arg, password_arg, output_arg, params, true)?;
     println!("C test 15 done");
+    Ok(())
+}
+
+/// Port of `qpdf_get_info_key` (`libqpdf/qpdf-c.cc:334-351`): the trailer
+/// `/Info` entry's string value, or `None` when it is absent or not a string.
+fn c_api_info_key<R: Read + Seek>(pdf: &mut Pdf<R>, key: &[u8]) -> Result<Option<Vec<u8>>> {
+    let trailer = pdf.trailer();
+    if !trailer.has_key(b"/Info") {
+        return Ok(None);
+    }
+    let info = trailer.get_key(b"/Info");
+    if !info.has_key(key) {
+        return Ok(None);
+    }
+    let value = info.get_key(key);
+    if !value.try_is_string()? {
+        return Ok(None);
+    }
+    Ok(Some(value.try_get_string_value()?))
+}
+
+/// Port of `qpdf_set_info_key` (`libqpdf/qpdf-c.cc:353-379`). `None` stores
+/// a null, which removes the key when the document is written.
+fn c_api_set_info_key<R: Read + Seek>(
+    pdf: &mut Pdf<R>,
+    key: &[u8],
+    value: Option<&[u8]>,
+) -> Result<()> {
+    if key.first() != Some(&b'/') {
+        return Ok(());
+    }
+    let value_object = match value {
+        Some(value) => flpdf::ObjectHandle::string(value.to_vec()),
+        None => flpdf::ObjectHandle::null(),
+    };
+    let trailer = pdf.trailer();
+    if !trailer.has_key(b"/Info") {
+        let info = pdf.make_indirect_object_handle(flpdf::ObjectHandle::dictionary(Vec::new()))?;
+        trailer.replace_key(b"/Info", info)?;
+    }
+    trailer.get_key(b"/Info").replace_key(key, value_object)
+}
+
+/// qpdf-ctest's `print_info` (`qpdf-ctest.c:349-356`). `printf("%s")` stops
+/// at the first NUL byte of the value.
+fn print_c_api_info<R: Read + Seek>(
+    pdf: &mut Pdf<R>,
+    output: &mut impl Write,
+    key: &[u8],
+) -> Result<()> {
+    output.write_all(b"Info key ")?;
+    output.write_all(key)?;
+    output.write_all(b": ")?;
+    match c_api_info_key(pdf, key)? {
+        Some(value) => {
+            let end = value
+                .iter()
+                .position(|&byte| byte == 0)
+                .unwrap_or(value.len());
+            output.write_all(&value[..end])?;
+        }
+        None => output.write_all(b"(null)")?,
+    }
+    output.write_all(b"\n")?;
+    Ok(())
+}
+
+/// qpdf C API test16 (`qpdf-ctest.c:358-386`): read, print, and edit three
+/// Info keys, then write uncompressed with a static ID and static AES IV.
+fn run_test16(
+    input_arg: &std::ffi::OsStr,
+    password_arg: &std::ffi::OsStr,
+    output_arg: &std::ffi::OsStr,
+) -> Result<()> {
+    let mut pdf = open_input(input_arg, password_arg)?;
+    let stdout = std::io::stdout();
+    let mut stdout = stdout.lock();
+    const KEYS: [&[u8]; 3] = [b"/Author", b"/Producer", b"/Creator"];
+    for key in KEYS {
+        print_c_api_info(&mut pdf, &mut stdout, key)?;
+    }
+    c_api_set_info_key(&mut pdf, b"/Author", Some(b"Mr. Potato Head"))?;
+    c_api_set_info_key(&mut pdf, b"/Producer", Some(b"QPDF library"))?;
+    c_api_set_info_key(&mut pdf, b"/Creator", None)?;
+    for key in KEYS {
+        print_c_api_info(&mut pdf, &mut stdout, key)?;
+    }
+    stdout.flush()?;
+    drop(stdout);
+
+    let mut writer = PdfWriter::new(&mut pdf);
+    writer.set_output_file(PathBuf::from(output_arg))?;
+    writer.set_static_id(true);
+    writer.set_static_aes_iv(true);
+    writer.set_stream_data_mode(flpdf::StreamDataMode::Uncompress);
+    writer.write()?;
+    write_pdf_diagnostics(&pdf, &mut std::io::stdout().lock())?;
+    println!("C test 16 done");
     Ok(())
 }
 
