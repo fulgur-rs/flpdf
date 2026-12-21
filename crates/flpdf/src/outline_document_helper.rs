@@ -495,19 +495,18 @@ impl<'a, R: Read + Seek> OutlineDocumentHelper<'a, R> {
             .transpose()
     }
 
-    /// If `name` is a name object, look it up in the catalog's `/Dests`
-    /// dictionary; if it is a string, look it up in the name tree pointed
-    /// to by `/Names/Dests`; otherwise resolve to null. Mirrors qpdf's
-    /// `resolveNamedDest(QPDFObjectHandle name)`
-    /// (`libqpdf/QPDFOutlineDocumentHelper.cc:60-90`). Backs
-    /// [`crate::OutlineItem::get_dest`], which — like qpdf's `getDest()` —
-    /// only calls this once it has already established `name` is a name or
-    /// string; a candidate that is neither stays with the caller unchanged.
+    /// Resolve a named destination.
+    ///
+    /// A name is looked up in the catalog's `/Dests` dictionary and a string
+    /// in the name tree at `/Names/Dests`. Anything else, or a name that is
+    /// not found, resolves to null. Mirrors qpdf's
+    /// `QPDFOutlineDocumentHelper::resolveNamedDest`
+    /// (`libqpdf/QPDFOutlineDocumentHelper.cc:60-90`).
     ///
     /// # Errors
     ///
     /// Propagates errors resolving the catalog's named-destination tables.
-    pub(crate) fn resolve_named_dest(&mut self, name: ObjectHandle) -> Result<ObjectHandle> {
+    pub fn resolve_named_dest(&mut self, name: ObjectHandle) -> Result<ObjectHandle> {
         let found = if let Some(name_bytes) = name.try_as_name()? {
             self.resolve_named_dest_by_name(&name_bytes)?
         } else if let Some(bytes) = name.as_string() {
