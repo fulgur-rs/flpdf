@@ -4,7 +4,7 @@
 //!
 use crate::object_handle::{DocumentResolver, ObjectHandle, ObjectValue, NO_PARSED_OFFSET};
 use crate::tokenizer::{PushedLiveToken, PushedSimpleToken, Token, TokenType, Tokenizer};
-use crate::{Error, ObjectRef, QpdfErrorCode, QpdfExc, Result};
+use crate::{Error, ErrorCode, Exc, ObjectRef, Result};
 use std::rc::{Rc, Weak};
 
 /// Supplies handles created while building the parser's object graph: the
@@ -1240,8 +1240,8 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
     fn warn(&mut self, offset: usize, message: impl AsRef<[u8]>) -> Result<()> {
         let message = message.as_ref().to_vec();
         if !self.has_context {
-            return Err(Error::QpdfExc(QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            return Err(Error::Exc(Exc::new(
+                ErrorCode::DamagedPdf,
                 b"parsed object",
                 self.resolver
                     .contextless_warning_object_description()
@@ -1305,7 +1305,7 @@ mod live_input_tests {
     };
     use crate::object_handle::{DocumentResolver, ObjectHandle, ObjectValue};
     use crate::tokenizer::{Token, TokenType};
-    use crate::{Error, ObjectRef, QpdfExc, Result};
+    use crate::{Error, Exc, ObjectRef, Result};
     use std::cell::{Cell, RefCell};
     use std::rc::{Rc, Weak};
 
@@ -1506,7 +1506,7 @@ mod live_input_tests {
             Ok(())
         }
 
-        fn warn(&self, warning: QpdfExc) -> Result<()> {
+        fn warn(&self, warning: Exc) -> Result<()> {
             self.warnings
                 .borrow_mut()
                 .push(String::from_utf8_lossy(warning.what_bytes()).into_owned());

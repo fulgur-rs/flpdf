@@ -175,7 +175,7 @@ C44は public facade と deferred blob の責務分離を追跡する mixed owne
 | **reconstruct が xref から消すのは type 1 entry のみ。ObjStm の内部は意図的に走査しない** | `libqpdf/QPDF.cc:532-541` / `libqpdf/QPDF.cc:618-622` | B24 canonical（**両側 absent が 1:1 対応**）。B23 canonical で scan 本体は 2 経路が共有 | 回復後に compressed entry を復元すると、qpdf が到達しない object を出力に含める。コミット `6ddb9661` で 1 度是正済みの退行そのもの |
 | **xref entry の上書き規則は 3 primitive で違う**（`insertXrefEntry` = first-seen wins、`insertFreeXrefEntry` = 未登録時のみ、`insertReconstructedXrefEntry` = 後勝ち + `deleted_objects` 抑止） | `libqpdf/QPDF.cc:1149-1184` / `libqpdf/QPDF.cc:1187-1192` / `libqpdf/QPDF.cc:1197-1210` | B19 canonical。B20 canonical（2026-09-19、`flpdf-3yn9.48.176`） — 後勝ち上書きと `deleted_objects` 抑止を `crates/flpdf/src/xref.rs::insert_reconstructed_xref_entry` 1 関数へ統合し、両経路が同じ `reconstruct_xref_on_owner` → `recover_xref_entries_from_source` scan を使う。**guard（`obj > 0`、`0 <= gen < 65535`）はこの関数には入っていない**——flpdf の `ObjectRef` は範囲外の値を表現できないので、guard は `ObjectRef` を構築する前の `scan_object_header_after_first_token` に残る。B22 の共有化で resolver 用 byte-buffer scanner は `#[cfg(test)]` helper になった。B20 の qpdf scan 時点への配置差は、deleted set がscan中に変わらないことと P2 fixture の qpdf byte parity により canonical と確認済み |
 | **`QPDF::readToken` は `allow_bad = true` を保証するが、全token consumerがこの責務ではない** | `libqpdf/QPDF.cc:1535-1539,1801-1814,846-946` | B7 canonical（`.48.175`）。5経路（classic xref subsection lookahead / `startxref` 値読み / trailerの`stream` lookahead / ObjStm header integers / reconstruct_xrefの行scan / `endstream`・`endobj` framing check）が `Tokenizer::read_qpdf_token` の1entrypointを共有する | `read_qpdf_token` が `allow_bad = true` を固定するので、falseを一律trueへ変える経路は無い。classic xrefのreadLine/parse_xrefEntry責務はByteCursorのまま維持される（B-P7） |
-| **`QPDFParser` は context があれば warn、無ければ同じ診断を例外に昇格する** | `libqpdf/QPDFParser.cc:487-498`（`libqpdf/QPDFParser.cc:496` が throw）/ `libqpdf/QPDFParser.cc:161-165` | B3 canonical（`has_context` 分岐 1 本）。B32 mixed — qpdf の 2 軸（例外クラス × `qpdf_error_code_e`）を `crates/flpdf/src/error.rs::Error` の variant に分ける | document なしの parse で構文エラーが黙って null になる。xref reconstruction は `Error::Parse` と `Error::QpdfExc` を受け、後者に相当する trigger だけを recovery に通す。非 PDF の I/O/system error は qpdf の `catch (QPDFExc&)` と同じく回復を起こさない |
+| **`QPDFParser` は context があれば warn、無ければ同じ診断を例外に昇格する** | `libqpdf/QPDFParser.cc:487-498`（`libqpdf/QPDFParser.cc:496` が throw）/ `libqpdf/QPDFParser.cc:161-165` | B3 canonical（`has_context` 分岐 1 本）。B32 mixed — qpdf の 2 軸（例外クラス × `qpdf_error_code_e`）を `crates/flpdf/src/error.rs::Error` の variant に分ける | document なしの parse で構文エラーが黙って null になる。xref reconstruction は `Error::Parse` と `Error::Exc` を受け、後者に相当する trigger だけを recovery に通す。非 PDF の I/O/system error は qpdf の `catch (QPDFExc&)` と同じく回復を起こさない |
 
 ### 5.C stream data provider / decode / retry / filter / encryption / `/Length`
 
@@ -209,11 +209,11 @@ C44は public facade と deferred blob の責務分離を追跡する mixed owne
 |---|---|---|---|
 | **`run()` は `createQPDF()` → `writeQPDF()` の 2 呼び出しだけ**（この 2 段構成は「QPDF を作ってから書き出す前に改変できるようにするため」に意図的に公開されている） | `libqpdf/QPDFJob.cc:513-520` / `include/qpdf/QPDFJob.hh:371-373` | E-1 canonical。flpdf の通常 `run` は `create_qpdf` → `write_qpdf` → `get_exit_code` を通り、旧 `run_document_erased` / `run_document_stages` は撤去済み。暗号 status queryは qpdf の認証例外を保つため専用早期分岐 | public 2 段の間で返却文書を変更でき、通常の `--pages` / `--rotate` / overlay も create stageで完了する |
 | **「検査するか / 分割するか / 書くか」の判断は `writeQPDF` の内側にあり、判定は `createsOutput()` 1 個** | `libqpdf/QPDFJob.cc:483-511` / `libqpdf/QPDFJob.cc:528-532` | E-3 canonical。flpdf の `write_qpdf` が output/replace-input/JSON暗黙stdoutを含む `creates_output` を判定し、inspection・split・JSON/ordinary writeを選択する | 出力指定と inspection フラグの qpdf 優先順位を write stage内で保持し、report helperと完了を分離する |
-| **`createQPDF` の変換は固定順序**（`updateFromJSON` → `handlePageSpecs` → `handleRotations` → `handleUnderOverlay` → `handleTransformations`。`addAttachments` / `copyAttachments` は `handleTransformations` の内側） | `libqpdf/QPDFJob.cc:428-481` / `libqpdf/QPDFJob.cc:2242-2247` | E-12 canonical。flpdf の `prepare_document` / `prepare_document_transformations` がこの順序を `create_qpdf` 内で実行し、`.94` で `--pages` post-plan の rotation/imageも `QPDFJob::apply_transformations` へ接続した。 | rotation → underlay/overlay → image/appearance/annotation/coalesce/flatten の順序と、page-selection後の同じ transformation ownerを共有する。E-4/E-10/E-21のCLI全体移行とroute-wide parity closureは別スコープ |
-| **入力は必ず `doProcessOnce` 経由で開き、`QPDF` 構築直後に `setQPDFOptions`（`noWarn` → `setSuppressWarnings`）を適用してから読む** | `libqpdf/QPDFJob.cc:1695-1716` / `libqpdf/QPDFJob.cc:650-666` / `libqpdf/QPDFJob.cc:663-665` | E-29 mixed。`crates/flpdf/src/job/lifecycle.rs::QPDFJob::open_with_description`、`open_document_with_description`、`open_for_encryption_inspection_with_description`、`open_job_source` は job suppression を open 前に適用済み。CLI の通常入力・overlay/underlay・copy-encryption・encryption probe・attachment copy・page source・JSON input も同じ policy を使用する（`flpdf-3yn9.48.192` で multi-source `--pages` の page source open も CLI 直書きの `open_page_source` から `create_qpdf` の `open_job_source` へ cutover し、この route の reopenable page source 例外は解消した）。 | `--no-warn` で open-time warning の stderr delivery を抑止し、warning collection と qpdf の exit status は保持する。reopenable source の separate implementation は構造上残るが suppression policy は共通 |
+| **`createQPDF` の変換は固定順序**（`updateFromJSON` → `handlePageSpecs` → `handleRotations` → `handleUnderOverlay` → `handleTransformations`。`addAttachments` / `copyAttachments` は `handleTransformations` の内側） | `libqpdf/QPDFJob.cc:428-481` / `libqpdf/QPDFJob.cc:2242-2247` | E-12 canonical。flpdf の `prepare_document` / `prepare_document_transformations` がこの順序を `create_qpdf` 内で実行し、`.94` で `--pages` post-plan の rotation/imageも `Job::apply_transformations` へ接続した。 | rotation → underlay/overlay → image/appearance/annotation/coalesce/flatten の順序と、page-selection後の同じ transformation ownerを共有する。E-4/E-10/E-21のCLI全体移行とroute-wide parity closureは別スコープ |
+| **入力は必ず `doProcessOnce` 経由で開き、`QPDF` 構築直後に `setQPDFOptions`（`noWarn` → `setSuppressWarnings`）を適用してから読む** | `libqpdf/QPDFJob.cc:1695-1716` / `libqpdf/QPDFJob.cc:650-666` / `libqpdf/QPDFJob.cc:663-665` | E-29 mixed。`crates/flpdf/src/job/lifecycle.rs::Job::open_with_description`、`open_document_with_description`、`open_for_encryption_inspection_with_description`、`open_job_source` は job suppression を open 前に適用済み。CLI の通常入力・overlay/underlay・copy-encryption・encryption probe・attachment copy・page source・JSON input も同じ policy を使用する（`flpdf-3yn9.48.192` で multi-source `--pages` の page source open も CLI 直書きの `open_page_source` から `create_qpdf` の `open_job_source` へ cutover し、この route の reopenable page source 例外は解消した）。 | `--no-warn` で open-time warning の stderr delivery を抑止し、warning collection と qpdf の exit status は保持する。reopenable source の separate implementation は構造上残るが suppression policy は共通 |
 | **CLI 実行ファイルは `QPDFJob` の public surface しか触らない**（`initializeFromArgv` → `run` → `getExitCode` の 3 呼び出し、62 行） | `qpdf/qpdf.cc:26-44` / `libqpdf/qpdfjob-c.cc:19-161` | E-21 mixed（`crates/flpdf-cli/src/main.rs::main` は 9313 行で `run()` は `--job-json-file` の 1 箇所のみ）。E-22 / E-23 canonical — C API 相当の 2 consumer だけが qpdf の構造を正しく踏襲している | `QPDFJob` の private orchestration を直しても CLI の挙動が追随しない（逆も同じ）。argv 解釈の正本が CLI 側と library 側の 2 本になる（E-17） |
 | **exit code は状態を溜めて `getExitCode()` で 1 回だけ判定する** | `libqpdf/QPDFJob.cc:522-564` / `libqpdf/QPDFJob.cc:534-564` | E-19 mixed。`complete(creates_output)` を各ステージが個別に呼び、CLI からも 6 箇所呼ぶ。E-7 — inspection の個別 public メソッドはその場で `complete` するが `doInspection` 相当の経路は `*_report`（完了しない）を使う | 複数の inspection フラグを同時指定したときの warning 集計と exit code が qpdf と食い違う。probe E-P3 |
-| **`qpdf_check_pdf`（C API）は `doCheck` を呼ばない** — `QPDFWriter` に `Pl_Discard` + `setDecodeLevel(qpdf_dl_all)` を設定して `write()` するだけ | `libqpdf/qpdf-c.cc:224-231` / `libqpdf/qpdf-c.cc:58-66` | E-23 canonical（`crates/flpdf-qtest-tools/src/bin/qpdf_ctest.rs` がこの構造を保持）。E-8 の `QPDFJob::check` は別責務 | C API 相当の check が `--check` と同じ診断を出すようになり、qtest の期待出力が変わる |
+| **`qpdf_check_pdf`（C API）は `doCheck` を呼ばない** — `QPDFWriter` に `Pl_Discard` + `setDecodeLevel(qpdf_dl_all)` を設定して `write()` するだけ | `libqpdf/qpdf-c.cc:224-231` / `libqpdf/qpdf-c.cc:58-66` | E-23 canonical（`crates/flpdf-qtest-tools/src/bin/qpdf_ctest.rs` がこの構造を保持）。E-8 の `Job::check` は別責務 | C API 相当の check が `--check` と同じ診断を出すようになり、qtest の期待出力が変わる |
 | **`QPDFJob` の C API は pure pass-through で、例外は `wrap_qpdfjob` 1 箇所で `getMessagePrefix() + ": " + what()` に整形される** | `libqpdf/qpdfjob-c.cc:32-41` / `libqpdf/qpdfjob-c.cc:88-96` | E-22 canonical。flpdf の public Job はエラーを返し、qtest adapter `qpdfjob_ctest.rs::report_qpdfjob_error` がC wrapper境界を模倣する | C API consumerだけがwrapper prefixを加える。library直呼びではcallerが例外報告を所有する |
 
 ## 6. 二重正本トラッカー
@@ -336,9 +336,9 @@ crates/flpdf/src/xref.rs::LoadedXref: prod 7 (1 files) / test 2
     crates/flpdf/src/xref.rs 7
 crates/flpdf/src/xref.rs::BootstrapHandleState: prod 7 (1 files) / test 10
     crates/flpdf/src/xref.rs 7
-crates/flpdf/src/error.rs::QpdfExc: prod 0 (0 files) / test 5
+crates/flpdf/src/error.rs::Exc: prod 0 (0 files) / test 5
     crates/flpdf/src/error.rs 5
-crates/flpdf/src/error.rs::QpdfErrorCode: prod 3 (1 files) / test 14
+crates/flpdf/src/error.rs::ErrorCode: prod 3 (1 files) / test 14
     crates/flpdf/src/error.rs 3
 crates/flpdf/src/reader/resolver.rs::qpdf_exception_what: prod 1 (1 files) / test 0
     crates/flpdf/src/reader/resolver.rs 1
@@ -452,31 +452,31 @@ crates/flpdf/src/writer/plain/plan.rs::retain_reachable_object_stream_members: p
 crates/flpdf/src/job/attachment_list.rs::format_attachment_list_with_sink: prod 1 (1 files) / test 0
     crates/flpdf/src/job/attachments.rs 1
 `AttachmentInfo` public projection: absent after `flpdf-3yn9.48.97` (prod 0 / test 0 before removal)
-job/json.rs free `write_json` / `write_json_with_version`: removed by `flpdf-xsq1`; tests now use the canonical `QPDFJob::write_json` method
+job/json.rs free `write_json` / `write_json_with_version`: removed by `flpdf-xsq1`; tests now use the canonical `Job::write_json` method
 crates/flpdf/src/job/acroform_field_prune.rs::prune_acroform_after_subset: prod 2 (1 files) / test 17
     crates/flpdf/src/job/page_specs.rs 2
 crates/flpdf/src/reader.rs::Pdf::qtest_object_value_source_offsets: prod 0 (0 files) / test 0
 crates/flpdf/src/reader.rs::Pdf::qtest_array_item_source_offsets: prod 0 (0 files) / test 0
 crates/flpdf/src/reader.rs::Pdf::qtest_decode_parms_source_offset: prod 0 (0 files) / test 0
-crates/flpdf/src/job/lifecycle.rs::QPDFJob::run: prod 17 (11 files) / test 224
+crates/flpdf/src/job/lifecycle.rs::Job::run: prod 17 (11 files) / test 224
     crates/flpdf-qtest-tools/src/driver/test_80_87.rs 4, crates/flpdf-qtest-tools/src/bin/qpdfjob_ctest.rs 3, crates/flpdf-qtest-tools/src/character_encoding.rs 2, crates/flpdf-cli/src/main.rs 1, crates/flpdf-qtest-tools/src/bin/driver.rs 1, crates/flpdf-qtest-tools/src/bin/qpdf_ctest.rs 1, crates/flpdf-qtest-tools/src/bin/test_large_file.rs 1, crates/flpdf-qtest-tools/src/bin/test_renumber.rs 1, crates/flpdf-qtest-tools/src/bin/tokenizer.rs 1, crates/flpdf-qtest-tools/src/main.rs 1, crates/flpdf/src/object_copy.rs 1
-crates/flpdf/src/job/lifecycle.rs::QPDFJob::create_qpdf: prod 3 (2 files) / test 7
+crates/flpdf/src/job/lifecycle.rs::Job::create_qpdf: prod 3 (2 files) / test 7
     crates/flpdf-qtest-tools/src/bin/qpdfjob_ctest.rs 2, crates/flpdf/src/job/lifecycle.rs 1
-crates/flpdf/src/job/lifecycle.rs::QPDFJob::write_qpdf: prod 2 (2 files) / test 4
+crates/flpdf/src/job/lifecycle.rs::Job::write_qpdf: prod 2 (2 files) / test 4
     crates/flpdf-qtest-tools/src/bin/qpdfjob_ctest.rs 1, crates/flpdf/src/job/lifecycle.rs 1
-crates/flpdf/src/job/page_split.rs::QPDFJob::split_pages: prod 22 (2 files) / test 16
+crates/flpdf/src/job/page_split.rs::Job::split_pages: prod 22 (2 files) / test 16
     crates/flpdf-cli/src/main.rs 13, crates/flpdf/src/job/lifecycle.rs 9
-crates/flpdf/src/job/lifecycle.rs::QPDFJob::write_json_with_version: prod 7 (4 files) / test 0
+crates/flpdf/src/job/lifecycle.rs::Job::write_json_with_version: prod 7 (4 files) / test 0
     crates/flpdf/src/job/lifecycle.rs 3, crates/flpdf-cli/src/main.rs 2, crates/flpdf-qtest-tools/src/bin/qpdf_ctest.rs 1, crates/flpdf/src/job/json.rs 1
 crates/flpdf/src/job/lifecycle.rs::write_configured_json: prod 1 (1 files) / test 0
     crates/flpdf/src/job/lifecycle.rs 1
 crates/flpdf/src/job/lifecycle.rs::run_configured_inspection: prod 1 (1 files) / test 0
     crates/flpdf/src/job/lifecycle.rs 1
-crates/flpdf/src/job/check.rs::QPDFJob::check: prod 20 (2 files) / test 146
+crates/flpdf/src/job/check.rs::Job::check: prod 20 (2 files) / test 146
     crates/flpdf/src/job/lifecycle.rs 12, crates/flpdf-cli/src/main.rs 8
-crates/flpdf/src/job/attachments.rs::QPDFJob::list_attachments: prod 9 (2 files) / test 7
+crates/flpdf/src/job/attachments.rs::Job::list_attachments: prod 9 (2 files) / test 7
     crates/flpdf/src/job/lifecycle.rs 5, crates/flpdf-cli/src/main.rs 4
-crates/flpdf/src/job/page_specs.rs::QPDFJob::handle_page_specs: prod 6 (3 files) / test 18
+crates/flpdf/src/job/page_specs.rs::Job::handle_page_specs: prod 6 (3 files) / test 18
     crates/flpdf-cli/src/main.rs 4, crates/flpdf/src/job/lifecycle.rs 1, crates/flpdf/src/job/page_specs.rs 1
 crates/flpdf/src/job/overlay.rs::handle_under_overlay: prod 3 (2 files) / test 0
     crates/flpdf-cli/src/main.rs 2, crates/flpdf/src/job/lifecycle.rs 1
@@ -500,16 +500,16 @@ crates/flpdf/src/job/page_range.rs::PageRange: prod 35 (6 files) / test 70
     crates/flpdf-cli/src/main.rs 13, crates/flpdf/src/job/overlay.rs 9, crates/flpdf/src/job/lifecycle.rs 6, crates/flpdf/src/job/page_combine.rs 4, crates/flpdf/src/job/page_specs.rs 2, crates/flpdf/src/job/page_plan.rs 1
 crates/flpdf/src/job/resource_pruning.rs::should_remove_unreferenced_resources: prod 1 (1 files) / test 9
     crates/flpdf/src/job/page_merge.rs 1
-crates/flpdf/src/job/lifecycle.rs::QPDFJob::initialize_from_argv: prod 3 (1 files) / test 16
+crates/flpdf/src/job/lifecycle.rs::Job::initialize_from_argv: prod 3 (1 files) / test 16
     crates/flpdf-qtest-tools/src/bin/qpdfjob_ctest.rs 3
-crates/flpdf/src/job/lifecycle.rs::QPDFJob::complete: prod 22 (7 files) / test 15
+crates/flpdf/src/job/lifecycle.rs::Job::complete: prod 22 (7 files) / test 15
     crates/flpdf-cli/src/main.rs 6, crates/flpdf/src/job/lifecycle.rs 5, crates/flpdf/src/document_json.rs 3, crates/flpdf/src/job/check.rs 2, crates/flpdf/src/pipeline/stream_codecs_oracle.rs 2, crates/flpdf/src/reader/resolver.rs 2, crates/flpdf/src/resources.rs 2
-crates/flpdf/src/job/lifecycle.rs::QPDFJob::has_warnings: prod 12 (3 files) / test 7
+crates/flpdf/src/job/lifecycle.rs::Job::has_warnings: prod 12 (3 files) / test 7
     crates/flpdf-cli/src/main.rs 8, crates/flpdf-qtest-tools/src/driver/test_80_87.rs 2, crates/flpdf/src/job/check.rs 2
 crates/flpdf-cli/src/main.rs::main: prod 0 (0 files) / test 0
-crates/flpdf/src/job/lifecycle.rs::QPDFJob::open_document: prod 10 (1 files) / test 1
+crates/flpdf/src/job/lifecycle.rs::Job::open_document: prod 10 (1 files) / test 1
     crates/flpdf/src/linearization/writer.rs 10
-crates/flpdf/src/job/lifecycle.rs::QPDFJob::open: prod 63 (28 files) / test 1283
+crates/flpdf/src/job/lifecycle.rs::Job::open: prod 63 (28 files) / test 1283
     crates/flpdf-cli/src/main.rs 19, crates/flpdf-qtest-tools/src/bin/qpdf_ctest.rs 5, crates/flpdf-qtest-tools/src/driver/test_88_98.rs 3, crates/flpdf-qtest-tools/src/metadata.rs 3, crates/flpdf/src/job/lifecycle.rs 3, crates/flpdf/src/reader.rs 3, crates/flpdf-qtest-tools/src/renumber.rs 2, crates/flpdf/src/engine.rs 2, crates/flpdf/src/linearization/check.rs 2, crates/flpdf/src/linearization/show.rs 2, crates/flpdf/src/qdf_fix.rs 2, crates/flpdf-cli/src/arg_parser.rs 1, crates/flpdf-qtest-tools/src/bin/unicode_filenames.rs 1, crates/flpdf-qtest-tools/src/character_encoding.rs 1, crates/flpdf-qtest-tools/src/driver/mod.rs 1, crates/flpdf-qtest-tools/src/driver/test_26_33.rs 1, crates/flpdf-qtest-tools/src/driver/test_56_63.rs 1, crates/flpdf-qtest-tools/src/driver/test_64_71.rs 1, crates/flpdf-qtest-tools/src/driver/test_80_87.rs 1, crates/flpdf-qtest-tools/src/large_file.rs 1, crates/flpdf-qtest-tools/src/output.rs 1, crates/flpdf/src/filespec_helper/embedded_file_stream.rs 1, crates/flpdf/src/job/page_combine.rs 1, crates/flpdf/src/json/document.rs 1, crates/flpdf/src/json/input.rs 1, crates/flpdf/src/pipeline/stream_codecs_oracle.rs 1, crates/flpdf/src/qutil.rs 1, crates/flpdf/src/writer.rs 1
 ```
 
@@ -539,12 +539,12 @@ crates/flpdf/src/job/lifecycle.rs::QPDFJob::open: prod 63 (28 files) / test 1283
 | D19 | `write_linearized` | 0 | 旧1 → 現0 | 複数行文字列の旧誤検出はsource全体のmaskで解消済み | canonical test scaffoldingであり削除ゲート対象外 |
 | D30 | `write_qpdf_to_memory` | 0 | 旧2 | `#[cfg(test)]` の現行値は§6.2 | test-only helperはcanonical scaffolding。production callerは0で、CLIの同名private routeも撤去済み |
 | D29 | `qpdf_preserve_source_objstm` | 1 | 1 | reachable な §6.2 snapshot では PR #1486 merge 後の `crates/flpdf/src/writer.rs:3919,3997` を含む | tracker（行の caller 数と tracker の leaf 数が一致） |
-| E-5 | `split_pages` | 2 | 23 | leaf が `QPDFJob::split_pages` メソッドと `configuration.split_pages` フィールド（`crates/flpdf/src/job/lifecycle.rs:191`）に衝突 | 行（leaf が曖昧）。tracker の 23 は分母としてのみ読む |
-| E-9 | `format_attachment_list_with_sink` | 1 | 0 | `QPDFJob::list_attachments` から logger sink として 1 箇所だけ呼ばれる。`flpdf-xsq1` で `pub(crate)` 化し、public re-export を撤去した | tracker |
-| E-9 | `list_attachments` | 1 | 11 | leaf が `QPDFJob::list_attachments` の直接呼び出しに加えて、同名の configuration field なども拾う。`.43` の test/example 移行後は直接呼び出しが `attachments.rs`、`attachment_list.rs`、`pull_attachments.rs` に増えた | tracker（leaf が曖昧） |
+| E-5 | `split_pages` | 2 | 23 | leaf が `Job::split_pages` メソッドと `configuration.split_pages` フィールド（`crates/flpdf/src/job/lifecycle.rs:191`）に衝突 | 行（leaf が曖昧）。tracker の 23 は分母としてのみ読む |
+| E-9 | `format_attachment_list_with_sink` | 1 | 0 | `Job::list_attachments` から logger sink として 1 箇所だけ呼ばれる。`flpdf-xsq1` で `pub(crate)` 化し、public re-export を撤去した | tracker |
+| E-9 | `list_attachments` | 1 | 11 | leaf が `Job::list_attachments` の直接呼び出しに加えて、同名の configuration field なども拾う。`.43` の test/example 移行後は直接呼び出しが `attachments.rs`、`attachment_list.rs`、`pull_attachments.rs` に増えた | tracker（leaf が曖昧） |
 | E-12 | `optimize_images` | 6 | 23 | 同上（`crates/flpdf-cli/src/main.rs` 19 件 = `flpdf::optimize_images` の 6 呼び出し + `--optimize-images` の引数処理、`crates/flpdf/src/job/lifecycle.rs` 4 件 = configuration フィールド） | 行（leaf が曖昧） |
-| E-19 | `complete` / `has_warnings` | 13 / 8 | 22 / 12 | 行は `QPDFJob::complete()` / `QPDFJob::has_warnings()` の **呼び出しだけ**を数え、型位置・フィールド参照・同名の別項目を含めていない | tracker（分母として。`QPDFJob` メソッドの呼び出し数だけが要るときは行の数を使う） |
-| E-24 | free job/json writers | 0（free declarations removed） | 0 | `flpdf-xsq1` で integration test callers を `QPDFJob::write_json` に移行し、job/json.rs の free entrypoints と re-export を撤去 | tracker |
+| E-19 | `complete` / `has_warnings` | 13 / 8 | 22 / 12 | 行は `Job::complete()` / `Job::has_warnings()` の **呼び出しだけ**を数え、型位置・フィールド参照・同名の別項目を含めていない | tracker（分母として。`QPDFJob` メソッドの呼び出し数だけが要るときは行の数を使う） |
+| E-24 | free job/json writers | 0（free declarations removed） | 0 | `flpdf-xsq1` で integration test callers を `Job::write_json` に移行し、job/json.rs の free entrypoints と re-export を撤去 | tracker |
 | E-14 / E-15（2026-09-05履歴） | `parse_rotation_parameter` / `parse_numrange` | 3 / 3 | — | **履歴値:** rotation consumer sliceではqpdf parserとsigned `QUtil::parse_numrange`を共有化し、当時は行全体をmixedとして記録した。2026-09-15の現行値はE-14がprod 2 / test 11でcanonical、E-15がprod 4 / test 24でmixed。旧`RotateSpec::parse`のPageRange AST依存は削除済み | 現行分類はE-14/E-15のmatrix行と§6.2の再計測値を正とする |
 
 領域 D は他の 4 領域より tracker との乖離が多い。原因は §8 X-6 に書いたとおり、D ファイルが
@@ -912,7 +912,7 @@ A14 を完了した。D27 の後続 cutover も完了し、D27 と独立に進�
 | 位置づけ | 内容 | issue ID |
 |---|---|---|
 | 完了（hygiene、ゼロリスク） | §6.4 (a-i) の prod 0 かつ test 0 だったC19/C28/E-27のdead route 4 symbolを削除し、`crates/flpdf/src/encryption/keys.rs` の `#![allow(dead_code)]` を外した。ゲートは各 leaf の `--expect-zero` | `flpdf-3yn9.42` |
-| 完了（hygiene、test 移行あり） | §6.4 (a-ii) の C23/E-9 test-only route を canonical `PdfWriter`/`QPDFJob::list_attachments` 経由へ移して削除。`flpdf-xsq1` の第1 slice で `format_attachment_list_with_sink` の内部化、AcroForm free helper の内部化、job/json free writer の撤去も完了。caller-zero の `AttachmentInfo` public projection も `flpdf-3yn9.48.97` で撤去済み | `flpdf-3yn9.43` / `flpdf-xsq1` / `flpdf-3yn9.48.97` |
+| 完了（hygiene、test 移行あり） | §6.4 (a-ii) の C23/E-9 test-only route を canonical `PdfWriter`/`Job::list_attachments` 経由へ移して削除。`flpdf-xsq1` の第1 slice で `format_attachment_list_with_sink` の内部化、AcroForm free helper の内部化、job/json free writer の撤去も完了。caller-zero の `AttachmentInfo` public projection も `flpdf-3yn9.48.97` で撤去済み | `flpdf-3yn9.43` / `flpdf-xsq1` / `flpdf-3yn9.48.97` |
 | 本体 | 最初の bounded cutover（§7.3）。D27 の pre-write sweep 撤去 | `flpdf-3yn9.44` |
 | 完了（D27 の multi-source follow-up） | `sweep_unreachable_objects_except` とその module を撤去。D3/D11 の採番差が残るため、`--preserve-unreferenced` multi-source `--pages` は object 数・内容 control で検証し、byte gate は採番統合後に行う。A14 の着手条件を満たす | `flpdf-3yn9.45`（`flpdf-3yn9.44` に依存） |
 | 完了 | A14 `Pdf::delete_object` の撤去と `replaceObject(og, newNull())` への cutover。§7.2.1 の 4 | `flpdf-3yn9.46`（`flpdf-3yn9.45` に依存） |

@@ -2,12 +2,12 @@
 //!
 //! The helper deliberately owns only the process-facing adapter: qpdf job
 //! initialization, warning/status aggregation, document creation, and writing
-//! remain in [`flpdf::job::QPDFJob`]. This keeps the qtest helper from growing
+//! remain in [`flpdf::job::Job`]. This keeps the qtest helper from growing
 //! a second lifecycle or a legacy compatibility route.
 
-use flpdf::job::{JobDocument, JobExitCode, QPDFJob};
+use flpdf::job::{Job, JobDocument, JobExitCode};
 use flpdf::pipeline::{Pipeline, PipelineError, PipelineHandle, PipelineResult};
-use flpdf::{Error, QPDFLogger, Result};
+use flpdf::{Error, Logger, Result};
 use std::env;
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -104,14 +104,14 @@ fn run_tests() -> Result<()> {
     expect_status(run_json(warning_json)?, JobExitCode::Warning, "json warn")?;
     print_line("json warn test passed");
 
-    let mut job = QPDFJob::new();
+    let mut job = Job::new();
     let default_logger = job.logger();
-    if default_logger != QPDFLogger::default_logger() {
+    if default_logger != Logger::default_logger() {
         return Err(Error::Internal(
             "qpdfjob default logger identity changed".to_owned(),
         ));
     }
-    let custom_logger = QPDFLogger::create();
+    let custom_logger = Logger::create();
     custom_logger.set_error(Some(PipelineHandle::new(CustomErrorLog)));
     job.set_logger(custom_logger.clone());
     if job.logger() != custom_logger {
@@ -139,7 +139,7 @@ fn run_tests() -> Result<()> {
         "--deterministic-id".to_owned(),
         "--progress".to_owned(),
     ];
-    let mut job = QPDFJob::new();
+    let mut job = Job::new();
     job.register_progress_reporter(|percent| {
         print_line(format!("qpdfjob: d.pdf: write progress: {percent}%"));
         Ok(())
@@ -161,7 +161,7 @@ fn run_tests() -> Result<()> {
         "m.pdf".to_owned(),
         "--check".to_owned(),
     ];
-    let mut job = QPDFJob::new();
+    let mut job = Job::new();
     job.set_message_prefix("qpdfjob");
     job.initialize_from_argv(&missing_argv)?;
     if create_qpdf_c_wrapper(&mut job)?.is_some() {
@@ -174,7 +174,7 @@ fn run_tests() -> Result<()> {
 }
 
 fn run_argv(argv: Vec<String>, progress_label: Option<&str>) -> Result<JobExitCode> {
-    let mut job = QPDFJob::new();
+    let mut job = Job::new();
     if let Some(label) = progress_label {
         let label = label.to_owned();
         job.register_progress_reporter(move |percent| {
@@ -187,7 +187,7 @@ fn run_argv(argv: Vec<String>, progress_label: Option<&str>) -> Result<JobExitCo
 }
 
 fn run_json(json: &str) -> Result<JobExitCode> {
-    let mut job = QPDFJob::new();
+    let mut job = Job::new();
     // qpdf's C API wrapper sets the prefix before calling initializeFromJson
     // (`libqpdf/qpdfjob-c.cc:79-83`); the C++ Job initializer itself preserves it.
     job.set_message_prefix("qpdfjob json");
@@ -201,7 +201,7 @@ fn run_json(json: &str) -> Result<JobExitCode> {
 /// exception through `wrap_qpdfjob` (`qpdfjob-c.cc:32-40`). This adapter owns
 /// that C-wrapper catch and leaves the public `QPDFJob` methods' errors intact.
 fn run_after_ignored_initialization(
-    job: &mut QPDFJob,
+    job: &mut Job,
     initialization: Result<()>,
 ) -> Result<JobExitCode> {
     if let Err(error) = initialization {
@@ -210,7 +210,7 @@ fn run_after_ignored_initialization(
     run_job_c_wrapper(job)
 }
 
-fn run_job_c_wrapper(job: &mut QPDFJob) -> Result<JobExitCode> {
+fn run_job_c_wrapper(job: &mut Job) -> Result<JobExitCode> {
     match job.run() {
         Ok(status) => Ok(status),
         Err(error) => {
@@ -220,7 +220,7 @@ fn run_job_c_wrapper(job: &mut QPDFJob) -> Result<JobExitCode> {
     }
 }
 
-fn create_qpdf_c_wrapper(job: &mut QPDFJob) -> Result<Option<JobDocument>> {
+fn create_qpdf_c_wrapper(job: &mut Job) -> Result<Option<JobDocument>> {
     match job.create_qpdf() {
         Ok(document) => Ok(document),
         Err(error) => {
@@ -230,7 +230,7 @@ fn create_qpdf_c_wrapper(job: &mut QPDFJob) -> Result<Option<JobDocument>> {
     }
 }
 
-fn write_qpdf_c_wrapper(job: &mut QPDFJob, document: &mut JobDocument) -> Result<JobExitCode> {
+fn write_qpdf_c_wrapper(job: &mut Job, document: &mut JobDocument) -> Result<JobExitCode> {
     match job.write_qpdf(document) {
         Ok(()) => Ok(job.get_exit_code()),
         Err(error) => {
@@ -242,7 +242,7 @@ fn write_qpdf_c_wrapper(job: &mut QPDFJob, document: &mut JobDocument) -> Result
 
 /// Render the exception at qpdf's C wrapper boundary, outside the public Job
 /// API (`libqpdf/qpdfjob-c.cc:32-40`).
-fn report_qpdfjob_error(job: &QPDFJob, error: &Error) -> Result<()> {
+fn report_qpdfjob_error(job: &Job, error: &Error) -> Result<()> {
     let message = qpdfjob_error_message(job, error);
     let logger = job.logger();
     let pipeline = logger.get_error()?;
@@ -253,7 +253,7 @@ fn report_qpdfjob_error(job: &QPDFJob, error: &Error) -> Result<()> {
     Ok(())
 }
 
-fn qpdfjob_error_message(job: &QPDFJob, error: &Error) -> Vec<u8> {
+fn qpdfjob_error_message(job: &Job, error: &Error) -> Vec<u8> {
     if let Some(message) = error.raw_message() {
         return message.to_vec();
     }
@@ -332,11 +332,11 @@ mod tests {
     #[test]
     fn ignored_json_initialization_error_matches_qpdf_c_wrapper() {
         let output = Arc::new(Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_error(Some(PipelineHandle::new(RecordingErrorLog(Arc::clone(
             &output,
         )))));
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.set_message_prefix("qpdfjob json");
 

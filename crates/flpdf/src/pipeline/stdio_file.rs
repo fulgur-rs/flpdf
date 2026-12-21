@@ -116,12 +116,14 @@ impl Drop for StdioBuffer<'_> {
     }
 }
 
-pub struct PlStdioFile<'a> {
+/// Terminal pipeline stage that writes to an externally owned writer.
+#[doc(alias = "Pl_StdioFile")]
+pub struct StdioFile<'a> {
     identifier: String,
     writer: &'a mut dyn Write,
 }
 
-impl<'a> PlStdioFile<'a> {
+impl<'a> StdioFile<'a> {
     pub fn new(identifier: impl Into<String>, writer: &'a mut dyn Write) -> Self {
         Self {
             identifier: identifier.into(),
@@ -137,7 +139,7 @@ impl<'a> PlStdioFile<'a> {
     }
 }
 
-impl Pipeline for PlStdioFile<'_> {
+impl Pipeline for StdioFile<'_> {
     fn identifier(&self) -> &str {
         &self.identifier
     }
@@ -175,7 +177,7 @@ mod tests {
     use std::collections::VecDeque;
     use std::io::{self, Write};
 
-    use super::{PlStdioFile, StdioBuffer};
+    use super::{StdioBuffer, StdioFile};
     use crate::pipeline::{Pipeline, PipelineError};
 
     const EBADF_ERRNO: i32 = 9;
@@ -305,7 +307,7 @@ mod tests {
         let mut writer =
             ScriptedWriter::with_write_steps([WriteStep::Accept(2), WriteStep::Accept(1)]);
         {
-            let mut stage = PlStdioFile::new("stdio", &mut writer);
+            let mut stage = StdioFile::new("stdio", &mut writer);
             stage.write(b"abcdef").unwrap();
         }
 
@@ -318,7 +320,7 @@ mod tests {
         let mut writer =
             ScriptedWriter::with_write_steps([WriteStep::Interrupted, WriteStep::Accept(3)]);
         let error = {
-            let mut stage = PlStdioFile::new("stdio", &mut writer);
+            let mut stage = StdioFile::new("stdio", &mut writer);
             stage.write(b"abc").unwrap_err()
         };
 
@@ -339,7 +341,7 @@ mod tests {
     fn zero_progress_is_runtime_error_with_identifier_and_operation() {
         let mut writer = ScriptedWriter::with_write_steps([WriteStep::Zero]);
         let error = {
-            let mut stage = PlStdioFile::new("stdio", &mut writer);
+            let mut stage = StdioFile::new("stdio", &mut writer);
             stage.write(b"abc").unwrap_err()
         };
 
@@ -356,7 +358,7 @@ mod tests {
         let mut writer =
             ScriptedWriter::with_write_steps([WriteStep::Error(io::ErrorKind::Other, "disk full")]);
         let error = {
-            let mut stage = PlStdioFile::new("stdio", &mut writer);
+            let mut stage = StdioFile::new("stdio", &mut writer);
             stage.write(b"abc").unwrap_err()
         };
 
@@ -369,7 +371,7 @@ mod tests {
     fn finish_ebadf_is_exact_stream_already_closed_logic_error() {
         let mut writer = ScriptedWriter::with_flush_steps([FlushStep::RawError(EBADF_ERRNO)]);
         let error = {
-            let mut stage = PlStdioFile::new("stdio", &mut writer);
+            let mut stage = StdioFile::new("stdio", &mut writer);
             stage.finish().unwrap_err()
         };
 
@@ -384,7 +386,7 @@ mod tests {
     fn finish_non_ebadf_error_is_ignored() {
         let mut writer = ScriptedWriter::with_flush_steps([FlushStep::RawError(ENOSPC_ERRNO)]);
         {
-            let mut stage = PlStdioFile::new("stdio", &mut writer);
+            let mut stage = StdioFile::new("stdio", &mut writer);
             stage.finish().unwrap();
         }
 
@@ -395,7 +397,7 @@ mod tests {
     fn repeated_finish_and_write_after_finish_remain_reusable() {
         let mut writer = ScriptedWriter::with_flush_steps([FlushStep::Succeed, FlushStep::Succeed]);
         {
-            let mut stage = PlStdioFile::new("stdio", &mut writer);
+            let mut stage = StdioFile::new("stdio", &mut writer);
             stage.write(b"before").unwrap();
             stage.finish().unwrap();
             stage.write(b"after").unwrap();
@@ -410,7 +412,7 @@ mod tests {
     fn drop_does_not_flush_or_close() {
         let mut writer = ScriptedWriter::default();
         {
-            let mut stage = PlStdioFile::new("stdio", &mut writer);
+            let mut stage = StdioFile::new("stdio", &mut writer);
             stage.write(b"payload").unwrap();
         }
 
@@ -423,7 +425,7 @@ mod tests {
         let mut sink = ProbeSink::with_write_steps([ProbeWriteStep::RawError(ENOSPC_ERRNO)]);
         {
             let mut buffered = StdioBuffer::new(&mut sink);
-            let mut stage = PlStdioFile::new("stdio", &mut buffered);
+            let mut stage = StdioFile::new("stdio", &mut buffered);
             stage.write(&vec![b'x'; 4095]).unwrap();
             stage.finish().unwrap();
         }
@@ -444,7 +446,7 @@ mod tests {
         ]);
         {
             let mut buffered = StdioBuffer::new(&mut sink);
-            let mut stage = PlStdioFile::new("stdio", &mut buffered);
+            let mut stage = StdioFile::new("stdio", &mut buffered);
             stage.write(&payload).unwrap();
             stage.finish().unwrap();
         }
@@ -463,7 +465,7 @@ mod tests {
         let mut sink = ProbeSink::with_write_steps([ProbeWriteStep::RawError(ENOSPC_ERRNO)]);
         let error = {
             let mut buffered = StdioBuffer::new(&mut sink);
-            let mut stage = PlStdioFile::new("stdio", &mut buffered);
+            let mut stage = StdioFile::new("stdio", &mut buffered);
             stage.write(&vec![b'x'; 4096]).unwrap_err()
         };
 
@@ -484,7 +486,7 @@ mod tests {
         let mut sink = ProbeSink::default();
         {
             let mut buffered = StdioBuffer::new(&mut sink);
-            let mut stage = PlStdioFile::new("stdio", &mut buffered);
+            let mut stage = StdioFile::new("stdio", &mut buffered);
             stage.write(&payload).unwrap();
             stage.finish().unwrap();
         }
@@ -545,7 +547,7 @@ mod tests {
         ]);
         {
             let mut buffered = StdioBuffer::new(&mut sink);
-            let mut stage = PlStdioFile::new("stdio", &mut buffered);
+            let mut stage = StdioFile::new("stdio", &mut buffered);
             stage.write(&payload).unwrap();
             stage.finish().unwrap();
         }
@@ -561,7 +563,7 @@ mod tests {
             ProbeSink::with_write_steps([ProbeWriteStep::Zero, ProbeWriteStep::Accept(4095)]);
         {
             let mut buffered = StdioBuffer::new(&mut sink);
-            let mut stage = PlStdioFile::new("stdio", &mut buffered);
+            let mut stage = StdioFile::new("stdio", &mut buffered);
             stage.write(&vec![b'x'; 4095]).unwrap();
             stage.finish().unwrap();
         }

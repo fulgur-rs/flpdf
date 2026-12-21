@@ -9,21 +9,21 @@
 //! outcome for malformed input and are intentionally ignored.
 
 use libfuzzer_sys::fuzz_target;
-use flpdf::job::QPDFJob;
-use flpdf::{PdfOpenOptions, QPDFLogger};
+use flpdf::job::Job;
+use flpdf::{PdfOpenOptions, Logger};
 use std::io::Cursor;
 use std::sync::{Arc, OnceLock};
 
 /// A logger whose info/warn/error sinks all discard, shared across fuzz
-/// iterations. `job::QPDFJob::check`'s banner and diagnostic output would
+/// iterations. `job::Job::check`'s banner and diagnostic output would
 /// otherwise go to the job's default logger, which routes to real process
 /// stdout/stderr (qpdf's own fuzzer never drives `QPDFJob` for the same
 /// reason -- it calls `QPDF`/`QPDFWriter` directly with `Pl_Discard`).
-fn discard_logger() -> QPDFLogger {
-    static LOGGER: OnceLock<QPDFLogger> = OnceLock::new();
+fn discard_logger() -> Logger {
+    static LOGGER: OnceLock<Logger> = OnceLock::new();
     LOGGER
         .get_or_init(|| {
-            let logger = QPDFLogger::create();
+            let logger = Logger::create();
             logger.set_info(Some(logger.discard()));
             logger.set_warn(Some(logger.discard()));
             logger.set_error(Some(logger.discard()));
@@ -43,7 +43,7 @@ fuzz_target!(|data: &[u8]| {
     // Repair-enabled open + validation path. QPDFJob opens with recovery and
     // runs the canonical qpdf document-check consumer, exercising the
     // recovery branches the strict open skips.
-    let mut job = QPDFJob::new();
+    let mut job = Job::new();
     job.set_logger(discard_logger());
     if let Ok(mut pdf) = job.open(
         Cursor::new(Arc::clone(&shared)),

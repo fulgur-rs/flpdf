@@ -249,8 +249,8 @@ impl<'a, R: Read + Seek> EmbeddedFileStream<'a, R> {
     /// a null object, and [`Error::System`] when it resolves to a non-null
     /// object that is not a stream — the latter is qpdf's `asStreamWithAssert`
     /// runtime error (`libqpdf/QPDFObjectHandle.cc:319-324,2215-2223`).
-    /// Returns [`Error::QpdfExc`] with
-    /// [`QpdfErrorCode::Unsupported`](crate::QpdfErrorCode::Unsupported)
+    /// Returns [`Error::Exc`] with
+    /// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported)
     /// when the stream itself has no usable filter branch, matching qpdf's
     /// `getStreamData` throw contract — this is also what a document-backed
     /// attachment reports when its decoder fails fatally, because that path

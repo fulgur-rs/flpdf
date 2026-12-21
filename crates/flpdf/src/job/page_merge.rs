@@ -54,7 +54,7 @@ use crate::page_label_document_helper::{
 use crate::pages::page_refs;
 use crate::pdf::WriterObjectOrderKey;
 use crate::pdf_string::{new_unicode_string, utf8_value};
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::{
     AcroFormDocumentHelper, Error, ObjectHandle, ObjectRef, ObjectStreamMode, PageDocumentHelper,
     PageObjectHelper, Pdf, Result, XrefEntry,
@@ -85,7 +85,7 @@ pub struct MergeInput<'a, R: Read + Seek + 'static> {
 /// in the canonical map owned by Pdf; this view is deliberately lossy only at
 /// the public page/field ObjectRef boundary.
 fn project_foreign_object_map(
-    raw_map: &BTreeMap<QpdfObjGen, ObjectRef>,
+    raw_map: &BTreeMap<ObjGen, ObjectRef>,
 ) -> BTreeMap<ObjectRef, ObjectRef> {
     raw_map
         .iter()
@@ -1431,12 +1431,12 @@ fn merge_documents_with_resource_decisions_and_preserve_primary_into_impl<
             // an indirect Catalog participates in the identity map.
             if let Some(primary_catalog_ref) = input.source.root_ref() {
                 copy_seed.insert(
-                    QpdfObjGen::try_from_object_ref(primary_catalog_ref)?,
+                    ObjGen::try_from_object_ref(primary_catalog_ref)?,
                     target_catalog_ref,
                 );
             }
             copy_seed.insert(
-                QpdfObjGen::try_from_object_ref(primary_pages_ref)?,
+                ObjGen::try_from_object_ref(primary_pages_ref)?,
                 pages_root_ref,
             );
         }

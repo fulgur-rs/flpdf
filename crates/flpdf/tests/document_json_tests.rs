@@ -8,7 +8,7 @@
 
 use flpdf::document_json::write_json;
 use flpdf::json_inspect::{DecodeLevel, JsonOutputError, StreamDataMode};
-use flpdf::pipeline::PlString;
+use flpdf::pipeline;
 use flpdf::Pdf;
 use std::fs::File;
 use std::io::BufReader;
@@ -29,7 +29,7 @@ fn flpdf_complete_json(name: &str) -> Vec<u8> {
     let mut pdf = open_fixture(name);
     let mut bytes = Vec::new();
     {
-        let mut out = PlString::new("json output", None, &mut bytes);
+        let mut out = pipeline::String::new("json output", None, &mut bytes);
         write_json(
             &mut pdf,
             2,
@@ -114,7 +114,7 @@ fn write_json_rejects_versions_other_than_two() {
     let mut pdf = open_fixture("one-page.pdf");
     let mut bytes = Vec::new();
     let result = {
-        let mut out = PlString::new("json output", None, &mut bytes);
+        let mut out = pipeline::String::new("json output", None, &mut bytes);
         write_json(
             &mut pdf,
             1,

@@ -5,7 +5,7 @@
 
 #![allow(dead_code)]
 
-use flpdf::job::{CheckError, QPDFJob};
+use flpdf::job::{CheckError, Job};
 use flpdf::ObjectRef;
 use flpdf::{
     CompressStreams, CopyEncryptionSource, DecodeLevel, EncryptParams, NewlineBeforeEndstream,
@@ -131,7 +131,7 @@ pub struct CheckTestResult {
 pub fn check_output<R: Read + Seek + 'static>(
     source: R,
 ) -> std::result::Result<CheckTestResult, CheckError> {
-    let mut job = QPDFJob::new();
+    let mut job = Job::new();
     let mut pdf = job
         .open(
             source,

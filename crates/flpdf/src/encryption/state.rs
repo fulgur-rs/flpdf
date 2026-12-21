@@ -25,7 +25,7 @@ use super::standard::{
 use crate::encryption::standard::{decrypt_cipher_bytes, StringCipher};
 use crate::error::Result;
 use crate::pipeline::aes::PlAesPdf;
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::{ObjectHandle, ObjectRef};
 use std::collections::BTreeMap;
 
@@ -65,7 +65,7 @@ pub(crate) struct EncryptionState {
     /// qpdf `cached_object_encryption_key` / `cached_key_og`
     /// (`include/qpdf/QPDF.hh:918-919`).
     pub(crate) cached_object_encryption_key: Vec<u8>,
-    pub(crate) cached_key_og: Option<QpdfObjGen>,
+    pub(crate) cached_key_og: Option<ObjGen>,
 }
 
 /// What qpdf's crypt-filter switch decided: whether AES is used, whether the
@@ -117,7 +117,7 @@ impl EncryptionState {
         use_aes: Option<bool>,
     ) -> Result<()> {
         self.decrypt_object_string_qpdf_obj_gen(
-            QpdfObjGen::try_from_object_ref(object_ref)?,
+            ObjGen::try_from_object_ref(object_ref)?,
             bytes,
             use_aes,
         )
@@ -125,7 +125,7 @@ impl EncryptionState {
 
     pub(crate) fn decrypt_object_string_qpdf_obj_gen(
         &mut self,
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
         bytes: &mut Vec<u8>,
         use_aes: Option<bool>,
     ) -> Result<()> {
@@ -161,10 +161,10 @@ impl EncryptionState {
     #[cfg(test)]
     #[allow(dead_code)]
     pub(crate) fn key_for_object(&mut self, og: ObjectRef, use_aes: bool) -> Result<&[u8]> {
-        self.key_for_qpdf_obj_gen(QpdfObjGen::from_valid_object_ref_for_test(og), use_aes)
+        self.key_for_qpdf_obj_gen(ObjGen::from_valid_object_ref_for_test(og), use_aes)
     }
 
-    pub(crate) fn key_for_qpdf_obj_gen(&mut self, og: QpdfObjGen, use_aes: bool) -> Result<&[u8]> {
+    pub(crate) fn key_for_qpdf_obj_gen(&mut self, og: ObjGen, use_aes: bool) -> Result<&[u8]> {
         if self.cached_key_og != Some(og) {
             self.cached_object_encryption_key =
                 crate::encryption::primitives::compute_data_key_qpdf_obj_gen(

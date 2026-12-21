@@ -19,7 +19,7 @@ use super::output::{
     decimal_u64_len, write_decimal_i64, write_decimal_u64, write_object_ref, OutputSink,
 };
 use crate::object_handle::{LiveDictionaryKeyBuffer, ObjectHandle, ObjectValue};
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::{Error, ObjectRef, Result};
 use std::collections::BTreeSet;
 
@@ -120,8 +120,8 @@ pub(crate) trait ObjectWriterEmission {
         &self,
         out: &mut OutputSink<'_>,
         indent: usize,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
     ) -> Result<()>;
     #[cfg(test)]
     fn unparse_object_qdf_with_string_writer<F>(
@@ -141,8 +141,8 @@ pub(crate) trait ObjectWriterEmission {
     fn unparse_object_with_qpdf_obj_gen_map_and_removed(
         &self,
         out: &mut OutputSink<'_>,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
     ) -> Result<()>;
     #[cfg(test)]
     fn unparse_root_object_with_ref_map_and_removed(
@@ -243,8 +243,8 @@ pub(crate) trait ObjectWriterEmission {
     fn unparse_object_with_qpdf_obj_gen_map_and_removed_with_string_writer<F>(
         &self,
         out: &mut OutputSink<'_>,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
         write_string: &mut F,
     ) -> Result<()>
     where
@@ -263,8 +263,8 @@ pub(crate) trait ObjectWriterEmission {
         &self,
         out: &mut OutputSink<'_>,
         indent: usize,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
         write_string: &mut F,
     ) -> Result<()>
     where
@@ -304,8 +304,8 @@ pub(crate) trait ObjectWriterEmission {
         &self,
         out: &mut OutputSink<'_>,
         indent: usize,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
         length_ref: Option<ObjectRef>,
         options: StreamDictionaryOptions,
     ) -> Result<()>;
@@ -328,8 +328,8 @@ pub(crate) trait ObjectWriterEmission {
         &self,
         out: &mut OutputSink<'_>,
         indent: usize,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
         length_ref: Option<ObjectRef>,
         options: StreamDictionaryOptions,
         write_string: &mut F,
@@ -379,8 +379,8 @@ pub(crate) trait ObjectWriterEmission {
         &self,
         out: &mut OutputSink<'_>,
         options: StreamDictionaryOptions,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
     ) -> Result<()>;
     /// Linearized stream-dictionary emission with an output payload-length
     /// override. The source dictionary's top-level keys remain unchanged,
@@ -390,8 +390,8 @@ pub(crate) trait ObjectWriterEmission {
         &self,
         out: &mut OutputSink<'_>,
         options: StreamDictionaryOptions,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
         length: usize,
     ) -> Result<()>;
     /// Stream-dictionary emission with a direct output `/Length` override.
@@ -440,8 +440,8 @@ pub(crate) trait ObjectWriterEmission {
         &self,
         out: &mut OutputSink<'_>,
         options: StreamDictionaryOptions,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
         write_string: &mut F,
     ) -> Result<()>
     where
@@ -496,8 +496,8 @@ pub(crate) trait ObjectWriterEmission {
     fn write_id_value_with_qpdf_obj_gen_map(
         &self,
         out: &mut OutputSink<'_>,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
     ) -> Result<()>;
 }
 
@@ -869,7 +869,7 @@ fn write_dictionary_key(out: &mut OutputSink<'_>, key: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn write_qpdf_object_gen(out: &mut OutputSink<'_>, object_gen: QpdfObjGen) -> Result<()> {
+fn write_qpdf_object_gen(out: &mut OutputSink<'_>, object_gen: ObjGen) -> Result<()> {
     write_decimal_i64(out, i64::from(object_gen.get_obj()))?;
     out.write_bytes(b" ")?;
     write_decimal_i64(out, i64::from(object_gen.get_gen()))?;
@@ -985,8 +985,8 @@ impl ObjectWriterEmission for ObjectHandle {
         &self,
         out: &mut OutputSink<'_>,
         indent: usize,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
     ) -> Result<()> {
         unparse_object_walk_qdf_with_ref_map(self, indent, out, map, removed_refs)
     }
@@ -1025,8 +1025,8 @@ impl ObjectWriterEmission for ObjectHandle {
     fn unparse_object_with_qpdf_obj_gen_map_and_removed(
         &self,
         out: &mut OutputSink<'_>,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
     ) -> Result<()> {
         unparse_object_walk_with_ref_map(self, out, map, removed_refs)
     }
@@ -1163,8 +1163,8 @@ impl ObjectWriterEmission for ObjectHandle {
     fn unparse_object_with_qpdf_obj_gen_map_and_removed_with_string_writer<F>(
         &self,
         out: &mut OutputSink<'_>,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
         write_string: &mut F,
     ) -> Result<()>
     where
@@ -1208,8 +1208,8 @@ impl ObjectWriterEmission for ObjectHandle {
         &self,
         out: &mut OutputSink<'_>,
         indent: usize,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
         write_string: &mut F,
     ) -> Result<()>
     where
@@ -1419,8 +1419,8 @@ impl ObjectWriterEmission for ObjectHandle {
         &self,
         out: &mut OutputSink<'_>,
         indent: usize,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
         length_ref: Option<ObjectRef>,
         options: StreamDictionaryOptions,
     ) -> Result<()> {
@@ -1505,8 +1505,8 @@ impl ObjectWriterEmission for ObjectHandle {
         &self,
         out: &mut OutputSink<'_>,
         indent: usize,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
         length_ref: Option<ObjectRef>,
         options: StreamDictionaryOptions,
         write_string: &mut F,
@@ -1609,8 +1609,8 @@ impl ObjectWriterEmission for ObjectHandle {
         &self,
         out: &mut OutputSink<'_>,
         options: StreamDictionaryOptions,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
     ) -> Result<()> {
         if self.is_reserved() {
             return Err(reserved_unparse_error());
@@ -1623,8 +1623,8 @@ impl ObjectWriterEmission for ObjectHandle {
         &self,
         out: &mut OutputSink<'_>,
         options: StreamDictionaryOptions,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
         length: usize,
     ) -> Result<()> {
         if self.is_reserved() {
@@ -1751,8 +1751,8 @@ impl ObjectWriterEmission for ObjectHandle {
         &self,
         out: &mut OutputSink<'_>,
         options: StreamDictionaryOptions,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
         write_string: &mut F,
     ) -> Result<()>
     where
@@ -2011,8 +2011,8 @@ impl ObjectWriterEmission for ObjectHandle {
     fn write_id_value_with_qpdf_obj_gen_map(
         &self,
         out: &mut OutputSink<'_>,
-        map: &dyn Fn(QpdfObjGen) -> Result<ObjectRef>,
-        removed_refs: &BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> Result<ObjectRef>,
+        removed_refs: &BTreeSet<ObjGen>,
     ) -> Result<()> {
         write_id_style_value_handle_with_ref_map(self, out, map, removed_refs)
     }
@@ -2385,7 +2385,7 @@ fn unparse_stream_dict_entries_qdf_with_ref_map(
     indent: usize,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
     length_ref: Option<ObjectRef>,
     options: StreamDictionaryOptions,
 ) -> Result<()> {
@@ -2439,7 +2439,7 @@ fn unparse_stream_dict_entries_qdf_with_ref_map_and_string_writer<F>(
     indent: usize,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
     length_ref: Option<ObjectRef>,
     options: StreamDictionaryOptions,
     write_string: &mut F,
@@ -2593,7 +2593,7 @@ fn unparse_stream_dict_entries_with_ref_map(
     options: StreamDictionaryOptions,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     unparse_stream_dict_entries_with_ref_map_and_length(
         entries,
@@ -2610,7 +2610,7 @@ fn unparse_stream_dict_entries_with_ref_map_and_length(
     options: StreamDictionaryOptions,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
     length_override: Option<usize>,
 ) -> Result<()> {
     // qpdf removes the source `/Length` from its shallow dictionary before any
@@ -2678,7 +2678,7 @@ fn unparse_stream_dictionary_live_with_qpdf_obj_gen_map_and_removed_and_length(
     options: StreamDictionaryOptions,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
     length: usize,
 ) -> Result<()> {
     let skip_empty_decode_parms = match dictionary_entry_handle(dictionary, b"/DecodeParms") {
@@ -2768,7 +2768,7 @@ fn unparse_stream_dict_entries_with_ref_map_and_string_writer<F>(
     options: StreamDictionaryOptions,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
     write_string: &mut F,
 ) -> Result<()>
 where
@@ -3243,11 +3243,11 @@ pub(crate) fn unparse_object_value(value: &ObjectValue, out: &mut OutputSink<'_>
     Ok(())
 }
 
-type QpdfObjGenMap<'a> = dyn Fn(QpdfObjGen) -> Result<ObjectRef> + 'a;
+type QpdfObjGenMap<'a> = dyn Fn(ObjGen) -> Result<ObjectRef> + 'a;
 
 pub(crate) fn qpdf_obj_gen_map_from_object_ref_map<'a>(
     map: &'a dyn Fn(ObjectRef) -> Result<ObjectRef>,
-) -> impl Fn(QpdfObjGen) -> Result<ObjectRef> + 'a {
+) -> impl Fn(ObjGen) -> Result<ObjectRef> + 'a {
     move |object_gen| {
         let object_ref = object_gen.to_object_ref().ok_or_else(|| {
             Error::Unsupported(format!(
@@ -3262,11 +3262,11 @@ pub(crate) fn qpdf_obj_gen_map_from_object_ref_map<'a>(
 
 pub(crate) fn qpdf_obj_gen_set_from_object_ref_set(
     object_refs: &BTreeSet<ObjectRef>,
-) -> Result<BTreeSet<QpdfObjGen>> {
+) -> Result<BTreeSet<ObjGen>> {
     object_refs
         .iter()
         .copied()
-        .map(QpdfObjGen::try_from_object_ref)
+        .map(ObjGen::try_from_object_ref)
         .collect()
 }
 
@@ -3291,7 +3291,7 @@ pub(crate) fn unparse_child_with_ref_map(
     handle: &ObjectHandle,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     if let Some(object_gen) = handle.qpdf_obj_gen() {
         if !object_gen.is_indirect() || removed_refs.contains(&object_gen) {
@@ -3318,7 +3318,7 @@ fn write_direct_child_with_ref_map(
     handle: &ObjectHandle,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
 ) -> Result<bool> {
     handle.with_value(|value| match value {
         Some(ObjectValue::Array(_) | ObjectValue::Dictionary(_) | ObjectValue::Stream(_)) => {
@@ -3342,7 +3342,7 @@ fn unparse_object_walk_with_ref_map(
     handle: &ObjectHandle,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     unparse_object_walk_hub(|| {
         if handle.is_reserved() {
@@ -3396,7 +3396,7 @@ fn unparse_array_with_ref_map(
     handle: &ObjectHandle,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     out.write_bytes(b"[")?;
     let items = handle.try_array_items()?;
@@ -3415,7 +3415,7 @@ fn unparse_dictionary_with_ref_map(
     handle: &ObjectHandle,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     out.write_bytes(b"<<")?;
     let mut current_key = LiveDictionaryKeyBuffer::default();
@@ -3456,7 +3456,7 @@ fn unparse_object_value_with_ref_map(
     value: &ObjectValue,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     match value {
         ObjectValue::Array(children) => {
@@ -3490,7 +3490,7 @@ fn unparse_dict_entries_with_ref_map(
     entries: &[(Vec<u8>, ObjectHandle)],
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     out.write_bytes(b"<<")?;
     for (key, value) in visible_dict_entries(entries)? {
@@ -4541,7 +4541,7 @@ fn unparse_child_qdf_with_ref_map(
     indent: usize,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     if let Some(object_gen) = handle.qpdf_obj_gen() {
         if !object_gen.is_indirect() || removed_refs.contains(&object_gen) {
@@ -4559,7 +4559,7 @@ fn unparse_object_walk_qdf_with_ref_map(
     indent: usize,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     unparse_object_walk_hub(|| {
         if handle.is_reserved() {
@@ -4599,7 +4599,7 @@ fn unparse_array_qdf_with_ref_map(
     indent: usize,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     out.write_bytes(b"[")?;
     out.write_bytes(b"\n")?;
@@ -4621,7 +4621,7 @@ fn unparse_dictionary_qdf_with_ref_map(
     indent: usize,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     out.write_bytes(b"<<\n")?;
     let mut current_key = LiveDictionaryKeyBuffer::default();
@@ -4665,7 +4665,7 @@ pub(crate) fn unparse_object_qdf_with_dynamic_ref_map(
     indent: usize,
     out: &mut OutputSink<'_>,
     map: &mut DynamicObjectRefMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     unparse_object_walk_qdf_with_dynamic_ref_map(handle, indent, out, map, removed_refs)
 }
@@ -4682,7 +4682,7 @@ fn unparse_object_walk_qdf_with_dynamic_ref_map(
     indent: usize,
     out: &mut OutputSink<'_>,
     map: &mut DynamicObjectRefMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     unparse_object_walk_hub(|| {
         handle.try_dereference()?;
@@ -4786,7 +4786,7 @@ fn unparse_child_qdf_with_dynamic_ref_map(
     indent: usize,
     out: &mut OutputSink<'_>,
     map: &mut DynamicObjectRefMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     if let Some(object_gen) = handle.qpdf_obj_gen() {
         if !object_gen.is_indirect() || removed_refs.contains(&object_gen) {
@@ -4834,7 +4834,7 @@ fn unparse_object_value_qdf_with_ref_map(
     _indent: usize,
     out: &mut OutputSink<'_>,
     _map: &QpdfObjGenMap<'_>,
-    _removed_refs: &BTreeSet<QpdfObjGen>,
+    _removed_refs: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     // `unparse_object_walk_qdf_with_ref_map` snapshots every array,
     // dictionary, and stream before entering this borrow-scoped fallback.
@@ -4848,7 +4848,7 @@ fn unparse_child_with_ref_map_and_string_writer<F>(
     handle: &ObjectHandle,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
     write_string: &mut F,
 ) -> Result<()>
 where
@@ -4869,7 +4869,7 @@ fn unparse_object_walk_with_ref_map_and_string_writer<F>(
     handle: &ObjectHandle,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
     write_string: &mut F,
 ) -> Result<()>
 where
@@ -4919,7 +4919,7 @@ fn unparse_container_with_ref_map_and_string_writer<F>(
     container: UnparseContainer,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
     write_string: &mut F,
 ) -> Result<()>
 where
@@ -4968,7 +4968,7 @@ fn unparse_object_value_with_ref_map_and_string_writer<F>(
     value: &ObjectValue,
     out: &mut OutputSink<'_>,
     _map: &QpdfObjGenMap<'_>,
-    _removed_refs: &BTreeSet<QpdfObjGen>,
+    _removed_refs: &BTreeSet<ObjGen>,
     write_string: &mut F,
 ) -> Result<()>
 where
@@ -4984,7 +4984,7 @@ fn unparse_dict_entries_with_ref_map_and_string_writer<F>(
     entries: &[(Vec<u8>, ObjectHandle)],
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
     write_string: &mut F,
 ) -> Result<()>
 where
@@ -5017,7 +5017,7 @@ fn unparse_child_qdf_with_ref_map_and_string_writer<F>(
     indent: usize,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
     write_string: &mut F,
 ) -> Result<()>
 where
@@ -5046,7 +5046,7 @@ fn unparse_object_walk_qdf_with_ref_map_and_string_writer<F>(
     indent: usize,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
     write_string: &mut F,
 ) -> Result<()>
 where
@@ -5100,7 +5100,7 @@ fn unparse_container_qdf_with_ref_map_and_string_writer<F>(
     indent: usize,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
     write_string: &mut F,
 ) -> Result<()>
 where
@@ -5156,7 +5156,7 @@ fn unparse_object_value_qdf_with_ref_map_and_string_writer<F>(
     _indent: usize,
     out: &mut OutputSink<'_>,
     _map: &QpdfObjGenMap<'_>,
-    _removed_refs: &BTreeSet<QpdfObjGen>,
+    _removed_refs: &BTreeSet<ObjGen>,
     write_string: &mut F,
 ) -> Result<()>
 where
@@ -5173,7 +5173,7 @@ fn unparse_dict_entries_qdf_with_ref_map_and_string_writer<F>(
     indent: usize,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
     write_string: &mut F,
 ) -> Result<()>
 where
@@ -5942,7 +5942,7 @@ fn write_id_style_value_handle_with_ref_map(
     value: &ObjectHandle,
     out: &mut OutputSink<'_>,
     map: &QpdfObjGenMap<'_>,
-    removed_refs: &BTreeSet<QpdfObjGen>,
+    removed_refs: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     if value
         .qpdf_obj_gen()
@@ -6090,7 +6090,7 @@ mod tests {
     #[test]
     fn child_walkers_reject_uninitialized_handles_at_their_boundaries() {
         let handle = ObjectHandle::uninitialized();
-        let map = |_: QpdfObjGen| Ok::<ObjectRef, Error>(ObjectRef::new(1, 0));
+        let map = |_: ObjGen| Ok::<ObjectRef, Error>(ObjectRef::new(1, 0));
         let removed = BTreeSet::new();
 
         let mut ordinary = Vec::new();
@@ -6204,7 +6204,7 @@ mod tests {
             ]),
             Rc::new(b"payload".to_vec()),
         );
-        let removed_refs = BTreeSet::from([QpdfObjGen::new(9, 0)]);
+        let removed_refs = BTreeSet::from([ObjGen::new(9, 0)]);
         let mut map = |_: &ObjectHandle| Ok::<ObjectRef, Error>(ObjectRef::new(9, 0));
         let mut output = Vec::new();
         super::super::output::with_buffer_sink(&mut output, |out| {
@@ -6248,7 +6248,7 @@ mod tests {
     fn object_ref_map_adapter_rejects_an_unprojectable_raw_identity() {
         let map = |object_ref: ObjectRef| Ok::<ObjectRef, Error>(object_ref);
         let raw_map = super::qpdf_obj_gen_map_from_object_ref_map(&map);
-        let error = raw_map(QpdfObjGen::new(5, 65_536))
+        let error = raw_map(ObjGen::new(5, 65_536))
             .expect_err("an ObjectRef adapter must reject an out-of-range generation");
         assert!(error
             .to_string()
@@ -6269,7 +6269,7 @@ mod tests {
             (b"/Kept".to_vec(), kept.clone()),
             (b"/Removed".to_vec(), removed.clone()),
         ]);
-        let removed_refs = BTreeSet::from([QpdfObjGen::new(5, 65_536)]);
+        let removed_refs = BTreeSet::from([ObjGen::new(5, 65_536)]);
         let mut output = Vec::new();
 
         super::super::output::with_buffer_sink(&mut output, |out| {
@@ -6277,7 +6277,7 @@ mod tests {
                 &value,
                 out,
                 &|object_gen| {
-                    assert_eq!(object_gen, QpdfObjGen::new(6, 65_536));
+                    assert_eq!(object_gen, ObjGen::new(6, 65_536));
                     Ok(ObjectRef::new(7, 0))
                 },
                 &removed_refs,
@@ -6417,7 +6417,7 @@ mod tests {
             (b"/Keep".to_vec(), ObjectHandle::integer(1)),
             (b"/Ref".to_vec(), mapped),
         ]);
-        let map = |object_gen: QpdfObjGen| {
+        let map = |object_gen: ObjGen| {
             Ok::<ObjectRef, Error>(object_gen.to_object_ref().expect("test identity maps"))
         };
         let mut output = Vec::new();
@@ -6533,7 +6533,7 @@ mod tests {
             (b"/Ref".to_vec(), mapped),
         ]);
 
-        let map = |object_gen: QpdfObjGen| {
+        let map = |object_gen: ObjGen| {
             Ok::<ObjectRef, Error>(object_gen.to_object_ref().expect("test identity maps"))
         };
         let mut output = Vec::new();
@@ -7076,10 +7076,10 @@ mod tests {
     fn mapped_id_writer_falls_back_to_general_object_emission() -> Result<()> {
         let value = ObjectHandle::integer(7);
         let mut output = Vec::new();
-        let map = |object_gen: QpdfObjGen| {
+        let map = |object_gen: ObjGen| {
             Ok::<ObjectRef, Error>(object_gen.to_object_ref().expect("valid test identity"))
         };
-        assert_eq!(map(QpdfObjGen::new(1, 0))?, ObjectRef::new(1, 0));
+        assert_eq!(map(ObjGen::new(1, 0))?, ObjectRef::new(1, 0));
         super::super::output::with_buffer_sink(&mut output, |out| {
             super::write_id_style_value_handle_with_ref_map(&value, out, &map, &BTreeSet::new())
         })?;
@@ -7159,7 +7159,7 @@ mod tests {
             super::write_id_style_value_handle_with_ref_map(
                 &malformed,
                 out,
-                &|_: QpdfObjGen| Ok(ObjectRef::new(1, 0)), // cov:ignore: malformed direct /ID values use generic emission without mapping a reference.
+                &|_: ObjGen| Ok(ObjectRef::new(1, 0)), // cov:ignore: malformed direct /ID values use generic emission without mapping a reference.
                 &BTreeSet::new(),
             )
         })?;

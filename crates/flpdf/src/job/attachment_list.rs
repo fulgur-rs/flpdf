@@ -2,7 +2,7 @@
 //!
 //! qpdf correspondence: QPDFJob.cc attachment enumeration and display formatting.
 //!
-//! `QPDFJob::list_attachments` owns the public inspection route. It delegates
+//! `Job::list_attachments` owns the public inspection route. It delegates
 //! the qpdf-compatible byte rendering to [`format_attachment_list_with_sink`],
 //! which is retained as the sink boundary for the job's logger.
 //!
@@ -184,9 +184,9 @@ mod tests {
     use super::*;
     use crate::embedded_files::insert_embedded_file;
     use crate::filespec_helper::{encode_utf16be, FileParamDates, FileSpecBuilder};
-    use crate::job::{JobExitCode, QPDFJob};
+    use crate::job::{Job, JobExitCode};
     use crate::pipeline::{Pipeline, PipelineError, PipelineHandle, PipelineResult};
-    use crate::{Error, ObjectHandle, ObjectRef, Pdf, QPDFLogger};
+    use crate::{Error, Logger, ObjectHandle, ObjectRef, Pdf};
     use std::io::{Cursor, Read, Seek};
     use std::rc::Rc;
     use std::sync::{Arc, Mutex};
@@ -408,13 +408,13 @@ mod tests {
         verbose: bool,
     ) -> Result<(Vec<u8>, JobExitCode)> {
         let bytes = Arc::new(Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_info(Some(PipelineHandle::new(InfoCapture {
             bytes: Arc::clone(&bytes),
         })));
         logger.set_warn(Some(logger.discard()));
         logger.set_error(Some(logger.discard()));
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.set_input_name("test.pdf");
         let status = job.list_attachments(pdf, verbose)?;

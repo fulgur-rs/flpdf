@@ -7,7 +7,7 @@ use std::{
 #[cfg(unix)]
 use std::ffi::CString;
 
-use flpdf::{Error, Pdf, PdfOpenOptions, QpdfExc};
+use flpdf::{Error, Exc, Pdf, PdfOpenOptions};
 
 use crate::common::test_driver_program_name_bytes;
 
@@ -1333,7 +1333,7 @@ pub(crate) fn emit_new_diagnostics<R: io::Read + io::Seek>(
 
 pub(crate) fn write_warning(
     _filename: &[u8],
-    diagnostic: &QpdfExc,
+    diagnostic: &Exc,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> io::Result<()> {
@@ -1358,7 +1358,7 @@ fn write_error_bytes(stdout: &mut dyn Write, stderr: &mut dyn Write, message: &[
 /// boundary. Limit this adaptation to the three `getRoot` consumers covered
 /// by on19; unrelated driver errors retain their existing display.
 fn driver_error_bytes(n: i32, filename: &[u8], error: &Error) -> Vec<u8> {
-    if let Error::QpdfExc(warning) = error {
+    if let Error::Exc(warning) = error {
         return warning.what_bytes().to_vec();
     }
     if n == 45 && matches!(error, Error::Missing("/Root")) {
@@ -1386,7 +1386,7 @@ mod tests {
         crt_open_error_message, driver_error_bytes, has_interior_nul, open_error_bytes,
         open_pdf_error_bytes, run, run_test_89_from_json, write_error_bytes, write_warning,
     };
-    use flpdf::{Error, QpdfErrorCode, QpdfExc};
+    use flpdf::{Error, ErrorCode, Exc};
     use std::{
         ffi::{OsStr, OsString},
         io::{self, Write},
@@ -1493,8 +1493,8 @@ requested value of integer is too big; returning INT_MAX\n"
 
     #[test]
     fn name_number_tree_warning_uses_qpdf_object_context() {
-        let diagnostic = QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        let diagnostic = Exc::new(
+            ErrorCode::DamagedPdf,
             b"number-tree.pdf",
             b"Name/Number tree node (object 14)",
             0,
@@ -1515,8 +1515,8 @@ requested value of integer is too big; returning INT_MAX\n"
 
     #[test]
     fn name_number_tree_repair_warning_formats_nested_qpdf_contexts() {
-        let diagnostic = QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        let diagnostic = Exc::new(
+            ErrorCode::DamagedPdf,
             b"number-tree.pdf",
             b"Name/Number tree node (object 24)",
             0,
@@ -1536,8 +1536,8 @@ requested value of integer is too big; returning INT_MAX\n"
 
     #[test]
     fn warning_output_uses_the_captured_foreign_source_description() {
-        let diagnostic = QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        let diagnostic = Exc::new(
+            ErrorCode::DamagedPdf,
             b"source.pdf",
             b"",
             3627,
@@ -1558,8 +1558,8 @@ requested value of integer is too big; returning INT_MAX\n"
 
     #[test]
     fn warning_output_preserves_an_explicitly_empty_source_description() {
-        let diagnostic = QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        let diagnostic = Exc::new(
+            ErrorCode::DamagedPdf,
             b"",
             b"",
             17,
@@ -1577,8 +1577,8 @@ requested value of integer is too big; returning INT_MAX\n"
 
     #[test]
     fn object_warning_output_preserves_raw_description_bytes() {
-        let diagnostic = QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        let diagnostic = Exc::new(
+            ErrorCode::DamagedPdf,
             b"",
             b"",
             0,
@@ -1599,8 +1599,8 @@ requested value of integer is too big; returning INT_MAX\n"
 
     #[test]
     fn object_warning_starting_with_nntree_text_preserves_raw_bytes_over_the_heuristic() {
-        let diagnostic = QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        let diagnostic = Exc::new(
+            ErrorCode::DamagedPdf,
             b"",
             b"",
             0,

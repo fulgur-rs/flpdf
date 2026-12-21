@@ -1,6 +1,6 @@
 // Rewrite page extraction is configured on one QPDFJob and completed by the
-// shared CLI runner. QPDFJob::create_qpdf owns source opening, page selection,
-// and in-place page completion; QPDFJob::run owns the single create/write
+// shared CLI runner. Job::create_qpdf owns source opening, page selection,
+// and in-place page completion; Job::run owns the single create/write
 // lifecycle for ordinary, multi-source, and empty-primary extraction.
 
 fn function_body<'a>(source: &'a str, signature: &str, next_signature: &str) -> &'a str {

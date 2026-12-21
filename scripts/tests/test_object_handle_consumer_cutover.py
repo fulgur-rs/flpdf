@@ -53,7 +53,7 @@ class ObjectHandleConsumerCutoverTests(unittest.TestCase):
             self.assertNotIn(legacy, source, f"job check production still uses {legacy}")
 
         self.assertIn("PageObjectHelper", source)
-        self.assertIn("QPDFJob", source)
+        self.assertIn("impl Job {", source)
 
 
 if __name__ == "__main__":

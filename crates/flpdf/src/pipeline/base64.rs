@@ -11,7 +11,9 @@ pub enum Base64Action {
     Decode,
 }
 
-pub struct PlBase64<'a> {
+/// Base64 encoding or decoding pipeline stage.
+#[doc(alias = "Pl_Base64")]
+pub struct Base64<'a> {
     identifier: String,
     next: &'a mut dyn Pipeline,
     action: Base64Action,
@@ -21,7 +23,7 @@ pub struct PlBase64<'a> {
     finished: bool,
 }
 
-impl<'a> PlBase64<'a> {
+impl<'a> Base64<'a> {
     pub fn new(
         identifier: impl Into<String>,
         next: &'a mut dyn Pipeline,
@@ -96,7 +98,7 @@ impl<'a> PlBase64<'a> {
     }
 }
 
-impl Pipeline for PlBase64<'_> {
+impl Pipeline for Base64<'_> {
     fn identifier(&self) -> &str {
         &self.identifier
     }
@@ -176,7 +178,7 @@ fn encode_value(value: u8) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Base64Action, PlBase64};
+    use super::{Base64, Base64Action};
     use crate::pipeline::test_support::{shared_trace, RecordingSink, TraceCall};
     use crate::pipeline::{Pipeline, PipelineError, PipelineResult};
 
@@ -184,7 +186,7 @@ mod tests {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace.clone(), &[], &[]);
         {
-            let mut stage = PlBase64::new("base64", &mut sink, action);
+            let mut stage = Base64::new("base64", &mut sink, action);
             for chunk in chunks {
                 stage.write(chunk)?;
             }
@@ -238,7 +240,7 @@ mod tests {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace.clone(), &[], &[]);
         let error = {
-            let mut stage = PlBase64::new("decoder", &mut sink, Base64Action::Decode);
+            let mut stage = Base64::new("decoder", &mut sink, Base64Action::Decode);
             stage.write(b"TQ==AAAA").unwrap_err()
         };
 
@@ -269,7 +271,7 @@ mod tests {
     #[test]
     fn write_after_finish_is_logic_error() {
         let mut sink = RecordingSink::new(&[], &[]);
-        let mut stage = PlBase64::new("base64", &mut sink, Base64Action::Encode);
+        let mut stage = Base64::new("base64", &mut sink, Base64Action::Encode);
         stage.finish().unwrap();
 
         let error = stage.write(b"").unwrap_err();
@@ -282,7 +284,7 @@ mod tests {
         let mut sink = RecordingSink::new(&[], &[]);
         let trace = sink.trace();
         {
-            let mut stage = PlBase64::new("base64", &mut sink, Base64Action::Encode);
+            let mut stage = Base64::new("base64", &mut sink, Base64Action::Encode);
             stage.finish().unwrap();
             stage.finish().unwrap();
         }
@@ -301,7 +303,7 @@ mod tests {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace.clone(), &[1], &[]);
         {
-            let mut stage = PlBase64::new("base64", &mut sink, Base64Action::Encode);
+            let mut stage = Base64::new("base64", &mut sink, Base64Action::Encode);
             stage.write(b"M").unwrap();
             assert_eq!(
                 stage.finish().unwrap_err().message(),
@@ -332,7 +334,7 @@ mod tests {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace.clone(), &[], &[1]);
         {
-            let mut stage = PlBase64::new("base64", &mut sink, Base64Action::Encode);
+            let mut stage = Base64::new("base64", &mut sink, Base64Action::Encode);
             assert_eq!(
                 stage.finish().unwrap_err().message(),
                 "sink finish failure 1"

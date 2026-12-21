@@ -15,7 +15,7 @@
 //! the complete pruning walk.
 
 use crate::page_object_helper::PageObjectHelper;
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::resource_finder::ResourceFinder;
 use crate::{ObjectHandle, Pdf, Result};
 use std::collections::{BTreeSet, VecDeque};
@@ -173,7 +173,7 @@ fn remove_unreferenced_resources_in_form_xobjects<R: Read + Seek>(
         return Ok((BTreeSet::new(), false));
     }
     let mut pending = VecDeque::from(form_xobjects_in_resources(&root_resources)?);
-    let mut visited: BTreeSet<QpdfObjGen> = BTreeSet::new();
+    let mut visited: BTreeSet<ObjGen> = BTreeSet::new();
     if let Some(object_gen) = root_target
         .qpdf_obj_gen()
         .filter(|object_gen| object_gen.is_indirect())

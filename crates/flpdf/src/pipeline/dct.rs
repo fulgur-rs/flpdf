@@ -741,7 +741,7 @@ mod tests {
     #[test]
     fn compressor_rejects_incomplete_image_buffer() {
         let mut destination = Vec::new();
-        let mut sink = super::super::PlString::new("sink", None, &mut destination);
+        let mut sink = super::super::String::new("sink", None, &mut destination);
         let mut stage = PlDct::new_compressor(
             "jpg",
             &mut sink,
@@ -1224,7 +1224,7 @@ mod tests {
     fn valid_jpeg_with_spliced_reserved_marker() -> Vec<u8> {
         let mut valid = Vec::new();
         {
-            let mut sink = super::super::PlString::new("sink", None, &mut valid);
+            let mut sink = super::super::String::new("sink", None, &mut valid);
             let mut stage = PlDct::new_compressor(
                 "jpg",
                 &mut sink,

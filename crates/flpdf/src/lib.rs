@@ -14,7 +14,7 @@
 //!   `--json-key=outlines` provide.
 //! - [`PdfWriter`] configures the one fresh full-rewrite output with qpdf-shaped
 //!   settings.
-//! - [`job::QPDFJob::check`] owns the qpdf-compatible document-check lifecycle and
+//! - [`job::Job::check`] owns the qpdf-compatible document-check lifecycle and
 //!   warning/exit-status boundary.
 //! - [`crypto_provider::CryptoProvider`] selects the backend for hashing,
 //!   encryption and random numbers. The pure-Rust `native` backend is always
@@ -167,7 +167,7 @@ pub mod writer;
 pub mod xref;
 pub mod xref_entry;
 
-pub use logger::QPDFLogger;
+pub use logger::Logger;
 
 pub use acroform_document_helper::{AcroFormDocumentHelper, AcroFormFieldInfo};
 pub use annotation_object_helper::AnnotationObjectHelper;
@@ -188,7 +188,7 @@ pub use encryption::{
     CopyEncryptionSource, EncryptMethod, EncryptParams, ObjectKeyAlg, PasswordMode,
     PasswordWriteNotice,
 };
-pub use error::{EncryptedError, Error, QpdfErrorCode, QpdfExc, Result, UsageError};
+pub use error::{EncryptedError, Error, ErrorCode, Exc, Result, UsageError};
 pub use filespec_helper::{
     encode_utf16be, format_pdf_date, md5_checksum, EmbeddedFileStream, FileParamDates, FileSpec,
     FileSpecBuilder,
@@ -207,9 +207,9 @@ pub use nntree::{
     NameTree, NameTreeCursor, NumberTree, NumberTreeCursor, DEFAULT_MAX_TREE_DEPTH, LEAF_MAX,
 };
 pub use object_handle::{
-    ArrayItemCursor, ArrayItems, DictItem, DictItemCursor, DictItems, ObjectHandle,
-    ObjectHandleMatrix, ObjectJsonError, QpdfStreamJsonData, StreamDataProvider,
-    STREAM_ENCODE_COMPRESS, STREAM_ENCODE_NORMALIZE,
+    ArrayItemCursor, ArrayItems, DictItem, DictItemCursor, DictItems, JsonStreamData, ObjectHandle,
+    ObjectHandleMatrix, ObjectJsonError, StreamDataProvider, STREAM_ENCODE_COMPRESS,
+    STREAM_ENCODE_NORMALIZE,
 };
 pub use object_ref::{ObjectRef, ParseObjectRefError};
 pub use objr_obj_annot_p::drop_objr_obj_annot_dangling_p;
@@ -225,7 +225,7 @@ pub use pdf::Pdf;
 pub use pdf_version::{parse_pdf_version, parse_pdf_version_spec, PdfVersion};
 pub use pipeline::{Pipeline, PipelineError, PipelineHandle, PipelineRef, PipelineResult};
 pub use qdf_fix::fix_qdf;
-pub use qpdf_obj_gen::QpdfObjGen;
+pub use qpdf_obj_gen::ObjGen;
 pub use reader::{PdfOpenOptions, ReadSeek};
 pub use signatures::{
     acroform_sig_flags, clear_sig_flags, signatures, signatures_with_max_depth,

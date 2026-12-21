@@ -35,7 +35,7 @@
 //! document identity.
 
 use crate::object_handle::{ObjectHandle, ObjectValue};
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::{Error, ObjectRef, Pdf, Result};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
@@ -243,7 +243,7 @@ struct ForeignObjectCopier<'a, R: Read + Seek + 'static> {
     target: &'a mut Pdf<R>,
     /// The root's owning document identity (qpdf's `other.m->unique_id`,
     /// `libqpdf/QPDF.cc:2060-2065`) -- `object_map`/`visiting` are keyed by
-    /// raw source `QpdfObjGen` identities under the assumption that every
+    /// raw source `ObjGen` identities under the assumption that every
     /// indirect node encountered belongs to this one document, the same
     /// assumption qpdf's own `reserveObjects`/`replaceForeignIndirectObjects`
     /// make. [`ObjectHandle::replace_key`]/`QPDF_Array`'s mutators run the
@@ -261,8 +261,8 @@ struct ForeignObjectCopier<'a, R: Read + Seek + 'static> {
     /// `replaceForeignIndirectObjects`, `QPDF.cc:2101-2213`, have no such
     /// check; see `docs/qpdf-correspondence.md`).
     source_id: u64,
-    object_map: BTreeMap<QpdfObjGen, ObjectRef>,
-    visiting: BTreeSet<QpdfObjGen>,
+    object_map: BTreeMap<ObjGen, ObjectRef>,
+    visiting: BTreeSet<ObjGen>,
     // Separable at field granularity, so CLAUDE.md's marker policy calls for
     // #[deprecated] here rather than a comment marker: qpdf's
     // reserveObjects/replaceForeignIndirectObjects (`QPDF.cc:2101-2213`) have
@@ -1100,7 +1100,7 @@ mod tests {
         let error = {
             let mut target = minimal_pdf();
             let mut copier = empty_copier(&mut target);
-            copier.visiting.insert(QpdfObjGen::new(900, 0));
+            copier.visiting.insert(ObjGen::new(900, 0));
             copier
                 .run(&ObjectHandle::integer(1))
                 .expect_err("a stale visiting set must be rejected")

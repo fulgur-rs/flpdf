@@ -5,7 +5,7 @@
 //! (`libqpdf/QPDFJob.cc:876-927,2046-2135`).
 
 use super::attachment_list::format_attachment_list_with_sink;
-use super::lifecycle::{JobDocument, JobExitCode, QPDFJob};
+use super::lifecycle::{Job, JobDocument, JobExitCode};
 use crate::filespec_helper::FileSpec;
 use crate::pipeline::{Pipeline, PipelineHandle, PipelineResult};
 use crate::qpdf_time::default_pdf_date;
@@ -48,9 +48,9 @@ impl Pipeline for PipelineHandleSink {
 ///
 /// `path` is retained for the `copying attachments from PATH` verbose
 /// diagnostic and the `file: PATH, key: ...` duplicate-key message. The
-/// password is consumed by [`QPDFJob::copy_attachments_with_opener`]; the
-/// source-backed [`QPDFJob::copy_attachments`] and
-/// [`QPDFJob::copy_attachments_many`] forms intentionally accept already-open
+/// password is consumed by [`Job::copy_attachments_with_opener`]; the
+/// source-backed [`Job::copy_attachments`] and
+/// [`Job::copy_attachments_many`] forms intentionally accept already-open
 /// sources for direct library callers.
 ///
 /// qpdf correspondence: `QPDFJob::copyAttachments`.
@@ -66,7 +66,7 @@ pub struct AttachmentCopyOptions {
     pub verbose: bool,
 }
 
-/// One already-opened donor for [`QPDFJob::copy_attachments_many`].
+/// One already-opened donor for [`Job::copy_attachments_many`].
 ///
 /// The caller owns the donor PDF and supplies its per-file copy options. A
 /// separate source entry is required for every qpdf
@@ -112,7 +112,7 @@ pub struct AttachmentAddOptions {
     pub verbose: bool,
 }
 
-impl QPDFJob {
+impl Job {
     /// Add one or more provider-backed attachments through the shared qpdf
     /// job lifecycle.
     ///
@@ -265,7 +265,7 @@ impl QPDFJob {
     ) -> std::result::Result<(), E>
     where
         R1: Read + Seek + 'static,
-        F: FnMut(&mut QPDFJob, &AttachmentCopyOptions) -> std::result::Result<JobDocument, E>,
+        F: FnMut(&mut Job, &AttachmentCopyOptions) -> std::result::Result<JobDocument, E>,
         E: From<Error>,
     {
         if options.is_empty() {
@@ -479,7 +479,7 @@ impl QPDFJob {
 
 fn emit_list_attachments<R: Read + Seek>(
     pdf: &mut Pdf<R>,
-    logger: &crate::QPDFLogger,
+    logger: &crate::Logger,
     input_name: &[u8],
     verbose: bool,
 ) -> Result<()> {
@@ -494,7 +494,7 @@ fn emit_list_attachments<R: Read + Seek>(
 
 fn emit_show_attachment<R: Read + Seek>(
     pdf: &mut Pdf<R>,
-    logger: &crate::QPDFLogger,
+    logger: &crate::Logger,
     key: &[u8],
 ) -> Result<()> {
     let filespec = {
@@ -802,13 +802,13 @@ where
 #[cfg(test)]
 #[allow(deprecated)]
 mod tests {
-    use super::super::{JobExitCode, QPDFJob};
+    use super::super::{Job, JobExitCode};
     use super::extract_attachment;
     use super::AttachmentAddOptions;
     use super::PipelineHandleSink;
     use crate::pipeline::test_support::NthWriteFailure;
     use crate::pipeline::{Pipeline, PipelineError, PipelineHandle, PipelineResult};
-    use crate::{Pdf, PdfOpenOptions, QPDFLogger};
+    use crate::{Logger, Pdf, PdfOpenOptions};
     use std::io::Cursor;
     use std::sync::{Arc, Mutex};
 
@@ -848,10 +848,10 @@ mod tests {
         assert_eq!(Pipeline::identifier(&sink), "qpdf job attachment save");
     }
 
-    fn job_with_captures() -> (QPDFJob, CaptureBytes, CaptureBytes) {
+    fn job_with_captures() -> (Job, CaptureBytes, CaptureBytes) {
         let info = Arc::new(Mutex::new(Vec::new()));
         let save = Arc::new(Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_output_streams(
             Some(PipelineHandle::new(Capture {
                 bytes: Arc::clone(&info),
@@ -866,7 +866,7 @@ mod tests {
                 false,
             )
             .expect("capture save sink");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         (job, info, save)
     }
@@ -1313,9 +1313,9 @@ mod tests {
         let attachment = dir.path().join("payload.txt");
         std::fs::write(&attachment, b"payload").expect("write payload");
 
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_info(Some(PipelineHandle::new(NthWriteFailure::new(1))));
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         let mut pdf = job
             .open(
@@ -1354,7 +1354,7 @@ mod tests {
             pdf.root_ref().is_none(),
             "fixture must have no catalog root"
         );
-        let job = QPDFJob::new();
+        let job = Job::new();
         let error = job
             .set_attachment_page_mode(&mut pdf)
             .expect_err("missing root must be rejected, matching qpdf's getRoot() throw");
@@ -1482,13 +1482,13 @@ mod tests {
     }
 
     /// Build a fresh minimal-fixture `Pdf` (own throwaway `QPDFJob`, not the
-    /// caller's) with `entries` embedded through [`QPDFJob::add_attachments`].
+    /// caller's) with `entries` embedded through [`Job::add_attachments`].
     fn pdf_with_attachments(
         dir: &std::path::Path,
         prefix: &str,
         entries: &[(&[u8], &[u8])],
     ) -> Pdf<Cursor<Vec<u8>>> {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         let mut pdf = job
             .open(
                 Cursor::new(minimal_fixture_bytes()),
@@ -1603,7 +1603,7 @@ mod tests {
 
         let mut target =
             Pdf::open(Cursor::new(minimal_fixture_bytes())).expect("open target fixture");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_input_name("target.pdf");
         let options = [copy_options(
             std::path::PathBuf::from("donor.pdf"),
@@ -1630,7 +1630,7 @@ mod tests {
     fn copy_attachments_many_with_no_sources_leaves_the_target_untouched() {
         let mut target =
             Pdf::open(Cursor::new(minimal_fixture_bytes())).expect("open target fixture");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         let mut sources: [AttachmentCopySource<'_, Cursor<Vec<u8>>>; 0] = [];
 
         job.copy_attachments_many(&mut target, &mut sources)
@@ -1663,7 +1663,7 @@ mod tests {
         );
         let mut target =
             Pdf::open(Cursor::new(minimal_fixture_bytes())).expect("open target fixture");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_input_name("target.pdf");
         let first_options = copy_options(std::path::PathBuf::from("first.pdf"), b"", false);
         let second_options = copy_options(std::path::PathBuf::from("second.pdf"), b"", false);
@@ -1716,7 +1716,7 @@ mod tests {
             ],
         );
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_input_name("target.pdf");
         let error = job
             .copy_attachments(

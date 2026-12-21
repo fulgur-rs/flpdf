@@ -4,8 +4,9 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use flpdf::{
-    pipeline::Discard, qutil, EncryptParams, Error, NameTree, ObjectHandle, PageObjectHelper, Pdf,
-    PdfOpenOptions, PdfWriter, Pipeline, PipelineError, PipelineResult, QPDFLogger, ReadSeek,
+    pipeline::Discard, qutil, EncryptParams, Error, Logger, NameTree, ObjectHandle,
+    PageObjectHelper, Pdf, PdfOpenOptions, PdfWriter, Pipeline, PipelineError, PipelineResult,
+    ReadSeek,
 };
 
 use super::{emit_new_diagnostics, os_str_diagnostic_bytes};
@@ -415,8 +416,8 @@ pub(crate) fn run_test_61(
     pdf.set_attempt_recovery(false);
     pdf.set_suppress_warnings(true);
     match pdf.process_memory_file(b"empty", Vec::new()) {
-        Err(Error::QpdfExc(_)) => writeln!(stdout, "Caught QPDFExc as expected")?,
-        Err(Error::OpenFailure { source, .. }) if matches!(source.as_ref(), Error::QpdfExc(_)) => {
+        Err(Error::Exc(_)) => writeln!(stdout, "Caught QPDFExc as expected")?,
+        Err(Error::OpenFailure { source, .. }) if matches!(source.as_ref(), Error::Exc(_)) => {
             writeln!(stdout, "Caught QPDFExc as expected")?
         }
         Err(error) => return Err(error),
@@ -591,7 +592,7 @@ fn with_default_error_capture(
         .get_or_init(|| Mutex::new(()))
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let logger = QPDFLogger::default_logger();
+    let logger = Logger::default_logger();
     let captured = Arc::new(Mutex::new(Vec::new()));
     let result = logger.with_error_capture(
         flpdf::PipelineHandle::new(DefaultErrorCaptureSink(Arc::clone(&captured))),
@@ -644,7 +645,7 @@ pub(crate) fn run_test_63<R: Read + Seek>(
 #[cfg(test)]
 mod tests {
     use super::{run_test_61, test_56_59_body, DefaultErrorCaptureSink};
-    use flpdf::{ObjectHandle, Pdf, Pipeline, QPDFLogger};
+    use flpdf::{Logger, ObjectHandle, Pdf, Pipeline};
     use std::ffi::OsString;
     use std::sync::{mpsc, Arc, Barrier, Mutex};
     use std::thread;
@@ -744,7 +745,7 @@ mod tests {
             let t = pdf.trailer();
             t.replace_key(b"/Q1", ObjectHandle::integer(3 * i64::from(i32::MAX)))?;
             assert_eq!(t.try_get_key(b"/Q1")?.try_get_int_value_as_int()?, i32::MAX);
-            QPDFLogger::default_logger().warn(b"owner warning\n")?;
+            Logger::default_logger().warn(b"owner warning\n")?;
             worker_finished_rx
                 .recv()
                 .expect("wait for malformed repair warning");

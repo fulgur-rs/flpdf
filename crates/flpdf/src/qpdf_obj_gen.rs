@@ -16,12 +16,13 @@ use crate::ObjectRef;
 /// and generation fields without imposing the stricter PDF `N G R` reference
 /// range. [`ObjectRef`] remains a separate checked projection.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct QpdfObjGen {
+#[doc(alias = "QPDFObjGen")]
+pub struct ObjGen {
     object: i32,
     generation: i32,
 }
 
-impl QpdfObjGen {
+impl ObjGen {
     /// Construct qpdf's signed object/generation pair.
     pub const fn new(object: i32, generation: i32) -> Self {
         Self { object, generation }
@@ -90,7 +91,7 @@ impl QpdfObjGen {
     }
 }
 
-impl std::fmt::Display for QpdfObjGen {
+impl std::fmt::Display for ObjGen {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(formatter, "{},{}", self.object, self.generation)
     }
@@ -98,44 +99,44 @@ impl std::fmt::Display for QpdfObjGen {
 
 #[cfg(test)]
 mod tests {
-    use super::QpdfObjGen;
+    use super::ObjGen;
     use crate::ObjectRef;
 
     #[test]
     fn qpdf_obj_gen_uses_qpdf_indirect_and_reference_boundaries() {
-        let free = QpdfObjGen::new(0, 65_536);
+        let free = ObjGen::new(0, 65_536);
         assert_eq!(free.get_obj(), 0);
         assert_eq!(free.get_gen(), 65_536);
         assert!(!free.is_indirect());
         assert_eq!(
-            QpdfObjGen::new(7, 0).to_object_ref(),
+            ObjGen::new(7, 0).to_object_ref(),
             Some(ObjectRef::new(7, 0))
         );
         assert_eq!(
-            QpdfObjGen::new(7, 65_534).to_object_ref(),
+            ObjGen::new(7, 65_534).to_object_ref(),
             Some(ObjectRef::new(7, 65_534))
         );
-        assert_eq!(QpdfObjGen::new(7, 65_535).to_object_ref(), None);
-        assert_eq!(QpdfObjGen::new(0, 65_536).to_object_ref(), None);
+        assert_eq!(ObjGen::new(7, 65_535).to_object_ref(), None);
+        assert_eq!(ObjGen::new(0, 65_536).to_object_ref(), None);
     }
 
     #[test]
     fn qpdf_obj_gen_orders_object_number_before_generation() {
-        assert!(QpdfObjGen::new(7, 99) < QpdfObjGen::new(8, 0));
-        assert!(QpdfObjGen::new(7, 0) < QpdfObjGen::new(7, 1));
+        assert!(ObjGen::new(7, 99) < ObjGen::new(8, 0));
+        assert!(ObjGen::new(7, 0) < ObjGen::new(7, 1));
     }
 
     #[test]
     fn qpdf_obj_gen_matches_qpdfs_two_int_layout() {
         assert_eq!(
-            std::mem::size_of::<QpdfObjGen>(),
+            std::mem::size_of::<ObjGen>(),
             2 * std::mem::size_of::<i32>()
         );
     }
 
     #[test]
     fn object_ref_conversion_rejects_qpdf_signed_integer_overflow() {
-        let error = QpdfObjGen::try_from_object_ref(ObjectRef::new(
+        let error = ObjGen::try_from_object_ref(ObjectRef::new(
             u32::try_from(i64::from(i32::MAX) + 1).unwrap(),
             0,
         ))

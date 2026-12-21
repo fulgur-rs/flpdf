@@ -8,7 +8,7 @@
 //! nightly/libFuzzer dependency, making them durable gates independent of the
 //! fuzzer itself.
 
-use flpdf::job::QPDFJob;
+use flpdf::job::Job;
 use flpdf::PdfOpenOptions;
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -21,7 +21,7 @@ fn roundtrip(data: &[u8]) {
     // does it: `Pdf<R>` requires `R: 'static`, so the input cannot be borrowed.
     let shared: Arc<[u8]> = Arc::from(data);
 
-    let mut job = QPDFJob::new();
+    let mut job = Job::new();
     if let Ok(mut pdf) = job.open(
         Cursor::new(Arc::clone(&shared)),
         "fuzz-regression.pdf",

@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::io::Cursor;
 
-use flpdf::{AcroFormDocumentHelper, ObjectHandle, PageDocumentHelper, Pdf, QpdfObjGen};
+use flpdf::{AcroFormDocumentHelper, ObjGen, ObjectHandle, PageDocumentHelper, Pdf};
 
 fn classic_pdf(objects: &[&[u8]]) -> Vec<u8> {
     let mut bytes = b"%PDF-1.7\n".to_vec();
@@ -77,7 +77,7 @@ fn page_annotations(page: &ObjectHandle) -> Vec<ObjectHandle> {
         .expect("resolve page /Annots array")
 }
 
-fn field_object_gens(pdf: &mut Pdf<Cursor<Vec<u8>>>) -> Vec<QpdfObjGen> {
+fn field_object_gens(pdf: &mut Pdf<Cursor<Vec<u8>>>) -> Vec<ObjGen> {
     let root = pdf.get_object_handle(pdf.root_ref().expect("document should have a root"));
     let acroform = root
         .try_get_key(b"/AcroForm")
@@ -114,7 +114,7 @@ fn same_document_fix_copied_annotations_replaces_annots_and_adds_fields() {
         .into_iter()
         .next()
         .expect("destination should have one copied widget");
-    assert_ne!(copied_widget.get_obj_gen(), QpdfObjGen::new(5, 0));
+    assert_ne!(copied_widget.get_obj_gen(), ObjGen::new(5, 0));
     assert_eq!(
         source_annots.object_ref(),
         Some(flpdf::ObjectRef::new(7, 0)),
@@ -122,7 +122,7 @@ fn same_document_fix_copied_annotations_replaces_annots_and_adds_fields() {
     );
     assert_eq!(
         field_object_gens(&mut pdf),
-        vec![QpdfObjGen::new(5, 0), copied_widget.get_obj_gen()],
+        vec![ObjGen::new(5, 0), copied_widget.get_obj_gen()],
         "the new field is appended after replacing destination /Annots"
     );
 }
@@ -133,7 +133,7 @@ fn same_document_fix_copied_annotations_can_report_new_field_objgens() {
     let pages = pages(&mut pdf);
     let source_page = pages[0].clone();
     let destination_page = pages[1].clone();
-    let sentinel = QpdfObjGen::new(500, 0);
+    let sentinel = ObjGen::new(500, 0);
     let mut added_fields = BTreeSet::from([sentinel]);
 
     let mut helper = AcroFormDocumentHelper::new(&mut pdf).expect("analyze source form");
@@ -187,7 +187,7 @@ fn foreign_fix_copied_annotations_can_report_new_field_objgens() {
     let mut destination = Pdf::open_mem_owned(two_page_plain_pdf()).expect("open target fixture");
     let source_page = pages(&mut source)[0].clone();
     let destination_page = pages(&mut destination)[1].clone();
-    let sentinel = QpdfObjGen::new(500, 0);
+    let sentinel = ObjGen::new(500, 0);
     let mut added_fields = BTreeSet::from([sentinel]);
 
     let mut helper = AcroFormDocumentHelper::new(&mut destination).expect("analyze target form");
@@ -211,7 +211,7 @@ fn foreign_fix_copied_annotations_can_report_new_field_objgens() {
 
 #[test]
 fn foreign_fix_copied_annotations_returns_for_missing_non_array_and_empty_annots() {
-    let sentinel = QpdfObjGen::new(500, 0);
+    let sentinel = ObjGen::new(500, 0);
     for source_annots in [None, Some("42"), Some("7 0 R")] {
         let mut source = Pdf::open_mem_owned(two_page_pdf_with_source_annots(source_annots))
             .expect("open source fixture");

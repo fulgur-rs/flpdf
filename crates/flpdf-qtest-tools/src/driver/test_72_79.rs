@@ -806,8 +806,7 @@ mod tests {
     use super::{run_test_73, run_test_78, run_test_79, DriverParserCallbacks};
     use flpdf::pipeline::{Pipeline, PipelineError, PipelineHandle, PipelineResult};
     use flpdf::{
-        Error, ObjectHandle, ObjectHandleParserCallbacks, ParseControl, Pdf, PdfOpenOptions,
-        QPDFLogger,
+        Error, Logger, ObjectHandle, ObjectHandleParserCallbacks, ParseControl, Pdf, PdfOpenOptions,
     };
 
     #[test]
@@ -881,7 +880,7 @@ mod tests {
         assert!(stdout.is_empty());
         assert!(matches!(
             &error,
-            flpdf::Error::QpdfExc(warning)
+            flpdf::Error::Exc(warning)
                 if warning.get_filename() == b"closed input source"
                     && warning.get_object().is_empty()
                     && warning.get_file_position() == 0
@@ -980,7 +979,7 @@ WARNING: closed input source: object 1/0: error reading object: QPDF operation a
         drop(pages);
         drop(root);
 
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_warn(Some(PipelineHandle::new(FailingWarnSink)));
         pdf.set_logger(logger);
 

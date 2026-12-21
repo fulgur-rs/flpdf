@@ -696,13 +696,10 @@ fn assert_classic_xref_integer_overflow_matches_qpdf(
     } else {
         &strict_error
     };
-    let Error::QpdfExc(qpdf_error) = terminal_error else {
+    let Error::Exc(qpdf_error) = terminal_error else {
         panic!("qpdf catches range_error as DamagedPdf, got {terminal_error:?}");
     };
-    assert_eq!(
-        qpdf_error.get_error_code(),
-        flpdf::QpdfErrorCode::DamagedPdf
-    );
+    assert_eq!(qpdf_error.get_error_code(), flpdf::ErrorCode::DamagedPdf);
     assert_eq!(qpdf_error.get_filename(), description.as_bytes());
     assert_eq!(qpdf_error.get_object(), b"");
     assert_eq!(qpdf_error.get_file_position(), 0);
@@ -1674,10 +1671,10 @@ fn initial_header_read_error_retains_qpdf_system_exception_context() {
         Ok(_) => panic!("the source read failure must propagate"),
         Err(error) => error,
     };
-    let flpdf::Error::QpdfExc(error) = error else {
+    let flpdf::Error::Exc(error) = error else {
         panic!("FileInputSource read failures are QPDFExc system errors: {error:?}");
     };
-    assert_eq!(error.get_error_code(), flpdf::QpdfErrorCode::System);
+    assert_eq!(error.get_error_code(), flpdf::ErrorCode::System);
     assert_eq!(error.get_filename(), b"header-read.pdf");
     assert_eq!(error.get_object(), b"");
     assert_eq!(error.get_file_position(), 0);
@@ -2127,13 +2124,10 @@ fn assert_negative_startxref_matches_qpdf(
         Err(error) => error,
     };
     assert!(strict_error.open_failure().is_none());
-    let Error::QpdfExc(qpdf_error) = &strict_error else {
+    let Error::Exc(qpdf_error) = &strict_error else {
         panic!("qpdf's read_xref seek exception must cross QPDF::parse as DamagedPdf: {strict_error:?}");
     };
-    assert_eq!(
-        qpdf_error.get_error_code(),
-        flpdf::QpdfErrorCode::DamagedPdf
-    );
+    assert_eq!(qpdf_error.get_error_code(), flpdf::ErrorCode::DamagedPdf);
     assert_eq!(qpdf_error.get_filename(), description.as_bytes());
     assert_eq!(qpdf_error.get_object(), b"");
     assert_eq!(qpdf_error.get_file_position(), 0);
@@ -2230,13 +2224,10 @@ fn negative_startxref_matches_qpdf_buffer_seek_error() {
         Err(error) => error,
     };
     assert!(error.open_failure().is_none());
-    let Error::QpdfExc(qpdf_error) = error else {
+    let Error::Exc(qpdf_error) = error else {
         panic!("qpdf's BufferInputSource seek failure is wrapped by QPDF::parse: {error:?}");
     };
-    assert_eq!(
-        qpdf_error.get_error_code(),
-        flpdf::QpdfErrorCode::DamagedPdf
-    );
+    assert_eq!(qpdf_error.get_error_code(), flpdf::ErrorCode::DamagedPdf);
     assert_eq!(qpdf_error.get_filename(), description);
     assert_eq!(qpdf_error.get_object(), b"");
     assert_eq!(qpdf_error.get_file_position(), 0);

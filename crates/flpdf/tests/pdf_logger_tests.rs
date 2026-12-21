@@ -1,9 +1,9 @@
 mod common;
 use common::PdfCanonicalTestExt;
 
-use flpdf::job::QPDFJob;
+use flpdf::job::Job;
 use flpdf::pipeline::{Pipeline, PipelineError, PipelineHandle, PipelineResult};
-use flpdf::{DecodeLevel, Error, ObjectRef, Pdf, PdfOpenOptions, QPDFLogger, QpdfErrorCode};
+use flpdf::{DecodeLevel, Error, ErrorCode, Logger, ObjectRef, Pdf, PdfOpenOptions};
 use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 
@@ -46,8 +46,8 @@ impl Pipeline for FailingSink {
     }
 }
 
-fn recording_logger() -> (QPDFLogger, Arc<Mutex<Vec<u8>>>) {
-    let logger = QPDFLogger::create();
+fn recording_logger() -> (Logger, Arc<Mutex<Vec<u8>>>) {
+    let logger = Logger::create();
     let bytes = Arc::new(Mutex::new(Vec::new()));
     logger.set_warn(Some(PipelineHandle::new(RecordingSink(Arc::clone(&bytes)))));
     (logger, bytes)
@@ -302,12 +302,12 @@ fn open_options_default_to_the_process_logger_unsuppressed_and_unnamed() {
     assert!(options.description.is_empty());
 
     let pdf = Pdf::open_with_options(Cursor::new(MINIMAL_PDF), options).unwrap();
-    assert_eq!(pdf.logger(), QPDFLogger::default_logger());
+    assert_eq!(pdf.logger(), Logger::default_logger());
 }
 
 #[test]
 fn open_options_clone_and_compare_an_explicit_logger_by_identity() {
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     let options = PdfOpenOptions {
         logger: Some(logger.clone()),
         suppress_warnings: true,
@@ -468,7 +468,7 @@ fn warning_suppression_keeps_initial_repair_diagnostics() {
 
 #[test]
 fn warning_delivery_failure_is_returned_by_open() {
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     logger.set_warn(Some(PipelineHandle::new(FailingSink)));
     let (bytes, _) = warnings_only_corrupt_xref_bytes();
 
@@ -538,7 +538,7 @@ fn negative_hybrid_xref_stream_offset_keeps_prior_open_diagnostics() {
 fn job_open_applies_warning_suppression_before_parsing() {
     let (logger, output) = recording_logger();
     let (bytes, _) = warnings_only_corrupt_xref_bytes();
-    let mut job = QPDFJob::new();
+    let mut job = Job::new();
     job.set_logger(logger);
     job.set_suppress_warnings(true);
 
@@ -558,11 +558,11 @@ fn job_open_applies_warning_suppression_before_parsing() {
 
 #[test]
 fn check_with_repair_propagates_warning_delivery_failure() {
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     logger.set_warn(Some(PipelineHandle::new(FailingSink)));
     let (bytes, _) = warnings_only_corrupt_xref_bytes();
 
-    let mut job = QPDFJob::new();
+    let mut job = Job::new();
     job.set_logger(logger.clone());
     assert!(matches!(
         job.open(
@@ -610,7 +610,7 @@ fn terminal_open_failure_delivers_accumulated_repair_warnings_first() {
 
 #[test]
 fn terminal_open_failure_returns_warning_delivery_failure() {
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     logger.set_warn(Some(PipelineHandle::new(FailingSink)));
     let (bytes, _) = terminal_repair_failure_bytes();
 
@@ -678,14 +678,14 @@ fn unknown_xref_entry_type_matches_qpdf_after_reconstruction() {
         .expect_err("the recovered candidate has no /Root dictionary");
     assert!(matches!(
         error,
-        Error::QpdfExc(warning) if warning.get_message_detail() == b"unable to find /Root dictionary"
+        Error::Exc(warning) if warning.get_message_detail() == b"unable to find /Root dictionary"
     ));
     let diagnostics = pdf.repair_diagnostics();
     assert_eq!(diagnostics.entries().len(), 6);
     assert!(diagnostics
         .entries()
         .iter()
-        .all(|warning| warning.get_error_code() == QpdfErrorCode::DamagedPdf));
+        .all(|warning| warning.get_error_code() == ErrorCode::DamagedPdf));
     assert_eq!(
         output.lock().unwrap().as_slice(),
         b"WARNING: input.pdf (xref stream, offset 9): Cross-reference stream data has the wrong size; expected = 2; actual = 4\n\
@@ -716,7 +716,7 @@ fn reconstruction_orders_a_live_candidate_discovery_warning_after_the_trio() {
         .expect_err("the recovered candidate has no /Root dictionary");
     assert!(matches!(
         error,
-        Error::QpdfExc(warning) if warning.get_message_detail() == b"unable to find /Root dictionary"
+        Error::Exc(warning) if warning.get_message_detail() == b"unable to find /Root dictionary"
     ));
     assert_eq!(
         output.lock().unwrap().as_slice(),
@@ -753,7 +753,7 @@ fn unknown_second_xref_entry_type_reports_the_payload_offset_like_qpdf() {
         .expect_err("the recovered candidate has no /Root dictionary");
     assert!(matches!(
         error,
-        Error::QpdfExc(warning) if warning.get_message_detail() == b"unable to find /Root dictionary"
+        Error::Exc(warning) if warning.get_message_detail() == b"unable to find /Root dictionary"
     ));
     assert_eq!(
         output.lock().unwrap().as_slice(),
@@ -783,7 +783,7 @@ fn indirect_xref_filter_keeps_cached_null_through_reconstruction() {
             .expect_err("the recovered candidate has no /Root dictionary");
         assert!(matches!(
             error,
-            Error::QpdfExc(warning) if warning.get_message_detail() == b"unable to find /Root dictionary"
+            Error::Exc(warning) if warning.get_message_detail() == b"unable to find /Root dictionary"
         ));
         let expected = b"WARNING: input.pdf (xref stream, offset 9): Cross-reference stream data has the wrong size; expected = 2; actual = 9\n\
              WARNING: input.pdf: file is damaged\n\
@@ -824,7 +824,7 @@ fn warning_routes_lazy_resolution_immediately_and_only_once() {
 
 #[test]
 fn warning_delivery_failure_is_returned_after_the_diagnostic_is_appended() {
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     logger.set_warn(Some(PipelineHandle::new(FailingSink)));
     let mut pdf = Pdf::open_with_options(
         Cursor::new(LAZY_WARNING_PDF),
@@ -961,7 +961,7 @@ fn previous_xref_section_defers_a_live_read_warning_through_the_prev_walk() {
         .expect_err("the recovered candidate has no /Root dictionary");
     assert!(matches!(
         error,
-        Error::QpdfExc(warning) if warning.get_message_detail() == b"unable to find /Root dictionary"
+        Error::Exc(warning) if warning.get_message_detail() == b"unable to find /Root dictionary"
     ));
     assert_eq!(
         output.lock().unwrap().as_slice(),

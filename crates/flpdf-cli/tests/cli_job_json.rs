@@ -4240,7 +4240,7 @@ fn job_json_no_warn_survives_the_cli_default() {
 /// sub-parser, not to the main table.
 ///
 /// `--repair` has no qpdf main-table entry, so the preflight drops it before
-/// handing argv to `QPDFJob::initialize_from_raw_argv`. Dropping it by byte
+/// handing argv to `Job::initialize_from_raw_argv`. Dropping it by byte
 /// comparison alone would also silence it inside an `--add-attachment ... --`
 /// group, where qpdf rejects it. The job-JSON route never reparses the
 /// attachment segments, so that error would be lost for good.

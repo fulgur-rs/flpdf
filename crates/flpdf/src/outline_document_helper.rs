@@ -49,7 +49,7 @@
 
 use crate::nntree::NameTree;
 use crate::outline_object_helper::{OutlineId, OutlineItem, OutlineTree};
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::{Error, ObjectHandle, Pdf, Result};
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
@@ -67,7 +67,7 @@ fn object_key(object: &ObjectHandle, key: &[u8]) -> Result<Option<ObjectHandle>>
 
 /// Detect an actual repeat among **direct** outline sibling handles by live
 /// identity, mirroring `form_field_object_helper.rs`'s
-/// `mark_direct_node_seen`. The raw `QpdfObjGen` set handles indirect
+/// `mark_direct_node_seen`. The raw `ObjGen` set handles indirect
 /// identities, while a direct handle has no qpdf identity to insert. Real PDF
 /// bytes cannot produce two direct dictionaries that reciprocally reference
 /// each other, but it is reachable in memory
@@ -94,7 +94,7 @@ fn mark_direct_sibling_seen(direct_seen: &mut Vec<ObjectHandle>, current: &Objec
 
 /// The two "already visited" trackers a single outline sibling walk needs,
 /// bundled into one value so [`OutlineDocumentHelper::chase_and_mark_seen`]
-/// takes one seen-state argument instead of two: a raw `QpdfObjGen`-keyed set
+/// takes one seen-state argument instead of two: a raw `ObjGen`-keyed set
 /// for indirect targets, and a direct-identity `Vec` (see
 /// [`mark_direct_sibling_seen`]) for direct ones. Both `get_tree`'s
 /// top-level walk and `build_item`'s per-frame sibling walk need exactly
@@ -103,7 +103,7 @@ fn mark_direct_sibling_seen(direct_seen: &mut Vec<ObjectHandle>, current: &Objec
 /// bundling them is a Rust-side container choice, not a qpdf structure.
 #[derive(Default)]
 struct SiblingSeen {
-    seen: BTreeSet<QpdfObjGen>,
+    seen: BTreeSet<ObjGen>,
     direct_seen: Vec<ObjectHandle>,
 }
 
@@ -306,7 +306,7 @@ impl<'a, R: Read + Seek> OutlineDocumentHelper<'a, R> {
         cursor: ObjectHandle,
         parent: Option<OutlineId>,
         tree: &mut OutlineTree,
-        constructor_seen: &mut BTreeSet<QpdfObjGen>,
+        constructor_seen: &mut BTreeSet<ObjGen>,
     ) -> Result<Option<OutlineId>> {
         let Some(root) = self.materialize_item(cursor, parent, tree)? else {
             return Ok(None);

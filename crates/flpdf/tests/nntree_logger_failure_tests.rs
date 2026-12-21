@@ -1,5 +1,5 @@
 use flpdf::pipeline::{Pipeline, PipelineError, PipelineHandle, PipelineResult};
-use flpdf::{Error, NameTree, ObjectRef, Pdf, QPDFLogger};
+use flpdf::{Error, Logger, NameTree, ObjectRef, Pdf};
 use std::collections::BTreeMap;
 use std::io::Cursor;
 
@@ -76,7 +76,7 @@ fn malformed_child_name_tree_pdf() -> Vec<u8> {
 fn name_tree_does_not_downgrade_a_child_resolution_logger_failure() {
     let mut pdf = Pdf::open(Cursor::new(malformed_child_name_tree_pdf()))
         .expect("malformed name-tree fixture should open lazily");
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     logger.set_warn(Some(PipelineHandle::new(FailOnceSink { failed: false })));
     pdf.set_logger(logger);
 
@@ -117,7 +117,7 @@ fn name_tree_structural_warning_logger_failure_is_propagated() {
     let scalar = pdf
         .make_indirect_from_object_handle(flpdf::ObjectHandle::integer(1))
         .expect("scalar tree root should be allocatable");
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     logger.set_warn(Some(PipelineHandle::new(FailOnceSink { failed: false })));
     pdf.set_logger(logger);
     let mut tree = NameTree::new(scalar);

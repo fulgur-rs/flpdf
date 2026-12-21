@@ -58,7 +58,7 @@
 //!   into Part 3 / first-page section) — that is a partition-level decision
 //!   for [`LinearizationPlan`].
 
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::ObjectRef;
 
 use super::plan::{LinearizationPlan, RoutedObjStmBatch};
@@ -91,11 +91,11 @@ pub struct RenumberMap {
     /// Raw source identity for each new object number.  The checked
     /// `by_new_number` view stores the sentinel for a raw generation that has
     /// no `ObjectRef` projection; this table is the canonical reverse index.
-    by_new_raw: Vec<QpdfObjGen>,
+    by_new_raw: Vec<ObjGen>,
     /// `original_ref → new_ref`.
     by_original: BTreeMap<ObjectRef, ObjectRef>,
     /// Raw source identity to output reference.
-    by_original_raw: BTreeMap<QpdfObjGen, ObjectRef>,
+    by_original_raw: BTreeMap<ObjGen, ObjectRef>,
     /// Slot reserved for the linearization parameter dictionary (Part 1).
     /// The writer emits this object number on its `1 0 obj`-equivalent line
     /// when serialising Part 1.
@@ -107,7 +107,7 @@ pub struct RenumberMap {
     /// qpdf first-half category for each plain source identity: 0 for Part 2
     /// private, 1 for Part 3 shared, and 2 for UseOutlines objects. Preserve
     /// containers use this to interleave with the correct plain category.
-    first_half_category: BTreeMap<QpdfObjGen, u8>,
+    first_half_category: BTreeMap<ObjGen, u8>,
 }
 
 /// Sentinel value stored at slots 0 and 1 in `by_new_number`.
@@ -116,7 +116,7 @@ const SENTINEL: ObjectRef = ObjectRef {
     generation: 0,
 };
 
-const RAW_SENTINEL: QpdfObjGen = QpdfObjGen::new(0, 0);
+const RAW_SENTINEL: ObjGen = ObjGen::new(0, 0);
 
 /// Insertion point for a second-half ObjStm container among plain objects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,8 +124,8 @@ pub(crate) enum SecondHalfContainerAnchor {
     /// The container precedes every second-half plain object.
     BeforeFirst,
     /// The container immediately follows this plain object, identified by its
-    /// complete source `QpdfObjGen`.
-    After(QpdfObjGen),
+    /// complete source `ObjGen`.
+    After(ObjGen),
     /// The container follows every pre-container plain object.
     AfterLast,
 }
@@ -231,7 +231,7 @@ impl RenumberMap {
         } else {
             plan.part2_objects
                 .iter()
-                .filter_map(|object_ref| QpdfObjGen::try_from_object_ref(*object_ref).ok())
+                .filter_map(|object_ref| ObjGen::try_from_object_ref(*object_ref).ok())
                 .collect()
         };
         let raw_part3 = if has_raw_plan {
@@ -239,7 +239,7 @@ impl RenumberMap {
         } else {
             plan.part3_objects
                 .iter()
-                .filter_map(|object_ref| QpdfObjGen::try_from_object_ref(*object_ref).ok())
+                .filter_map(|object_ref| ObjGen::try_from_object_ref(*object_ref).ok())
                 .collect()
         };
         let raw_part4_private = if has_raw_plan {
@@ -247,7 +247,7 @@ impl RenumberMap {
         } else {
             plan.part4_other_pages_private
                 .iter()
-                .filter_map(|object_ref| QpdfObjGen::try_from_object_ref(*object_ref).ok())
+                .filter_map(|object_ref| ObjGen::try_from_object_ref(*object_ref).ok())
                 .collect()
         };
         let raw_part4_shared = if has_raw_plan {
@@ -255,7 +255,7 @@ impl RenumberMap {
         } else {
             plan.part4_other_pages_shared
                 .iter()
-                .filter_map(|object_ref| QpdfObjGen::try_from_object_ref(*object_ref).ok())
+                .filter_map(|object_ref| ObjGen::try_from_object_ref(*object_ref).ok())
                 .collect()
         };
         let raw_part4_rest = if has_raw_plan {
@@ -263,7 +263,7 @@ impl RenumberMap {
         } else {
             plan.part4_rest
                 .iter()
-                .filter_map(|object_ref| QpdfObjGen::try_from_object_ref(*object_ref).ok())
+                .filter_map(|object_ref| ObjGen::try_from_object_ref(*object_ref).ok())
                 .collect()
         };
         let raw_open_document = if has_raw_plan {
@@ -271,7 +271,7 @@ impl RenumberMap {
         } else {
             plan.part4_open_document_plain
                 .iter()
-                .filter_map(|object_ref| QpdfObjGen::try_from_object_ref(*object_ref).ok())
+                .filter_map(|object_ref| ObjGen::try_from_object_ref(*object_ref).ok())
                 .collect()
         };
         let raw_part9_thumbnail = if has_raw_plan {
@@ -279,7 +279,7 @@ impl RenumberMap {
         } else {
             plan.part9_thumbnail_objects
                 .iter()
-                .filter_map(|object_ref| QpdfObjGen::try_from_object_ref(*object_ref).ok())
+                .filter_map(|object_ref| ObjGen::try_from_object_ref(*object_ref).ok())
                 .collect()
         };
         let raw_part9_outline = if has_raw_plan {
@@ -287,7 +287,7 @@ impl RenumberMap {
         } else {
             plan.part9_outline_objects
                 .iter()
-                .filter_map(|object_ref| QpdfObjGen::try_from_object_ref(*object_ref).ok())
+                .filter_map(|object_ref| ObjGen::try_from_object_ref(*object_ref).ok())
                 .collect()
         };
         let raw_part6_outline = if has_raw_plan {
@@ -295,10 +295,10 @@ impl RenumberMap {
         } else {
             plan.part6_outline_objects
                 .iter()
-                .filter_map(|object_ref| QpdfObjGen::try_from_object_ref(*object_ref).ok())
+                .filter_map(|object_ref| ObjGen::try_from_object_ref(*object_ref).ok())
                 .collect()
         };
-        let raw_part9_pages: BTreeSet<QpdfObjGen> = if has_raw_plan {
+        let raw_part9_pages: BTreeSet<ObjGen> = if has_raw_plan {
             plan.optimization
                 .as_ref()
                 .map(|optimization| optimization.raw_objects_for_root_key(b"Pages"))
@@ -310,13 +310,13 @@ impl RenumberMap {
                 .map(|optimization| {
                     optimization
                         .objects_for_root_key(b"Pages")
-                        .filter_map(|object_ref| QpdfObjGen::try_from_object_ref(object_ref).ok())
+                        .filter_map(|object_ref| ObjGen::try_from_object_ref(object_ref).ok())
                         .collect()
                 })
-                .filter(|pages: &BTreeSet<QpdfObjGen>| !pages.is_empty())
+                .filter(|pages: &BTreeSet<ObjGen>| !pages.is_empty())
                 .unwrap_or_else(|| {
                     plan.pages_tree_ref
-                        .and_then(|object_ref| QpdfObjGen::try_from_object_ref(object_ref).ok())
+                        .and_then(|object_ref| ObjGen::try_from_object_ref(object_ref).ok())
                         .into_iter()
                         .collect()
                 })
@@ -331,57 +331,55 @@ impl RenumberMap {
             + raw_open_document.len()
             + 3;
         let mut by_new_number: Vec<ObjectRef> = Vec::with_capacity(capacity.max(raw_capacity));
-        let mut by_new_raw: Vec<QpdfObjGen> = Vec::with_capacity(raw_capacity.max(capacity));
+        let mut by_new_raw: Vec<ObjGen> = Vec::with_capacity(raw_capacity.max(capacity));
         let mut by_original: BTreeMap<ObjectRef, ObjectRef> = BTreeMap::new();
-        let mut by_original_raw: BTreeMap<QpdfObjGen, ObjectRef> = BTreeMap::new();
+        let mut by_original_raw: BTreeMap<ObjGen, ObjectRef> = BTreeMap::new();
 
         // Slot 0: unused (PDF object numbers start at 1).
         by_new_number.push(SENTINEL);
         by_new_raw.push(RAW_SENTINEL);
 
-        let push_raw =
-            |original: QpdfObjGen,
-             by_new_number: &mut Vec<ObjectRef>,
-             by_new_raw: &mut Vec<QpdfObjGen>,
-             by_original: &mut BTreeMap<ObjectRef, ObjectRef>,
-             by_original_raw: &mut BTreeMap<QpdfObjGen, ObjectRef>| {
-                let new_number = by_new_number.len() as u32;
-                let new_ref = ObjectRef::new(new_number, 0);
-                by_new_number.push(original.to_object_ref().unwrap_or(SENTINEL));
-                by_new_raw.push(original);
+        let push_raw = |original: ObjGen,
+                        by_new_number: &mut Vec<ObjectRef>,
+                        by_new_raw: &mut Vec<ObjGen>,
+                        by_original: &mut BTreeMap<ObjectRef, ObjectRef>,
+                        by_original_raw: &mut BTreeMap<ObjGen, ObjectRef>| {
+            let new_number = by_new_number.len() as u32;
+            let new_ref = ObjectRef::new(new_number, 0);
+            by_new_number.push(original.to_object_ref().unwrap_or(SENTINEL));
+            by_new_raw.push(original);
+            assert!(
+                by_original_raw.insert(original, new_ref).is_none(),
+                "duplicate raw identity in LinearizationPlan: {original:?}"
+            );
+            if let Some(object_ref) = original.to_object_ref() {
                 assert!(
-                    by_original_raw.insert(original, new_ref).is_none(),
-                    "duplicate raw identity in LinearizationPlan: {original:?}"
+                    by_original.insert(object_ref, new_ref).is_none(),
+                    "duplicate original ObjectRef in LinearizationPlan: {object_ref:?}"
                 );
-                if let Some(object_ref) = original.to_object_ref() {
-                    assert!(
-                        by_original.insert(object_ref, new_ref).is_none(),
-                        "duplicate original ObjectRef in LinearizationPlan: {object_ref:?}"
-                    );
-                }
-            };
+            }
+        };
 
         // Promotion targets (pages tree, info, catalog) must come from
         // part4_rest to avoid double-counting with part7/part8 objects.
-        let part4_rest_membership: BTreeSet<QpdfObjGen> = raw_part4_rest.iter().copied().collect();
+        let part4_rest_membership: BTreeSet<ObjGen> = raw_part4_rest.iter().copied().collect();
         let raw_root = if has_raw_plan {
             plan.raw.root
         } else {
             plan.root_ref
-                .and_then(|object_ref| QpdfObjGen::try_from_object_ref(object_ref).ok())
+                .and_then(|object_ref| ObjGen::try_from_object_ref(object_ref).ok())
         };
-        let promote =
-            |slot_owner: Option<QpdfObjGen>,
-             by_new_number: &mut Vec<ObjectRef>,
-             by_new_raw: &mut Vec<QpdfObjGen>,
-             by_original: &mut BTreeMap<ObjectRef, ObjectRef>,
-             by_original_raw: &mut BTreeMap<QpdfObjGen, ObjectRef>| {
-                if let Some(r) = slot_owner {
-                    if part4_rest_membership.contains(&r) && !by_original_raw.contains_key(&r) {
-                        push_raw(r, by_new_number, by_new_raw, by_original, by_original_raw);
-                    }
+        let promote = |slot_owner: Option<ObjGen>,
+                       by_new_number: &mut Vec<ObjectRef>,
+                       by_new_raw: &mut Vec<ObjGen>,
+                       by_original: &mut BTreeMap<ObjectRef, ObjectRef>,
+                       by_original_raw: &mut BTreeMap<ObjGen, ObjectRef>| {
+            if let Some(r) = slot_owner {
+                if part4_rest_membership.contains(&r) && !by_original_raw.contains_key(&r) {
+                    push_raw(r, by_new_number, by_new_raw, by_original, by_original_raw);
                 }
-            };
+            }
+        };
 
         // Second-half renumber order (qpdf slot assignment):
         //
@@ -582,7 +580,7 @@ impl RenumberMap {
                     // cov:ignore-end
                 };
                 for &member in members {
-                    let raw = QpdfObjGen::try_from_object_ref(member)
+                    let raw = ObjGen::try_from_object_ref(member)
                         .expect("Preserve ObjStm members must fit qpdf raw identity");
                     if by_original_raw.contains_key(&raw) {
                         continue;
@@ -631,7 +629,7 @@ impl RenumberMap {
     /// Return the output reference assigned to qpdf's complete raw identity.
     /// This is the canonical linearization lookup; `new_for_original` is only
     /// its checked `ObjectRef` projection.
-    pub(crate) fn new_for_raw(&self, original: QpdfObjGen) -> Option<ObjectRef> {
+    pub(crate) fn new_for_raw(&self, original: ObjGen) -> Option<ObjectRef> {
         self.by_original_raw.get(&original).copied()
     }
 
@@ -849,30 +847,30 @@ impl RenumberMap {
             return ObjStmRelocation::default();
         }
 
-        let member_set: BTreeSet<QpdfObjGen> = open_document_batches
+        let member_set: BTreeSet<ObjGen> = open_document_batches
             .iter()
             .chain(first_half_batches)
             .chain(second_half_batches)
             .flat_map(|batch| batch.members.iter().copied())
-            .filter_map(|object_ref| QpdfObjGen::try_from_object_ref(object_ref).ok())
+            .filter_map(|object_ref| ObjGen::try_from_object_ref(object_ref).ok())
             .collect();
-        let source_container_set: BTreeSet<QpdfObjGen> = open_document_batches
+        let source_container_set: BTreeSet<ObjGen> = open_document_batches
             .iter()
             .chain(first_half_batches)
             .chain(second_half_batches)
             .filter_map(|batch| batch.source_container_number)
-            .map(|number| QpdfObjGen::new(number as i32, 0))
+            .map(|number| ObjGen::new(number as i32, 0))
             .collect();
-        let second_half_post_plain_raw: BTreeSet<QpdfObjGen> = second_half_post_plain
+        let second_half_post_plain_raw: BTreeSet<ObjGen> = second_half_post_plain
             .iter()
-            .filter_map(|object_ref| QpdfObjGen::try_from_object_ref(*object_ref).ok())
+            .filter_map(|object_ref| ObjGen::try_from_object_ref(*object_ref).ok())
             .collect();
-        let first_half_post_plain_raw: BTreeSet<QpdfObjGen> = first_half_post_plain
+        let first_half_post_plain_raw: BTreeSet<ObjGen> = first_half_post_plain
             .iter()
-            .filter_map(|object_ref| QpdfObjGen::try_from_object_ref(*object_ref).ok())
+            .filter_map(|object_ref| ObjGen::try_from_object_ref(*object_ref).ok())
             .collect();
         let first_half_outline_root_raw = first_half_outline_root
-            .and_then(|object_ref| QpdfObjGen::try_from_object_ref(object_ref).ok());
+            .and_then(|object_ref| ObjGen::try_from_object_ref(object_ref).ok());
 
         // The half boundary in `from_plan`'s output: slots `1..old_param_slot`
         // are the second half (part7/part8 + promoted Pages/Info), and
@@ -888,8 +886,8 @@ impl RenumberMap {
         // /Pages tree and /Info are promoted to the second half by `from_plan`
         // but are first-half ObjStm members under the qpdf member set); they
         // are re-placed in their batch's half below.
-        let mut second_half_plain: Vec<QpdfObjGen> = Vec::new();
-        let mut first_half_plain: Vec<QpdfObjGen> = Vec::new();
+        let mut second_half_plain: Vec<ObjGen> = Vec::new();
+        let mut first_half_plain: Vec<ObjGen> = Vec::new();
         // Index into `first_half_plain` at which the hint sentinel belongs
         // (i.e. how many first-half plain objects precede it).
         let mut hint_index_in_first_half: u32 = 0;
@@ -945,25 +943,24 @@ impl RenumberMap {
 
         // Helper: append a half's container slots (type-1) then member slots
         // (type-2), recording the container numbers in batch order.
-        let assert_member =
-            |member: ObjectRef, by_original_raw: &BTreeMap<QpdfObjGen, ObjectRef>| {
-                let member = QpdfObjGen::try_from_object_ref(member)
-                    .expect("ObjStm members must fit qpdf's raw identity");
-                assert!(
-                    by_original_raw.contains_key(&member),
-                    "place_objstm_members_per_half: member {member:?} not present in \
+        let assert_member = |member: ObjectRef, by_original_raw: &BTreeMap<ObjGen, ObjectRef>| {
+            let member = ObjGen::try_from_object_ref(member)
+                .expect("ObjStm members must fit qpdf's raw identity");
+            assert!(
+                by_original_raw.contains_key(&member),
+                "place_objstm_members_per_half: member {member:?} not present in \
                  RenumberMap (planner / renumber inconsistency)"
-                );
-            };
+            );
+        };
 
         // Rebuild the table in per-half compressed-last order.
         let mut new_by_new_number: Vec<ObjectRef> = Vec::with_capacity(self.by_new_number.len());
         new_by_new_number.push(SENTINEL); // slot 0
-        let mut new_by_new_raw: Vec<QpdfObjGen> = Vec::with_capacity(self.by_new_raw.len());
+        let mut new_by_new_raw: Vec<ObjGen> = Vec::with_capacity(self.by_new_raw.len());
         new_by_new_raw.push(RAW_SENTINEL); // slot 0
 
         let push_original =
-            |original: QpdfObjGen, numbers: &mut Vec<ObjectRef>, raw: &mut Vec<QpdfObjGen>| {
+            |original: ObjGen, numbers: &mut Vec<ObjectRef>, raw: &mut Vec<ObjGen>| {
                 numbers.push(original.to_object_ref().unwrap_or(SENTINEL));
                 raw.push(original);
             };
@@ -982,7 +979,7 @@ impl RenumberMap {
             |start: usize,
              end: usize,
              table: &mut Vec<ObjectRef>,
-             raw_table: &mut Vec<QpdfObjGen>,
+             raw_table: &mut Vec<ObjGen>,
              container_numbers: &mut Vec<u32>| {
                 for (offset, batch) in first_half_batches[start..end].iter().enumerate() {
                     let batch_index = start + offset;
@@ -1000,7 +997,7 @@ impl RenumberMap {
                     raw_table.push(
                         batch
                             .source_container_number
-                            .map(|number| QpdfObjGen::new(number as i32, 0))
+                            .map(|number| ObjGen::new(number as i32, 0))
                             .unwrap_or(RAW_SENTINEL),
                     );
                     container_numbers.push(container_num);
@@ -1020,7 +1017,7 @@ impl RenumberMap {
         let mut second_half_container_slot: Vec<Option<u32>> =
             vec![None; second_half_batches.len()];
         let mut emit_container =
-            |bi: usize, table: &mut Vec<ObjectRef>, raw_table: &mut Vec<QpdfObjGen>| {
+            |bi: usize, table: &mut Vec<ObjectRef>, raw_table: &mut Vec<ObjGen>| {
                 if second_half_batches[bi].members.is_empty()
                     || second_half_container_slot[bi].is_some()
                 {
@@ -1031,7 +1028,7 @@ impl RenumberMap {
                 raw_table.push(
                     second_half_batches[bi]
                         .source_container_number
-                        .map(|number| QpdfObjGen::new(number as i32, 0))
+                        .map(|number| ObjGen::new(number as i32, 0))
                         .unwrap_or(RAW_SENTINEL),
                 );
                 second_half_container_slot[bi] = Some(container_num);
@@ -1047,7 +1044,7 @@ impl RenumberMap {
         // in that set: qpdf emits them in the Part-9 thumbnail phase before the
         // generated ObjStm containers. Partition second_half_plain into pre-
         // and post-container groups.
-        let mut post_container_plain: Vec<QpdfObjGen> = Vec::new();
+        let mut post_container_plain: Vec<ObjGen> = Vec::new();
         for &original in &second_half_plain {
             if second_half_post_plain_raw.contains(&original) {
                 post_container_plain.push(original);
@@ -1094,7 +1091,7 @@ impl RenumberMap {
             for &member in &batch.members {
                 assert_member(member, &self.by_original_raw);
                 push_original(
-                    QpdfObjGen::try_from_object_ref(member)
+                    ObjGen::try_from_object_ref(member)
                         .expect("ObjStm members must fit qpdf's raw identity"),
                     &mut new_by_new_number,
                     &mut new_by_new_raw,
@@ -1129,7 +1126,7 @@ impl RenumberMap {
         let mut emit_open_document_containers_before =
             |plain_source_number: Option<u32>,
              table: &mut Vec<ObjectRef>,
-             raw_table: &mut Vec<QpdfObjGen>,
+             raw_table: &mut Vec<ObjGen>,
              nums: &mut Vec<u32>| {
                 while next_open_document_batch < open_document_batches.len() {
                     let batch_index = next_open_document_batch;
@@ -1151,7 +1148,7 @@ impl RenumberMap {
                     table.push(SENTINEL); // container: emitted from the reconstructed ObjStm
                     raw_table.push(
                         source_number
-                            .map(|number| QpdfObjGen::new(number as i32, 0))
+                            .map(|number| ObjGen::new(number as i32, 0))
                             .unwrap_or(RAW_SENTINEL),
                     );
                     nums.push(container_num);
@@ -1171,7 +1168,7 @@ impl RenumberMap {
         // hint-index check still uses the un-filtered enumerate index because
         // `from_plan` always places these (part6 outline objects, step 9b) after
         // the hint slot, so collecting them here never shifts the hint position.
-        let mut first_half_post_container_plain: Vec<QpdfObjGen> = Vec::new();
+        let mut first_half_post_container_plain: Vec<ObjGen> = Vec::new();
         let source_ordered_open_document = open_document_batches
             .iter()
             .any(|batch| batch.source_container_number.is_some());
@@ -1317,7 +1314,7 @@ impl RenumberMap {
             for &member in &batch.members {
                 assert_member(member, &self.by_original_raw);
                 push_original(
-                    QpdfObjGen::try_from_object_ref(member)
+                    ObjGen::try_from_object_ref(member)
                         .expect("ObjStm members must fit qpdf's raw identity"),
                     &mut new_by_new_number,
                     &mut new_by_new_raw,
@@ -1328,7 +1325,7 @@ impl RenumberMap {
             for &member in &batch.members {
                 assert_member(member, &self.by_original_raw);
                 push_original(
-                    QpdfObjGen::try_from_object_ref(member)
+                    ObjGen::try_from_object_ref(member)
                         .expect("ObjStm members must fit qpdf's raw identity"),
                     &mut new_by_new_number,
                     &mut new_by_new_raw,
@@ -1344,7 +1341,7 @@ impl RenumberMap {
 
         // Rebuild the forward index from the placed table.
         let mut new_by_original: BTreeMap<ObjectRef, ObjectRef> = BTreeMap::new();
-        let mut new_by_original_raw: BTreeMap<QpdfObjGen, ObjectRef> = BTreeMap::new();
+        let mut new_by_original_raw: BTreeMap<ObjGen, ObjectRef> = BTreeMap::new();
         for (idx, &original) in new_by_new_raw.iter().enumerate().skip(1) {
             if original == RAW_SENTINEL {
                 continue;
@@ -1409,7 +1406,7 @@ impl RenumberMap {
     #[allow(dead_code)]
     pub(crate) fn iter_in_raw_layout_order(
         &self,
-    ) -> impl Iterator<Item = (ObjectRef, QpdfObjGen)> + '_ {
+    ) -> impl Iterator<Item = (ObjectRef, ObjGen)> + '_ {
         self.by_new_raw
             .iter()
             .enumerate()
@@ -1503,7 +1500,7 @@ mod tests {
 
     #[test]
     fn raw_generation_receives_a_real_linearization_slot_without_projection() {
-        let raw = QpdfObjGen::new(5, 65_536);
+        let raw = ObjGen::new(5, 65_536);
         let plan = LinearizationPlan {
             raw: RawLinearizationPlan {
                 part4_rest: vec![raw],
@@ -1533,7 +1530,7 @@ mod tests {
         let expected: BTreeSet<_> = plan
             .renumber_assigned_refs()
             .into_iter()
-            .map(|object_ref| QpdfObjGen::try_from_object_ref(object_ref).unwrap())
+            .map(|object_ref| ObjGen::try_from_object_ref(object_ref).unwrap())
             .collect();
 
         assert_eq!(plan.renumber_assigned_raw(), expected);
@@ -1985,8 +1982,8 @@ mod tests {
         );
         let c0 = relocation.container_numbers[0];
         let c1 = relocation.container_numbers[1];
-        assert_eq!(rn.new_for_raw(QpdfObjGen::new(90, 0)).unwrap().number, c0);
-        assert_eq!(rn.new_for_raw(QpdfObjGen::new(91, 0)).unwrap().number, c1);
+        assert_eq!(rn.new_for_raw(ObjGen::new(90, 0)).unwrap().number, c0);
+        assert_eq!(rn.new_for_raw(ObjGen::new(91, 0)).unwrap().number, c1);
         let members: Vec<u32> = second_half_batches
             .iter()
             .flat_map(|batch| batch.members.iter())
@@ -2107,7 +2104,7 @@ mod tests {
         );
         let container = relocation.container_numbers[0];
         assert_eq!(
-            rn.new_for_raw(QpdfObjGen::new(90, 0)).unwrap().number,
+            rn.new_for_raw(ObjGen::new(90, 0)).unwrap().number,
             container
         );
         let members: Vec<u32> = first_half_batches[0]
@@ -2467,12 +2464,12 @@ mod tests {
             9
         );
         assert_eq!(
-            rn.new_for_raw(QpdfObjGen::new(1, 0)).unwrap().number,
+            rn.new_for_raw(ObjGen::new(1, 0)).unwrap().number,
             5,
             "Preserve source container must resolve to its reconstructed ObjStm slot"
         );
         assert_eq!(
-            rn.new_for_raw(QpdfObjGen::new(19, 0)).unwrap().number,
+            rn.new_for_raw(ObjGen::new(19, 0)).unwrap().number,
             8,
             "each Preserve source container must retain its own canonical identity"
         );

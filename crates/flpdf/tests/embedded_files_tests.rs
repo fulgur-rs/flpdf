@@ -22,8 +22,8 @@
 
 use flpdf::{
     delete_embedded_file, insert_embedded_file, list_embedded_files, ContentToken,
-    EmbeddedFileDocumentHelper, EmbeddedFileStream, EncryptParams, Error, FileSpec,
-    FileSpecBuilder, ObjectHandle, ObjectRef, Pdf, PdfOpenOptions, Pipeline, QpdfErrorCode, Result,
+    EmbeddedFileDocumentHelper, EmbeddedFileStream, EncryptParams, Error, ErrorCode, FileSpec,
+    FileSpecBuilder, ObjectHandle, ObjectRef, Pdf, PdfOpenOptions, Pipeline, Result,
     StreamDataProvider, TokenFilter, TokenFilterOutput, LEAF_MAX,
 };
 use std::cell::RefCell;
@@ -501,28 +501,28 @@ fn writer_handles_missing_and_malformed_catalog_paths() {
     let mut no_root = open(build_no_root_pdf());
     assert!(matches!(
         insert_embedded_file(&mut no_root, b"x", ObjectRef::new(1, 0)),
-        Err(Error::QpdfExc(error))
-            if error.get_error_code() == QpdfErrorCode::DamagedPdf
+        Err(Error::Exc(error))
+            if error.get_error_code() == ErrorCode::DamagedPdf
                 && error.get_message_detail() == b"unable to find /Root dictionary"
     ));
     assert!(matches!(
         delete_embedded_file(&mut no_root, b"x"),
-        Err(Error::QpdfExc(error))
-            if error.get_error_code() == QpdfErrorCode::DamagedPdf
+        Err(Error::Exc(error))
+            if error.get_error_code() == ErrorCode::DamagedPdf
                 && error.get_message_detail() == b"unable to find /Root dictionary"
     ));
 
     let mut non_dict_root = open(build_non_dict_root_pdf());
     assert!(matches!(
         insert_embedded_file(&mut non_dict_root, b"x", ObjectRef::new(1, 0)),
-        Err(Error::QpdfExc(error))
-            if error.get_error_code() == QpdfErrorCode::DamagedPdf
+        Err(Error::Exc(error))
+            if error.get_error_code() == ErrorCode::DamagedPdf
                 && error.get_message_detail() == b"unable to find /Root dictionary"
     ));
     assert!(matches!(
         delete_embedded_file(&mut non_dict_root, b"x"),
-        Err(Error::QpdfExc(error))
-            if error.get_error_code() == QpdfErrorCode::DamagedPdf
+        Err(Error::Exc(error))
+            if error.get_error_code() == ErrorCode::DamagedPdf
                 && error.get_message_detail() == b"unable to find /Root dictionary"
     ));
 
@@ -1352,8 +1352,8 @@ fn helper_reports_invalid_roots_and_treats_missing_tree_paths_as_absent() {
     let mut no_root = open(build_no_root_pdf());
     assert!(matches!(
         no_root.embedded_files().has_embedded_files(),
-        Err(Error::QpdfExc(error))
-            if error.get_error_code() == QpdfErrorCode::DamagedPdf
+        Err(Error::Exc(error))
+            if error.get_error_code() == ErrorCode::DamagedPdf
                 && error.get_message_detail() == b"unable to find /Root dictionary"
     ));
 
@@ -1363,14 +1363,14 @@ fn helper_reports_invalid_roots_and_treats_missing_tree_paths_as_absent() {
         non_dict_catalog
             .embedded_files()
             .replace_embedded_file(b"ignored", filespec),
-        Err(Error::QpdfExc(error))
-            if error.get_error_code() == QpdfErrorCode::DamagedPdf
+        Err(Error::Exc(error))
+            if error.get_error_code() == ErrorCode::DamagedPdf
                 && error.get_message_detail() == b"unable to find /Root dictionary"
     ));
     assert!(matches!(
         non_dict_catalog.embedded_files().has_embedded_files(),
-        Err(Error::QpdfExc(error))
-            if error.get_error_code() == QpdfErrorCode::DamagedPdf
+        Err(Error::Exc(error))
+            if error.get_error_code() == ErrorCode::DamagedPdf
                 && error.get_message_detail() == b"unable to find /Root dictionary"
     ));
 
@@ -1477,7 +1477,7 @@ fn helper_listing_preserves_qpdf_type_warning_for_a_direct_non_string_name_key()
 
     assert!(matches!(
         pdf.embedded_files().get_embedded_files(),
-        Err(Error::QpdfExc(error))
+        Err(Error::Exc(error))
             if error.get_message_detail()
                 == b"operation for string attempted on object of type name: returning empty string"
     ));
@@ -2338,8 +2338,8 @@ fn payload_decodes_a_filter_chain_longer_than_the_whole_buffer_budget() {
 /// stream", `libqpdf/QPDF_Stream.cc:350-356`) when `pipeStreamData` cannot
 /// construct a usable decode branch. The `qpdf_e_unsupported` classification
 /// is the same one the whole-buffer decoder reported for an unknown codec;
-/// the concrete Rust error type is [`Error::QpdfExc`] with
-/// [`QpdfErrorCode::Unsupported`] rather than a bare [`Error::Unsupported`]
+/// the concrete Rust error type is [`Error::Exc`] with
+/// [`ErrorCode::Unsupported`] rather than a bare [`Error::Unsupported`]
 /// string because `get_stream_data`'s unfilterable-stream error carries
 /// structured qpdf exception context (filename/offset/message), independent
 /// of this migration.
@@ -2358,13 +2358,13 @@ fn payload_errors_on_an_unrecognized_filter_name() {
 
     let error = ef.payload().expect_err("unknown filter must not decode");
     match error {
-        Error::QpdfExc(exc) => {
-            assert_eq!(exc.get_error_code(), QpdfErrorCode::Unsupported);
+        Error::Exc(exc) => {
+            assert_eq!(exc.get_error_code(), ErrorCode::Unsupported);
             assert_eq!(
                 exc.get_message_detail(),
                 b"getStreamData called on unfilterable stream"
             );
         }
-        other => panic!("expected Error::QpdfExc(Unsupported), got {other:?}"),
+        other => panic!("expected Error::Exc(Unsupported), got {other:?}"),
     }
 }

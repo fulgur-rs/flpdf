@@ -1,6 +1,6 @@
-use flpdf::pipeline::{FlateAction, PlFlate};
+use flpdf::pipeline::{Flate, FlateAction};
 use flpdf::{
-    DecodeLevel, Error, ObjectHandle, Pdf, Pipeline, PipelineError, QpdfStreamJsonData,
+    DecodeLevel, Error, JsonStreamData, ObjectHandle, Pdf, Pipeline, PipelineError,
     StreamDataProvider,
 };
 use std::cell::{Cell, RefCell};
@@ -146,7 +146,7 @@ fn get_stream_json_inline_attaches_a_deferred_blob() {
         .new_stream_with_data(Rc::new(b"hello".to_vec()))
         .unwrap();
     let json = stream
-        .get_stream_json(2, QpdfStreamJsonData::Inline, DecodeLevel::None, None, "")
+        .get_stream_json(2, JsonStreamData::Inline, DecodeLevel::None, None, "")
         .unwrap();
     let text = String::from_utf8(json.unparse().unwrap()).unwrap();
     assert!(text.contains("\"data\": \"aGVsbG8=\""));
@@ -160,7 +160,7 @@ fn get_stream_json_none_omits_data_without_piping() {
         .new_stream_with_data(Rc::new(b"hello".to_vec()))
         .unwrap();
     let json = stream
-        .get_stream_json(2, QpdfStreamJsonData::None, DecodeLevel::None, None, "")
+        .get_stream_json(2, JsonStreamData::None, DecodeLevel::None, None, "")
         .unwrap();
     let text = String::from_utf8(json.unparse().unwrap()).unwrap();
     assert!(!text.contains("\"data\""));
@@ -174,7 +174,7 @@ fn get_stream_json_inline_uses_the_live_source_at_blob_serialization() {
         .new_stream_with_data(Rc::new(b"deferred".to_vec()))
         .unwrap();
     let json = stream
-        .get_stream_json(2, QpdfStreamJsonData::Inline, DecodeLevel::None, None, "")
+        .get_stream_json(2, JsonStreamData::Inline, DecodeLevel::None, None, "")
         .unwrap();
     let text = String::from_utf8(json.unparse().unwrap()).unwrap();
     assert!(text.contains("\"data\": \"ZGVmZXJyZWQ=\""));
@@ -190,7 +190,7 @@ fn get_stream_json_file_writes_payload_to_the_supplied_pipeline() {
     let json = stream
         .get_stream_json(
             2,
-            QpdfStreamJsonData::File,
+            JsonStreamData::File,
             DecodeLevel::None,
             Some(&mut sink),
             b"payload.bin",
@@ -215,7 +215,7 @@ fn get_stream_json_inline_ignores_a_false_provider_result_like_qpdf() {
         )
         .unwrap();
     let json = stream
-        .get_stream_json(2, QpdfStreamJsonData::Inline, DecodeLevel::None, None, "")
+        .get_stream_json(2, JsonStreamData::Inline, DecodeLevel::None, None, "")
         .unwrap();
     let text = String::from_utf8(json.unparse().expect("false provider result is ignored"))
         .expect("JSON is UTF-8");
@@ -241,7 +241,7 @@ fn get_stream_json_blob_keeps_the_logic_error_category() {
         )
         .unwrap();
     let json = stream
-        .get_stream_json(2, QpdfStreamJsonData::Inline, DecodeLevel::None, None, "")
+        .get_stream_json(2, JsonStreamData::Inline, DecodeLevel::None, None, "")
         .unwrap();
     let error = json
         .unparse()
@@ -270,7 +270,7 @@ fn get_stream_json_inline_provider_calls_match_the_qpdf_blob_contract() {
         .unwrap();
 
     let json = stream
-        .get_stream_json(2, QpdfStreamJsonData::Inline, DecodeLevel::None, None, "")
+        .get_stream_json(2, JsonStreamData::Inline, DecodeLevel::None, None, "")
         .unwrap();
     assert_eq!(provider.calls.get(), 1, "getStreamJSON probes exactly once");
 
@@ -298,7 +298,7 @@ fn get_stream_json_inline_blob_reads_the_live_provider_at_serialization() {
         .unwrap();
 
     let json = stream
-        .get_stream_json(2, QpdfStreamJsonData::Inline, DecodeLevel::None, None, "")
+        .get_stream_json(2, JsonStreamData::Inline, DecodeLevel::None, None, "")
         .unwrap();
     *provider.data.borrow_mut() = b"BBBB".to_vec();
     let text = String::from_utf8(json.unparse().unwrap()).unwrap();
@@ -324,7 +324,7 @@ fn get_stream_json_blob_retains_the_stream_handle() {
             .replace_stream_data_provider(provider.clone(), None, None)
             .unwrap();
         stream
-            .get_stream_json(2, QpdfStreamJsonData::Inline, DecodeLevel::None, None, "")
+            .get_stream_json(2, JsonStreamData::Inline, DecodeLevel::None, None, "")
             .unwrap()
     };
     let text = String::from_utf8(json.unparse().unwrap()).unwrap();
@@ -337,7 +337,7 @@ fn get_stream_json_blob_retains_the_stream_handle() {
 fn deflate_bytes(data: &[u8]) -> Vec<u8> {
     let mut sink = Sink(Vec::new());
     {
-        let mut flate = PlFlate::new("deflate", &mut sink, FlateAction::Deflate).unwrap();
+        let mut flate = Flate::new("deflate", &mut sink, FlateAction::Deflate).unwrap();
         flate.write(data).unwrap();
         flate.finish().unwrap();
     }
@@ -387,7 +387,7 @@ fn get_stream_json_inline_flate_blob_matches_the_derived_level() {
     let decoded = stream
         .get_stream_json(
             2,
-            QpdfStreamJsonData::Inline,
+            JsonStreamData::Inline,
             DecodeLevel::Generalized,
             None,
             "",
@@ -404,7 +404,7 @@ fn get_stream_json_inline_flate_blob_matches_the_derived_level() {
     );
 
     let raw = stream
-        .get_stream_json(2, QpdfStreamJsonData::Inline, DecodeLevel::None, None, "")
+        .get_stream_json(2, JsonStreamData::Inline, DecodeLevel::None, None, "")
         .unwrap();
     let raw_text = String::from_utf8(raw.unparse().unwrap()).unwrap();
     let expected_raw = base64_encode(&compressed);
@@ -434,7 +434,7 @@ fn get_stream_json_blob_keeps_non_logic_failures_on_the_runtime_path() {
         )
         .unwrap();
     let json = stream
-        .get_stream_json(2, QpdfStreamJsonData::Inline, DecodeLevel::None, None, "")
+        .get_stream_json(2, JsonStreamData::Inline, DecodeLevel::None, None, "")
         .unwrap();
     let error = json
         .unparse()

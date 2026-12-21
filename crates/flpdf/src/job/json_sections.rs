@@ -479,7 +479,7 @@ pub(crate) fn build_pagelabels_section_with_version<R: Read + Seek>(
 fn outline_item_to_json<R: Read + Seek>(
     tree: &crate::OutlineTree,
     id: crate::OutlineId,
-    page_numbers: &std::collections::BTreeMap<crate::QpdfObjGen, i64>,
+    page_numbers: &std::collections::BTreeMap<crate::ObjGen, i64>,
     helper: &mut crate::OutlineDocumentHelper<'_, R>,
     version: i32,
 ) -> Result<Json, ConvertError> {
@@ -1595,7 +1595,7 @@ mod tests {
         let zero_bucket_count = {
             let mut helper = pdf.outline();
             let tree = helper.get_tree().expect("materialize outline tree");
-            tree.get_outlines_for_page(&mut helper, crate::QpdfObjGen::default())
+            tree.get_outlines_for_page(&mut helper, crate::ObjGen::default())
                 .expect("query qpdf's zero-identity bucket")
                 .count()
         };

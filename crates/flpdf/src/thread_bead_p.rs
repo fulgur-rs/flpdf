@@ -12,7 +12,7 @@
 //! - A bead whose `/P` points at a **removed** page has the `/P` key
 //!   **dropped**. The bead itself — and its `/N`/`/V` ring links, `/T`, and
 //!   `/R` — is retained; the now-unreferenced page is garbage-collected by the
-//!   subsequent job subset sweep ([`crate::job::QPDFJob::prune_after_subset`]) and is absent from the
+//!   subsequent job subset sweep ([`crate::job::Job::prune_after_subset`]) and is absent from the
 //!   output.
 //!
 //! This is the structural-reference *drop* family, alongside the structure-tree
@@ -77,7 +77,7 @@
 
 use crate::object_handle::ObjectHandle;
 use crate::pages::tree_rebuild::RebuildResult;
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::{ObjectRef, Pdf, Result};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
@@ -96,7 +96,7 @@ use std::io::{Read, Seek};
 /// bead's `/P` is remapped when its target page survived and removed when its
 /// target page was dropped, so that a removed page referenced by nothing else
 /// is garbage-collected by the subsequent subset sweep
-/// ([`crate::job::QPDFJob::prune_after_subset`]). Reference-to-reference chains
+/// ([`crate::job::Job::prune_after_subset`]). Reference-to-reference chains
 /// at every link are normalized through the canonical resolver
 /// before each step is inspected. The function mutates `pdf`
 /// in place (same convention as `rebuild_page_tree`) and succeeds silently when
@@ -235,7 +235,7 @@ fn remap_or_drop_bead_p<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     bead: &ObjectHandle,
     surviving: &BTreeMap<ObjectRef, ObjectRef>,
-    removed_pages: &BTreeSet<QpdfObjGen>,
+    removed_pages: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     let Some(p_val) = bead
         .try_as_dictionary()?
@@ -406,7 +406,7 @@ mod tests {
         RebuildResult {
             new_kids: vec![ObjectRef::new(3, 0), ObjectRef::new(5, 0)],
             ref_map,
-            removed_page_objgens: [QpdfObjGen::new(4, 0)].into_iter().collect(),
+            removed_page_objgens: [ObjGen::new(4, 0)].into_iter().collect(),
         }
     }
 
@@ -474,7 +474,7 @@ mod tests {
         let result = RebuildResult {
             new_kids: vec![ObjectRef::new(7, 0), ObjectRef::new(5, 0)],
             ref_map,
-            removed_page_objgens: [QpdfObjGen::new(4, 0)].into_iter().collect(),
+            removed_page_objgens: [ObjGen::new(4, 0)].into_iter().collect(),
         };
 
         drop_thread_bead_dangling_p(&mut pdf, &result).expect("bead /P remap");
@@ -517,7 +517,7 @@ mod tests {
                 ObjectRef::new(5, 0),
             ],
             ref_map,
-            removed_page_objgens: [QpdfObjGen::new(4, 0)].into_iter().collect(),
+            removed_page_objgens: [ObjGen::new(4, 0)].into_iter().collect(),
         };
 
         drop_thread_bead_dangling_p(&mut pdf, &result).expect("duplicate-page bead /P");
@@ -564,7 +564,7 @@ mod tests {
             ref_map,
             removed_page_objgens: [3, 4, 5]
                 .into_iter()
-                .map(|number| QpdfObjGen::new(number, 0))
+                .map(|number| ObjGen::new(number, 0))
                 .collect(),
         };
 
@@ -931,7 +931,7 @@ mod tests {
                 ObjectRef::new(5, 0),
             ],
             ref_map,
-            removed_page_objgens: [QpdfObjGen::new(4, 0)].into_iter().collect(),
+            removed_page_objgens: [ObjGen::new(4, 0)].into_iter().collect(),
         };
 
         drop_thread_bead_dangling_p(&mut pdf, &result).expect("dedup");

@@ -77,7 +77,7 @@ fn direct_json_writer_has_no_container_depth_cap() {
     let value = deeply_nested_array(DIRECT_DEPTH);
     let expected = qpdf_nested_array_json(DIRECT_DEPTH);
     let mut bytes = Vec::new();
-    let mut output = flpdf::pipeline::PlString::new("direct JSON depth", None, &mut bytes);
+    let mut output = flpdf::pipeline::String::new("direct JSON depth", None, &mut bytes);
 
     value
         .write_json_with_options(2, &mut output, true, 0)

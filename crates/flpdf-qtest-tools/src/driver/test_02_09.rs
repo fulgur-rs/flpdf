@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::io::{Read, Seek, Write};
 use std::rc::Rc;
 
-use flpdf::pipeline::{FlateAction, PlFlate};
+use flpdf::pipeline::{Flate, FlateAction};
 use flpdf::{
     DecodeLevel, Error, ObjectHandle, PageDocumentHelper, PageObjectHelper, Pdf, PdfWriter,
     Pipeline, PipelineError, PipelineResult, StreamDataMode, StreamDataProvider,
@@ -416,7 +416,7 @@ impl Pipeline for ByteSink {
 fn deflate_with_pipeline(data: &[u8]) -> flpdf::Result<Vec<u8>> {
     let mut sink = ByteSink::default();
     {
-        let mut flate = PlFlate::new("compress", &mut sink, FlateAction::Deflate)?;
+        let mut flate = Flate::new("compress", &mut sink, FlateAction::Deflate)?;
         flate.write(data)?;
         flate.finish()?;
     }

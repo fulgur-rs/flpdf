@@ -43,7 +43,7 @@ use super::check::{
 use crate::bit_stream::{BitStream, BitStreamError};
 #[cfg(test)]
 use crate::ObjectRef;
-use crate::{ObjectHandle, Pdf, QpdfErrorCode, QpdfExc};
+use crate::{ErrorCode, Exc, ObjectHandle, Pdf};
 use std::fmt;
 use std::io::{Cursor, Read, Seek};
 use std::rc::Rc;
@@ -160,8 +160,8 @@ fn load_hint_stream_for_show<R: Read + Seek>(
             offset: damage.offset,
             detail: damage.detail,
         }),
-        Err(HintStreamLoadError::Core(crate::Error::QpdfExc(error)))
-            if error.get_error_code() == crate::QpdfErrorCode::Unsupported =>
+        Err(HintStreamLoadError::Core(crate::Error::Exc(error)))
+            if error.get_error_code() == crate::ErrorCode::Unsupported =>
         {
             Err(malformed!("{error}").into())
         }
@@ -930,10 +930,10 @@ fn show_with_pdf<R: Read + Seek>(
                 Err(LinearizationCheckError::InvalidParam { message }) => {
                     warnings.push(message.into_bytes());
                 }
-                Err(LinearizationCheckError::QpdfExc(error)) => {
+                Err(LinearizationCheckError::Exc(error)) => {
                     warnings.push(
-                        QpdfExc::new(
-                            QpdfErrorCode::Linearization,
+                        Exc::new(
+                            ErrorCode::Linearization,
                             display_name,
                             error.get_object(),
                             error.get_file_position(),
@@ -2096,7 +2096,7 @@ mod tests {
     fn deflate_compress(data: &[u8]) -> Vec<u8> {
         let mut sink = Buffer::new("test overflow hint compress", None);
         {
-            let mut flate = crate::pipeline::flate::Flate::new(
+            let mut flate = crate::pipeline::flate::FlateStage::new(
                 "test overflow hint compress",
                 &mut sink,
                 crate::pipeline::flate::FlateAction::Deflate,

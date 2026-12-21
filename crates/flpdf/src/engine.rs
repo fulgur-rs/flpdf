@@ -10,7 +10,7 @@ use crate::reader::resolver::{ResolverHandle, ResolverWarningOptions};
 use crate::reader::{PdfOpenOptions, ReopenableFile};
 use crate::xref::{load_xref_state_from_source, XrefLoadOptions};
 #[allow(unused_imports)]
-use crate::{Error, ObjectHandle, QpdfErrorCode, QpdfExc, XrefForm};
+use crate::{Error, ErrorCode, Exc, ObjectHandle, XrefForm};
 use crate::{Pdf, Result};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -37,8 +37,8 @@ fn qpdf_open_parse_error(description: &[u8], error: Error) -> Error {
         message if message.starts_with("invalid xref entry") => b"xref table".as_slice(),
         _ => b"".as_slice(),
     };
-    Error::QpdfExc(QpdfExc::new(
-        QpdfErrorCode::DamagedPdf,
+    Error::Exc(Exc::new(
+        ErrorCode::DamagedPdf,
         description,
         object,
         i64::try_from(offset).unwrap_or(i64::MAX),
@@ -60,7 +60,7 @@ impl<R: Read + Seek> Pdf<R> {
     pub fn uninitialized() -> Self {
         let unique_id = NEXT_PDF_ID.fetch_add(1, Ordering::Relaxed);
         let resolver = ResolverHandle::new_uninitialized(
-            ResolverWarningOptions::new(crate::QPDFLogger::default_logger(), false, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::default_logger(), false, Vec::new()),
             unique_id,
         );
         let encryption = resolver.encryption_parameters();
@@ -140,7 +140,7 @@ impl<R: Read + Seek> Pdf<R> {
     ///
     /// # Errors
     ///
-    /// - [`Error::QpdfExc`] when the cross-reference table or trailer is
+    /// - [`Error::Exc`] when the cross-reference table or trailer is
     ///   malformed. The exception carries qpdf's filename, object description,
     ///   offset and message.
     /// - [`Error::Io`] / [`Error::Missing`] for the remaining load failures
@@ -199,7 +199,7 @@ impl<R: Read + Seek> Pdf<R> {
             options
                 .logger
                 .clone()
-                .unwrap_or_else(crate::QPDFLogger::default_logger),
+                .unwrap_or_else(crate::Logger::default_logger),
             options.suppress_warnings,
             options.description.clone(),
         );
@@ -229,7 +229,7 @@ impl<R: Read + Seek> Pdf<R> {
                     resolver.repair_diagnostics(),
                 ));
             }
-            Err(error @ Error::QpdfExc(_)) => {
+            Err(error @ Error::Exc(_)) => {
                 return Err(Error::with_open_diagnostics(
                     error,
                     resolver.repair_diagnostics(),
@@ -565,7 +565,7 @@ impl Pdf<Box<dyn crate::ReadSeek>> {
     ///
     /// The returned erased document is suitable for a mixed qpdf page job:
     /// its source can be closed and reopened by the page-spec create stage
-    /// (`QPDFJob::create_qpdf`) without exposing a concrete reader type to the
+    /// (`Job::create_qpdf`) without exposing a concrete reader type to the
     /// caller. The source is initially kept open so the opening parse can
     /// complete; the job selects the final policy before resolving page
     /// specifications.
@@ -668,7 +668,7 @@ mod tests {
     use super::{qpdf_open_parse_error, Pdf, EMPTY_PDF_BYTES};
     use crate::reader::resolver::{ResolverHandle, ResolverWarningOptions};
     use crate::xref::{load_xref_state_from_source, XrefLoadOptions};
-    use crate::{Error, ObjectRef, PdfOpenOptions, QPDFLogger};
+    use crate::{Error, Logger, ObjectRef, PdfOpenOptions};
     use std::collections::BTreeMap;
     use std::io::{Cursor, Read, Seek, SeekFrom};
 
@@ -682,7 +682,7 @@ mod tests {
             true,
             false,
             crate::Diagnostics::default(),
-            ResolverWarningOptions::new(QPDFLogger::default_logger(), false, Vec::new()),
+            ResolverWarningOptions::new(Logger::default_logger(), false, Vec::new()),
             unique_id,
         );
         let loaded = load_xref_state_from_source(resolver.as_ref(), XrefLoadOptions::default())
@@ -761,7 +761,7 @@ mod tests {
         .expect("strict open must reject a malformed classic xref entry");
         assert!(matches!(
             error,
-            Error::QpdfExc(exception)
+            Error::Exc(exception)
                 if exception.get_filename() == b"bad5.pdf"
                     && exception.get_object() == b"xref table"
                     && exception.get_message_detail() == b"invalid xref entry (obj=1)"
@@ -784,7 +784,7 @@ mod tests {
             .expect("strict qpdf parse must retain the header warning");
         assert!(matches!(
             source,
-            Error::QpdfExc(exception)
+            Error::Exc(exception)
                 if exception.get_message_detail() == b"can't find startxref"
         ));
         assert_eq!(diagnostics.entries().len(), 1);

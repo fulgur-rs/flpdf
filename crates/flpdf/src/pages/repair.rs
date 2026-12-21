@@ -8,9 +8,9 @@ use std::collections::{BTreeSet, HashSet};
 use std::io::{Read, Seek};
 
 use crate::object_handle::{ObjectHandle, ObjectHandleIdentity};
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::ObjectRef;
-use crate::{Error, Pdf, QpdfErrorCode, QpdfExc, Result};
+use crate::{Error, ErrorCode, Exc, Pdf, Result};
 
 /// The effective `/Pages` root and leaf order after qpdf-compatible repair.
 ///
@@ -99,9 +99,9 @@ fn prepare_for_optimization_canonical<R: Read + Seek>(
 
     // qpdf corrects a catalog that points into the tree by following
     // `/Parent` until the true root (`QPDF_pages.cc:50-67`). Track raw
-    // `QpdfObjGen` identity for indirect slots and canonical handle identity
+    // `ObjGen` identity for indirect slots and canonical handle identity
     // for direct dictionaries that share the same live allocation.
-    let mut seen_parent: BTreeSet<QpdfObjGen> = BTreeSet::new();
+    let mut seen_parent: BTreeSet<ObjGen> = BTreeSet::new();
     // The key hashes only the canonical slot pointer; its Rc is retained so
     // that an allocation cannot be dropped and reused while it is tracked.
     #[allow(
@@ -189,8 +189,8 @@ fn prepare_for_optimization_canonical<R: Read + Seek>(
 }
 
 struct CanonicalRepairState {
-    seen: BTreeSet<QpdfObjGen>,
-    visited: BTreeSet<QpdfObjGen>,
+    seen: BTreeSet<ObjGen>,
+    visited: BTreeSet<ObjGen>,
     visited_direct: HashSet<ObjectHandleIdentity>,
     pages: Vec<ObjectHandle>,
 }
@@ -281,7 +281,7 @@ fn repair_page_tree_handle<R: Read + Seek>(
             )?; // cov:ignore: warning-sink failure is not injectable through the qpdf success oracle
             kid = promote_page_handle(pdf, kid)?;
             // cov:ignore-start: make_indirect_from_object_handle always
-            // returns a handle carrying the newly allocated QpdfObjGen.
+            // returns a handle carrying the newly allocated ObjGen.
             let promoted_object_gen = kid
                 .qpdf_obj_gen()
                 .filter(|object_gen| object_gen.is_indirect())
@@ -305,7 +305,7 @@ fn repair_page_tree_handle<R: Read + Seek>(
                 let copied = kid.shallow_copy()?;
                 kid = promote_page_handle(pdf, copied)?;
                 // cov:ignore-start: make_indirect_from_object_handle always
-                // returns a handle carrying the newly allocated QpdfObjGen.
+                // returns a handle carrying the newly allocated ObjGen.
                 let copied_object_gen = kid
                     .qpdf_obj_gen()
                     .filter(|object_gen| object_gen.is_indirect())
@@ -326,7 +326,7 @@ fn repair_page_tree_handle<R: Read + Seek>(
             .qpdf_obj_gen()
             .filter(|object_gen| object_gen.is_indirect());
         // cov:ignore-start: every direct leaf is promoted above and every
-        // remaining leaf is an indirect handle with its QpdfObjGen identity.
+        // remaining leaf is an indirect handle with its ObjGen identity.
         page_object_gen.ok_or_else(|| {
             Error::Internal("page-tree leaf lost its indirect identity".to_owned())
         })?;
@@ -412,8 +412,8 @@ fn repair_page_tree_frame<R: Read + Seek>(
 /// the repeated node's object number, so preserve that state independently
 /// from the rendered `what()` string (`QPDF_pages.cc:81-87`).
 pub(crate) fn page_tree_cycle_error<R: Read + Seek>(pdf: &Pdf<R>) -> Error {
-    Error::QpdfExc(QpdfExc::new(
-        QpdfErrorCode::Pages,
+    Error::Exc(Exc::new(
+        ErrorCode::Pages,
         pdf.input_source_description(),
         pdf.resolver.last_object_description(),
         0,

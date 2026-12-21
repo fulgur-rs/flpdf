@@ -39,8 +39,8 @@
 #   write    (D1, D26) — `PdfWriter::write` 以外に `Pipeline::write` / `write!` 等。
 #   Error    (B32) — `crate::Error` の全 variant 参照。行は
 #                    `Error::Internal(` / `Error::System(` / `Error::parse(` を個別に数えている。
-#   run      (E-1) — `QPDFJob::run` 以外に `driver::run`（E-28）等。
-#   check    (E-8) — `QPDFJob::check` 以外に `linearization::check` 等。
+#   run      (E-1) — `Job::run` 以外に `driver::run`（E-28）等。
+#   check    (E-8) — `Job::check` 以外に `linearization::check` 等。
 #   parse    — 使用不能（prod 292）。E-14/E-15 は qpdf の parser identifier を
 #              `parse_rotation_parameter` / `parse_numrange` として登録する。
 #   main     (E-21) — `fn main` は宣言行なので除外され、prod 0 になる（degenerate）。
@@ -137,8 +137,8 @@ crates/flpdf/src/xref.rs::recover_xref_entries_from_source               # B23 c
 crates/flpdf/src/reader/resolver.rs::reconstructed_xref                  # B25 canonical
 crates/flpdf/src/reader/resolver.rs::attempt_recovery                    # B26 canonical
 crates/flpdf/src/reader/resolver.rs::repair_diagnostics                  # B27 単一 sink
-crates/flpdf/src/error.rs::QpdfExc                                      # B30/B32 canonical primitive
-crates/flpdf/src/error.rs::QpdfErrorCode                                # B32 qpdf error-code family
+crates/flpdf/src/error.rs::Exc                                      # B30/B32 canonical primitive
+crates/flpdf/src/error.rs::ErrorCode                                # B32 qpdf error-code family
 crates/flpdf/src/error.rs::Error                                         # B32（曖昧 leaf）
 crates/flpdf/src/xref.rs::push_repair_diagnostics                        # B33 canonical
 
@@ -202,16 +202,16 @@ crates/flpdf/src/acroform_document_helper.rs::get_form_fields_for_page # E-26 ra
 crates/flpdf/src/job/acroform_field_prune.rs::prune_acroform_after_subset # E-26（pub(crate) free implementation + method owner）
 
 # --- (b) baseline denominator ---
-crates/flpdf/src/job/lifecycle.rs::QPDFJob::run                          # E-1（曖昧 leaf）
-crates/flpdf/src/job/lifecycle.rs::QPDFJob::create_qpdf                  # E-2
-crates/flpdf/src/job/lifecycle.rs::QPDFJob::write_qpdf                   # E-3/E-4
-crates/flpdf/src/job/page_split.rs::QPDFJob::split_pages                 # E-5
-crates/flpdf/src/job/lifecycle.rs::QPDFJob::write_json_with_version      # E-6 + E-24 free 関数と合流
+crates/flpdf/src/job/lifecycle.rs::Job::run                          # E-1（曖昧 leaf）
+crates/flpdf/src/job/lifecycle.rs::Job::create_qpdf                  # E-2
+crates/flpdf/src/job/lifecycle.rs::Job::write_qpdf                   # E-3/E-4
+crates/flpdf/src/job/page_split.rs::Job::split_pages                 # E-5
+crates/flpdf/src/job/lifecycle.rs::Job::write_json_with_version      # E-6 + E-24 free 関数と合流
 crates/flpdf/src/job/lifecycle.rs::write_configured_json                 # E-6
 crates/flpdf/src/job/lifecycle.rs::run_configured_inspection             # E-7
-crates/flpdf/src/job/check.rs::QPDFJob::check                            # E-8（曖昧 leaf）
-crates/flpdf/src/job/attachments.rs::QPDFJob::list_attachments           # E-9
-crates/flpdf/src/job/page_specs.rs::QPDFJob::handle_page_specs           # E-10
+crates/flpdf/src/job/check.rs::Job::check                            # E-8（曖昧 leaf）
+crates/flpdf/src/job/attachments.rs::Job::list_attachments           # E-9
+crates/flpdf/src/job/page_specs.rs::Job::handle_page_specs           # E-10
 crates/flpdf/src/job/overlay.rs::handle_under_overlay                     # E-11
 crates/flpdf/src/job/overlay.rs::overlay_verbose_report                  # E-11
 crates/flpdf/src/job/lifecycle.rs::prepare_document_transformations       # E-12
@@ -222,9 +222,9 @@ crates/flpdf/src/job/rotate_spec.rs::parse_rotation_parameter              # E-1
 crates/flpdf/src/job/rotate_spec.rs::RotationSpec                         # E-14
 crates/flpdf/src/qutil.rs::parse_numrange                                 # E-15
 crates/flpdf/src/job/resource_pruning.rs::should_remove_unreferenced_resources  # E-16
-crates/flpdf/src/job/lifecycle.rs::QPDFJob::initialize_from_argv         # E-17
-crates/flpdf/src/job/lifecycle.rs::QPDFJob::complete                     # E-19
-crates/flpdf/src/job/lifecycle.rs::QPDFJob::has_warnings                 # E-19
+crates/flpdf/src/job/lifecycle.rs::Job::initialize_from_argv         # E-17
+crates/flpdf/src/job/lifecycle.rs::Job::complete                     # E-19
+crates/flpdf/src/job/lifecycle.rs::Job::has_warnings                 # E-19
 crates/flpdf-cli/src/main.rs::main                                       # E-21（degenerate）
-crates/flpdf/src/job/lifecycle.rs::QPDFJob::open_document                # E-29
-crates/flpdf/src/job/lifecycle.rs::QPDFJob::open                         # E-29（曖昧 leaf `open`）
+crates/flpdf/src/job/lifecycle.rs::Job::open_document                # E-29
+crates/flpdf/src/job/lifecycle.rs::Job::open                         # E-29（曖昧 leaf `open`）

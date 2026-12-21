@@ -1,6 +1,7 @@
+use flpdf::pipeline;
 use flpdf::pipeline::{
-    Base64Action, Discard, Pipeline, PipelineError, PipelineHandle, PipelineResult, PlBase64,
-    PlConcatenate, PlOStream, PlStdioFile, PlString,
+    Base64, Base64Action, Concatenate, Discard, OStream, Pipeline, PipelineError, PipelineHandle,
+    PipelineResult, StdioFile,
 };
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -125,7 +126,7 @@ fn discard_accepts_empty_and_nonempty_writes_across_finish_boundaries() {
 
 #[test]
 fn ostream_can_own_a_writer() {
-    let mut stage = PlOStream::new("owned", Cursor::new(Vec::new()));
+    let mut stage = OStream::new("owned", Cursor::new(Vec::new()));
 
     stage.write(b"owned bytes").unwrap();
     stage.finish().unwrap();
@@ -264,7 +265,7 @@ fn rust_core_records() -> String {
 
     let mut string_null_bytes = Vec::new();
     let string_null_status = {
-        let mut stage = PlString::new("string-null", None, &mut string_null_bytes);
+        let mut stage = pipeline::String::new("string-null", None, &mut string_null_bytes);
         status(stage.write(b"ab"))
     };
     records.push(record(
@@ -278,7 +279,7 @@ fn rust_core_records() -> String {
     let mut string_tee_bytes = Vec::new();
     let mut rejecting = RejectingSink::default();
     let string_tee_status = {
-        let mut stage = PlString::new(
+        let mut stage = pipeline::String::new(
             "string-tee-error",
             Some(&mut rejecting),
             &mut string_tee_bytes,
@@ -295,7 +296,7 @@ fn rust_core_records() -> String {
 
     let mut concatenate_sink = RecordingSink::default();
     let concatenate_status = {
-        let mut stage = PlConcatenate::new("concatenate-finish", &mut concatenate_sink);
+        let mut stage = Concatenate::new("concatenate-finish", &mut concatenate_sink);
         stage
             .write(b"one")
             .and_then(|()| stage.finish())
@@ -312,7 +313,7 @@ fn rust_core_records() -> String {
 
     let mut encode_sink = RecordingSink::default();
     let encode_status = {
-        let mut stage = PlBase64::new("base64", &mut encode_sink, Base64Action::Encode);
+        let mut stage = Base64::new("base64", &mut encode_sink, Base64Action::Encode);
         stage
             .write(b"\x00")
             .and_then(|()| stage.write(b"\xff\x10"))
@@ -329,7 +330,7 @@ fn rust_core_records() -> String {
 
     let mut decode_sink = RecordingSink::default();
     let decode_status = {
-        let mut stage = PlBase64::new("base64", &mut decode_sink, Base64Action::Decode);
+        let mut stage = Base64::new("base64", &mut decode_sink, Base64Action::Decode);
         stage.write(b"-_8=").and_then(|()| stage.finish())
     };
     records.push(record(
@@ -342,7 +343,7 @@ fn rust_core_records() -> String {
 
     let mut padded_sink = RecordingSink::default();
     let padded_status = {
-        let mut stage = PlBase64::new("base64", &mut padded_sink, Base64Action::Decode);
+        let mut stage = Base64::new("base64", &mut padded_sink, Base64Action::Decode);
         stage.write(b"TQ==AAAA")
     };
     records.push(record(
@@ -355,7 +356,7 @@ fn rust_core_records() -> String {
 
     let mut writer = AcceptTwoThenError::default();
     let ostream_status = {
-        let mut stage = PlOStream::new("ostream-sticky", &mut writer);
+        let mut stage = OStream::new("ostream-sticky", &mut writer);
         stage.write(b"abcd").and_then(|()| stage.finish())
     };
     records.push(record(
@@ -456,7 +457,7 @@ fn rust_stdio_records() -> String {
     }
 
     fn pipeline_write(
-        stage: &mut PlStdioFile<'_>,
+        stage: &mut StdioFile<'_>,
         phase: &Cell<StdioPhase>,
         operations: &mut OperationTrace,
         data: &[u8],
@@ -469,7 +470,7 @@ fn rust_stdio_records() -> String {
     }
 
     fn pipeline_finish(
-        stage: &mut PlStdioFile<'_>,
+        stage: &mut StdioFile<'_>,
         phase: &Cell<StdioPhase>,
         operations: &mut OperationTrace,
     ) -> PipelineResult<()> {
@@ -528,7 +529,7 @@ fn rust_stdio_records() -> String {
     let mut buffered = io::BufWriter::with_capacity(4096, sink);
     let mut operations = OperationTrace::default();
     let case_status = {
-        let mut stage = PlStdioFile::new("stdio", &mut buffered);
+        let mut stage = StdioFile::new("stdio", &mut buffered);
         let result = pipeline_write(&mut stage, &phase, &mut operations, &vec![b'x'; 4095]);
         status(result.and_then(|()| pipeline_finish(&mut stage, &phase, &mut operations)))
     };
@@ -550,7 +551,7 @@ fn rust_stdio_records() -> String {
     let mut buffered = io::BufWriter::with_capacity(4096, sink);
     let mut operations = OperationTrace::default();
     let case_status = {
-        let mut stage = PlStdioFile::new("stdio", &mut buffered);
+        let mut stage = StdioFile::new("stdio", &mut buffered);
         status(pipeline_write(
             &mut stage,
             &phase,
@@ -573,7 +574,7 @@ fn rust_stdio_records() -> String {
     let mut buffered = io::BufWriter::with_capacity(4096, StdioSink::new(Rc::clone(&phase)));
     let mut operations = OperationTrace::default();
     let case_status = {
-        let mut stage = PlStdioFile::new("stdio", &mut buffered);
+        let mut stage = StdioFile::new("stdio", &mut buffered);
         let result = pipeline_write(&mut stage, &phase, &mut operations, &payload);
         status(result.and_then(|()| pipeline_finish(&mut stage, &phase, &mut operations)))
     };
@@ -599,7 +600,7 @@ fn rust_stdio_records() -> String {
     let mut buffered = io::BufWriter::with_capacity(4096, sink);
     let mut operations = OperationTrace::default();
     let case_status = {
-        let mut stage = PlStdioFile::new("stdio", &mut buffered);
+        let mut stage = StdioFile::new("stdio", &mut buffered);
         let result = pipeline_write(&mut stage, &phase, &mut operations, &payload);
         status(result.and_then(|()| pipeline_finish(&mut stage, &phase, &mut operations)))
     };
@@ -622,7 +623,7 @@ fn rust_stdio_records() -> String {
     let mut buffered = io::BufWriter::with_capacity(4096, sink);
     let mut operations = OperationTrace::default();
     let case_status = {
-        let mut stage = PlStdioFile::new("stdio", &mut buffered);
+        let mut stage = StdioFile::new("stdio", &mut buffered);
         status(pipeline_write(
             &mut stage,
             &phase,
@@ -650,7 +651,7 @@ fn rust_stdio_records() -> String {
     let mut buffered = io::BufWriter::with_capacity(4096, sink);
     let mut operations = OperationTrace::default();
     let error = {
-        let mut stage = PlStdioFile::new("stdio", &mut buffered);
+        let mut stage = StdioFile::new("stdio", &mut buffered);
         pipeline_write(&mut stage, &phase, &mut operations, &payload).unwrap_err()
     };
     assert!(matches!(error, PipelineError::Runtime(_)));
@@ -678,7 +679,7 @@ fn rust_stdio_records() -> String {
     let mut buffered = io::BufWriter::with_capacity(4096, sink);
     let mut operations = OperationTrace::default();
     let case_status = {
-        let mut stage = PlStdioFile::new("stdio", &mut buffered);
+        let mut stage = StdioFile::new("stdio", &mut buffered);
         let result = pipeline_write(&mut stage, &phase, &mut operations, b"abc");
         status(result.and_then(|()| pipeline_finish(&mut stage, &phase, &mut operations)))
     };
@@ -700,7 +701,7 @@ fn rust_stdio_records() -> String {
     let mut buffered = io::BufWriter::with_capacity(4096, sink);
     let mut operations = OperationTrace::default();
     let case_status = {
-        let mut stage = PlStdioFile::new("stdio", &mut buffered);
+        let mut stage = StdioFile::new("stdio", &mut buffered);
         let result = pipeline_write(&mut stage, &phase, &mut operations, b"abc");
         status(result.and_then(|()| pipeline_finish(&mut stage, &phase, &mut operations)))
     };
@@ -718,7 +719,7 @@ fn rust_stdio_records() -> String {
     let mut buffered = io::BufWriter::with_capacity(4096, StdioSink::new(Rc::clone(&phase)));
     let mut operations = OperationTrace::default();
     let case_status = {
-        let mut stage = PlStdioFile::new("stdio", &mut buffered);
+        let mut stage = StdioFile::new("stdio", &mut buffered);
         let result = pipeline_write(&mut stage, &phase, &mut operations, b"before");
         let result = result.and_then(|()| pipeline_finish(&mut stage, &phase, &mut operations));
         let result =
@@ -743,19 +744,19 @@ fn downstream_crates_can_implement_pipeline_and_construct_public_pipeline_stages
     let mut captured = Vec::new();
     let mut sink = ExternalSink(Vec::new());
     {
-        let mut stage = PlString::new("capture", Some(&mut sink), &mut captured);
+        let mut stage = pipeline::String::new("capture", Some(&mut sink), &mut captured);
         stage.write(b"payload").unwrap();
         stage.finish().unwrap();
     }
     assert_eq!(captured, b"payload");
     assert_eq!(sink.0, b"payload");
 
-    let mut concatenate = PlConcatenate::new("concatenate", &mut sink);
+    let mut concatenate = Concatenate::new("concatenate", &mut sink);
     assert_eq!(concatenate.identifier(), "concatenate");
     concatenate.finish().unwrap();
     concatenate.manual_finish().unwrap();
 
-    let mut base64 = PlBase64::new("base64", &mut sink, Base64Action::Encode);
+    let mut base64 = Base64::new("base64", &mut sink, Base64Action::Encode);
     assert_eq!(base64.identifier(), "base64");
     base64.write(b"M").unwrap();
     base64.finish().unwrap();
@@ -767,7 +768,7 @@ fn downstream_crates_can_implement_pipeline_and_construct_public_pipeline_stages
 fn downstream_crates_can_construct_pl_ostream_with_an_external_writer() {
     let mut writer = Cursor::new(Vec::new());
     {
-        let mut stage = PlOStream::new("ostream", &mut writer);
+        let mut stage = OStream::new("ostream", &mut writer);
         assert_eq!(stage.identifier(), "ostream");
         stage.write(b"payload").unwrap();
         stage.finish().unwrap();
@@ -779,7 +780,7 @@ fn downstream_crates_can_construct_pl_ostream_with_an_external_writer() {
 fn downstream_crates_can_construct_pl_stdio_file_with_an_external_writer() {
     let mut writer = Cursor::new(Vec::new());
     {
-        let mut stage = PlStdioFile::new("stdio", &mut writer);
+        let mut stage = StdioFile::new("stdio", &mut writer);
         assert_eq!(stage.identifier(), "stdio");
         stage.write(b"payload").unwrap();
         stage.finish().unwrap();
