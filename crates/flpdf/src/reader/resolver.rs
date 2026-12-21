@@ -94,6 +94,7 @@
 
 use crate::encryption::crypt_filters::interpret_cf_from_handle;
 use crate::encryption::state::{EncryptionMode, EncryptionState};
+use crate::input_source::find_first;
 use crate::object_handle::{
     DocumentResolver, ObjectValue, SourceExtents, StreamDataProvider, StreamValue, NO_PARSED_OFFSET,
 };
@@ -4673,54 +4674,28 @@ impl<R: Read + Seek> ResolverHandle<R> {
         self.push_qpdf_warning(warning)
     }
 
-    /// The `PatternFinder`/`findEndstream` pair used by qpdf's
-    /// `recoverStreamLength`. `findFirst` first checks the complete `end`
-    /// prefix, so a byte that is not followed by `nd` never enters the
-    /// bounded tokenizer. A rejected full candidate still resumes at
-    /// `candidate + 1` rather than after the candidate token; the live input
-    /// rewinds within its buffer, crossing a buffer boundary only when that
-    /// is unavoidable.
+    /// qpdf's `findFirst("end", stream_offset, 0, ef)` with the
+    /// `QPDF::findEndstream` predicate (`libqpdf/QPDF.cc:1470-1490`): read
+    /// one token of at most 20 bytes at each `end` candidate and accept
+    /// `endstream` or `endobj`. Returns the candidate offset and where
+    /// `recoverStreamLength` leaves the input after rereading the token:
+    /// after `endstream`, or back at the start of `endobj`.
     fn find_stream_recovery_terminator(&self, stream_offset: u64) -> Result<Option<(u64, u64)>> {
         let mut input = self.live_input();
-        input.seek(stream_offset)?;
-
-        loop {
+        let mut terminator = None;
+        let finder = |input: &mut ResolverLiveInput<'_, R>| {
             let candidate = input.tell()?;
-            let Some(byte) = input.read_byte()? else {
-                return Ok(None);
+            let (token, token_len, token_end) = read_stream_recovery_token(input, b"")?;
+            let next_position = match &token[..token_len] {
+                b"endstream" => token_end,
+                b"endobj" => candidate,
+                _ => return Ok(false),
             };
-            if byte != b'e' {
-                continue;
-            }
-
-            let Some(next) = input.read_byte()? else {
-                return Ok(None);
-            };
-            if next != b'n' {
-                input.unread_byte()?;
-                continue;
-            }
-            let Some(next) = input.read_byte()? else {
-                return Ok(None);
-            };
-            if next != b'd' {
-                input.unread_byte()?;
-                input.unread_byte()?;
-                continue;
-            }
-
-            let (token, token_len, token_end) = read_stream_recovery_token(&mut input, b"end")?;
-            if &token[..token_len] == b"endstream" {
-                return Ok(Some((candidate, token_end)));
-            }
-            if &token[..token_len] == b"endobj" {
-                return Ok(Some((candidate, candidate)));
-            }
-
-            for _ in 1..token_len {
-                input.unread_byte()?;
-            }
-        }
+            terminator = Some((candidate, next_position));
+            Ok(true)
+        };
+        find_first(&mut input, b"end", stream_offset, 0, finder)?;
+        Ok(terminator)
     }
 
     /// qpdf `QPDF::validateStreamLineEnd` (`libqpdf/QPDF.cc:1400-1448`),

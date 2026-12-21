@@ -317,6 +317,21 @@ regression fixture includes an invalid first candidate and a valid `%PDF-1.7`
 candidate at byte 1020; flpdf and qpdf 11.9.0 agree on version, `/Root`, xref
 rows, warnings, and `--show-xref` exit status.
 
+### Shared `InputSource::findFirst` / `findLast` (2026-12-21)
+
+`input_source.rs::find_first` / `find_last` port `InputSource::findFirst` /
+`findLast` (`libqpdf/InputSource.cc:43-165`) once, over the `LiveInput` view of
+the input source, with the `Finder` as a closure. The three qpdf callers now go
+through it as they do in qpdf: the header search (`xref.rs::find_qpdf_header`,
+`QPDF.cc:430-437`), the `startxref` lookup (`xref.rs::parse_startxref`,
+`QPDF.cc:439-448`) and the `endstream`/`endobj` search
+(`reader/resolver.rs::find_stream_recovery_terminator`, `QPDF.cc:1488-1490`).
+The 1024-byte block reads, the reread from a candidate that straddles a block,
+the `len` window, the one-byte advance after a rejected candidate, and
+`findLast`'s `size_t` remaining-length arithmetic are qpdf's. Unit tests port
+`libtests/input_source.cc` and its 14 PASS lines
+(`libtests/qtest/input_source/input_source.out`).
+
 ### `startxref` candidate predicate and fallback (`flpdf-6ik2q.11`, 2026-10-03)
 
 `QPDF::parse` limits marker discovery to the final 1054 bytes and uses
