@@ -3677,7 +3677,7 @@ impl Job {
 
     /// Run the configured create/write or check lifecycle.
     ///
-    /// Like qpdf's `Job::run`, configuration, input, transformation, and
+    /// Like qpdf's `QPDFJob::run`, configuration, input, transformation, and
     /// writer exceptions escape to the caller. `Ok(JobExitCode::Error)` is
     /// reserved for qpdf operations whose documented result is an exit status,
     /// including encryption-status queries.

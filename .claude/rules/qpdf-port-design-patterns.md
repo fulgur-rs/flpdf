@@ -337,7 +337,7 @@ qpdf の識別子に寄せるかで両者が対立するとき、このクレー
   適用されない。`prune_acroform_after_subset`
   （qpdf 側は `QPDFJob::handlePageSpecs` 内のインラインコード、
   `QPDFJob.cc:2610-2632`）はこの例。ただし doc comment 側で
-  「これは qpdf の `Job::prune_acroform_after_subset` の移植」のように
+  「これは qpdf の `QPDFJob::prune_acroform_after_subset` の移植」のように
   **実在しない qpdf 識別子をでっち上げて引用してはならない**（次項）。
 - **doc comment で qpdf の識別子（`QPDFJob::doX` 等）を引用する前に、
   pinned qpdf source（`scripts/fetch-qpdf-source.sh --print-path` /
@@ -348,7 +348,7 @@ qpdf の識別子に寄せるかで両者が対立するとき、このクレー
 
 ### 該当例
 
-`docs/qpdf-correspondence.md` が `Job::prune_acroform_after_subset` を
+`docs/qpdf-correspondence.md` が `QPDFJob::prune_acroform_after_subset` を
 実在する qpdf メソッドであるかのように記載していた（実際は
 `handlePageSpecs` 内のインラインコードで、qpdf 側に個別の識別子は無い）。
 同じセッションで `job/overlay.rs` の doc comment 4 箇所が

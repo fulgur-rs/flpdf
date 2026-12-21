@@ -225,7 +225,7 @@ pub enum JsonObjectSelector {
 }
 
 impl JsonObjectSelector {
-    /// Parse qpdf's `Job::parse_object_id` selector string.
+    /// Parse qpdf's `QPDFJob::parse_object_id` selector string.
     ///
     /// qpdf parses the object and generation through `QUtil::string_to_int`,
     /// so both fields consume a signed decimal prefix and missing digits mean
