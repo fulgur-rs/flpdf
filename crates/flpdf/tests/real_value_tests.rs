@@ -84,7 +84,7 @@ fn real_precision_and_raw_json_follow_qpdf_text_rules() {
     ] {
         let real = ObjectHandle::real_from_string(text);
         let mut bytes = Vec::new();
-        let mut sink = flpdf::pipeline::PlString::new("real", None, &mut bytes);
+        let mut sink = flpdf::pipeline::String::new("real", None, &mut bytes);
         real.write_json(2, &mut sink).unwrap();
         assert_eq!(bytes, expected.as_bytes());
     }

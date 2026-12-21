@@ -5,7 +5,7 @@
 ///   --json-key invalid / --json-object invalid /
 ///   --json-stream-data inline / --json-stream-data file side files.
 use assert_cmd::Command;
-use flpdf::pipeline::{FlateAction, PlFlate};
+use flpdf::pipeline::{Flate, FlateAction};
 use flpdf::Pipeline;
 use predicates::prelude::*;
 use std::collections::BTreeMap;
@@ -51,7 +51,7 @@ impl Pipeline for VecSink {
 fn flate_encode(data: &[u8]) -> Vec<u8> {
     let mut sink = VecSink(Vec::new());
     {
-        let mut stage = PlFlate::new("json test flate", &mut sink, FlateAction::Deflate).unwrap();
+        let mut stage = Flate::new("json test flate", &mut sink, FlateAction::Deflate).unwrap();
         stage.write(data).unwrap();
         stage.finish().unwrap();
     }

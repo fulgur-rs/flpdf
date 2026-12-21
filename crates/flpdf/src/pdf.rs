@@ -8,10 +8,10 @@ use crate::encryption::state::{EncryptionInspectionState, EncryptionState};
 use crate::object_handle::DocumentResolver;
 use crate::pages::repair::PreparedPages;
 use crate::pdf_version::{leading_major_minor, PdfVersion};
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::reader::resolver::{ResolverHandle, CLOSED_INPUT_SOURCE_NAME};
 use crate::reader::InputSourceControl;
-use crate::{Error, ObjectHandle, ObjectRef, QpdfErrorCode, QpdfExc, Result};
+use crate::{Error, ErrorCode, Exc, ObjectHandle, ObjectRef, Result};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
@@ -129,7 +129,7 @@ pub struct Pdf<R: Read + Seek + 'static> {
     pub(crate) resolver: Rc<ResolverHandle<R>>,
     /// Optional qpdf-style file-source lifetime controller. Generic readers
     /// (memory buffers and caller-owned streams) leave this absent; the
-    /// file-open factory installs it for `QPDFJob::handle_page_specs`.
+    /// file-open factory installs it for `Job::handle_page_specs`.
     pub(crate) input_source_control: Option<InputSourceControl>,
     pub(crate) version: String,
     /// Whether a process method has installed a parsed input source.
@@ -166,8 +166,8 @@ pub struct Pdf<R: Read + Seek + 'static> {
     // deviation, not a regression to fix — qpdf's own `QPDF` is likewise not
     // thread-safe for concurrent access to one document.
     /// qpdf's `m->object_copiers[source unique_id].object_map` equivalent,
-    /// keyed by the source's raw `QpdfObjGen` identity.
-    pub(crate) foreign_object_maps: BTreeMap<u64, BTreeMap<QpdfObjGen, ObjectRef>>,
+    /// keyed by the source's raw `ObjGen` identity.
+    pub(crate) foreign_object_maps: BTreeMap<u64, BTreeMap<ObjGen, ObjectRef>>,
     /// qpdf's `m->object_copiers[source unique_id].to_copy` equivalent.
     /// Entries remain queued until the complete replacement pass succeeds, so
     /// a failed foreign copy can retry the reserved graph rather than treating
@@ -186,7 +186,7 @@ pub struct Pdf<R: Read + Seek + 'static> {
     /// linearization and generated ObjStm planning.
     pub(crate) writer_object_order: Option<BTreeMap<ObjectRef, WriterObjectOrderKey>>,
     /// qpdf's `m->object_copiers[source unique_id].visiting` equivalent,
-    /// keyed by raw source `QpdfObjGen` identities
+    /// keyed by raw source `ObjGen` identities
     /// (`include/qpdf/QPDF.hh:891-897`). qpdf never rolls back
     /// `ObjCopier::object_map`/`visiting` when `copyForeignObject` fails
     /// partway (`libqpdf/QPDF.cc:2019-2093`): a `reserveObjects` traversal
@@ -198,8 +198,8 @@ pub struct Pdf<R: Read + Seek + 'static> {
     /// one bundled per-source struct, so map persistence and failure poisoning
     /// remain independently tracked by the canonical `copy_foreign_object`
     /// port.
-    pub(crate) foreign_object_visiting: BTreeMap<u64, BTreeSet<QpdfObjGen>>,
-    /// qpdf's per-source AcroForm helper cache (`QPDFJob::get_afdh_for_qpdf`,
+    pub(crate) foreign_object_visiting: BTreeMap<u64, BTreeSet<ObjGen>>,
+    /// qpdf's per-source AcroForm helper cache (`Job::get_afdh_for_qpdf`,
     /// `QPDFJob.cc:1847-1856`). It stores only canonical ObjectHandle
     /// identities, so sequential helper facades can share it without a
     /// self-referential borrow of this Pdf. Transient page-selection helpers
@@ -593,8 +593,8 @@ impl<R: Read + Seek> Pdf<R> {
             } else {
                 self.resolver.input_description()
             };
-            return Err(Error::QpdfExc(QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            return Err(Error::Exc(Exc::new(
+                ErrorCode::DamagedPdf,
                 filename,
                 b"",
                 0,
@@ -610,8 +610,8 @@ impl<R: Read + Seek> Pdf<R> {
             // `QPDF::getRoot` (`libqpdf/QPDF.cc:2354-2366`). The replacement
             // is on the live handle so later inspection branches observe the
             // same repaired Catalog.
-            self.resolver.push_qpdf_warning(QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            self.resolver.push_qpdf_warning(Exc::new(
+                ErrorCode::DamagedPdf,
                 self.resolver.input_description(),
                 b"",
                 0,
@@ -631,7 +631,7 @@ impl<R: Read + Seek> Pdf<R> {
 #[cfg(test)]
 mod tests {
     use super::{Pdf, WriterObjectOrderKey};
-    use crate::qpdf_obj_gen::QpdfObjGen;
+    use crate::qpdf_obj_gen::ObjGen;
     use crate::{ObjectRef, PdfOpenOptions};
     use std::collections::BTreeMap;
 
@@ -768,7 +768,7 @@ mod tests {
     #[test]
     fn raw_foreign_map_projection_records_valid_source_identity_for_writer_order() {
         let mut pdf = Pdf::<std::io::Cursor<Vec<u8>>>::uninitialized();
-        let source = QpdfObjGen::new(3, 0);
+        let source = ObjGen::new(3, 0);
         let target = ObjectRef::new(7, 0);
         pdf.set_foreign_object_map(41, BTreeMap::from([(source, target)]));
 
@@ -780,7 +780,7 @@ mod tests {
         );
 
         let raw_only = ObjectRef::new(8, 0);
-        pdf.set_foreign_object_map(42, BTreeMap::from([(QpdfObjGen::new(3, 65_535), raw_only)]));
+        pdf.set_foreign_object_map(42, BTreeMap::from([(ObjGen::new(3, 65_535), raw_only)]));
         pdf.record_primary_writer_object_refs(42);
         assert_eq!(
             pdf.writer_object_order_key(raw_only),

@@ -5,7 +5,7 @@
 
 pub(crate) mod inherited_attrs;
 
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::{ObjectHandle, ObjectRef, Pdf};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
@@ -114,11 +114,11 @@ impl CompactObjectUserSet {
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Optimization {
-    /// Canonical qpdf object-user map. Keep the raw QpdfObjGen identity all
+    /// Canonical qpdf object-user map. Keep the raw ObjGen identity all
     /// the way through linearization; qpdf has no second ObjectRef projection
     /// pair (`QPDF.hh:1516-1517`).
-    raw_user_to_objects: BTreeMap<ObjectUser, BTreeSet<QpdfObjGen>>,
-    raw_object_to_users: BTreeMap<QpdfObjGen, CompactObjectUserSet>,
+    raw_user_to_objects: BTreeMap<ObjectUser, BTreeSet<ObjGen>>,
+    raw_object_to_users: BTreeMap<ObjGen, CompactObjectUserSet>,
     /// qpdf's Generate object-stream eligibility captured before optimization
     /// can mint inherited-attribute objects.
     generate_objstm_eligible: Option<Vec<ObjectRef>>,
@@ -138,7 +138,7 @@ impl Optimization {
     }
 
     pub(crate) fn users_for(&self, object: ObjectRef) -> &CompactObjectUserSet {
-        let Ok(object) = QpdfObjGen::try_from_object_ref(object) else {
+        let Ok(object) = ObjGen::try_from_object_ref(object) else {
             return empty_object_users();
         };
         self.raw_users_for(object)
@@ -149,23 +149,21 @@ impl Optimization {
             .filter_map(|(object, users)| object.to_object_ref().map(|object| (object, users)))
     }
 
-    pub(crate) fn raw_objects_for(&self, user: &ObjectUser) -> &BTreeSet<QpdfObjGen> {
+    pub(crate) fn raw_objects_for(&self, user: &ObjectUser) -> &BTreeSet<ObjGen> {
         match self.raw_user_to_objects.get(user) {
             Some(objects) => objects,
             None => empty_qpdf_obj_gens(),
         }
     }
 
-    pub(crate) fn raw_users_for(&self, object: QpdfObjGen) -> &CompactObjectUserSet {
+    pub(crate) fn raw_users_for(&self, object: ObjGen) -> &CompactObjectUserSet {
         match self.raw_object_to_users.get(&object) {
             Some(users) => users,
             None => empty_object_users(),
         }
     }
 
-    pub(crate) fn raw_object_users(
-        &self,
-    ) -> impl Iterator<Item = (QpdfObjGen, &CompactObjectUserSet)> {
+    pub(crate) fn raw_object_users(&self) -> impl Iterator<Item = (ObjGen, &CompactObjectUserSet)> {
         self.raw_object_to_users
             .iter()
             .map(|(&object, users)| (object, users))
@@ -186,7 +184,7 @@ impl Optimization {
             .filter_map(|(object, _)| object.to_object_ref())
     }
 
-    pub(crate) fn raw_page_users(&self, object: QpdfObjGen) -> impl Iterator<Item = u32> + '_ {
+    pub(crate) fn raw_page_users(&self, object: ObjGen) -> impl Iterator<Item = u32> + '_ {
         self.raw_users_for(object)
             .iter()
             .filter_map(|user| match user {
@@ -195,7 +193,7 @@ impl Optimization {
             })
     }
 
-    pub(crate) fn raw_other_page_private_owner(&self, object: QpdfObjGen) -> Option<u32> {
+    pub(crate) fn raw_other_page_private_owner(&self, object: ObjGen) -> Option<u32> {
         let mut owner = None;
         for user in self.raw_users_for(object).iter() {
             match user {
@@ -210,7 +208,7 @@ impl Optimization {
         owner
     }
 
-    pub(crate) fn raw_thumbnail_objects(&self) -> BTreeSet<QpdfObjGen> {
+    pub(crate) fn raw_thumbnail_objects(&self) -> BTreeSet<ObjGen> {
         self.raw_user_to_objects
             .iter()
             .filter_map(|(user, objects)| match user {
@@ -221,12 +219,12 @@ impl Optimization {
             .collect()
     }
 
-    pub(crate) fn raw_objects_for_root_key(&self, key: &[u8]) -> BTreeSet<QpdfObjGen> {
+    pub(crate) fn raw_objects_for_root_key(&self, key: &[u8]) -> BTreeSet<ObjGen> {
         self.raw_objects_for(&ObjectUser::RootKey(key.to_vec()))
             .clone()
     }
 
-    pub(crate) fn raw_objects_for_trailer_key(&self, key: &[u8]) -> BTreeSet<QpdfObjGen> {
+    pub(crate) fn raw_objects_for_trailer_key(&self, key: &[u8]) -> BTreeSet<ObjGen> {
         self.raw_objects_for(&ObjectUser::TrailerKey(key.to_vec()))
             .clone()
     }
@@ -286,7 +284,7 @@ impl Optimization {
         self.pre_optimization_object_refs.as_ref()
     }
 
-    fn record_raw(&mut self, user: ObjectUser, object: QpdfObjGen) {
+    fn record_raw(&mut self, user: ObjectUser, object: ObjGen) {
         self.raw_user_to_objects
             .entry(user.clone())
             .or_default()
@@ -298,7 +296,7 @@ impl Optimization {
     }
 
     fn record(&mut self, user: ObjectUser, object: ObjectRef) {
-        let object = QpdfObjGen::try_from_object_ref(object)
+        let object = ObjGen::try_from_object_ref(object)
             .expect("ObjectRef must fit qpdf's signed object-number range");
         self.record_raw(user, object);
     }
@@ -309,7 +307,7 @@ impl Optimization {
     }
 
     #[cfg(test)]
-    pub(crate) fn record_raw_for_test(&mut self, user: ObjectUser, object: QpdfObjGen) {
+    pub(crate) fn record_raw_for_test(&mut self, user: ObjectUser, object: ObjGen) {
         self.record_raw(user, object);
     }
 
@@ -321,7 +319,7 @@ impl Optimization {
     ) -> crate::Result<Self>
     where
         R: Read + Seek,
-        F: FnMut(Option<QpdfObjGen>, &ObjectHandle) -> crate::Result<u8>,
+        F: FnMut(Option<ObjGen>, &ObjectHandle) -> crate::Result<u8>,
     {
         let prepared = Self::prepare_pdf(pdf, allow_changes, true)?;
         let page_handles = prepared
@@ -373,7 +371,7 @@ impl Optimization {
                 let target = u32::try_from(object.get_obj())
                     .ok()
                     .and_then(|number| object_stream_data.get(&number).copied())
-                    .map(|stream| QpdfObjGen::new(stream as i32, 0))
+                    .map(|stream| ObjGen::new(stream as i32, 0))
                     .unwrap_or(object);
                 filtered.record_raw(user.clone(), target);
             }
@@ -399,7 +397,7 @@ impl Optimization {
     ) -> crate::Result<Self>
     where
         R: Read + Seek,
-        F: FnMut(Option<QpdfObjGen>, &ObjectHandle) -> crate::Result<u8>,
+        F: FnMut(Option<ObjGen>, &ObjectHandle) -> crate::Result<u8>,
     {
         let mut maps = Self::default();
 
@@ -451,7 +449,7 @@ impl Optimization {
     ) -> crate::Result<()>
     where
         R: Read + Seek,
-        F: FnMut(Option<QpdfObjGen>, &ObjectHandle) -> crate::Result<u8>,
+        F: FnMut(Option<ObjGen>, &ObjectHandle) -> crate::Result<u8>,
     {
         let mut visited = BTreeSet::new();
         let mut stack = vec![Pending {
@@ -634,8 +632,8 @@ fn resolved_visible_children(handle: &ObjectHandle) -> crate::Result<Vec<(Vec<u8
     Ok(visible)
 }
 
-fn empty_qpdf_obj_gens() -> &'static BTreeSet<QpdfObjGen> {
-    static EMPTY: OnceLock<BTreeSet<QpdfObjGen>> = OnceLock::new();
+fn empty_qpdf_obj_gens() -> &'static BTreeSet<ObjGen> {
+    static EMPTY: OnceLock<BTreeSet<ObjGen>> = OnceLock::new();
     EMPTY.get_or_init(BTreeSet::new)
 }
 
@@ -648,7 +646,7 @@ fn empty_object_users() -> &'static CompactObjectUserSet {
 mod tests {
     use super::{CompactObjectUserSet, ObjectUser, Optimization};
     use crate::object_handle::ObjectHandle;
-    use crate::qpdf_obj_gen::QpdfObjGen;
+    use crate::qpdf_obj_gen::ObjGen;
     use crate::{ObjectRef, Pdf, Result};
     use std::collections::{BTreeMap, BTreeSet};
     use std::rc::Rc;
@@ -661,10 +659,7 @@ mod tests {
         value
     }
 
-    fn no_stream_parameter_skip(
-        _object_ref: Option<QpdfObjGen>,
-        _handle: &ObjectHandle,
-    ) -> Result<u8> {
+    fn no_stream_parameter_skip(_object_ref: Option<ObjGen>, _handle: &ObjectHandle) -> Result<u8> {
         Ok(0)
     }
 
@@ -872,40 +867,40 @@ mod tests {
         let thumb_ref = thumb.object_ref().expect("thumbnail identity");
 
         let mut optimization = Optimization::default();
-        let mut skip_stream_parameters = |_: Option<QpdfObjGen>, _: &ObjectHandle| Ok(2);
+        let mut skip_stream_parameters = |_: Option<ObjGen>, _: &ObjectHandle| Ok(2);
         optimization
             .update_object_maps(&pdf, ObjectUser::Page(0), page, &mut skip_stream_parameters)
             .expect("walk page graph");
 
         assert!(optimization
             .raw_objects_for(&ObjectUser::Page(0))
-            .contains(&QpdfObjGen::try_from_object_ref(page_ref).unwrap()));
+            .contains(&ObjGen::try_from_object_ref(page_ref).unwrap()));
         assert!(!optimization
             .raw_objects_for(&ObjectUser::Page(0))
-            .contains(&QpdfObjGen::try_from_object_ref(parent_ref).unwrap()));
+            .contains(&ObjGen::try_from_object_ref(parent_ref).unwrap()));
         assert!(!optimization
             .raw_objects_for(&ObjectUser::Page(0))
-            .contains(&QpdfObjGen::try_from_object_ref(null_ref).unwrap()));
+            .contains(&ObjGen::try_from_object_ref(null_ref).unwrap()));
         assert!(!optimization
             .raw_objects_for(&ObjectUser::Page(0))
-            .contains(&QpdfObjGen::try_from_object_ref(length_ref).unwrap()));
+            .contains(&ObjGen::try_from_object_ref(length_ref).unwrap()));
         assert!(!optimization
             .raw_objects_for(&ObjectUser::Page(0))
-            .contains(&QpdfObjGen::try_from_object_ref(filter_ref).unwrap()));
+            .contains(&ObjGen::try_from_object_ref(filter_ref).unwrap()));
         assert!(!optimization
             .raw_objects_for(&ObjectUser::Page(0))
-            .contains(&QpdfObjGen::try_from_object_ref(decode_parms_ref).unwrap()));
+            .contains(&ObjGen::try_from_object_ref(decode_parms_ref).unwrap()));
         assert!(optimization
             .raw_objects_for(&ObjectUser::Page(0))
-            .contains(&QpdfObjGen::try_from_object_ref(payload_ref).unwrap()));
+            .contains(&ObjGen::try_from_object_ref(payload_ref).unwrap()));
         assert!(optimization
             .raw_objects_for(&ObjectUser::Thumbnail(0))
-            .contains(&QpdfObjGen::try_from_object_ref(thumb_ref).unwrap()));
+            .contains(&ObjGen::try_from_object_ref(thumb_ref).unwrap()));
         assert!(optimization
-            .raw_users_for(QpdfObjGen::try_from_object_ref(payload_ref).unwrap())
+            .raw_users_for(ObjGen::try_from_object_ref(payload_ref).unwrap())
             .contains(&ObjectUser::Page(0)));
         assert!(optimization
-            .raw_users_for(QpdfObjGen::try_from_object_ref(thumb_payload_ref).unwrap())
+            .raw_users_for(ObjGen::try_from_object_ref(thumb_payload_ref).unwrap())
             .contains(&ObjectUser::Thumbnail(0)));
     }
 
@@ -1039,7 +1034,7 @@ mod tests {
         // existing optional setup snapshots. Persistent ObjectRef projections
         // would add another two map-sized fields and defeat the ownership
         // convergence this type is meant to provide.
-        let map_size = std::mem::size_of::<BTreeMap<ObjectUser, BTreeSet<QpdfObjGen>>>();
+        let map_size = std::mem::size_of::<BTreeMap<ObjectUser, BTreeSet<ObjGen>>>();
         assert!(
             std::mem::size_of::<Optimization>() <= map_size * 5,
             "Optimization retains a second persistent object-user projection pair"
@@ -1084,7 +1079,7 @@ mod tests {
             .update_object_maps(&pdf, ObjectUser::Root, root, &mut no_stream_parameter_skip)
             .expect("walk raw child");
 
-        let raw = QpdfObjGen::new(5, 65_536);
+        let raw = ObjGen::new(5, 65_536);
         assert!(optimization
             .raw_objects_for(&ObjectUser::Root)
             .contains(&raw));
@@ -1092,7 +1087,7 @@ mod tests {
             .objects_for(&ObjectUser::Root)
             .any(|object| object == ObjectRef::new(5, 65_534)));
         assert!(optimization
-            .raw_users_for(QpdfObjGen::new(99, 0))
+            .raw_users_for(ObjGen::new(99, 0))
             .iter()
             .next()
             .is_none());

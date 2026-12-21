@@ -7,16 +7,17 @@ use super::{Pipeline, PipelineError, PipelineResult};
 
 /// Accumulate everything written, optionally passing it on to the next stage.
 ///
-/// Mirrors qpdf's `Pl_Buffer`. [`PlBuffer::get_buffer`] hands over the bytes
+/// Mirrors qpdf's `Pl_Buffer`. [`Buffer::get_buffer`] hands over the bytes
 /// collected so far once the stage is finished.
-pub struct PlBuffer<'a> {
+#[doc(alias = "Pl_Buffer")]
+pub struct Buffer<'a> {
     identifier: String,
     next: Option<&'a mut dyn Pipeline>,
     data: Vec<u8>,
     ready: bool,
 }
 
-impl<'a> PlBuffer<'a> {
+impl<'a> Buffer<'a> {
     /// Create a buffer stage that also forwards to `next` when given.
     pub fn new(identifier: impl Into<String>, next: Option<&'a mut dyn Pipeline>) -> Self {
         Self {
@@ -43,7 +44,7 @@ impl<'a> PlBuffer<'a> {
     }
 }
 
-impl Pipeline for PlBuffer<'_> {
+impl Pipeline for Buffer<'_> {
     fn identifier(&self) -> &str {
         &self.identifier
     }
@@ -68,7 +69,7 @@ impl Pipeline for PlBuffer<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::PlBuffer;
+    use super::Buffer;
     use crate::pipeline::{Pipeline, PipelineError, PipelineResult};
 
     #[derive(Default)]
@@ -114,7 +115,7 @@ mod tests {
 
     #[test]
     fn buffer_requires_finish_then_takes_and_resets() {
-        let mut buffer = PlBuffer::new("buffer", None);
+        let mut buffer = Buffer::new("buffer", None);
         buffer.write(b"ab").unwrap();
         assert_eq!(
             buffer.get_buffer().unwrap_err().to_string(),
@@ -131,7 +132,7 @@ mod tests {
         assert_eq!(sink.identifier(), "recording");
         let retained;
         {
-            let mut buffer = PlBuffer::new("tee", Some(&mut sink));
+            let mut buffer = Buffer::new("tee", Some(&mut sink));
             assert_eq!(buffer.identifier(), "tee");
             buffer.write(b"ab").unwrap();
             buffer.write(b"").unwrap();
@@ -150,7 +151,7 @@ mod tests {
     #[test]
     fn buffer_becomes_ready_before_downstream_finish_fails() {
         let mut sink = FailingFinishSink;
-        let mut buffer = PlBuffer::new("buffer", Some(&mut sink));
+        let mut buffer = Buffer::new("buffer", Some(&mut sink));
         buffer.write(b"ab").unwrap();
 
         assert!(matches!(

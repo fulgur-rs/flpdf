@@ -43,7 +43,7 @@ use super::check::{
 use crate::bit_stream::{BitStream, BitStreamError};
 #[cfg(test)]
 use crate::ObjectRef;
-use crate::{ObjectHandle, Pdf, QpdfErrorCode, QpdfExc};
+use crate::{ErrorCode, Exc, ObjectHandle, Pdf};
 use std::fmt;
 use std::io::{Cursor, Read, Seek};
 use std::rc::Rc;
@@ -160,8 +160,8 @@ fn load_hint_stream_for_show<R: Read + Seek>(
             offset: damage.offset,
             detail: damage.detail,
         }),
-        Err(HintStreamLoadError::Core(crate::Error::QpdfExc(error)))
-            if error.get_error_code() == crate::QpdfErrorCode::Unsupported =>
+        Err(HintStreamLoadError::Core(crate::Error::Exc(error)))
+            if error.get_error_code() == crate::ErrorCode::Unsupported =>
         {
             Err(malformed!("{error}").into())
         }
@@ -930,10 +930,10 @@ fn show_with_pdf<R: Read + Seek>(
                 Err(LinearizationCheckError::InvalidParam { message }) => {
                     warnings.push(message.into_bytes());
                 }
-                Err(LinearizationCheckError::QpdfExc(error)) => {
+                Err(LinearizationCheckError::Exc(error)) => {
                     warnings.push(
-                        QpdfExc::new(
-                            QpdfErrorCode::Linearization,
+                        Exc::new(
+                            ErrorCode::Linearization,
                             display_name,
                             error.get_object(),
                             error.get_file_position(),
@@ -1210,13 +1210,13 @@ mod tests {
     use super::*;
     use crate::bit_writer::BitWriter;
     use crate::linearization::hint_stream::encode_hint_stream;
-    use crate::pipeline::buffer::PlBuffer;
+    use crate::pipeline::buffer::Buffer;
     use crate::pipeline::{Pipeline, PipelineResult};
 
     /// Build a show-specific synthetic hint fixture through the production
     /// bit-writer pipeline.
     fn bit_writer_bytes(write: impl FnOnce(&mut BitWriter<'_>) -> PipelineResult<()>) -> Vec<u8> {
-        let mut sink = PlBuffer::new("show test bit writer", None);
+        let mut sink = Buffer::new("show test bit writer", None);
         {
             let mut writer = BitWriter::new(&mut sink);
             write(&mut writer).expect("write test bitstream");
@@ -2094,9 +2094,9 @@ mod tests {
     /// Compress `data` with the same production Flate pipeline `encode_hint_stream`
     /// uses, for building a hand-rolled hint stream object's payload.
     fn deflate_compress(data: &[u8]) -> Vec<u8> {
-        let mut sink = PlBuffer::new("test overflow hint compress", None);
+        let mut sink = Buffer::new("test overflow hint compress", None);
         {
-            let mut flate = crate::pipeline::flate::Flate::new(
+            let mut flate = crate::pipeline::flate::FlateStage::new(
                 "test overflow hint compress",
                 &mut sink,
                 crate::pipeline::flate::FlateAction::Deflate,

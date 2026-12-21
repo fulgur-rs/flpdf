@@ -302,7 +302,7 @@ fn multi_source_preserve_objstm_members_follow_source_objgen_order() {
 }
 
 /// `rewrite --pages`'s multi-source route (`run_page_extraction_from_multiple_sources`)
-/// queues `--collate` on the same `QPDFJobConfig` boundary the top-level
+/// queues `--collate` on the same `job::Config` boundary the top-level
 /// `--pages` route uses (`QPDFJob.cc:2484-2510`'s collate grouping, applied
 /// inside `prepare_document`'s merge branch). Byte-identity here pins that
 /// this `rewrite`-specific consumer of `create_qpdf` reaches the same
@@ -385,7 +385,7 @@ fn multi_source_rewrite_pages_collate_matches_qpdf() {
 }
 
 /// `run_page_extraction_from_multiple_sources` lets the primary-open error
-/// escape `QPDFJob::run`; the outer CLI renderer owns qpdf's fatal diagnostic
+/// escape `Job::run`; the outer CLI renderer owns qpdf's fatal diagnostic
 /// (`qpdf/qpdf.cc:36-43`). qpdf's wording for a missing input is
 /// `open <path>: No such file or directory` (`libqpdf/QPDFJob.cc:2129-2130`,
 /// `QUtil::strerror`) -- pinned here byte-for-byte against qpdf 11.9.0.

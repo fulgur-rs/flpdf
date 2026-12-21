@@ -1,7 +1,7 @@
 use flpdf::{
-    AcroFormDocumentHelper, AnnotationObjectHelper, Error, FormFieldObjectHelper, ObjectHandle,
-    ObjectRef, PageDocumentHelper, PageObjectHelper, Pdf, PdfOpenOptions, Pipeline, PipelineError,
-    PipelineHandle, QPDFLogger,
+    AcroFormDocumentHelper, AnnotationObjectHelper, Error, FormFieldObjectHelper, Logger,
+    ObjectHandle, ObjectRef, PageDocumentHelper, PageObjectHelper, Pdf, PdfOpenOptions, Pipeline,
+    PipelineError, PipelineHandle,
 };
 use std::collections::BTreeMap;
 use std::io::Cursor;
@@ -156,7 +156,7 @@ fn canonical_acroform_analysis_propagates_a_warning_sink_failure() {
         },
     )
     .unwrap();
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     logger.set_warn(Some(PipelineHandle::new(FailingWarningSink)));
     pdf.set_logger(logger);
 

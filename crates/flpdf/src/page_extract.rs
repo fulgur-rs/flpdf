@@ -56,7 +56,7 @@ use crate::page_label_document_helper::{
     copy_raw_page_label_entries, merge_adjacent_raw_page_labels, RawPageLabelEntry,
 };
 use crate::pdf::WriterObjectOrderKey;
-use crate::{Error, ObjectHandle, ObjectRef, PageDocumentHelper, Pdf, QpdfObjGen, Result};
+use crate::{Error, ObjGen, ObjectHandle, ObjectRef, PageDocumentHelper, Pdf, Result};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read, Seek};
 
@@ -141,7 +141,7 @@ pub fn extract_pages<R: Read + Seek>(
     // Copy each unique selected page through the destination's persistent
     // qpdf ObjCopier map. If a page was encountered earlier as a nested
     // `/Page` boundary, a later top-level copy fills that same reservation.
-    let mut page_map: BTreeMap<QpdfObjGen, ObjectHandle> = BTreeMap::new();
+    let mut page_map: BTreeMap<ObjGen, ObjectHandle> = BTreeMap::new();
     for source_page in &selected {
         let source_obj_gen = source_page.get_obj_gen();
         if page_map.contains_key(&source_obj_gen) {

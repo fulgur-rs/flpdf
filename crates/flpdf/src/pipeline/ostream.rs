@@ -7,13 +7,15 @@ use std::io::Write;
 
 use super::{Pipeline, PipelineResult};
 
-pub struct PlOStream<W: Write> {
+/// Terminal pipeline stage that writes to a [`std::io::Write`] sink.
+#[doc(alias = "Pl_OStream")]
+pub struct OStream<W: Write> {
     identifier: String,
     writer: W,
     failed: bool,
 }
 
-impl<W: Write> PlOStream<W> {
+impl<W: Write> OStream<W> {
     pub fn new(identifier: impl Into<String>, writer: W) -> Self {
         Self {
             identifier: identifier.into(),
@@ -23,7 +25,7 @@ impl<W: Write> PlOStream<W> {
     }
 }
 
-impl<W: Write> Pipeline for PlOStream<W> {
+impl<W: Write> Pipeline for OStream<W> {
     fn identifier(&self) -> &str {
         &self.identifier
     }
@@ -48,7 +50,7 @@ mod tests {
     use std::collections::VecDeque;
     use std::io::{self, Write};
 
-    use super::PlOStream;
+    use super::OStream;
     use crate::pipeline::Pipeline;
 
     enum WriteStep {
@@ -125,7 +127,7 @@ mod tests {
         let mut writer =
             ScriptedWriter::new([WriteStep::Accept(2), WriteStep::Error(io::ErrorKind::Other)]);
         {
-            let mut stage = PlOStream::new("ostream", &mut writer);
+            let mut stage = OStream::new("ostream", &mut writer);
             assert!(stage.write(b"abcd").is_ok());
             assert!(stage.write(b"later").is_ok());
             assert!(stage.finish().is_ok());
@@ -142,7 +144,7 @@ mod tests {
             [FlushStep::Succeed, FlushStep::Succeed],
         );
         {
-            let mut stage = PlOStream::new("ostream", &mut writer);
+            let mut stage = OStream::new("ostream", &mut writer);
             stage.write(b"ab").unwrap();
             stage.finish().unwrap();
             stage.write(b"cd").unwrap();
@@ -160,7 +162,7 @@ mod tests {
             [FlushStep::Error(io::ErrorKind::Other)],
         );
         {
-            let mut stage = PlOStream::new("ostream", &mut writer);
+            let mut stage = OStream::new("ostream", &mut writer);
             stage.finish().unwrap();
             stage.write(b"ab").unwrap();
             stage.finish().unwrap();
@@ -174,7 +176,7 @@ mod tests {
     fn empty_write_after_failure_is_a_noop() {
         let mut writer = ScriptedWriter::new([WriteStep::Error(io::ErrorKind::Other)]);
         {
-            let mut stage = PlOStream::new("ostream", &mut writer);
+            let mut stage = OStream::new("ostream", &mut writer);
             stage.write(b"fail").unwrap();
             stage.write(b"").unwrap();
         }
@@ -187,7 +189,7 @@ mod tests {
     fn dropping_pl_ostream_does_not_flush_or_close() {
         let mut writer = ScriptedWriter::new(std::iter::empty::<WriteStep>());
         {
-            let mut stage = PlOStream::new("ostream", &mut writer);
+            let mut stage = OStream::new("ostream", &mut writer);
             stage.write(b"ab").unwrap();
         }
         assert_eq!(writer.bytes, b"ab");

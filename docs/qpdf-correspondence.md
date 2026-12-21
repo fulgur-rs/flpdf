@@ -36,7 +36,7 @@ parser-depth caps from handle shallow-copy, unparse, and direct JSON output;
 `flpdf-6ik2q.17` (PR #2460) removed the remaining writer/optimizer traversal
 caps, so `MAX_PARSE_DEPTH` now bounds only `parser.rs::push_frame`, matching
 `QPDFParser.cc:288-300`. `make_direct_copy` now uses
-a path-local set of indirect `QpdfObjGen` values, matching qpdf's
+a path-local set of indirect `ObjGen` values, matching qpdf's
 `QPDFObjGen::set::add` (`include/qpdf/QPDFObjGen.hh:112-120`); direct
 `(0, 0)` identities are intentionally ignored.
 
@@ -266,7 +266,7 @@ owner (`QPDF.cc:1312-1328`).
 to the same `LiveInput`/`QPDFParser` implementation. This preserves indirect
 trailer children in the document's object cache without limiting the trailer
 to a 64 KiB snapshot. Both routes convert parser diagnostics to
-`QpdfExc { object: "trailer" }`, append qpdf's empty-object warning, and perform
+`Exc { object: "trailer" }`, append qpdf's empty-object warning, and perform
 the dictionary-followed-by-`stream` lookahead. The classic fixed-width xref
 reader remains on its own `ByteCursor`/`readLine`-equivalent route. The `/Prev`
 merge helper seeds its local visitor with the already-read nonzero
@@ -488,7 +488,7 @@ container の共通 enum layout は stream subclass の 56-byte shape を inline
 qpdfの raw identity boundaryへ寄せた。qpdf は `isIndirect()` と `QPDFObjGen::set`
 で generationを射影せず field associationを保持する
 （`QPDFAcroFormDocumentHelper.cc:235-286`）。flpdfも field-treeの visited setと
-`get_form_fields`の内部順序を`QpdfObjGen`へ寄せ、qualified-name更新は live handle
+`get_form_fields`の内部順序を`ObjGen`へ寄せ、qualified-name更新は live handle
 climbを使う。direct objectだけが従来の警告対象で、generation 65535の indirect
 fieldはcacheから落とさない。公開`ObjectRef` mapは既存 projection boundaryとして残す。
 
@@ -497,7 +497,7 @@ fieldはcacheから落とさない。公開`ObjectRef` mapは既存 projection b
 | `QPDFObjectHandle::makeResourcesIndirect` | `include/qpdf/QPDFObjectHandle.hh:789-793`; `libqpdf/QPDFObjectHandle.cc:1042-1060` | `object_handle.rs::make_resources_indirect` + `acroform_document_helper.rs::prepare_foreign_resource_plan` | ✅ direct second-level resource values are promoted in place through the canonical resolver before `mergeResources`; category dictionaries are not promoted and the walk is non-recursive. Tests cover direct/indirect categories, already-indirect values, non-dictionary top-level entries, alias identity, and the foreign AcroForm caller |
 | `QPDFObjectHandle::makeDirect` | `libqpdf/QPDFObjectHandle.cc:2091-2133,2154-2157` | `object_handle.rs::make_direct`; `reader.rs::make_indirect_from_object_handle`; `qtest-tools::driver::run_test_4` | ✅ the receiver is rebound to a recursively direct copy, each repeated indirect occurrence is copied independently, a per-call `QPDFObjGen` set reports qpdf's indirect-loop text and ignores direct `(0, 0)` identities, `allow_streams=true` retains streams, and qpdf's shared-allocation promotion is used for the `/Info` copy. Focused mutation tests and all five `mutability.test` cases cover the success and failure paths |
 | `QPDFObjectHandle.cc` | 2601 | `object_handle.rs`(shared handle identity・parsed offset・遅延解決・forward direct containment・`QPDF::newReserved`/`QPDF_Reserved`・`copyStream`/`StreamDataProvider` source dispatch) + `object_handle.rs::try_is_null` / `reader.rs::resolve`（`isNull` の canonical 間接参照解決） + `writer/object.rs::visible_dict_entries`（writer dict 可視性、`QPDFWriter.cc:1490-1491`） + `acroform_document_helper.rs`（`DrMap` = qpdf `dr_map`） + `overlay_appearance_stream.rs`（段階的 conflict merge の再現） | 🔀（再測待ち） 旧 raw `Object` route（`object.rs` と raw `Object` enum、writer 側の raw dict 可視性 helper を含む）は `flpdf-egzr.3.2.8`（close 済み）で削除済みで、アクセサは `object_handle.rs` に一本化された（`flpdf-mfir` はその削除対象へのリファクタなので着手せず close 済み）。🔀 の根拠だった「`object.rs` / `object_handle.rs` への分割」は解消している。残る評価対象は `acroform_document_helper.rs`（`DrMap`）と `overlay_appearance_stream.rs` への責務分散で、記号はその再測まで据え置く。object identity / 遅延解決は `object_handle.rs` の production route への移行が完了済み（`flpdf-egzr.3.1`、2026-08-09 close）。qpdf の array/dictionary/stream が保持する現在の forward child を正本とし、flpdf も production では同じ forward graph だけを保持する。unit-test の containment-root assertion だけは test-only registry の一度きりの走査から導出し、削除・置換後の旧 child は旧 root を返さない。`try_get_keys` は `QPDFObjectHandle::getKeys` → `QPDF_Dictionary::getKeys`（`QPDFObjectHandle.cc:997-1009`; `QPDF_Dictionary.cc:117-127`）に対応し、holder と全 child を lazy resolve して null value のキーを除外した `BTreeSet` を返す。child resolve 前に辞書 snapshot の borrow は終了し、resolver error は伝播する。`stream_filter.rs` の consuming stage は retained-key reduction 前に `try_get_keys` を使用する。`shallow_copy` は `QPDFObjectHandle::shallowCopy`（`QPDFObjectHandle.cc:2072-2079`）に対応し、stream は `QPDF_Stream::copy`（`QPDF_Stream.cc:140-145`）が `shallow` 引数を無視して無条件に `std::runtime_error` を投げるのに合わせて `Error::System` で拒否する。`QPDF_Dictionary::copy`/`QPDF_Array::copy` が direct な子に `shallowCopy` を掛けるため、コンテナに入れ子の direct stream も同じ拒否に到達する。qpdf の `QPDFObjectHandle::copyStream`（`QPDFObjectHandle.cc:2136-2151`）と `QPDF::copyStreamData`（`QPDF.cc:2216-2272`）を `ObjectHandle::copy_stream` と resolver-owned stream-copy boundary として実装済み（`flpdf-a8mk`）。Buffer は `Rc<Vec<u8>>` 共有、provider-backed source は source handle を保持する retry-aware provider、original-file source は qpdf の `ForeignStreamData` 相当として source の `StreamInput`/encryption state/object number/parsed offset/length と destination dictionary を copy 時に凍結し、destination resolver を warning sink として遅延 dispatch する。source `Pdf` 解放後も入力と暗号状態だけで読み続け、source 側へ警告を戻さない。`set_immediate_copy_from` は qpdf の source-side `setImmediateCopyFrom` に対応する。`QPDFObjectHandle::isReserved`/`QPDF::newReserved` は `ObjectValue::Reserved` と `Pdf::new_reserved` に対応し、`ot_reserved` は null/missing/destroyed と区別して、materialize と全 ObjectHandle writer entrypoint で `QPDFObjectHandle: attempting to unparse a reserved object` を返す。 |
-| `QPDFObjectHandle::StreamDataProvider` / `QPDF_Stream` | `QPDFObjectHandle.hh:68-127`; `QPDFObjectHandle.cc:48-90,1365-1428`; `QPDF_Stream.cc:571-620,640-660` | `object_handle.rs` の `StreamDataProvider`、`ObjectValue::Stream.stream_provider`、`replace_stream_data_provider`、callback adapter、`pipe_stream_source` | ✅ qpdf の provider ownership、通常/retry family の選択、legacy/retry `QpdfObjGen` overloads が signed `i32, i32` callback へ raw pair を直接委譲し、generation 65536 も保持する（qpdf に無い `ObjectRef` callback overload は公開しない）、遅延・反復 invocation、`Pl_Count` による encoded-byte length 検証、buffer/provider の排他を canonical route で保持する。qpdf の `std::shared_ptr` container は `Rc<dyn StreamDataProvider>` に置換するが、これは内部所有表現だけの差であり、callback/error/finish/`/Length` の観測契約は変えない。flpdf の登録 API は raw `QpdfObjGen` identity を callback に渡すため indirect stream に限定し、direct stream は登録時に `Error::System` で拒否する。既存 document-owned stream の provider/dictionary 置換は共有 canonical handle graph を直接更新し、writer は同じ live value を観測する（明示通知は不要） | ✅ |
+| `QPDFObjectHandle::StreamDataProvider` / `QPDF_Stream` | `QPDFObjectHandle.hh:68-127`; `QPDFObjectHandle.cc:48-90,1365-1428`; `QPDF_Stream.cc:571-620,640-660` | `object_handle.rs` の `StreamDataProvider`、`ObjectValue::Stream.stream_provider`、`replace_stream_data_provider`、callback adapter、`pipe_stream_source` | ✅ qpdf の provider ownership、通常/retry family の選択、legacy/retry `ObjGen` overloads が signed `i32, i32` callback へ raw pair を直接委譲し、generation 65536 も保持する（qpdf に無い `ObjectRef` callback overload は公開しない）、遅延・反復 invocation、`Pl_Count` による encoded-byte length 検証、buffer/provider の排他を canonical route で保持する。qpdf の `std::shared_ptr` container は `Rc<dyn StreamDataProvider>` に置換するが、これは内部所有表現だけの差であり、callback/error/finish/`/Length` の観測契約は変えない。flpdf の登録 API は raw `ObjGen` identity を callback に渡すため indirect stream に限定し、direct stream は登録時に `Error::System` で拒否する。既存 document-owned stream の provider/dictionary 置換は共有 canonical handle graph を直接更新し、writer は同じ live value を観測する（明示通知は不要） | ✅ |
 | `QPDFObjectHandle::getDict` | `include/qpdf/QPDFObjectHandle.hh:968-970`; `libqpdf/QPDFObjectHandle.cc:313-324,1257-1262,2215-2222` | `object_handle.rs::ObjectHandle::try_get_stream_dict`（`pub`） | ✅ qpdf の public stream-dictionary boundary を `try_dereference` → stream type assertion → live nested dictionary handle の順で再現する。non-stream と uninitialized は `Error::System` の `operation for stream attempted on object of type ...`、resolver failure は既存 error として返す。既存 `as_stream_dict`（`pub`）は非 resolving・`Option` の silent observation であり、`getDict` の対応物ではない。`flpdf-3yn9.48.106` でtest 42/98のconsumer caller-side `Pdf::resolve`を撤去し、canonical `try_*`/`try_get_stream_dict`へcutoverした。 |
 | `QPDFObjectHandle::setFilterOnWrite` / `getFilterOnWrite` | `include/qpdf/QPDFObjectHandle.hh:972-982`; `libqpdf/QPDFObjectHandle.cc:1265-1273`; `libqpdf/QPDF_Stream.cc:114-118,154-164` | `object_handle.rs::ObjectHandle::set_filter_on_write` / `get_filter_on_write`; `ObjectValue::Stream.filter_on_write`; `writer/plain/body.rs::canonical_stream_filter_plan` | ✅ qpdf の stream-local default `true` と shared handle state を保持し、`false` は `QPDFWriter::willFilterStream` の metadata/normalize/compress/retry 分岐より先に全 filtering を抑止する。raw payload と既存 filter metadata の出力は既存の unfiltered writer route に委譲し、cache fingerprint は state mutation で無効化する。`filter-on-write` qtest の test_70 と Rust API/writer regression tests がこの契約を検証する |
 | `QPDF_Stream::registerStreamFilter` / `QPDF_Stream::filterable` | `QPDF.hh:186-194`; `QPDF.cc:295-300`; `QPDF_Stream.cc:33-50,72-94,147-152,378-485` | `stream_filter.rs` の `register_stream_filter` / `stream_filter_for` と `object_handle.rs` の `prepare_stream_filter_plan` | ✅ qpdfのprocess-global `filter_factories` map、同名登録の置換、alias展開後の全factory lookup、未知名を残したままの全factory構築、`/DecodeParms` のfull handle配送、decode-only拡張を1つのRust registryへ統合した。`stream_filter.rs` の `StreamFilter`、`PipelineRef`、`OwnedDecodePipeline` はそれぞれ `QPDFStreamFilter` と `Pipeline*` の公開境界に対応する。Rustの `OnceLock`/`Mutex` は安全なmap共有の実装詳細で、qpdfのlock/poison semanticsは主張しない。旧 `FilterSpec`/縮約`DecodeParams`/`ParamValue`/retention snapshot層とwhole-buffer recovering routeは `.48.96` までに撤去済み。 | ✅ |
@@ -522,7 +522,7 @@ fieldはcacheから落とさない。公開`ObjectRef` mapは既存 projection b
 | `QPDF_Unresolved.cc` | 34 | `ObjectValue::Unresolved` | ⚪? `dev:value-enum` (B) `QPDF_Array.cc` 行と同じ値クラス階層の enum 化 |
 | `QPDF_Destroyed.cc` | 34 | `ObjectValue::Destroyed` | ⚪? `dev:value-enum` (B) `QPDF_Array.cc` 行と同じ値クラス階層の enum 化 |
 | `QPDFObject.cc` / `QPDFValue.cc` | `libqpdf/qpdf/QPDFObject_private.hh:19-151,176-180`; `libqpdf/qpdf/QPDFValue.hh:18-153`; `libqpdf/QPDF.cc:1843-1858` | `object_handle.rs` の outer `ObjectSlot` + `SharedValueState` / `ObjectValue` / `ValueIdentity`、`reader/resolver.rs::ObjectCacheEntry` | 🔀 `SharedValueState` が qpdf の一つの `QPDFValue` pointer に対応し、payload、active identity、parsed offset、optional description state を共有する。qpdf の `Description` は `std::shared_ptr` で保持され、flpdf は parser-owned Template を parse call ごとに `Rc<Vec<u8>>` で共有し、より大きい Json/Child variant を box 化して description-free value の inline layout を小さく保つ。stream-local token-filter list と normalization marker は ObjectValue::Stream に置き、qpdf に対応しない mutation-generation counter は保持しない。outer `ObjectSlot` は別個の qpdf `QPDFObject` counterpart として handle/cache/provenance identity を保つが、source extent の `end_before_space` / `end_after_space` は qpdf の `ObjCache` に合わせて `ResolverCore::ObjectCacheEntry` 側へ置く。これは `assign` の value-pointer assignment、`swapWith` の value-pointer swap と ObjGen 復元、`updateCache` の cache-entry extent 更新に対応する。qpdf が reverse containment index を持たないため、production の child ownership は `ObjectValue` の forward handles だけで表現する。containment-root assertion は unit-test-only の forward-graph scan に分離され、production layout/実行時 mutation には追加 state を持たない。 |
-| `QPDFObjGen.cc` / `QPDFObjGen.hh` / `QPDFObjectHandle::getObjGen` | 68 | `qpdf_obj_gen.rs::QpdfObjGen`（crate root から公開 re-export、raw xref registration・`ObjCache`・`ObjectHandle` の signed object/generation identity）+ `object_handle.rs::ObjectHandle::get_obj_gen` + `object_ref.rs::ObjectRef`（qpdf parser の valid indirect-reference surface）+ `reader/resolver.rs::ResolverCore::object_cache` / `object_handle.rs::ValueIdentity` | ✅ root re-export `QpdfObjGen` と `ObjectHandle::get_obj_gen()` が raw identity を公開する。qpdf の `getObjGen` は `include/qpdf/QPDFObjectHandle.hh:1145-1152` / `libqpdf/QPDFObjectHandle.cc:2563-2567` の通り direct/uninitialized handle に `(0, 0)` を返し、indirect handle の raw identity を返す。`QpdfObjGen` は qpdf と同じ signed `i32` の object/generation pair と raw xref・canonical cache/handle identity、object-number-wide free-row境界、`isIndirect`を担当する。`ObjectRef` は Rust 側の広い public/parser projection であり、raw identity へ入るときは `try_from_object_ref` の checked signed-int 境界を通す。`ObjectRef` の `1 <= object` と `0 <= generation < 65535` projection、object header の generation gate、linearization synthetic identity は raw QpdfObjGen と混同しない。object number 0 は qpdf の raw xref/free identity としてのみ保持し、`ObjectHandle` の indirect/projection にはしない。ただし解決は行う — qpdf は `QPDF::getObject`（`libqpdf/QPDF.cc:1952-1959`）でも `QPDF::resolve` でも `isIndirect()` や generation 範囲で分岐せず、xref に行のない identity を null に帰着させる（`libqpdf/QPDF.cc:1745-1748`）。`N G R` 範囲外の generation も同じ扱い。 |
+| `QPDFObjGen.cc` / `QPDFObjGen.hh` / `QPDFObjectHandle::getObjGen` | 68 | `qpdf_obj_gen.rs::ObjGen`（crate root から公開 re-export、raw xref registration・`ObjCache`・`ObjectHandle` の signed object/generation identity）+ `object_handle.rs::ObjectHandle::get_obj_gen` + `object_ref.rs::ObjectRef`（qpdf parser の valid indirect-reference surface）+ `reader/resolver.rs::ResolverCore::object_cache` / `object_handle.rs::ValueIdentity` | ✅ root re-export `ObjGen` と `ObjectHandle::get_obj_gen()` が raw identity を公開する。qpdf の `getObjGen` は `include/qpdf/QPDFObjectHandle.hh:1145-1152` / `libqpdf/QPDFObjectHandle.cc:2563-2567` の通り direct/uninitialized handle に `(0, 0)` を返し、indirect handle の raw identity を返す。`ObjGen` は qpdf と同じ signed `i32` の object/generation pair と raw xref・canonical cache/handle identity、object-number-wide free-row境界、`isIndirect`を担当する。`ObjectRef` は Rust 側の広い public/parser projection であり、raw identity へ入るときは `try_from_object_ref` の checked signed-int 境界を通す。`ObjectRef` の `1 <= object` と `0 <= generation < 65535` projection、object header の generation gate、linearization synthetic identity は raw ObjGen と混同しない。object number 0 は qpdf の raw xref/free identity としてのみ保持し、`ObjectHandle` の indirect/projection にはしない。ただし解決は行う — qpdf は `QPDF::getObject`（`libqpdf/QPDF.cc:1952-1959`）でも `QPDF::resolve` でも `isIndirect()` や generation 範囲で分岐せず、xref に行のない identity を null に帰着させる（`libqpdf/QPDF.cc:1745-1748`）。`N G R` 範囲外の generation も同じ扱い。 |
 | `QPDFXRefEntry.cc` | 51 | `xref_entry.rs`（`XrefEntry` = free / uncompressed / compressed の 3 variant）。consumer は `xref.rs` / `reader.rs` / `writer.rs` / `writer/{object_streams,plain/plan}.rs` / `linearization/{writer,plan}.rs` | ✅ `flpdf-qxba.9.2` で完全 cutover（`XrefOffset` 削除）。`xref.rs` 側に型定義は残っていない。`ResolverCore::raw_source_xref_entries` がqpdfの一つの `QPDFObjGen` keyed xref tableの正本で、`ObjectRef` keyedなsource viewはこの表からprojectionする。 |
 | `PDFVersion.cc` | 68 | `pdf_version.rs` の `PdfVersion` | ✅ |
 | `QPDFMatrix.cc` | 140 | `matrix.rs` の `Matrix` / `Rectangle` | ✅ |
@@ -610,7 +610,7 @@ preserve-unreferenced seeds copy a raw-generation orphan into a fresh
 generation-zero output identity because no valid in-file `N G R` edge can name
 the source header; the output graph and qpdf-visible orphan value are retained.
 
-`QPDFJob::parse_object_id` is also an output-time operation, not an argv
+`Job::parse_object_id` is also an output-time operation, not an argv
 validation step: `doJSONObjects` writes the v1 object-map opener before calling
 `getWantedJSONObjects`, while the v2 path constructs that selector set before
 delegating to `QPDF::writeJSON` (`libqpdf/QPDFJob.cc:929-997`). flpdf therefore
@@ -642,7 +642,7 @@ traversal likewise retains raw handle identity in qpdf's `forEachXObject`
 queue (`libqpdf/QPDFPageObjectHelper.cc:317-349`).
 
 flpdf now uses `ObjectHandle::qpdf_obj_gen()` and
-`QpdfObjGen::is_indirect()` for these identity/discriminator decisions:
+`ObjGen::is_indirect()` for these identity/discriminator decisions:
 description expansion, persistent foreign-copy maps and visited sets,
 resource reuse, FileSpec embedded-stream preservation, Form-XObject resource
 traversal, and page/outline/form cycle guards. `ObjectRef` remains only the
@@ -668,7 +668,7 @@ the consumer explicitly requires `ObjectRef`.
 qpdf's `QPDFValue` owns one raw `QPDFObjGen` (`libqpdf/qpdf/QPDFValue.hh:149-152`);
 `QPDFObject::assign`/`swapWith` do not maintain a second public-reference
 identity (`libqpdf/qpdf/QPDFObject_private.hh:117-143`). flpdf's
-`ValueIdentity` therefore keeps only `Option<QpdfObjGen>` as its canonical
+`ValueIdentity` therefore keeps only `Option<ObjGen>` as its canonical
 object identity. `ObjectRef` is derived at the checked valid `N G R`
 projection boundary (`qpdf_obj_gen.rs::to_object_ref`); raw generations such
 as 65535/65536 remain available to resolver, writer, JSON, xref, and encryption
@@ -770,7 +770,7 @@ unchanged.
 2026-09-12（`flpdf-3yn9.48.34`）: parser dictionary warnings now retain the
 tokenizer-decoded slash-prefixed key as raw bytes through the internal
 `ParserDiagnostic` transport. Document-owned parses deliver the same bytes to
-`QpdfExc`/`Diagnostics`, and contextless `ObjectHandle::parse` throws the
+`Exc`/`Diagnostics`, and contextless `ObjectHandle::parse` throws the
 qpdf-shaped `QPDFExc` with the `parsed object` filename. The parser no longer
 uses the legacy slash-removal helper and does not call `QPDF_Name::normalizeName`;
 that qpdf routine remains available to the unparse/JSON and writer name-emission
@@ -837,9 +837,9 @@ Memory then grows linearly with depth instead of exhausting the thread stack.
 | `QPDFExc.cc` / `QPDFSystemError.cc` | 123 | `error.rs`(125) | ✅ |
 | `QPDFUsage.cc`（6 行は §9 の `QPDFJob_config` 行に計上済み） | — | `error.rs::UsageError`（`std::runtime_error` 派生の usage error に対応。job 側の分類は §9 の `QPDFJob_config` 行を参照） | ✅ |
 
-`.27.1` adds the public `QpdfExc` / `QpdfErrorCode` primitive in `error.rs`, mirroring
+`.27.1` adds the public `Exc` / `ErrorCode` primitive in `error.rs`, mirroring
 qpdf's independent error code, raw filename/object/message fields, signed file position,
-and `createWhat` formatting. `QpdfExc::what_bytes()` intentionally exposes the observable
+and `createWhat` formatting. `Exc::what_bytes()` intentionally exposes the observable
 NUL-terminated `what()` bytes; getters retain complete fields. Resolver/diagnostic consumer
 cutover and removal of duplicate formatters remain in the follow-up `.48.27` layers.
 
@@ -852,11 +852,11 @@ throw sites, e.g. `libqpdf/QPDF.cc:481,1231`, `libqpdf/QPDFParser.cc:163`,
 `libqpdf/QPDF.cc:1101` for `std::range_error`) and, only for `QPDFExc`, its independent
 `qpdf_error_code_e` (`include/qpdf/Constants.h:84-95`). `crates/flpdf/src/error.rs::Error`
 carries axis 1 as variants instead of mirroring the C++ class hierarchy. **Axis 2 is not
-folded away**: `Error::QpdfExc` wraps `QpdfExc`, which stores `error_code: QpdfErrorCode`
-and exposes it through `QpdfExc::get_error_code` (`crates/flpdf/src/error.rs:116,148`), so
+folded away**: `Error::Exc` wraps `Exc`, which stores `error_code: ErrorCode`
+and exposes it through `Exc::get_error_code` (`crates/flpdf/src/error.rs:116,148`), so
 production callers match on both layers exactly as qpdf's own callers do — only the legacy
-variants that predate `QpdfExc` carry their classification in the variant alone. The code
-takes no part in rendering: `QpdfExc::new` passes only filename, object, offset, and message
+variants that predate `Exc` carry their classification in the variant alone. The code
+takes no part in rendering: `Exc::new` passes only filename, object, offset, and message
 to `create_what` (`crates/flpdf/src/error.rs:133-136`), matching `QPDFExc::createWhat`, so
 two otherwise identical exceptions with different codes render identically — as in qpdf.
 The module documentation (`crates/flpdf/src/error.rs`, the `//!` header) records this
@@ -879,11 +879,11 @@ carries no *additional* byte risk beyond whether each call site is assigned the 
 classification qpdf's two axes would assign it — and that per-call-site accuracy is
 exactly the open question B32's `mixed` status already tracks (see below), not something
 this container-design note independently proves. Where a variant does render
-qpdf-observable text, the byte-identical rendering is owned by `QpdfExc::what_bytes`/
+qpdf-observable text, the byte-identical rendering is owned by `Exc::what_bytes`/
 `create_what` (B30 above, already qpdf-verified byte-for-byte), which takes no error code
-at all: `QpdfExc::new` passes only filename, object, offset and message
+at all: `Exc::new` passes only filename, object, offset and message
 (`crates/flpdf/src/error.rs:133-136`), matching `QPDFExc::createWhat`, so neither the
-stored `QpdfErrorCode` nor which `Error` variant wraps it reaches the rendered text. This entry is the
+stored `ErrorCode` nor which `Error` variant wraps it reaches the rendered text. This entry is the
 `docs/qpdf-correspondence.md` half of condition 3's required two-location record; the
 module-doc half is the deviation statement at `crates/flpdf/src/error.rs` の `//!` ヘッダ. It does
 not change B32's `mixed` classification or resolve its open correctness questions: whether
@@ -932,11 +932,11 @@ delegation (`QPDFPageDocumentHelper.cc:50-52`). `test_driver.cc:862-872`
 removes the same page twice, so `page_api_1.out2` records
 `page_api_1.pdf (page object: object 4 0): page object not referenced in /Pages tree`
 with exit status 2. flpdf's `PageDocumentHelper::remove_page` takes a live
-`ObjectHandle` and returns `Result<()>`, preserving its raw `QpdfObjGen`
+`ObjectHandle` and returns `Result<()>`, preserving its raw `ObjGen`
 through membership lookup. The first removal pushes inherited values, flattens
 `/Kids`, reparents the leaves, and checks the existing `/Count`; later
 removals erase from the same flattened array and update `/Count` in place.
-For a non-member it returns `Error::QpdfExc` with qpdf's source description,
+For a non-member it returns `Error::Exc` with qpdf's source description,
 raw page identity, zero offset, and message; the qtest driver propagates that
 context unchanged.
 
@@ -996,7 +996,7 @@ outputを qpdf 11.9.0 と比較する。
 
 `flpdf-na1b` では、qpdf の raw `m->xref_table` walk (`QPDF.cc:1239-1254`) を
 valid `ObjectRef` view と分けたまま canonical `ResolverCore` の解決境界へ接続する。
-`QpdfObjGen` を expected identity として `readObjectAtOffset` 相当へ渡すため、
+`ObjGen` を expected identity として `readObjectAtOffset` 相当へ渡すため、
 generation 65536 の in-use row も実体との mismatch、reconstruction、missing-after-
 recovery warning の qpdf 順序を保持する。valid ObjGen は既存 canonical handle/cacheへ
 変換し、範囲外の raw row は ObjectRef を捏造せず raw resolution boundary で消費する。
@@ -1131,7 +1131,7 @@ resulting indirect `/MediaBox`, page geometry, warning stream, and output bytes.
 | qpdf | 行 | flpdf | 状態 |
 |---|---|---|---|
 | `QPDFWriter.cc` | 3044 | `writer/write_object.rs::WriteObject` が `QPDFWriter.cc:1036-1054,1761-1809` の共通 writeObject 制御順序と採番済み ID の open/close を所有し、plain の通常 object と source-backed container の入口を接続する。Rust 内部 trait は C++ writer の member access を各 consumer の借用 state で置換する byte-neutral な足場（分類B）であり、progress 前に body を生成しない。生成 container、旧 ObjStm member helper、QDF/normalize specialized、linearized は残 consumer。PCLm と specialized standard は shared live consumerへ移行済み。`writer.rs`(4494) + `writer/serialize.rs`(1008) + `writer/object_streams/{eligibility,planning,emission}.rs`(739) + `writer/encryption_state.rs`(258) + `writer/encrypted_strings.rs`(213) + `writer/plain/{plan,body,xref}.rs`(898) + `linearization/writer.rs`(3603) + `linearization/part1.rs`(370) + `linearization/back_patch.rs`(324) + `linearization/renumber.rs`(850) + `writer/rewrite_renumber.rs`(893) = **13,650 行 / 13 ファイル**。旧 raw `Object` 側の `object.rs`（`write_pdf` / `write_pdf_qdf` / trailer 出力）と raw dict 可視性 helper は削除済みで、`QPDFWriter.cc:1490-1491` の null 値 dict キー抑制は `writer/object.rs::visible_dict_entries`（canonical `ObjectHandle` 境界）だけが担う。さらに `writer/object.rs` に qpdf の writer-owned live-handle emission trait/walkers（`unparseObject`/`unparseChild`/`writeTrailer`、`QPDFWriter.cc:1072-1810,2236-2376,2907-3035`）を集約し、`object_handle.rs` は graph identity・payload・mutation・JSON の責務だけを保持する。旧 handle-owned emission implementationは削除し、production/test caller は writer boundary の canonical surface を直接利用する。`unparse_stream_body_qdf` は QDF+stream 形の primitive で、呼び出し側は確定済みの `/Filter`/`/Length` を持つ dict しか渡さないため、`unparse_stream_body`（compact 版）と異なり `refiltered` パラメータを持たない。null 値 dict キー抑制(`:1490-1491`)は `try_is_null` 経由で `unparse_object`/`unparse_object_qdf`/`unparse_stream_body`/`unparse_stream_body_qdf` の4つに適用し、`write_trailer` は `writeTrailer` 自身と同様に無抑制。`writer/encryption_state.rs` の `WriterEncryptionState` は `QPDFWriter::Members` の暗号 state (`QPDFWriter.hh:641-663`)、`set_data_key` は `setDataKey` (`QPDFWriter.cc:842-847`) と `compute_data_key` (`QPDF_encryption.cc:325-356`)、`with_object_data_key` は非 ObjStm member の set/unparse/clear (`QPDFWriter.cc:1761-1796`) に対応する。source ID ではなく emitted ID と generation 0 を使い、`Option<u32>` が qpdf の `-1` sentinel を置換する。qpdf の明示 clear は正常系だけだが、Rust callback の `Err` 後にも clear するのは出力 byte を変えず stale state を残さない内部代替である。全て `pub(crate)`・`#[allow(dead_code)]`。`flpdf-a32l` は AES で暗号化済みの文字列を full / linearized writer の共通 serializer context で強制 hex 化し、RC4・非暗号化・ObjStm member は既存の heuristic を維持する（`QPDFWriter.cc:1567-1592`）。既存 primitive の production consumer 移行（`flpdf-egzr.3.2.5` + 子 `.5.1`〜`.5.4`）と暗号 state の consumer 移行（`flpdf-3yn9.11`/`.12`）はいずれも close 済みで、`PlAesPdf`/`PlRc4`/`run_writer_pipeline`/`adjust_aes_stream_length` は production コードで実使用されている。`flpdf-25kg.3.48.4` では、qpdf `QPDFWriter.cc:1072-1157,1334-1360,1488-1505,2907-2925` の writer-owned live-handle boundary に合わせ、full-rewrite Catalog の output-only `/Extensions` 復元を `CatalogExtensionsSnapshot`/`restore_catalog_extensions` に統合し、linearization の pass-1/final `/ID` 構築を `generate_id_handle` と `ObjectHandle` へ移した。`QPDFObjectHandle.cc:1575-1642` の unparse 契約、`QPDF_Stream.cc:571-620,640-685` の stream/provider 契約は既存の canonical emission surface として利用する。writer donor-copy も `CopyEncryptionSource::encrypt_dict`（`ObjectHandle`）経由になり、raw `Object` 境界は残っていない。🔀 の根拠は ObjectHandle 移行の未完了ではなく、下記の「xref 出力が 3 箇所に分かれる」構造的 smear が独立に残っていること | 🔀 |
-| `QPDFJob.cc:2833-2925` / `QPDFWriter.cc:217-265,1356-1435,2176-2182` | qpdf job version-spec parsing, writer version/extension pair selection, and Catalog `/Extensions /ADBE` reconciliation | `pdf_version.rs::parse_pdf_version_spec` + `flpdf-cli/src/main.rs::CliVersionOptions`/`parse_cli_version_options`/`apply_cli_version_options` + `writer.rs::effective_pdf_version_and_ext`/`inject_adbe_extension`/`strip_adbe_extension` | ✅ qtest `extensions-dictionary.test` 156/156 (qpdf 11.9.0; `test_driver 34` and force-1.8.5 QDF/non-QDF checks); malformed raw option values follow `QPDFJob::parse_version` and `QPDFWriter::parseVersion` rather than strict `M.m[.E]` validation |
+| `QPDFJob.cc:2833-2925` / `QPDFWriter.cc:217-265,1356-1435,2176-2182` | qpdf job version-spec parsing, writer version/extension pair selection, and Catalog `/Extensions /ADBE` reconciliation | `pdf_version.rs::parse_pdf_version_spec` + `flpdf-cli/src/main.rs::CliVersionOptions`/`parse_cli_version_options`/`apply_cli_version_options` + `writer.rs::effective_pdf_version_and_ext`/`inject_adbe_extension`/`strip_adbe_extension` | ✅ qtest `extensions-dictionary.test` 156/156 (qpdf 11.9.0; `test_driver 34` and force-1.8.5 QDF/non-QDF checks); malformed raw option values follow `Job::parse_version` and `QPDFWriter::parseVersion` rather than strict `M.m[.E]` validation |
 
 ### Linearization does not impose an additional PDF-version floor (`flpdf-043td`, 2026-09-17)
 
@@ -1277,7 +1277,7 @@ object も `events_expected` に含める。specialized writer の同じ repair 
 進捗callbackの失敗は `QPDFWriter.cc:2957-2982` の
 `ProgressReporter::reportProgress` 呼び出しからwrite全体へ例外が伝播するqpdfの責務に
 合わせ、flpdfの `PdfWriter::register_progress_reporter` /
-`QPDFJob::register_progress_reporter` は `FnMut(u8) -> Result<()>` を受け、standard・
+`Job::register_progress_reporter` は `FnMut(u8) -> Result<()>` を受け、standard・
 ObjStm・linearizationの全イベントで `Result` をその場で伝播する。完了後にfirst errorを
 検査する迂回や、callback failureを成功扱いにするlegacy routeは維持しない
 （`flpdf-egzr.8.8`）。
@@ -1287,8 +1287,8 @@ ObjStm・linearizationの全イベントで `Result` をその場で伝播する
 （`QPDFJob.cc:2926-2935`）を経て、writerの `indicateProgress`
 （`QPDFWriter.cc:2187-2193,2957-2987`）へ到達する。flpdfは
 `flpdf-cli/src/main.rs` のCLI writer境界で既存の
-`job/lifecycle.rs::QPDFJob::configure_writer_progress` を呼び出し、
-`QPDFJob::set_progress` により設定だけを渡す。callbackの文言・info/save channel・
+`job/lifecycle.rs::Job::configure_writer_progress` を呼び出し、
+`Job::set_progress` により設定だけを渡す。callbackの文言・info/save channel・
 0..100のイベント計算はそれぞれJob/Loggerとcanonical `PdfWriter`が所有し、CLIに
 別のlegacy bridgeを置かない。qpdf 11.9.0の実測では通常の `OUTPUT` へはinfo/stdout、
 `OUTPUT=-` へはstderrに `0%` から `100%` のprogressを出し、PDF bytesはstdoutに残る。
@@ -1462,7 +1462,7 @@ qpdf's `QPDFWriter::enqueueObject` and `unparseChild` key the writer-owned
 `obj_renumber` table by the complete `QPDFObjGen`, including generations that
 are valid in an object header but cannot be written as a parsed `N G R`
 projection (`libqpdf/QPDFWriter.cc:1072-1157`). flpdf's `LiveQueue` therefore
-keeps `raw_old_to_new: BTreeMap<QpdfObjGen, ObjectRef>` alongside the public
+keeps `raw_old_to_new: BTreeMap<ObjGen, ObjectRef>` alongside the public
 projection map, and the live static/dynamic child serializers consult the raw
 identity before deciding whether to recurse. The `ObjectRef` callbacks remain
 legacy adapters for projection-only callers; they convert at the writer
@@ -1501,7 +1501,7 @@ object number と generation の組を同じキーとして使う
 
 flpdf は `optimization.rs` の正準 object-user/inverse map、linearization plan の private
 part view、`linearization/renumber.rs` の forward/reverse slot table を
-`QpdfObjGen` で保持する。`ObjectRef` の plan fields と既存 hint API は、PDF の `N G R`
+`ObjGen` で保持する。`ObjectRef` の plan fields と既存 hint API は、PDF の `N G R`
 境界を要求する caller 用の checked projection に限定した。projection できない raw
 generation は sentinel identity に置き換えず、raw slot と `RenumberMap::new_for_raw` を
 通じて出力 generation-zero object number へ割り当てる。page/trailer/root-key の user
@@ -1585,7 +1585,7 @@ memberから `getObjGen()` を記録し（`QPDFWriter.cc:1912-1936`）、
 `QPDF::optimize` の `skip_stream_parameters` がその streamを再filterすると
 `/Filter` と `/DecodeParms` を走査対象から外す
 （`QPDF_optimization.cc:261-333`）。flpdf は
-`linearization/plan.rs` の `BTreeSet<QpdfObjGen>` でこれを保持し、raw streamにも
+`linearization/plan.rs` の `BTreeSet<ObjGen>` でこれを保持し、raw streamにも
 正規化を適用し、raw identityで parameter edgeをclosure/reachabilityから外す。
 
 linearized出力の content normalization も plain と同じく writer時にだけ行う
@@ -1699,7 +1699,7 @@ reservation order に interleave し、trailer と `/Extends` の参照も同じ
 `QPDFObjectHandle` page vector from `getAllPages()` to the Page Offset and
 Shared Object hint checks, and each page xref lookup uses its full
 `QPDFObjGen` (`QPDF_linearization.cc:429-449,529-534,623-640`). flpdf now
-extracts `QpdfObjGen` from `PageDocumentHelper::get_all_pages()`, and its
+extracts `ObjGen` from `PageDocumentHelper::get_all_pages()`, and its
 hint-table object-user and xref lookups use the existing raw `Optimization`
 maps and raw xref table. A live qpdf 11.9.0 probe changed the first page in
 the linearized one-page fixture to `(6,65535)`; qpdf retained that page-list
@@ -1956,7 +1956,7 @@ Pinned qpdf 11.9.0（`3b97c9bd266b7c32ea36d3536e22dab77412886d`）の live probe
 | qpdf | 行 | flpdf | 状態 |
 |---|---|---|---|
 | `Pipeline.cc`（積層シンク基盤のみ。個々の `Pl_*` は下記の各行で個別に分類） | 114 | `pipeline.rs`（public `Pipeline` trait、identifier/write/finish lifecycle、logic/runtime error channel）。⚪? `dev:pipeline-ref` qpdf が bare `Pipeline*` で回す `next` slot に対応する `PipelineRef`（borrowed / owned の 2 択）を持ち、`Flate` / `LzwDecoder` の `next` はこれを受け取る。**⚪? `dev:pipeline-stage-owner` (B) stage の所有者**: qpdf は構築した stage を filter instance 内に保持し呼び出し側へは非所有ポインタを返す（`QPDFStreamFilter.hh:47`、`SF_FlateLzwDecode.cc:88`・`:108`）。flpdf は stage を値で返し、多段 chain の内側 stage は `pipeline.rs` の `PipelineRef::Owned` が持つ。構築順・stage 数・出力 bytes は不変で、動くのは所有者だけ。この slot を通る本番 write path は `qpdf-zlib-compat` gated の `cmp_generate_objstm_tests` で qpdf golden に pin する | ✅ |
-| `Pl_Count.cc` | 48 | `pipeline/count.rs` の public `PlCount`（byte count、last byte、forwarding、finish lifecycle。`getCount`/`getLastChar` → `get_count`/`get_last_char`） | ✅ |
+| `Pl_Count.cc` | 48 | `pipeline/count.rs` の public `Count`（byte count、last byte、forwarding、finish lifecycle。`getCount`/`getLastChar` → `get_count`/`get_last_char`） | ✅ |
 | `Pl_MD5.cc` | 66 | `pipeline/md5.rs`（enable/persist/reuse、hex digest、forwarding/error order）+ `filespec_helper/embedded_file_stream.rs`（EmbeddedFile `/Params /CheckSum` production consumer） | ✅ |
 | `Pl_Flate` / `SF_FlateLzwDecode` | 946 | `pipeline/flate.rs` + `stream_filter.rs` の `FlateLzwStreamFilter`（`/Predictor` `/Columns` `/Colors` `/BitsPerComponent` `/EarlyChange` の解釈、codec → predictor の chain 構築、`QIntC::to_uint` の range error timing）。`SF_FlateLzwDecode::getDecodePipeline`(`SF_FlateLzwDecode.cc:75-110`) 相当の `get_decode_pipeline` を持つ。構築順（sink 側から、predictor を作って `next` を差し替えてから codec を作り、その codec を返す）は qpdf のままで、内側になる predictor だけ `PipelineRef::Owned` が所有する。既知の逸脱: whole-buffer route の `pipe_codec` は `Pl_Flate` の warn callback を stage 構築側で設置するが、qpdf は `getDecodePipeline` の呼び出し側(`QPDF_Stream.cc:564-567`)で設置する。この route が構築する `Pl_Flate` はいずれも qpdf が当該 filter の iteration で設置するのと同じ callback を受け取るので、警告の文言・順序は変わらない。再現できないのは qpdf のもう一方のケース — cast は stage 単位ではなく filter 単位で 1 回走り(`:561-563` の guard の外)、stage を構築しない filter の iteration では別の場所で構築された stage に当たる。設置位置とこのケースは共に `QPDF_Stream::pipeStreamData` 移植の担当（`get_decode_pipeline` 側は qpdf 通り callback を設置しない） | ✅ |
 | `Pl_LZWDecoder` | 189 | `pipeline/lzw.rs`（3-byte rotating buffer、1 入力 byte あたり 1 code、table 成長と code 幅遷移、eod latch、qpdf の 7 種の診断文言）+ `stream_filter.rs` 経由の production decode | ✅ |
@@ -1964,24 +1964,24 @@ Pinned qpdf 11.9.0（`3b97c9bd266b7c32ea36d3536e22dab77412886d`）の live probe
 | `Pl_TIFFPredictor` | 175 | `pipeline/tiff_predictor.rs`（incremental row buffering、8-bit の byte differencing、packed sample の signed MSB bit I/O、finish 時の zero padding）+ `stream_filter.rs` の Predictor 2 production consumer。qpdf の TIFF fixture vectors と construction/write/finish error timing を pin。qpdf が filter instance に保持する stage ownership は、flpdf では `PipelineRef::Owned` が内側 predictor を保持する意図的な Rust ownership substitution。pinned qpdf 11.9.0 の `Pl_TIFFPredictor.cc:30-34` は unsigned int の積と `+7` を32-bitでwrapしてから bytes-per-row を検証する。flpdfも同じ順序とwrapped値を使い、`cli_show_object::tiff_predictor_row_geometry_wraps_like_qpdf_11_9_0` が `Columns=1073741825, Colors=4, BitsPerComponent=8` の `abcd` 差分を実PDFで検査する。qpdf に対応物のない optional memory limit は `.48.96` で撤去した | ✅ |
 | `Pl_ASCII85Decoder` / `SF_ASCII85Decode` | 108 + 31 | `pipeline/ascii85_decoder.rs` + `stream_filter.rs`（`SF_ASCII85Decode::getDecodePipeline` 相当の単段 stage 構築を含む） | ✅ |
 | `Pl_ASCIIHexDecoder` / `SF_ASCIIHexDecode` | 96 + 31 | `pipeline/ascii_hex.rs` + `stream_filter.rs`（`SF_ASCIIHexDecode::getDecodePipeline` 相当の単段 stage 構築を含む） | ✅ |
-| `Pl_RunLength` / `SF_RunLengthDecode` | 146 + 38 | `pipeline/run_length.rs` の public `PlRunLength`/`RunLengthAction`（encode/decode とも公開） + `stream_filter.rs`（`SF_RunLengthDecode::getDecodePipeline` 相当の単段 stage 構築を含む） | ✅ |
+| `Pl_RunLength` / `SF_RunLengthDecode` | 146 + 38 | `pipeline/run_length.rs` の public `RunLength`/`RunLengthAction`（encode/decode とも公開） + `stream_filter.rs`（`SF_RunLengthDecode::getDecodePipeline` 相当の単段 stage 構築を含む） | ✅ |
 | `Pl_AES_PDF` | 200 | `pipeline/aes.rs`（qpdf の contract を全量移植: block 単位の write バッファリング、first-block を IV として消費する復号側と IV を先頭へ書く暗号化側、ISO 32000-1 7.6.2 の padding とその strip、`useZeroIV` / `setIV` / `useStaticIV` / `disablePadding` / `disableCBC`）＋ `PlAesPdf::decrypt_to_vec`（qpdf `decryptString` の `Pl_Buffer` + `Pl_AES_PDF` 組（`QPDF_encryption.cc:1013-1021`）に対応する one-shot）と `writer.rs` の stream consumer | ✅ production cutover は完了（下記「Pl_AES_PDF production consumer correction」節）。`reader/resolver.rs` の `QPDF::decryptStream` 対応は `PlAesPdf` を source-read pipeline の前段へ接続済み。resolve-time 経路も `encryption/standard.rs` の `decrypt_cipher_bytes` 経由で同じ `PlAesPdf` を通るため、AES 実装は qpdf と同じく 1 つだけ。⚪✔ `dev:crypto-provider` `QPDFCryptoImpl::rijndael_init` / `rijndael_process` は qpdf と同じく `CryptoProvider::get_impl()` の実装を通す（block 演算だけが `aes` crate / `openssl` crate）。**解消済みの逸脱**: 以前は `encryption/primitives.rs` の `decrypt_padded::<Pkcs7>` が別実装として併存し、qpdf が受理する入力（ブロック長に満たない末尾＝`Pl_AES_PDF.cc:107-118` の zero-pad、padding として不整合な末尾＝`:183-196` の strip 見送り）を `Err` にしていた。この厳密版を削除して `PlAesPdf` へ一本化したので、受理する文書は qpdf と一致する |
 | `Pl_RC4` | 43 | `pipeline/rc4.rs`（65,536-byte既定buffer、stateful `encryption/rc4.rs`、write/finish lifecycle）+ `reader/resolver.rs` の pipe-time decrypt stage + `reader.rs` / `writer.rs` の既存 stream consumer | ✅ |
-| `Pl_QPDFTokenizer.cc` / `ContentNormalizer.cc` | 141 | `pipeline/qpdf_tokenizer.rs` の public `PlQPDFTokenizer`（optional downstream を持つ token-filter runner、EOF-token → `handle_eof`、`ID` separator 注入、inline-image 切替、raw token/discard/output、`handle_eof` 成功後の永久 detach と finish/error timing）+ production consumer `content_normalizer.rs`（bad-token state、CR/string/name normalization） | ✅ |
+| `Pl_QPDFTokenizer.cc` / `ContentNormalizer.cc` | 141 | `pipeline/qpdf_tokenizer.rs` の public `QpdfTokenizer`（optional downstream を持つ token-filter runner、EOF-token → `handle_eof`、`ID` separator 注入、inline-image 切替、raw token/discard/output、`handle_eof` 成功後の永久 detach と finish/error timing）+ production consumer `content_normalizer.rs`（bad-token state、CR/string/name normalization） | ✅ |
 | `QPDFObjectHandle::TokenFilter` / `QPDF_Stream::addTokenFilter` / `isDataModified` | `QPDFObjectHandle.hh:129-190,420-475,978-1010`; `QPDF_Stream.cc:321-324,488-620,663-666` | `ObjectHandle::add_token_filter` / `is_data_modified` が共有filter listとdecoded→token-filter→normalize/encodeのlazy pipeを担う。`form_field_object_helper/rendering.rs` の既存 `/AP/N` reuse は eager `replace_stream_data` からqpdf `ValueSetter`相当の `AppearanceTokenFilter` へ移行し、`writer/plain/body.rs` は `is_data_modified` をlone-Flate fast pathの条件に含める。`linearization/writer.rs` の `append_body_object`（`stream_is_data_modified` helper 経由）も同じ `willFilterStream` 由来のゲートを適用: qpdf の `writeLinearized` は `QPDF::optimize` の `skip_stream_parameters` probe と実書き込みの計2回 `pipeStreamData` を呼び、token filter は pipe 間で状態リセットしないため実書き込み側は exhausted filter のパススルー（= stale content）を再エンコードする。flpdf の linearized writer には optimize 相当の二重 pipe が無いため、token filter 自体は起動せず「既に materialize 済みの (pre-filter) バイトを decode→re-encode」するだけで同じ observed output に一致させる（`docs.rs` 非公開のモジュール内 doc 参照）。`writer.rs` の `emit_canonical_pdf_inner` fallback と `writer/plain/body.rs` の `!plan.canonical` 分岐について、同種のゲート配線の要否を `flpdf-vkka` で検証済み（close）: `plain/body.rs` は既に canonical handle 経由で `is_data_modified()` を参照しており、`emit_canonical_pdf_inner` 側は PR #831 の `materialize_for_normalization` narrowing 後、`Object::Stream` 分岐が構造的に到達不能なため追加配線は不要と確認された | ✅ |
 | `QPDFStreamFilter.cc` | 19 | `stream_filter.rs`（public `StreamFilter` の `set_decode_params` / `get_decode_pipeline` / specialized / lossy hook、`register_stream_filter` と built-in/custom registry）。`QPDFStreamFilter::getDecodePipeline`（`include/qpdf/QPDFStreamFilter.hh:46-49`）に対応する`StreamFilter`はnative full handleをsetterへ渡し、`None`はqpdfの`nullptr`（11.9.0でこれを返すのは`SF_Crypt`だけ、`QPDF_Stream.cc:52-56`）。qpdf-shaped production callerは`ObjectHandle::pipe_stream_data`に接続済みで、`.48.49` で非qtestの public whole-buffer decode/encode helperを撤去し、`.48.93` でqtest test 0/1もcanonical pipe/loggerへ移行、`.48.96` でrecovering public APIとlimit extensionを削除した。旧`DecodeParams`/`ParamValue` snapshot責務も削除済みで、runtime registryも `.48.46` で同じcanonical lookupへ接続した。 | ✅ |
-| `Pl_DCT.cc` (buffer/decode) | 207 (`1-57,77-116,119-143,195-248,296-326`) | `pipeline/dct.rs` の public `PlDCT::new` + `stream_filter.rs` の `DctStreamFilter`（`get_decode_pipeline` が canonical route。qpdf の buffered write、empty/repeated `finish` の downstream finish、libjpeg scanline 出力、error/cleanup を対応）; qpdf refs: `Pl_DCT.hh:30-70`, `Pl_DCT.cc:1-57,77-116,119-143,195-248,296-326`, `SF_DCTDecode.hh:8-40`。stage owner は qpdf の filter-instance 保持 + caller の non-owning pointer に対し、Rust は stage を値で返し `PipelineRef::Owned` と `next` の borrow で保持する correspondence class (B) | ✅ default backend は `libjpeg-turbo-rs = 0.8.0`。1/3/4成分は `ScanlineDecoder::read_scanline` をscanlineごとにdownstreamへ書き、2成分および5-10成分は `Decoder::decode_raw` のcomponent planesをlibjpeg既定のupsampling規則でinterleaveして `output_width * output_components` bytesを出力する（qpdf `Pl_DCT.cc:315-325`）。2成分のfancy interpolation 3 branchは `pipeline::dct::tests::two_component_rows_use_libjpeg_{h2v1,h1v2,h2v2}_fancy_upsampling`、5/10成分のbaseline/progressive出力、11成分上限、SOS component-ID/component-count診断は `dct_component_count_qpdf` がqpdf 11.9.0と比較する。Linux/macOSのqpdf runtimeに結びつくlibjpeg-turbo 2.1.5はframe成分IDを最初の`MAX_COMPS_IN_SCAN` slot内だけで検索し、Windows同梱qpdf runtimeはframeの後続slotも受理するため、default Rust parserもtarget別に追従する。SOS長と `Ns > 4` は `JERR_BAD_LENGTH` として `Bogus marker length` を報告する（libjpeg-turbo 2.1.5 jdmarker.c lines 299-319）。`qpdf-libjpeg-compat` は `flpdf-libjpeg-compat` を明示的に有効化するsystem-libjpeg backend（no vendored library、runtime switchなし）。system-libjpegのABI boundaryは `csrc/jpeg_compat.c/.h` + `ffi.rs` が所有し、8-bit scope、libjpeg 6b-compatible version guard、qpdf相当のwhole-buffer exhaustion、panic-contained callbackを持つ。canonical consumerは `get_decode_pipeline`、legacy whole-buffer bridgeは `.48.49` / `.48.96` で撤去済み、writer passthroughは別責務として残す |
-| `Pl_DCT.cc` (compression) | 119 (`58-76,117-118,144-194,249-295`) | `pipeline/dct.rs` の `PlDCT::new_compressor` が qpdf の圧縮constructor、whole-buffer `finish`、JPEG出力、downstream `finish` を対応し、`job/image_optimization.rs` の `ImageOptimizer` が `QPDFJob.cc:102-236,2156-2174` の metadata/threshold 判定、サイズ比較、provider-backed DCT XObject置換を所有する。RGB/Gray は qpdf の default sampling、CMYK は `JCS_CMYK` の 1x1 sampling を選ぶ。 | ✅ qpdf 11.9.0 `image-optimization.test` 24/24、`crates/flpdf-cli/tests/image_optimization.rs::optimize_images_emits_qpdf_identical_jpeg_bytes_for_gray_rgb_and_cmyk` による pinned qpdf との Gray/RGB/CMYK raw JPEG bytes 自動比較を確認 |
+| `Pl_DCT.cc` (buffer/decode) | 207 (`1-57,77-116,119-143,195-248,296-326`) | `pipeline/dct.rs` の public `Dct::new` + `stream_filter.rs` の `DctStreamFilter`（`get_decode_pipeline` が canonical route。qpdf の buffered write、empty/repeated `finish` の downstream finish、libjpeg scanline 出力、error/cleanup を対応）; qpdf refs: `Pl_DCT.hh:30-70`, `Pl_DCT.cc:1-57,77-116,119-143,195-248,296-326`, `SF_DCTDecode.hh:8-40`。stage owner は qpdf の filter-instance 保持 + caller の non-owning pointer に対し、Rust は stage を値で返し `PipelineRef::Owned` と `next` の borrow で保持する correspondence class (B) | ✅ default backend は `libjpeg-turbo-rs = 0.8.0`。1/3/4成分は `ScanlineDecoder::read_scanline` をscanlineごとにdownstreamへ書き、2成分および5-10成分は `Decoder::decode_raw` のcomponent planesをlibjpeg既定のupsampling規則でinterleaveして `output_width * output_components` bytesを出力する（qpdf `Pl_DCT.cc:315-325`）。2成分のfancy interpolation 3 branchは `pipeline::dct::tests::two_component_rows_use_libjpeg_{h2v1,h1v2,h2v2}_fancy_upsampling`、5/10成分のbaseline/progressive出力、11成分上限、SOS component-ID/component-count診断は `dct_component_count_qpdf` がqpdf 11.9.0と比較する。Linux/macOSのqpdf runtimeに結びつくlibjpeg-turbo 2.1.5はframe成分IDを最初の`MAX_COMPS_IN_SCAN` slot内だけで検索し、Windows同梱qpdf runtimeはframeの後続slotも受理するため、default Rust parserもtarget別に追従する。SOS長と `Ns > 4` は `JERR_BAD_LENGTH` として `Bogus marker length` を報告する（libjpeg-turbo 2.1.5 jdmarker.c lines 299-319）。`qpdf-libjpeg-compat` は `flpdf-libjpeg-compat` を明示的に有効化するsystem-libjpeg backend（no vendored library、runtime switchなし）。system-libjpegのABI boundaryは `csrc/jpeg_compat.c/.h` + `ffi.rs` が所有し、8-bit scope、libjpeg 6b-compatible version guard、qpdf相当のwhole-buffer exhaustion、panic-contained callbackを持つ。canonical consumerは `get_decode_pipeline`、legacy whole-buffer bridgeは `.48.49` / `.48.96` で撤去済み、writer passthroughは別責務として残す |
+| `Pl_DCT.cc` (compression) | 119 (`58-76,117-118,144-194,249-295`) | `pipeline/dct.rs` の `Dct::new_compressor` が qpdf の圧縮constructor、whole-buffer `finish`、JPEG出力、downstream `finish` を対応し、`job/image_optimization.rs` の `ImageOptimizer` が `QPDFJob.cc:102-236,2156-2174` の metadata/threshold 判定、サイズ比較、provider-backed DCT XObject置換を所有する。RGB/Gray は qpdf の default sampling、CMYK は `JCS_CMYK` の 1x1 sampling を選ぶ。 | ✅ qpdf 11.9.0 `image-optimization.test` 24/24、`crates/flpdf-cli/tests/image_optimization.rs::optimize_images_emits_qpdf_identical_jpeg_bytes_for_gray_rgb_and_cmyk` による pinned qpdf との Gray/RGB/CMYK raw JPEG bytes 自動比較を確認 |
 
 `Pl_DCT.cc` の decode は `output_components` をそのまま scanline 幅に使い、component count を1/3/4に制限しない（`libqpdf/Pl_DCT.cc:297-326`）。qpdf 11.9.0 runtimeはframe componentを10個まで受理し、11個目では `Too many color components: 11, max 10` を報告する。SOS Ns上限は4で、`Ns=5` は `Bogus marker length`（libjpeg-turbo 2.1.5 `get_sos`、lines 299-300）。SOS内の後続frame ID検索はqpdfの配布runtimeによって異なる: Linux/macOS linked libjpeg-turbo 2.1.5はfirst-four frame slotsしか検索せず `Invalid component ID N in SOS`、Windows qpdf 11.9.0 packageはcomponent ID5を含む後続slotも受理する（lines 312-319、platform qpdf probe）。default Rust backendは2成分および5-10成分JPEGを `Decoder::decode_raw` のraw component planesからlibjpeg既定のupsamplingとframe順を適用してscanline出力し、SOS ID検索境界も各platform qpdf oracleに合わせる。5成分/10成分のbaseline、5成分progressive、11成分上限、SOS Ns=5およびSOS ID5の出力/拒否を `--show-object=3 --filtered-stream-data` でqpdf 11.9.0と差分比較する。`qpdf-libjpeg-compat` は他のDCT decodeで診断 parityを使うcaller向けの明示的system-libjpeg featureとして残る。
 | `Pl_Base64` / `Pl_Concatenate` / `Pl_OStream` / `Pl_String` | 282 | `pipeline/base64.rs` / `pipeline/concatenate.rs` / `pipeline/ostream.rs` / `pipeline/string.rs`（JSON serialization/output の本番 consumer を含む） | ✅ |
 | `Pl_StdioFile.cc` | 46 | `pipeline/stdio_file.rs`（positive partial write の継続、zero/error—including `Interrupted`—の即時 Runtime 化、`EBADF` finish のみ Logic 化）+ `json_inspect.rs`（4096-byte buffer、top-level file は close/drop、side file は explicit finish） | ✅ |
-| `Pl_Buffer` | 82 | `pipeline/buffer.rs` の public `PlBuffer`（accumulation、optional pass-through、finish readiness、buffer ownership transfer。`getBuffer` → `get_buffer`） | ✅ |
+| `Pl_Buffer` | 82 | `pipeline/buffer.rs` の public `Buffer`（accumulation、optional pass-through、finish readiness、buffer ownership transfer。`getBuffer` → `get_buffer`） | ✅ |
 | `Pl_Discard.cc` | 23 | `pipeline/discard.rs`（public terminal identifier、no-op write/finish、finish 後の再利用）+ `filespec_helper/embedded_file_stream.rs`（EmbeddedFile checksum terminal consumer） | ✅ |
 | `Pl_Function.cc` | 62 | `include/qpdf/Pl_Function.hh:37-62` / `libqpdf/Pl_Function.cc:10-61` はコンストラクタを3つ持つ——C++ネイティブな `std::function` を受ける1つ（それ自体はC ABI固有ではない）と、C関数ポインタ+`void*`を受ける2つ。qpdf 11.9.0自身のソースで実際に呼ばれるのは後者のC-style overloadのみで、`qpdf-c.cc:1936` の `qpdf_write_json` と `qpdflogger-c.cc:58` の custom logger（いずれもC APIラッパー）に限られ、`std::function` overload の呼び出し元はqpdfのコードベースに存在しない。qpdf core の PDF reader/writer は `Pl_Function` を直接使用しない。実在する呼び出しが全てC APIラッパー経由のC-style overloadである以上、移植すべき非C-API production consumer が無く、`qpdf_write_json` の出力コールバックには `Json::write` に渡す caller-supplied `Pipeline`（`json/writer.rs:97`、C 側と同じくシリアライズ済み JSON バイトを受け取る境界。`Json::make_blob` は逆方向の producer closure で対応物ではない）、custom logger destination には `QPDFLogger` の `PipelineHandle` 型セッター（`logger.rs` の `set_info`/`set_warn`/`set_error`/`set_save`）を、それぞれ canonical route とする | ➖ |
 | `Pl_SHA2.cc` | 75 | `pipeline/sha2.rs`（SHA-256/384/512 の bit 選択、`resetBits`、digest access、optional next への write/finish forwarding と error 順序、再利用 lifecycle）。`Pl_SHA2.hh:9-11` の契約通り `finish()` 後の最初の `write()` は同じ bit size の新 cycle を開始し、連続 `finish()` は empty digest を生成する。native backend が finalize 後に同じ context を再初期化する挙動（`sha2.c:670-673`; `sha2big.c:209-228`）は RustCrypto の `finalize_reset` に対応する。⚪? `dev:sha2-bits-zero` `bits=0` のままの write/finish は qpdf では null crypto provider を dereference し、最初の finish 前の digest access は未初期化 result buffer を読むため、Rust では定義済み logic error に変換する。production consumer は `encryption/standard.rs` の `r5_salted_hash` / `r6_password_hash`（qpdf `hash_V5`、`QPDF_encryption.cc:239-311`）で、初期 hash は連結バッファを作らずpassword/salt/udata を 3 回 write し（`:246-249`）、R=6 ループは毎周 fresh な `Pl_SHA2` を算出 bit size で構築する（`:295-299`）。qpdf が identifier を `"sha2"` に固定している（`Pl_SHA2.cc:8`）のに合わせ、callsite も同じ値を渡す | ✅ |
 
-`Pl_DCT.cc` の error handler（`libqpdf/Pl_DCT.cc:24-31,83-142`）は libjpeg の `format_message` をそのまま保存するため、qpdf の marker 診断はリンク先 libjpeg の `JERR_UNKNOWN_MARKER`（`/usr/include/jerror.h:132`）に依存する。default `libjpeg-turbo-rs = 0.8.0` の汎用 `InvalidMarker` 値は元の reserved marker byte を保持しない（`flpdf-69n1`）。ただし `PlDCT::first_reserved_marker_before_sos` はdecoderより先にSOS前のmarker segmentを走査して実byteを得るため、reserved markerをqpdfと同じ `Unsupported marker type 0xNN` で報告する。`cli_show_object::show_object_default_dct_reserved_marker_diagnostic_matches_qpdf_11_9` はmarker 0x02についてqpdf 11.9.0とのexit・warning内容・順序を比較する。これで `.24` の既知reserved-marker診断gapを閉じる。その他のcodec diagnosticでsystem-libjpegのexact messageが必要な場合は明示的な `qpdf-libjpeg-compat` featureを使う。
+`Pl_DCT.cc` の error handler（`libqpdf/Pl_DCT.cc:24-31,83-142`）は libjpeg の `format_message` をそのまま保存するため、qpdf の marker 診断はリンク先 libjpeg の `JERR_UNKNOWN_MARKER`（`/usr/include/jerror.h:132`）に依存する。default `libjpeg-turbo-rs = 0.8.0` の汎用 `InvalidMarker` 値は元の reserved marker byte を保持しない（`flpdf-69n1`）。ただし `Dct::first_reserved_marker_before_sos` はdecoderより先にSOS前のmarker segmentを走査して実byteを得るため、reserved markerをqpdfと同じ `Unsupported marker type 0xNN` で報告する。`cli_show_object::show_object_default_dct_reserved_marker_diagnostic_matches_qpdf_11_9` はmarker 0x02についてqpdf 11.9.0とのexit・warning内容・順序を比較する。これで `.24` の既知reserved-marker診断gapを閉じる。その他のcodec diagnosticでsystem-libjpegのexact messageが必要な場合は明示的な `qpdf-libjpeg-compat` featureを使う。
 
 `/ID` が qpdf と非 parity だった原因は **アルゴリズム**（qpdf は 2 段階 MD5 で seed を
 作る）であり、Pipeline 抽象の有無ではない。flpdf は全体をバッファするので任意の
@@ -2013,11 +2013,11 @@ destination 解決の挙動を変更するものではない（かつての synt
 
 | qpdf | 行 | flpdf | 状態 |
 |---|---|---|---|
-| `QPDFAcroFormDocumentHelper.cc` | 1047 | `acroform_document_helper.rs`(217-590: `analyze` / `traverseField` 相当の live `ObjectHandle` association cache、direct Widget の orphan fallback、`invalidateCache`、`removeFormFields` の forward-map 起点 cache cleanup; 862-943: frozen-cache `addAndRenameFormFields`; 1229-1337: `getNeedAppearances` / `setNeedAppearances` / `generateAppearancesIfNeeded`) + `page_annotation_flatten.rs`(596-612: `/Fields` guard 後の Widget identity gate) + `page_object_helper.rs`(foreign `copy_annotations_from` が page `/Annots` を append した後、増分field-tree登録で被覆できないWidgetがある場合だけ共有AcroForm cacheを無効化) + `acroform_document_helper.rs`(`disableDigitalSignatures` consumer) + `acroform_document_helper.rs`(`transformAnnotations`、`DrMap`、`/DA` の resource-name replacement consumer) + `overlay_appearance_stream.rs`(720: `adjustAppearanceStream`、AP stream consumer) | 🔀 canonical constructor now eagerly analyzes (`QPDFAcroFormDocumentHelper.cc:14-21`) and `Pdf` retains the live association cache across sequential helper facades, matching `QPDFJob::get_afdh_for_qpdf` (`QPDFJob.cc:1847-1856`); foreign transform keeps one per-annotation copy loop; stream kids propagate `stream objects cannot be cloned`; non-dictionary `/Parent` follows qpdf warning/return semantics (`QPDFFormFieldObjectHelper.cc:36-47`). The former survey/placement helpers were removed; canonical transform/copy remains in `acroform_document_helper.rs` and `page_object_helper.rs`. `page_annotation_flatten.rs`'s `remove_acroform` invalidates that shared cache after removing `/AcroForm`, matching `QPDFJob.cc:2141-2193`'s discipline that `flattenAnnotations` uses its own scope-local `QPDFAcroFormDocumentHelper` (discarded on return) rather than the `run()`-level shared `afdh`, so a later `flattenRotation` step's `make_afdh()` always re-analyzes the post-removal state instead of observing the pre-removal association. Foreign copy preserves the warm cache when `addAndRenameFormFields` has registered every copied Widget through the new field trees, and invalidates it only for an unregistered orphan Widget; the page-selection field-tree-only route retains its separate deferred invalidation boundary. |
+| `QPDFAcroFormDocumentHelper.cc` | 1047 | `acroform_document_helper.rs`(217-590: `analyze` / `traverseField` 相当の live `ObjectHandle` association cache、direct Widget の orphan fallback、`invalidateCache`、`removeFormFields` の forward-map 起点 cache cleanup; 862-943: frozen-cache `addAndRenameFormFields`; 1229-1337: `getNeedAppearances` / `setNeedAppearances` / `generateAppearancesIfNeeded`) + `page_annotation_flatten.rs`(596-612: `/Fields` guard 後の Widget identity gate) + `page_object_helper.rs`(foreign `copy_annotations_from` が page `/Annots` を append した後、増分field-tree登録で被覆できないWidgetがある場合だけ共有AcroForm cacheを無効化) + `acroform_document_helper.rs`(`disableDigitalSignatures` consumer) + `acroform_document_helper.rs`(`transformAnnotations`、`DrMap`、`/DA` の resource-name replacement consumer) + `overlay_appearance_stream.rs`(720: `adjustAppearanceStream`、AP stream consumer) | 🔀 canonical constructor now eagerly analyzes (`QPDFAcroFormDocumentHelper.cc:14-21`) and `Pdf` retains the live association cache across sequential helper facades, matching `Job::get_afdh_for_qpdf` (`QPDFJob.cc:1847-1856`); foreign transform keeps one per-annotation copy loop; stream kids propagate `stream objects cannot be cloned`; non-dictionary `/Parent` follows qpdf warning/return semantics (`QPDFFormFieldObjectHelper.cc:36-47`). The former survey/placement helpers were removed; canonical transform/copy remains in `acroform_document_helper.rs` and `page_object_helper.rs`. `page_annotation_flatten.rs`'s `remove_acroform` invalidates that shared cache after removing `/AcroForm`, matching `QPDFJob.cc:2141-2193`'s discipline that `flattenAnnotations` uses its own scope-local `QPDFAcroFormDocumentHelper` (discarded on return) rather than the `run()`-level shared `afdh`, so a later `flattenRotation` step's `make_afdh()` always re-analyzes the post-removal state instead of observing the pre-removal association. Foreign copy preserves the warm cache when `addAndRenameFormFields` has registered every copied Widget through the new field trees, and invalidates it only for an unregistered orphan Widget; the page-selection field-tree-only route retains its separate deferred invalidation boundary. |
 
-`QPDFAcroFormDocumentHelper::fixCopiedAnnotations` の公開境界（`include/qpdf/QPDFAcroFormDocumentHelper.hh:196-210`; 実装 `libqpdf/QPDFAcroFormDocumentHelper.cc:1017-1047`）は `AcroFormDocumentHelper::fix_copied_annotations` と明示的な foreign-`Pdf` 版 `fix_copied_annotations_from` に写す。qpdf の nullable `new_fields` set は `*_with_new_fields` の別methodで表し、追加済み field の raw `QpdfObjGen` を caller の既存 set に挿入する。両 route は non-array/empty `/Annots` を先に返し、identity transform → destination `/Annots` replace → `addAndRenameFormFields` の順を保つ。PageObjectHelper の page-selection consumers は reserved-name state を渡す crate-private delegation を使い、copy/transform を二重実装しない。
+`QPDFAcroFormDocumentHelper::fixCopiedAnnotations` の公開境界（`include/qpdf/QPDFAcroFormDocumentHelper.hh:196-210`; 実装 `libqpdf/QPDFAcroFormDocumentHelper.cc:1017-1047`）は `AcroFormDocumentHelper::fix_copied_annotations` と明示的な foreign-`Pdf` 版 `fix_copied_annotations_from` に写す。qpdf の nullable `new_fields` set は `*_with_new_fields` の別methodで表し、追加済み field の raw `ObjGen` を caller の既存 set に挿入する。両 route は non-array/empty `/Annots` を先に返し、identity transform → destination `/Annots` replace → `addAndRenameFormFields` の順を保つ。PageObjectHelper の page-selection consumers は reserved-name state を渡す crate-private delegation を使い、copy/transform を二重実装しない。
 
-`QPDFAcroFormDocumentHelper::removeFormFields`（`include/qpdf/QPDFAcroFormDocumentHelper.hh:101-103`; 実装 `libqpdf/QPDFAcroFormDocumentHelper.cc:112-151`）も `AcroFormDocumentHelper::remove_form_fields(&BTreeSet<QpdfObjGen>)` として公開する。既存のlive `/Fields` array mutationとassociation/name cache cleanupを保ち、Job / PageObjectHelper callersは同じ実装を使う。
+`QPDFAcroFormDocumentHelper::removeFormFields`（`include/qpdf/QPDFAcroFormDocumentHelper.hh:101-103`; 実装 `libqpdf/QPDFAcroFormDocumentHelper.cc:112-151`）も `AcroFormDocumentHelper::remove_form_fields(&BTreeSet<ObjGen>)` として公開する。既存のlive `/Fields` array mutationとassociation/name cache cleanupを保ち、Job / PageObjectHelper callersは同じ実装を使う。
 
 `QPDFAcroFormDocumentHelper::setFormFieldName`（`include/qpdf/QPDFAcroFormDocumentHelper.hh:108`; 実装 `libqpdf/QPDFAcroFormDocumentHelper.cc:153-160`）は `set_form_field_name_from_handle(ObjectHandle, name)` でlive handleを受け取り、`/T` のUnicode mutation後に同じhandleをcache traversalへ渡す。ObjectRef版はresolved handleを取得してdelegationする。Direct handleも`/T` mutation後に`traverseField`のwarning/skipを保つ（`QPDFAcroFormDocumentHelper.cc:289-301`）。
 
@@ -2027,14 +2027,14 @@ destination 解決の挙動を変更するものではない（かつての synt
 `test_driver.cc:1551-1609`/`:1611-1629` の AcroForm consumerも、`get_form_fields`（terminal fieldのみを `field_to_annotations` の ObjectRef順で返す。direct orphanはqpdfの`QPDFObjGen(0,0)`に合わせてnull handleを1件返す）、`get_annotations_for_field`、`get_widget_annotations_for_page`、`get_field_for_annotation_handle` という同じlive cacheの公開handle経路へ接続した。`run_test_43` は qpdf のfield metadata・親chain・page Widget・appearance選択を、`run_test_44` は `setV` 相当のlive mutationとQDF writerをそれぞれ呼び出す。旧 `fields()` のraw `/Fields` preorderをconsumerで代用していない。 |
 `qpdf/test_driver.cc:2761-2805` の test 80 は、`run_test_80` が `PageDocumentHelper::get_all_pages`、`AcroFormDocumentHelper::transform_annotations`、live `/Annots` append、`add_and_rename_form_fields`、foreign `PageObjectHelper::copy_annotations_from_with_matrix`、`PdfWriter` の QDF/static-ID 出力へ順に接続する。pinned qpdf 11.9.0 の fixture `flpdf-qtest/vendor/qpdf-qtest/qpdf/{appearances-1.pdf,appearances-1-rotated.pdf,minimal.pdf}` と golden `test80{a,b}{1,2}.pdf` に対し、stdout は `test 80 done\n`、stderr は空、exit は 0、a/b の4出力は byte-identical。foreign `/DR` の eager `copyForeignObject` と field clone 先行も qpdf の allocation order（`QPDFAcroFormDocumentHelper.cc:729-737,811-823,914-917`）に合わせ、QDF の `%% Original object ID` まで一致させる。
 
-`flpdf-ihyup.1` では、page-selection のAcroForm field pruningを qpdf の raw identity境界へ寄せた。`QPDFFormFieldObjectHelper::getTopLevelField` は `QPDFObjGen::set` を使って live `QPDFObjectHandle` を返し、`N G R` のgeneration範囲へ射影しない（`QPDFFormFieldObjectHelper.cc:35-46`）。flpdf は `FormFieldObjectHelper::get_top_level_field` と `AcroFormDocumentHelper::top_level_field_handles` をcanonical routeとし、`job/page_specs.rs::collect_primary_fields` は `QpdfObjGen`集合で候補と `/Fields`順を照合する。top-level field lookup は `ObjectHandle` を返し、ObjectRef projectionやそのcompatibility viewを介さずraw identityを維持する。
+`flpdf-ihyup.1` では、page-selection のAcroForm field pruningを qpdf の raw identity境界へ寄せた。`QPDFFormFieldObjectHelper::getTopLevelField` は `QPDFObjGen::set` を使って live `QPDFObjectHandle` を返し、`N G R` のgeneration範囲へ射影しない（`QPDFFormFieldObjectHelper.cc:35-46`）。flpdf は `FormFieldObjectHelper::get_top_level_field` と `AcroFormDocumentHelper::top_level_field_handles` をcanonical routeとし、`job/page_specs.rs::collect_primary_fields` は `ObjGen`集合で候補と `/Fields`順を照合する。top-level field lookup は `ObjectHandle` を返し、ObjectRef projectionやそのcompatibility viewを介さずraw identityを維持する。
 
-`flpdf-ihyup.16` の post-subset pruning は、qpdf が primary page tree を空にしてから AcroForm helper を構築し （`QPDFJob.cc:2469-2471,2515`）、保存した raw page helpers ごとに `getFormFieldsForPage` を呼ぶ順序を保持する （`QPDFAcroFormDocumentHelper.cc:198-216`）。flpdf は `new_for_field_tree` と raw `QpdfObjGen` で同じ field-only cache / identity 境界を使う。malformed scalar `/Parent` も `getFullyQualifiedName` / `getTopLevelField` の `getKey` warning を保持する （`QPDFFormFieldObjectHelper.cc:35-46,116-132`; `QPDFObjectHandle.cc:987-1003`）。
+`flpdf-ihyup.16` の post-subset pruning は、qpdf が primary page tree を空にしてから AcroForm helper を構築し （`QPDFJob.cc:2469-2471,2515`）、保存した raw page helpers ごとに `getFormFieldsForPage` を呼ぶ順序を保持する （`QPDFAcroFormDocumentHelper.cc:198-216`）。flpdf は `new_for_field_tree` と raw `ObjGen` で同じ field-only cache / identity 境界を使う。malformed scalar `/Parent` も `getFullyQualifiedName` / `getTopLevelField` の `getKey` warning を保持する （`QPDFFormFieldObjectHelper.cc:35-46,116-132`; `QPDFObjectHandle.cc:987-1003`）。
 | `QPDFPageObjectHelper.cc` | 1039 | `page_object_helper.rs`(766) + `pages.rs`(98: inherited `/MediaBox`/`/CropBox`/`/Resources`/`/Rotate` lookup) + `page_form_xobject.rs::get_form_xobject_for_handle` (raw `ObjectHandle` wrapper) + `resources.rs`(1229: `ResourceFinder` を使う resource pruning consumer) + `page_annotation_flatten.rs`(596-612: field-associated Widget のみ `/DR` を appearance resources に merge) + `job/overlay.rs`(2228: `placeFormXObject`) | 🔀（再測待ち） 以前の 🔀 根拠（`pages.rs` の terminal chase と、`resources.rs` の `form_xobjects_in_resources` が `Pdf::resolve_to_terminal` で Form 判定を終端まで辿る ⚪）は `Pdf::set_object` bare-reference bridge 専用の補償で、bridge ごと削除済み。現行の `pages.rs` 継承属性 walk と `resources.rs::form_xobjects_in_resources` は live handle を `try_dereference` で 1 hop 解決してから qpdf の null-as-absent 判定・Form 判定を行う。責務の分散（`pages.rs` / `page_form_xobject.rs` / `resources.rs` / `job/overlay.rs`）の評価が済むまで記号は据え置く。<!-- deviation-prose --> |
 | `QPDFFormFieldObjectHelper.cc` | 852 | `form_field_object_helper.rs` + `form_field_object_helper/rendering.rs` + `default_appearance.rs`（field lookup/mutation と Tx/Ch appearance generation。`QPDFFormFieldObjectHelper.cc:472-478` に従い Btn appearance は production dispatch から除外）。既存 `/AP/N` は qpdf の `ValueSetter` 相当を同じ streamに登録する `AppearanceTokenFilter`（qpdf `QPDFFormFieldObjectHelper.cc:766-852`）で更新し、state dictionaryの`/AS`選択も`AnnotationObjectHelper`へ委譲する。新規APはqpdfどおり`/ProcSet`だけを初期Resourcesに置き、fontは既存AP `/Resources`→`/AcroForm /DR`で実際に見つかった場合だけ同じhandleを追加する（qpdf `:779-849`）；見つからないFont合成・`/FormType`追加は行わない。encodingはqpdf `QUtil`のASCII/WinAnsi/MacRomanを選ぶ。CLI の `generate_missing_appearances` は non-`/Btn` を `/AP/N` の有無で skip せず canonical helper へ渡す（qpdf `QPDFAcroFormDocumentHelper.cc:393-415`）。`crates/flpdf-cli/tests/cli_acroform_transforms.rs::generate_appearances_tx_reuses_existing_ap` は `/NeedAppearances true` の既存 stream を `--compress-streams=y` で再書き込み、`DecodeLevel::Generalized` 後の `/Tx BMC`/`Tf` と no-wrapper source preservation を確認する。qpdf 11.9.0 pinned source と `/usr/bin/qpdf` の live probe でも同じ入力の既存AP、無`/DR`、MacRoman入力を確認済み。token-filter primitive自体の変更は本 issueのscope外。計算・解決を行う公開 getter 名はqpdfの`get*`識別子を保持し、`get_inheritable_field_value`/`get_inheritable_field_value_as_string`/`get_inheritable_field_value_as_name`/`get_field_type`/`get_fully_qualified_name`/`get_partial_name`/`get_alternative_name`/`get_mapping_name`/`get_value`/`get_value_as_string`/`get_default_value`/`get_default_value_as_string`/`get_default_appearance`/`get_default_resources`/`get_quadding`/`get_flags`/`get_choices`へ写す。qpdf deviation class (C): `QPDFObjGen::set` は direct nodes を無視するため、flpdf の `mark_direct_node_seen` / `direct_parent_cycle_error` は in-memory direct `/Parent` cycle を `Error::Unsupported` で止める safety deviation（`include/qpdf/QPDFObjGen.hh:108-121`; `libqpdf/QPDFFormFieldObjectHelper.cc:35-46`）。`mark_direct_node_seen` は `#[deprecated(note = "no qpdf counterpart; ...")]` で記録し、3 production caller と test caller に局所 `#[allow(deprecated)]` を付ける。 | 🔀 |
-| `QPDFPageDocumentHelper.cc` | 158 | `page_document_helper.rs::get_all_pages` (public raw `ObjectHandle` page list) + `pages.rs::page_refs` (crate-private checked projection; no public facade) + `page_document_helper.rs` page mutation APIs (`remove_page` takes a raw `ObjectHandle`; `add_page` / `add_page_at` take `PageInput`, whose `Foreign` variant also carries the mutable source `Pdf` that qpdf reaches through the page handle's own `QPDF*`) + `page_extract.rs`(`extract_pages`/`extract_page`: page indices select raw handles, while unique/duplicate pages use raw `QpdfObjGen`, matching `QPDFJob::PageData` (`QPDFJob.cc:72-80,259-269,2531-2559`) and `copyForeignObject` (`QPDF.cc:2019-2134`)) + `job/page_merge.rs`(`merge_documents`)。`job/overlay.rs` は source/destination `getAllPages()` の raw handles を保持し、1-based page ranges を list indices に解決して Form 作成・import・placement・annotation copy まで渡す（`QPDFJob.cc:1859-1891,1937-2027`; `QPDFPageObjectHelper.cc:706-733,992-1035`）。lazy Form cache は qpdf の `(source page number, spec index)` `fo` map に対応する。`PageObjectHelper::copy_annotations_from` は raw `QpdfObjGen::is_indirect()` で page handle を検証し、generation 65535 の `ObjectRef` projection reject を避ける。Page-tree repair は `get_all_pages` 内の `QPDF_pages.cc:39-138` 相当（欠落 `/MediaBox` の Letter fallback と warning）に委譲する。`page_extract` と generic `page_merge` は target を `Pdf::empty()` で作る（`emptyPDF()` + `addPage()` の library-level 経路）。overlay は既存 destination を in-place で変更する。`Pdf::uninitialized()` は qpdf の `QPDF()` の未処理状態、`Pdf::close_input_source()` は `closeInputSource()` の入力ソース差し替えをそれぞれ canonical な resolver state として公開する | 🔀 公開メソッド 7 本（`getAllPages`/`pushInheritedAttributesToPage`/`removeUnreferencedResources`/`addPage`/`addPageAt`/`removePage`/`flattenAnnotations`）はすべて対応物があるが、`pushInheritedAttributesToPage` は `push_inherited_attributes_to_pages`（複数形）に写っており qpdf 識別子と 1:1 でない。`flattenAnnotations` の実体も `page_annotation_flatten.rs` に分かれている |
+| `QPDFPageDocumentHelper.cc` | 158 | `page_document_helper.rs::get_all_pages` (public raw `ObjectHandle` page list) + `pages.rs::page_refs` (crate-private checked projection; no public facade) + `page_document_helper.rs` page mutation APIs (`remove_page` takes a raw `ObjectHandle`; `add_page` / `add_page_at` take `PageInput`, whose `Foreign` variant also carries the mutable source `Pdf` that qpdf reaches through the page handle's own `QPDF*`) + `page_extract.rs`(`extract_pages`/`extract_page`: page indices select raw handles, while unique/duplicate pages use raw `ObjGen`, matching `QPDFJob::PageData` (`QPDFJob.cc:72-80,259-269,2531-2559`) and `copyForeignObject` (`QPDF.cc:2019-2134`)) + `job/page_merge.rs`(`merge_documents`)。`job/overlay.rs` は source/destination `getAllPages()` の raw handles を保持し、1-based page ranges を list indices に解決して Form 作成・import・placement・annotation copy まで渡す（`QPDFJob.cc:1859-1891,1937-2027`; `QPDFPageObjectHelper.cc:706-733,992-1035`）。lazy Form cache は qpdf の `(source page number, spec index)` `fo` map に対応する。`PageObjectHelper::copy_annotations_from` は raw `ObjGen::is_indirect()` で page handle を検証し、generation 65535 の `ObjectRef` projection reject を避ける。Page-tree repair は `get_all_pages` 内の `QPDF_pages.cc:39-138` 相当（欠落 `/MediaBox` の Letter fallback と warning）に委譲する。`page_extract` と generic `page_merge` は target を `Pdf::empty()` で作る（`emptyPDF()` + `addPage()` の library-level 経路）。overlay は既存 destination を in-place で変更する。`Pdf::uninitialized()` は qpdf の `QPDF()` の未処理状態、`Pdf::close_input_source()` は `closeInputSource()` の入力ソース差し替えをそれぞれ canonical な resolver state として公開する | 🔀 公開メソッド 7 本（`getAllPages`/`pushInheritedAttributesToPage`/`removeUnreferencedResources`/`addPage`/`addPageAt`/`removePage`/`flattenAnnotations`）はすべて対応物があるが、`pushInheritedAttributesToPage` は `push_inherited_attributes_to_pages`（複数形）に写っており qpdf 識別子と 1:1 でない。`flattenAnnotations` の実体も `page_annotation_flatten.rs` に分かれている |
 | `QPDFAnnotationObjectHelper.cc` | 226 | `annotation_object_helper.rs` + `page_annotation_flatten.rs` | 🔀（再測待ち） `AnnotationObjectHelper` が qpdf の `getPageContentForAppearance`（`QPDFAnnotationObjectHelper.cc:78-226`）を live handle 上で実装する。以前の 🔀 根拠だった `page_annotation_flatten.rs` の `AppearanceTarget::Bridge` / `has_bare_reference_redirect`（`Pdf::set_object` bare-reference bridge 専用の代替経路）は削除済み。`page_annotation_flatten.rs` 自体は qpdf の `QPDFPageDocumentHelper::flattenAnnotations` 側の責務なので、この行への帰属の見直しが済むまで記号は据え置く。 |
-| `QPDFOutlineDocumentHelper` / `QPDFOutlineObjectHelper` | 198 | `outline_document_helper.rs`(576) + `outline_object_helper.rs`(381) | ✅ live `ObjectHandle` route: `OutlineItem.object` retains canonical identity; `OutlineItem::get_title`/`get_count`/`get_dest`/`get_dest_page` (in `outline_object_helper.rs`, implementing `QPDFOutlineObjectHelper.cc` directly) recompute fresh from the live object on every call (no caching), matching qpdf's `getTitle`/`getCount`/`getDest`/`getDestPage` (`QPDFOutlineObjectHelper.cc:47-98`), while `parent`/`kids` are captured once at construction, matching qpdf's cached `getParent`/`getKids`. `/Dest` and `/A /GoTo /D` use qpdf-shaped handle accessors; the name/string branch delegates to `OutlineDocumentHelper::resolve_named_dest` (in `outline_document_helper.rs`, implementing `resolveNamedDest`; public like qpdf's), which uses the handle-native `NameTree`, cached per session in `OutlineDocumentHelper::dest_dict`/`names_dest` (`QPDFOutlineDocumentHelper.cc:60-90`) — the same split as qpdf's `getDest()` calling `m->dh.resolveNamedDest()`. The `OutlineTree.by_page` index and `get_outlines_for_page` query use raw `QpdfObjGen`, matching qpdf's `std::map<QPDFObjGen, ...>` and `getOutlinesForPage(QPDFObjGen)`; the `(0, 0)` bucket includes null/direct destinations. JSON page and outline page/destination association uses raw `get_obj_gen()` identities without an `ObjectRef` projection. The outline JSON `object` field is serialized from `OutlineItem.object` through `pdf_object_to_json_with_version` / `ObjectHandle::get_json(...)`, preserving raw identity like qpdf `getObjectHandle().getJSON(version)`; the redundant public `OutlineItem.source_ref: Option<ObjectRef>` field was removed because the retained raw handle already owns that identity (breaking pre-1.0 field removal). `OutlineItem` holds no `&mut Pdf<R>` (an arena entry, not a live qpdf-style object helper), so its accessors take `helper: &mut OutlineDocumentHelper<'_, R>` in place of qpdf's `QPDFOutlineObjectHelper::m->dh` reference; tree construction (`get_tree`/`build_item`) stays on `OutlineDocumentHelper` since it needs sequential `&mut Pdf<R>` access across both qpdf constructors (document-level top-level walk and per-node recursive constructor), which the arena flattens into one pass — `OutlineTree::get_outlines_for_page`'s `by_page` cache stays on the arena-lifetime `OutlineTree` rather than moving to `OutlineDocumentHelper::initialize_by_page`, since `Pdf::outline()` mints a fresh `OutlineDocumentHelper` per call and a cache there would never hit. The former `Pdf::set_object` bare-reference bridge and its terminal-handle chase were removed; children are resolved one hop through the live handle (`OutlineDocumentHelper::resolve_value_handle`). |
+| `QPDFOutlineDocumentHelper` / `QPDFOutlineObjectHelper` | 198 | `outline_document_helper.rs`(576) + `outline_object_helper.rs`(381) | ✅ live `ObjectHandle` route: `OutlineItem.object` retains canonical identity; `OutlineItem::get_title`/`get_count`/`get_dest`/`get_dest_page` (in `outline_object_helper.rs`, implementing `QPDFOutlineObjectHelper.cc` directly) recompute fresh from the live object on every call (no caching), matching qpdf's `getTitle`/`getCount`/`getDest`/`getDestPage` (`QPDFOutlineObjectHelper.cc:47-98`), while `parent`/`kids` are captured once at construction, matching qpdf's cached `getParent`/`getKids`. `/Dest` and `/A /GoTo /D` use qpdf-shaped handle accessors; the name/string branch delegates to `OutlineDocumentHelper::resolve_named_dest` (in `outline_document_helper.rs`, implementing `resolveNamedDest`), which uses the handle-native `NameTree`, cached per session in `OutlineDocumentHelper::dest_dict`/`names_dest` (`QPDFOutlineDocumentHelper.cc:60-90`) — the same split as qpdf's `getDest()` calling `m->dh.resolveNamedDest()`. The `OutlineTree.by_page` index and `get_outlines_for_page` query use raw `ObjGen`, matching qpdf's `std::map<QPDFObjGen, ...>` and `getOutlinesForPage(QPDFObjGen)`; the `(0, 0)` bucket includes null/direct destinations. JSON page and outline page/destination association uses raw `get_obj_gen()` identities without an `ObjectRef` projection. The outline JSON `object` field is serialized from `OutlineItem.object` through `pdf_object_to_json_with_version` / `ObjectHandle::get_json(...)`, preserving raw identity like qpdf `getObjectHandle().getJSON(version)`; the redundant public `OutlineItem.source_ref: Option<ObjectRef>` field was removed because the retained raw handle already owns that identity (breaking pre-1.0 field removal). `OutlineItem` holds no `&mut Pdf<R>` (an arena entry, not a live qpdf-style object helper), so its accessors take `helper: &mut OutlineDocumentHelper<'_, R>` in place of qpdf's `QPDFOutlineObjectHelper::m->dh` reference; tree construction (`get_tree`/`build_item`) stays on `OutlineDocumentHelper` since it needs sequential `&mut Pdf<R>` access across both qpdf constructors (document-level top-level walk and per-node recursive constructor), which the arena flattens into one pass — `OutlineTree::get_outlines_for_page`'s `by_page` cache stays on the arena-lifetime `OutlineTree` rather than moving to `OutlineDocumentHelper::initialize_by_page`, since `Pdf::outline()` mints a fresh `OutlineDocumentHelper` per call and a cache there would never hit. The former `Pdf::set_object` bare-reference bridge and its terminal-handle chase were removed; children are resolved one hop through the live handle (`OutlineDocumentHelper::resolve_value_handle`). |
 | `QPDFPageLabelDocumentHelper.cc` | 134 | `page_label_document_helper.rs`(1037) + `nntree.rs` (`NumberTree`) | ✅ canonical ObjectHandle route for `hasPageLabels`, `getLabelForPage`, `getLabelsForPageRange`, and `pageLabelDict`; `flpdf-25qd` moves page-operation reconstruction consumers to raw `/S`/`/P` handles, while typed compatibility APIs and JSON migration remain separate |
 
 `AnnotationObjectHelper::get_appearance_stream(which)` maps qpdf's empty
@@ -2174,7 +2174,7 @@ the corresponding `new_with_options`, `new_empty_with_options`, and
 `QPDFNumberTreeObjectHelper.hh:44,51,162`).
 
 | `QPDFEmbeddedFileDocumentHelper.cc` | 122 | `embedded_files.rs`(678) | ✅ D1 完成（`flpdf-jzy7`）: `has_embedded_files`/`get_embedded_files`/`get_embedded_file`/`replace_embedded_file`/`remove_embedded_file` が `QPDFEmbeddedFileDocumentHelper.hh` の公開 API と 1:1 対応。モジュール doc の自己申告も更新済み。D2 は未達のまま — `job/json_sections.rs` の `build_attachments_section` はこのヘルパーを経由せず `NameTree` を直接歩く（`flpdf-q2fo` で解消予定） |
-| `QPDFFileSpecObjectHelper` / `QPDFEFStreamObjectHelper` | 280 | `filespec_helper/filespec.rs` + `filespec_helper/embedded_file_stream.rs` + `filespec_helper/shared.rs` | ✅ D1 完成（`flpdf-d9sq`）。2026-08-23 の `flpdf-3yn9.34` で qpdf の2 helper責務へ物理分割し、high-level attachment file I/O は `job/attachments.rs` に移設した。FileSpec/EFの読み書き・stream decodeはcanonical `ObjectHandle`とprovider pathを維持する。D2 は未達のまま — `job/json_sections.rs::filespec_dict_to_json` が `FileSpec`/`EmbeddedFileStream` を経由せず同じ Mac/DOS 優先順位ロジックを再実装している（`flpdf-q2fo` で解消予定）。旧 `copy_attachments_from`（`copyForeignObject` 以前の独自 `sanitize_imported_object` walk）は `flpdf-s5cw.7` で `QPDFJob::copy_attachments`（`job/attachments.rs`）へ置き換えられ削除済み |
+| `QPDFFileSpecObjectHelper` / `QPDFEFStreamObjectHelper` | 280 | `filespec_helper/filespec.rs` + `filespec_helper/embedded_file_stream.rs` + `filespec_helper/shared.rs` | ✅ D1 完成（`flpdf-d9sq`）。2026-08-23 の `flpdf-3yn9.34` で qpdf の2 helper責務へ物理分割し、high-level attachment file I/O は `job/attachments.rs` に移設した。FileSpec/EFの読み書き・stream decodeはcanonical `ObjectHandle`とprovider pathを維持する。D2 は未達のまま — `job/json_sections.rs::filespec_dict_to_json` が `FileSpec`/`EmbeddedFileStream` を経由せず同じ Mac/DOS 優先順位ロジックを再実装している（`flpdf-q2fo` で解消予定）。旧 `copy_attachments_from`（`copyForeignObject` 以前の独自 `sanitize_imported_object` walk）は `flpdf-s5cw.7` で `Job::copy_attachments`（`job/attachments.rs`）へ置き換えられ削除済み |
 | `ResourceFinder.cc` | 56 | `resource_finder.rs`（operator/name tracking、qpdf `getNames()` 相当のカテゴリ横断 flat set、resource type/offset 集約）。production consumer は `resource_replacer.rs` と `resources.rs` の resource pruning | ✅ |
 | `QPDFAcroFormDocumentHelper.cc` anonymous `ResourceReplacer` | — | `resource_replacer.rs`（`ResourceFinder` の name offsets を exact-byte 置換）。production consumer は `acroform_document_helper.rs` の `/DA` と `overlay_appearance_stream.rs` の AP streams | ✅ |
 | `QPDFDocumentHelper.cc` / `QPDFObjectHelper.cc` | 12 | 基底トレイトが無い | ⚪? `dev:helper-base-trait` |
@@ -2210,7 +2210,7 @@ qpdfのwarn()コールバックはwrite()実行中も同期的に出力するた
 | `JSON.cc` | 1401 | `json/`（全 write helper、blob callback、unparse が public `Pipeline` 境界を使用。serializer は caller-owned outer pipeline を finish しない） | ✅ |
 | `JSONHandler.cc` | 189 | `json/` | ✅ |
 | `QPDF_json.cc` 入力側（`QPDF_json.cc:1-833`: `JSONReactor` / `createFromJSON` / `updateFromJSON` / `importJSON` / `test_json_validators`） | 833 | `json/input.rs`（reactor・validators・provider・value factory） + `json/document.rs`（rootless seed・create/update/import 境界） + `tests/json_document_tests.rs`（flpdf-authored fixture と qpdf 11.9.0 differential） | ✅ `.15.4` で入力境界を実装。create は `QPDF_json.cc:54-63` の rootless seed、update は omitted object を保持し、parser/semantic error の境界と update page flags を qpdf どおりに分離する。⚪? `dev:json-validate-pdf-version` (B) `validate_pdf_version` は `QPDF::validatePDFVersion`（`QPDF.cc:366-384`）の byte-slice 置換で、`QPDF_json.cc:503-518` の全入力消費条件を保持する。⚪? `dev:json-description` (B) `JsonDescription` は `QPDFValue::Description` の共有 mutation（`QPDF_json.cc:721-730`）を per-handle Rust value で置換するが、input/object/offset の観測契約は不変 |
-| `QPDF_json.cc` 出力側（`QPDF_json.cc:834-946`: free function `writeJSONStreamFile`(834-849) + `QPDF::writeJSON` ×2 overload(851-946)） | 113 | `document_json.rs`(361: `write_json` = 6 引数 overload(851-861)、`write_json_key` = `complete`/`first_key` overload(863-946)、`write_json_stream_file` = `writeJSONStreamFile`。side file は `PlStdioFile` explicit finish) | ✅ 入出力とも qpdf の別責務境界に対応。`qpdf --json-output=2` は complete overload と同一バイトを書くため、`crates/flpdf/tests/document_json_tests.rs` が 7 fixture で qpdf 出力と直接照合する |
+| `QPDF_json.cc` 出力側（`QPDF_json.cc:834-946`: free function `writeJSONStreamFile`(834-849) + `QPDF::writeJSON` ×2 overload(851-946)） | 113 | `document_json.rs`(361: `write_json` = 6 引数 overload(851-861)、`write_json_key` = `complete`/`first_key` overload(863-946)、`write_json_stream_file` = `writeJSONStreamFile`。side file は `StdioFile` explicit finish) | ✅ 入出力とも qpdf の別責務境界に対応。`qpdf --json-output=2` は complete overload と同一バイトを書くため、`crates/flpdf/tests/document_json_tests.rs` が 7 fixture で qpdf 出力と直接照合する |
 | `QPDFObjectHandle::getJSON` / `QPDFObjectHandle::writeJSON`（行数は §1 の `QPDFObjectHandle.cc` に計上済み。ここは所在の相互参照） | — | `object_handle.rs` の `ObjectHandle::get_json` / `ObjectHandle::write_json`（`QPDFObjectHandle.cc:1613-1647` の外側 dispatch と `libqpdf/qpdf/JSON_writer.hh:16-135` の pipeline 境界）、`json_inspect.rs` の `pdf_object_to_json`（getJSON false の consumer） | 🔀 canonical ObjectHandle writer は移送済み。`false` は間接 identity を先に検査して `"N G R"` を出力し、array/dictionary child は非再帰の reference dispatch、stream は `QPDF_Stream::writeJSON` と同じく dictionary のみを出力する。`true` の一段解決 primitive も writer に実装済みで、document-level `QPDF::writeJSON` の object-map は `flpdf-25kg.3.37` で cutover 済み。`.3` では `json_inspect.rs::qpdf_resolve_top_level_object` と historical stream payload が canonical handle を直接返す。`ordered_qpdf_*` は本番 bridge ではなく、既存の pipeline-write 境界テスト専用で保持する |
 | `QPDF_Stream::writeStreamJSON`（行数は §1 の `QPDF_Stream.cc` に計上済み。ここは所在の相互参照） | — | `object_handle.rs` の `ObjectHandle::write_stream_json`（`QPDF_Stream.cc:207-295` の mode validation、`no_data_key`、二重試行、dict normalization、payload routing、effective decode level） + `document_json.rs` の object-map framing / side-file ownership | ✅ `flpdf-3yn9.9` で qpdf の 1 関数責務へ統合。旧 `Object/Stream` payload/dict bridge は本番経路から外し、`QPDF_json.cc:917-925` 相当の consumer は canonical handle を呼ぶ。`.40` で残存していたtest-only JSON payload helperも撤去した。非 file entry は既存 flpdf の変換失敗時接頭辞を保つため canonical 結果を先に buffer 化する |
 
@@ -2237,7 +2237,7 @@ test 90はupdate失敗時（`import_json`はupdateでは`&mut self`のPDFを保�
 `qpdf/test_driver.cc:2864-2882` の test 83 は、qpdf の `QPDFJob::initializeFromJson` を
 完全初期化（`partial=false`）で呼び出すconsumerとして `test_80_87.rs::run_test_83` に
 接続した。driverは`arg2`をbyte readしてから`calling initializeFromJson`を出力し、既存の
-`job/lifecycle.rs::QPDFJob::initialize_from_json`へ委譲する。`Error::Usage`はqpdfの
+`job/lifecycle.rs::Job::initialize_from_json`へ委譲する。`Error::Usage`はqpdfの
 `usage:`、その他のエラーは`exception:`としてstderrへ流し、主入力PDFのopenを行わない
 dispatchも維持する。`job-partial.json`の実機出力は`usage: an input file name is required`
 となる（`QPDFJob.cc:567-637`, `QPDFJob_config.cc:774-784`）。test 84のfluent Config/API
@@ -2246,8 +2246,8 @@ surfaceはこのconsumerの範囲外で、別sliceに残す。
 `qpdf/test_driver.cc:2884-2971` の test 84 は、`QPDFJob::Config` の fluent setter、
 `checkConfiguration`/`run`、custom progress reporter、private loggerへの
 `setOutputStreams`を5つのscenarioで検証する。`job/lifecycle.rs` はこれらを
-`QPDFJobConfig`のborrowed proxy、既存の`QPDFJob::run`/`check_configuration`、
-`register_progress_reporter`、および`QPDFLogger::set_output_streams`へ接続し、driverは
+`job::Config`のborrowed proxy、既存の`Job::run`/`check_configuration`、
+`register_progress_reporter`、および`Logger::set_output_streams`へ接続し、driverは
 qpdfのシナリオ順とcapture出力を保つ。qpdf 11.9.0の`test_driver 84 -`とRust driverは
 `filter-progress.pl`適用後のstdout/stderrが一致し、`a.pdf`も同じwriter設定で生成される。
 Clapのcommand/parse stack guardはPR #1409の`stacker::maybe_grow`が所有し、このJob API
@@ -2339,10 +2339,10 @@ cargo test -p flpdf-cli --test cli_json --quiet
 
 | qpdf | 行 | flpdf | 状態 |
 |---|---|---|---|
-| `QPDFJob.cc` | 3116 | `flpdf-cli/src/main.rs`(4326) + `job/lifecycle.rs`（JSON create/update/write、ordinary open、ordinary page inspection、JSON inspection と共有 completion、progress logger fallback、`QPDFJob.cc:429-516,843-875,1646-1714,2926-2935`）+ `job/json.rs`（`QPDFJob::writeJSON` の出力選択と `doJSON` 固定順、`QPDFJob.cc:1545-1640,3094-3115`）+ `job/json_sections.rs`（`doJSONPages` / `doJSONPageLabels` / `doJSONOutlines` / `doJSONAcroform` / `doJSONAttachments` / `doJSONEncrypt`、`QPDFJob.cc:1030-1330`） + `job/attachments.rs`（`doListAttachments` / `doShowAttachment` の info/save と completion（`QPDFJob.cc:876-927`）、`addAttachments` の provider-backed 追加（`QPDFJob.cc:2046-2087`）、および `copyAttachments` の cross-document 添付コピー（`QPDFJob.cc:2089-2135`）） + `job/lifecycle.rs`（`QPDFJob::parse_collate` の `QPDFJob::Config::collate` vector parser、`QPDFJob_config.cc:95-125`、`QUtil::string_to_ull` の `QUtil.cc:396-425`） + `job/page_specs.rs`（`handlePageSpecs` のspec解決・collate・source lifecycle・最終順序、`QPDFJob.cc:2360-2632`、全sourceの post-selection AcroForm field pruning（qpdf inline; flpdf は single-source helper と multi-source in-place path）（`QPDFJob.cc:2610-2632`、qpdf側に個別関数名は無く flpdf 側の命名 `prune_acroform_after_subset`）を含む） + `job/overlay.rs`（`handleUnderOverlay` の source/destination 全 page 取得と修復前置、`QPDFJob.cc:1937-2015`） + `job/page_merge.rs`(1117: generic `merge_documents` helper) + `job/rotate_spec.rs`（`--rotate` スペック解析、qpdf側の private `parseRotationParameter` に対応） + `job/rotate.rs`（range適用と page-helper facade） + `job/page_range.rs`（ページ範囲 mini-language、qpdf側の private `QPDFJob::parseNumrange` および public `QUtil::parse_numrange` に対応。`PageRange::parse_numrange`+`resolve` は qpdf の max=0 syntax-only 呼出しを保持し、`resolve` は同じ `QUtil::parse_numrange` を page_count で呼ぶ。qpdf も argv/config の構文検証と各変換時の解決で同じ primitive を2モード利用する） + `job/page_combine.rs` + `job/page_plan.rs`（`handlePageSpecs` の multi-input combination / single-document selection planning への分解） + `job/attachment_list.rs`（EmbeddedFiles/FileSpec/EF の traversal・metadata projection） + `acroform_document_helper.rs`（`QPDFAcroFormDocumentHelper::getFormFieldsForPage` の raw page Widget / top-level field 対応、`QPDFAcroFormDocumentHelper.cc:198-216` と `QPDFFormFieldObjectHelper.cc:35-46`） + `job/acroform_field_prune.rs`（`handlePageSpecs` の post-selection prune は raw page handles と `QpdfObjGen` を使用。qpdf helper 初期化順は `QPDFJob.cc:2469-2471,2515,2599-2632`） + page 操作群 | 🔀 `job/lifecycle.rs` はJSON create/update/write、JSON read-only inspection、ordinary page-count/page-list inspectionのcanonical boundaryを移植済み。`job/attachments.rs` は添付 inspection の info/save と共有 completion、`--add-attachment` の provider-backed 追加、および `--copy-attachments-from` の cross-document コピー（`copyForeignObject` 経由、重複キーの集約 throw を含む）を移植済み。`job/page_specs.rs` はordinary multi-source `--pages` をprimary QPDF in-place ownerへ接続し、`removePage`/`insertPage` のoccurrence order、foreign `copyForeignObject`、`fixCopiedAnnotations`、PageLabels/collate orderを扱う。これによりprimary Catalog/trailer/object-cache identitiesはJSONまで保持される。`job/page_merge.rs` はgeneric `merge_documents` のfresh-target helperであり、QPDFJob page-selection routeではない。single-document のpost-subset AcroForm処理は既存のjob boundaryに残る。argv/config、通常rewrite、`--remove-attachment` orchestration、linearizationの残りconsumerは後続sliceで集約する。`showPages`/`withImages` は `job/inspection.rs` のcanonical `doShowPages` output（page identity、optional image details、content references）へ接続した。`job/page_range.rs`/`job/page_combine.rs`/`job/page_plan.rs` は2026-08-21に `flpdf-tvda` の再検証（誤検知だった非job消費者の主張を撤回）を経てjob/へ移動した。⚪? `dev:open-options-verbose` `PdfOpenOptions::verbose` / `message_prefix`（`flpdf-25kg.19`）は qpdf では `QPDFJob` の private メンバー（`QPDFJob.hh:589,608`）で、`doProcess` の verbose retry 診断（`QPDFJob.cc:1717-1791`、`doIfVerbose` `:339-345`）を reader の認証境界で出すために `password_mode` / `suppress_password_recovery` と同じ形で job ポリシーを移送した入れ物の差（挙動・出力は qpdf のまま）。`writer.rs::normalize_encryption_passwords` は `QPDFJob::maybeFixWritePassword`（`QPDFJob.hh:547`、private）の移植だが `flpdf-cli` の `main.rs` から直接呼ばれるため `pub`（rule 8 の根拠 1〜3 のいずれにも該当せず、`flpdf-xsq1` で可視性 debt として追跡）。**2026-09-23（`flpdf-3yn9.48.210`）**: multi-source `handlePageSpecs` now keeps the primary QPDF in place. `create_qpdf` returns that still-encrypted primary, and `write_qpdf` reads its `/Encrypt` state directly; the qpdf-less `primary_copy_encryption` donor snapshot/accessor and its deviation marker were removed. `create_qpdf_multi_source_keeps_primary_encryption_live` verifies the create/write boundary. |
-| `QPDFJob.cc` `createQPDF` / `doInspection` + `QPDFJob_config.cc` `jsonInput` / `updateFromJson` / `jobJsonFile` | `459-516,1646-1714; 305-309,328-332,774-784` | `job/lifecycle.rs` のJSON create/update/open/inspect/partial-init（`flpdf-25kg.5.2.1/.2`）+ `flpdf-cli/src/main.rs` の `run_json_input_inspection`、`job/check.rs::QPDFJob::check` + retained `open_job_pdf` for other routes | 🔀 `--json-input` / `--update-from-json` のJSON outputとread-only `--show-npages`/`--show-pages`/`--show-xref`はQPDFJobの一つのdocument/logger lifecycleへ移行済み。JSON input/update inspection は `run_json_input_inspection` が input/JSON/empty source、update、inspection flags、create-stage transformations、overlay/attachment mutations を1つの Jobに設定し、qpdf の `createQPDF` → `handleTransformations` → `doInspection` 順序を `QPDFJob::run()` で保持する（`flpdf-3yn9.48.180.11`）。`--job-json-file` は qpdf の partial initialize 境界を `initialize_from_json_partial` で保持し、missing-output の最終診断を run/checkConfiguration 側へ委譲する。`--check`は専用のqpdf-shaped report rendererを保ち、generic summaryの二重出力を避ける。通常rewrite・rotate/split・empty rewrite・page-tree選択も個別のJob sliceで接続済み。CLI全体のE-21 classificationは他consumerの残りによりmixedのまま。JSON主入力の `--pages` は一時PDFを経由せず、同じ文書のObjectHandle/xrefを `QPDFJob::handle_page_specs` で計画化する。qpdf 11.9.0のupdate-before-inspection順序を `cli_json_input.rs` で固定する。 |
-| `QPDFJob::Config::showEncryption` / `QPDFJob::showEncryption` | `QPDFJob_config.cc:551-555`; `QPDFJob.cc:442-445,700-742,1646-1658` | `job/lifecycle.rs::open_for_encryption_inspection` + `flpdf-cli/src/main.rs::run_show_encryption` + `job/check.rs::QPDFJob::show_encryption`（top-level `--show-encryption` と native subcommandが共有） + `encryption/state.rs::EncryptionInspectionState` | 🔀 qpdfの認証前parsed encryption stateを保持し、wrong-passwordでもR/P/password/match/permission/method reportを完了する。暗号化されたdocumentのdecryption state (`EncryptionState`) は認証成功時だけ有効にし、qpdfの `User password` recovery は V<5 の owner-password pathだけで行う。`create_qpdf` の partial-open では `is_encrypted`/`requires_password` の status を `show_encryption` report より先に確定する（`QPDFJob.cc:436-448`、`flpdf-nrulb`）。 |
-| `QPDFJob_config` / `_argv` / `_json` / `QPDFArgParser` / `QPDFUsage.cc` | 3164 | `flpdf-cli/src/arg_parser.rs` + `SegmentHandler` / `QpdfSegmentHandler` in `main.rs` + clap | ⚪? `dev:argparser-clap`。QPDFJobの使用エラー分類は [`UsageError`](../crates/flpdf/src/error.rs) + `Error::Usage` として job lifecycle から CLI の `usage_exit` へ伝播し、`QPDFUsage` の別catch経路（`qpdf/qpdf.cc:10-23,34-39`）を再現する。CLI の入口は `std::env::args_os()` とし、qpdf argv grammar の residual/segment tokens、`--pages`/`--overlay`/attachment の path、`QPDFJob` の input description を `OsString`/raw bytes のまま保持する。UTF-8 が必要な selector・range・日付などだけを各 option parser の境界で検証し、非UTF-8 argv を `std::env::args()` の unwrap で失わない。`flpdf-v1xw` では argv token を raw bytes と `OsString` 投影の二重キャリア `RawArg` で運び、clap の parse 後に `raw_option_value` / `apply_raw_overrides` が byte-oriented な値（password 系）を raw 側で上書きする。qpdf は argv を 1 度しか走査する（`QPDFArgParser.cc:433-569`）ため、`SegmentHandler` は各 named-segment token と終端 callback を同じ走査中に `QpdfSegmentHandler` へ届け、typed state を downstream consumer へ渡す。この (B) の入れ物の差を含め、受理するコマンドラインと出力は qpdf と同じことを `cli_arg_parsing_segments.rs` と qtest `arg-parsing` 25 ケースで検証する。**Classification (B) argv carrier alternative (`flpdf-g25ac`, 2026-09-23)**: qpdf's `QPDFArgParser` invokes `jobJsonFile` and named-segment Config callbacks in one left-to-right pass (`libqpdf/QPDFArgParser.cc:433-569`; `QPDFJob_config.cc:774-784`). flpdf's `retain_in_residual` is the carrier split for its staged parser: the ordinary qpdf-style route applies typed segment values collected by `QpdfSegmentHandler`, while `--job-json-file` replays the raw named-segment tokens through `QPDFJob::initialize_from_expanded_raw_argv`, updating the same partial job state in argv order. This transport split preserves qpdf-visible output: `cli_job_json.rs::overlay_underlay_transport_matches_qpdf_with_and_without_job_json` compares qpdf 11.9.0 and flpdf output bytes for overlay and underlay both with and without an empty job-json file using `--compress-streams=n`. Native subcommands are a separate flpdf CLI surface and are not part of this qpdf-style argv carrier mapping. **2026-12-18 (qpdf 11.9.0 gap FLPDF-8)**: every invocation whose first argument is not a native subcommand name now goes through `crates/flpdf-cli/src/main.rs::run_qpdf_job`, the port of `qpdf/qpdf.cc` `realmain`: one `QPDFJob`, `initialize_from_raw_argv` (qpdf's `initializeFromArgv`), `run`, then `get_exit_code`; `Error::Usage` takes the `usageExit` block and any other error prints `whoami: what` with exit 2 (`qpdf/qpdf.cc:10-23,26-44`). The CLI-side qpdf-flat dispatch (top-level clap parse, per-route job construction, CLI-only help tables) is gone, so `--show-crypto`, `--job-json-help`, `--json-help`, `--completion-*`, `--json-input`/`--update-from-json` with cross-file `--pages`, and every other qpdf option are handled by the library parser exactly as qpdf's own binary does. The top-level `--repair` flag, which qpdf does not have, is no longer accepted on the qpdf-style surface; native subcommands keep it. `--version`/`--copyright` name the program from argv[0], as qpdf does. The `SegmentHandler` carrier described above remains only for native subcommands. |
+| `QPDFJob.cc` | 3116 | `flpdf-cli/src/main.rs`(4326) + `job/lifecycle.rs`（JSON create/update/write、ordinary open、ordinary page inspection、JSON inspection と共有 completion、progress logger fallback、`QPDFJob.cc:429-516,843-875,1646-1714,2926-2935`）+ `job/json.rs`（`QPDFJob::writeJSON` の出力選択と `doJSON` 固定順、`QPDFJob.cc:1545-1640,3094-3115`）+ `job/json_sections.rs`（`doJSONPages` / `doJSONPageLabels` / `doJSONOutlines` / `doJSONAcroform` / `doJSONAttachments` / `doJSONEncrypt`、`QPDFJob.cc:1030-1330`） + `job/attachments.rs`（`doListAttachments` / `doShowAttachment` の info/save と completion（`QPDFJob.cc:876-927`）、`addAttachments` の provider-backed 追加（`QPDFJob.cc:2046-2087`）、および `copyAttachments` の cross-document 添付コピー（`QPDFJob.cc:2089-2135`）） + `job/lifecycle.rs`（`Job::parse_collate` の `QPDFJob::Config::collate` vector parser、`QPDFJob_config.cc:95-125`、`QUtil::string_to_ull` の `QUtil.cc:396-425`） + `job/page_specs.rs`（`handlePageSpecs` のspec解決・collate・source lifecycle・最終順序、`QPDFJob.cc:2360-2632`、全sourceの post-selection AcroForm field pruning（qpdf inline; flpdf は single-source helper と multi-source in-place path）（`QPDFJob.cc:2610-2632`、qpdf側に個別関数名は無く flpdf 側の命名 `prune_acroform_after_subset`）を含む） + `job/overlay.rs`（`handleUnderOverlay` の source/destination 全 page 取得と修復前置、`QPDFJob.cc:1937-2015`） + `job/page_merge.rs`(1117: generic `merge_documents` helper) + `job/rotate_spec.rs`（`--rotate` スペック解析、qpdf側の private `parseRotationParameter` に対応） + `job/rotate.rs`（range適用と page-helper facade） + `job/page_range.rs`（ページ範囲 mini-language、qpdf側の private `QPDFJob::parseNumrange` および public `QUtil::parse_numrange` に対応。`PageRange::parse_numrange`+`resolve` は qpdf の max=0 syntax-only 呼出しを保持し、`resolve` は同じ `QUtil::parse_numrange` を page_count で呼ぶ。qpdf も argv/config の構文検証と各変換時の解決で同じ primitive を2モード利用する） + `job/page_combine.rs` + `job/page_plan.rs`（`handlePageSpecs` の multi-input combination / single-document selection planning への分解） + `job/attachment_list.rs`（EmbeddedFiles/FileSpec/EF の traversal・metadata projection） + `acroform_document_helper.rs`（`QPDFAcroFormDocumentHelper::getFormFieldsForPage` の raw page Widget / top-level field 対応、`QPDFAcroFormDocumentHelper.cc:198-216` と `QPDFFormFieldObjectHelper.cc:35-46`） + `job/acroform_field_prune.rs`（`handlePageSpecs` の post-selection prune は raw page handles と `ObjGen` を使用。qpdf helper 初期化順は `QPDFJob.cc:2469-2471,2515,2599-2632`） + page 操作群 | 🔀 `job/lifecycle.rs` はJSON create/update/write、JSON read-only inspection、ordinary page-count/page-list inspectionのcanonical boundaryを移植済み。`job/attachments.rs` は添付 inspection の info/save と共有 completion、`--add-attachment` の provider-backed 追加、および `--copy-attachments-from` の cross-document コピー（`copyForeignObject` 経由、重複キーの集約 throw を含む）を移植済み。`job/page_specs.rs` はordinary multi-source `--pages` をprimary QPDF in-place ownerへ接続し、`removePage`/`insertPage` のoccurrence order、foreign `copyForeignObject`、`fixCopiedAnnotations`、PageLabels/collate orderを扱う。これによりprimary Catalog/trailer/object-cache identitiesはJSONまで保持される。`job/page_merge.rs` はgeneric `merge_documents` のfresh-target helperであり、QPDFJob page-selection routeではない。single-document のpost-subset AcroForm処理は既存のjob boundaryに残る。argv/config、通常rewrite、`--remove-attachment` orchestration、linearizationの残りconsumerは後続sliceで集約する。`showPages`/`withImages` は `job/inspection.rs` のcanonical `doShowPages` output（page identity、optional image details、content references）へ接続した。`job/page_range.rs`/`job/page_combine.rs`/`job/page_plan.rs` は2026-08-21に `flpdf-tvda` の再検証（誤検知だった非job消費者の主張を撤回）を経てjob/へ移動した。⚪? `dev:open-options-verbose` `PdfOpenOptions::verbose` / `message_prefix`（`flpdf-25kg.19`）は qpdf では `QPDFJob` の private メンバー（`QPDFJob.hh:589,608`）で、`doProcess` の verbose retry 診断（`QPDFJob.cc:1717-1791`、`doIfVerbose` `:339-345`）を reader の認証境界で出すために `password_mode` / `suppress_password_recovery` と同じ形で job ポリシーを移送した入れ物の差（挙動・出力は qpdf のまま）。`writer.rs::normalize_encryption_passwords` は `QPDFJob::maybeFixWritePassword`（`QPDFJob.hh:547`、private）の移植だが `flpdf-cli` の `main.rs` から直接呼ばれるため `pub`（rule 8 の根拠 1〜3 のいずれにも該当せず、`flpdf-xsq1` で可視性 debt として追跡）。**2026-09-23（`flpdf-3yn9.48.210`）**: multi-source `handlePageSpecs` now keeps the primary QPDF in place. `create_qpdf` returns that still-encrypted primary, and `write_qpdf` reads its `/Encrypt` state directly; the qpdf-less `primary_copy_encryption` donor snapshot/accessor and its deviation marker were removed. `create_qpdf_multi_source_keeps_primary_encryption_live` verifies the create/write boundary. |
+| `QPDFJob.cc` `createQPDF` / `doInspection` + `QPDFJob_config.cc` `jsonInput` / `updateFromJson` / `jobJsonFile` | `459-516,1646-1714; 305-309,328-332,774-784` | `job/lifecycle.rs` のJSON create/update/open/inspect/partial-init（`flpdf-25kg.5.2.1/.2`）+ `flpdf-cli/src/main.rs` の `run_json_input_inspection`、`job/check.rs::Job::check` + retained `open_job_pdf` for other routes | 🔀 `--json-input` / `--update-from-json` のJSON outputとread-only `--show-npages`/`--show-pages`/`--show-xref`はQPDFJobの一つのdocument/logger lifecycleへ移行済み。JSON input/update inspection は `run_json_input_inspection` が input/JSON/empty source、update、inspection flags、create-stage transformations、overlay/attachment mutations を1つの Jobに設定し、qpdf の `createQPDF` → `handleTransformations` → `doInspection` 順序を `Job::run()` で保持する（`flpdf-3yn9.48.180.11`）。`--job-json-file` は qpdf の partial initialize 境界を `initialize_from_json_partial` で保持し、missing-output の最終診断を run/checkConfiguration 側へ委譲する。`--check`は専用のqpdf-shaped report rendererを保ち、generic summaryの二重出力を避ける。通常rewrite・rotate/split・empty rewrite・page-tree選択も個別のJob sliceで接続済み。CLI全体のE-21 classificationは他consumerの残りによりmixedのまま。JSON主入力の `--pages` は一時PDFを経由せず、同じ文書のObjectHandle/xrefを `Job::handle_page_specs` で計画化する。qpdf 11.9.0のupdate-before-inspection順序を `cli_json_input.rs` で固定する。 |
+| `QPDFJob::Config::showEncryption` / `QPDFJob::showEncryption` | `QPDFJob_config.cc:551-555`; `QPDFJob.cc:442-445,700-742,1646-1658` | `job/lifecycle.rs::open_for_encryption_inspection` + `flpdf-cli/src/main.rs::run_show_encryption` + `job/check.rs::Job::show_encryption`（top-level `--show-encryption` と native subcommandが共有） + `encryption/state.rs::EncryptionInspectionState` | 🔀 qpdfの認証前parsed encryption stateを保持し、wrong-passwordでもR/P/password/match/permission/method reportを完了する。暗号化されたdocumentのdecryption state (`EncryptionState`) は認証成功時だけ有効にし、qpdfの `User password` recovery は V<5 の owner-password pathだけで行う。`create_qpdf` の partial-open では `is_encrypted`/`requires_password` の status を `show_encryption` report より先に確定する（`QPDFJob.cc:436-448`、`flpdf-nrulb`）。 |
+| `QPDFJob_config` / `_argv` / `_json` / `QPDFArgParser` / `QPDFUsage.cc` | 3164 | `flpdf-cli/src/arg_parser.rs` + `SegmentHandler` / `QpdfSegmentHandler` in `main.rs` + clap | ⚪? `dev:argparser-clap`。QPDFJobの使用エラー分類は [`UsageError`](../crates/flpdf/src/error.rs) + `Error::Usage` として job lifecycle から CLI の `usage_exit` へ伝播し、`QPDFUsage` の別catch経路（`qpdf/qpdf.cc:10-23,34-39`）を再現する。CLI の入口は `std::env::args_os()` とし、qpdf argv grammar の residual/segment tokens、`--pages`/`--overlay`/attachment の path、`QPDFJob` の input description を `OsString`/raw bytes のまま保持する。UTF-8 が必要な selector・range・日付などだけを各 option parser の境界で検証し、非UTF-8 argv を `std::env::args()` の unwrap で失わない。`flpdf-v1xw` では argv token を raw bytes と `OsString` 投影の二重キャリア `RawArg` で運び、clap の parse 後に `raw_option_value` / `apply_raw_overrides` が byte-oriented な値（password 系）を raw 側で上書きする。qpdf は argv を 1 度しか走査する（`QPDFArgParser.cc:433-569`）ため、`SegmentHandler` は各 named-segment token と終端 callback を同じ走査中に `QpdfSegmentHandler` へ届け、typed state を downstream consumer へ渡す。この (B) の入れ物の差を含め、受理するコマンドラインと出力は qpdf と同じことを `cli_arg_parsing_segments.rs` と qtest `arg-parsing` 25 ケースで検証する。**Classification (B) argv carrier alternative (`flpdf-g25ac`, 2026-09-23)**: qpdf's `QPDFArgParser` invokes `jobJsonFile` and named-segment Config callbacks in one left-to-right pass (`libqpdf/QPDFArgParser.cc:433-569`; `QPDFJob_config.cc:774-784`). flpdf's `retain_in_residual` is the carrier split for its staged parser: the ordinary qpdf-style route applies typed segment values collected by `QpdfSegmentHandler`, while `--job-json-file` replays the raw named-segment tokens through `Job::initialize_from_expanded_raw_argv`, updating the same partial job state in argv order. This transport split preserves qpdf-visible output: `cli_job_json.rs::overlay_underlay_transport_matches_qpdf_with_and_without_job_json` compares qpdf 11.9.0 and flpdf output bytes for overlay and underlay both with and without an empty job-json file using `--compress-streams=n`. Native subcommands are a separate flpdf CLI surface and are not part of this qpdf-style argv carrier mapping. **2026-12-18 (qpdf 11.9.0 gap FLPDF-8)**: every invocation whose first argument is not a native subcommand name now goes through `crates/flpdf-cli/src/main.rs::run_qpdf_job`, the port of `qpdf/qpdf.cc` `realmain`: one `QPDFJob`, `initialize_from_raw_argv` (qpdf's `initializeFromArgv`), `run`, then `get_exit_code`; `Error::Usage` takes the `usageExit` block and any other error prints `whoami: what` with exit 2 (`qpdf/qpdf.cc:10-23,26-44`). The CLI-side qpdf-flat dispatch (top-level clap parse, per-route job construction, CLI-only help tables) is gone, so `--show-crypto`, `--job-json-help`, `--json-help`, `--completion-*`, `--json-input`/`--update-from-json` with cross-file `--pages`, and every other qpdf option are handled by the library parser exactly as qpdf's own binary does. The top-level `--repair` flag, which qpdf does not have, is no longer accepted on the qpdf-style surface; native subcommands keep it. `--version`/`--copyright` name the program from argv[0], as qpdf does. The `SegmentHandler` carrier described above remains only for native subcommands. |
 
 `flpdf-749p` では、qpdf の `addChoices` value callbacks（`auto_job_init.hh:100-104`）と
 `QPDFJob_config.cc:701-747,751-763` の setter が argv 順に状態を上書きする契約を、clap の
@@ -2431,7 +2431,7 @@ validation と順序、特に `--job-json-file` は変更しない。qpdf differ
 scoped allowlist regression は `cli_tests.rs` および `arg_parser.rs` の tests で確認する。
 
 `flpdf-1qhb` では `--job-json-file` を clap の self-override 対象にせず
-`ArgAction::Append` で occurrence を保持し、`QPDFJob::initialize_from_json_partial_bytes`
+`ArgAction::Append` で occurrence を保持し、`Job::initialize_from_json_partial_bytes`
 を argv 順に同じjobへ適用する。これは qpdf の `Config::jobJsonFile` が各 occurrenceで
 `initializeFromJson(..., true)`を呼ぶ契約（`QPDFJob_config.cc:774-784`）に対応し、
 input/outputなど非加算設定の重複は後勝ちではなくqpdfのusage errorとして残す。
@@ -2450,7 +2450,7 @@ option callbackをその場で呼ぶ（`libqpdf/QPDFArgParser.cc:433-555`）。
 
 flpdf は `arg_parser.rs` が保持する raw residual argv を
 `main.rs::preflight_qpdf_cli_events`（2026-12-18 に `run_qpdf_job` へ統合して削除）から
-`QPDFJob::initialize_from_raw_argv`（`crates/flpdf/src/job/argv.rs`、
+`Job::initialize_from_raw_argv`（`crates/flpdf/src/job/argv.rs`、
 qpdfの`QPDFArgParser::parseArgs`本体の移植）へ直接渡し、`run_job_json_files`
 がそのjobをそのまま`run()`する。`JobJsonFile`、empty/input/output/
 replace-input、password/password-file、password interpretation、recovery、
@@ -2622,7 +2622,7 @@ permissionなど qpdfが意図している通常の strerror wordingはこの扱
 両者のstatus/stdoutと各内側メッセージを検証する。新しいparserやbridgeは追加しない。
 
 2026-09-19（`flpdf-3yn9.48.189`）: `crates/flpdf-cli/src/main.rs::run_qpdf_job`（2026-12-18 に旧 `preflight_qpdf_cli_events` を置換）
-が `QPDFJob::initialize_from_raw_argv`（`crates/flpdf/src/job/argv.rs`）へ
+が `Job::initialize_from_raw_argv`（`crates/flpdf/src/job/argv.rs`）へ
 直接委譲するようになったため、`--job-json-file` の open failureは
 `main.rs::qpdf_json_input_open_error` ではなく
 `crates/flpdf/src/job/argv.rs::job_json_file_open_error`を通る。同じ
@@ -2710,7 +2710,7 @@ private な `qpdf_help.rs` table は pinned qpdf 11.9.0 の `libqpdf/qpdf/auto_j
 引き続き保持する。`flpdf help <subcommand>` と `flpdf rewrite --help` は native clap surface として
 別の dispatch 境界に残す。
 
-2026-09-17（`flpdf-3yn9.48.147`）: `QPDFJob::initialize_from_raw_argv` を追加し、
+2026-09-17（`flpdf-3yn9.48.147`）: `Job::initialize_from_raw_argv` を追加し、
 `initialize_from_argv` は同じbyte-preserving parserへ委譲するようにした。main/pages/
 encryption/underlay-overlay/attachment/copy-attachment/page-label option table、
 `@argfile`、top-level `--` reset、job-json occurrence order、Unix non-UTF-8 argvを
@@ -2723,8 +2723,8 @@ qpdf の CLI は `qpdf/qpdf.cc:27-60` の native `char* argv[]` を
 `QPDFArgParser.cc:12-29,438-502` は argv token を `std::string` として扱う。
 そのため Unix の non-UTF-8 path byte も `QPDFJob_config.cc:16-50` の input/output
 name、`QPDF.cc:245-255` の file boundary、logger output まで保持される。
-flpdf は `QPDFJob::open_with_description` / `open_document_with_description` と
-`QPDFJob::input_name_bytes` をこの境界に対応させ、CLI の `args_os` から qpdf-shaped
+flpdf は `Job::open_with_description` / `open_document_with_description` と
+`Job::input_name_bytes` をこの境界に対応させ、CLI の `args_os` から qpdf-shaped
 check banner と open error を raw bytes で出力する。Windows は qpdf の
 `wmain` → `QUtil::call_main_from_wmain`（`QUtil.cc:1895-1935`）と同じく Unicode
 argv を UTF-8 化するため、invalid-byte の実ファイル回帰は Unix/Linux に限定する。
@@ -2747,7 +2747,7 @@ warning line はその byte を保持する。
 
 E-29（`flpdf-3yn9.47`）では、qpdf の `doProcessOnce` が `QPDF` 構築直後に
 `setQPDFOptions` を呼び、`noWarn` をその文書へ適用してから `processFile` を始める境界
-（`QPDFJob.cc:650-666,1695-1711`）を、`QPDFJob::open_with_description`、
+（`QPDFJob.cc:650-666,1695-1711`）を、`Job::open_with_description`、
 `open_document_with_description`、`open_for_encryption_inspection_with_description`、
 `open_job_source` と JSON seed に揃えた。CLI の overlay/underlay、copy-encryption、
 encryption probe、attachment copy、page source、JSON input もこの policy を受ける。
@@ -2789,7 +2789,7 @@ show/remove は qpdf の `std::string` key（`QPDFJob_config.cc:507-547`）を
 `QPDFJob.cc:2940-3025` の raw output string を保つ。UTF-8 が必要な option grammar の
 部分だけは従来どおり境界で検証する。
 
-`QPDFJob::Config::keepFilesOpen` / `keepFilesOpenThreshold` は `job/lifecycle.rs` の job configuration と `job/page_specs.rs::QPDFJob::handle_page_specs` に接続した。未指定時は qpdf の `page_specs` 上の異なる source index 数を閾値（既定200）と比較し、明示 y/n はその値を優先する。CLIとjob JSONのpage-spec callerは全specのsource identity/policyを先に確定し、各secondary sourceのparse直後・次sourceを開く前に `Pdf::set_input_source_stay_open(false)` を適用する。primaryはqpdfと同じくkeep-openのまま保持する。file source は `Pdf::open_file_with_options` の reopenable readerを使い、qpdfの `ClosedFileInputSource::before`/`after` 相当で secondary source を close/reopen する（`QPDFJob_config.cc:342-353`, `QPDFJob.cc:2374-2427`, `ClosedFileInputSource.cc:18-35,97-103`）。
+`QPDFJob::Config::keepFilesOpen` / `keepFilesOpenThreshold` は `job/lifecycle.rs` の job configuration と `job/page_specs.rs::Job::handle_page_specs` に接続した。未指定時は qpdf の `page_specs` 上の異なる source index 数を閾値（既定200）と比較し、明示 y/n はその値を優先する。CLIとjob JSONのpage-spec callerは全specのsource identity/policyを先に確定し、各secondary sourceのparse直後・次sourceを開く前に `Pdf::set_input_source_stay_open(false)` を適用する。primaryはqpdfと同じくkeep-openのまま保持する。file source は `Pdf::open_file_with_options` の reopenable readerを使い、qpdfの `ClosedFileInputSource::before`/`after` 相当で secondary source を close/reopen する（`QPDFJob_config.cc:342-353`, `QPDFJob.cc:2374-2427`, `ClosedFileInputSource.cc:18-35,97-103`）。
 
 `--job-json-file` の page-transform fields `splitPages`、`rotate`、`removeRestrictions` は、qpdf の生成 JSON handler (`QPDFJob_json.cc:611-624`, `auto_job_json_init.hh`) と Config/Job call order (`QPDFJob_config.cc:535-540,597-609`; `QPDFJob.cc:369-411,428-520,2137-2150,2635-2651,2940-3025`) に対応して `job/lifecycle.rs` の canonical configuration から page split、rotation、security/signature mutation へ接続した。 |
 
@@ -2798,7 +2798,7 @@ show/remove は qpdf の `std::string` key（`QPDFJob_config.cc:507-547`）を
 `flpdf-thb2` では、qpdf が `checkConfiguration` の途中で JSON の暗黙出力先を
 `-` に確定してからsplit/stdout conflictを検査する順序
 （`libqpdf/QPDFJob.cc:572-591`）に合わせ、flpdfの
-`QPDFJob::check_configuration` でも `json_version` と出力ファイル未指定を
+`Job::check_configuration` でも `json_version` と出力ファイル未指定を
 実効stdoutとして扱うようにした。これにより `json=2` と非zero
 `splitPages` の組合せをwrite stageまで進めず、qpdfと同じusage errorにする。
 当初は immutable snapshot の上で `implicit_json_stdout` ローカルを合成する
@@ -2807,7 +2807,7 @@ show/remove は qpdf の `std::string` key（`QPDFJob_config.cc:507-547`）を
 
 `flpdf-3yn9.48.150.1` では、`QPDFJob::createsOutput`
 （`libqpdf/QPDFJob.cc:528-531` = `m->outfilename != nullptr || m->replace_input`）
-を `QPDFJob::creates_output` として新設し、その前提となる `m->outfilename`
+を `Job::creates_output` として新設し、その前提となる `m->outfilename`
 の3つの書き換えを `job/lifecycle.rs` へ移植した——
 (1) `checkConfiguration` の JSON 既定出力先 `-`（`:582-586`）、
 (2) `writeOutfile` 入口の replace-input 一時パス代入と `-` のクリア
@@ -2833,7 +2833,7 @@ input と alias して usage error になる（qpdf と同じ `stat` 比較の�
 rename前に `pdf.closeInputSource()` を呼ぶ（`libqpdf/QPDFJob.cc:3068-3086`）ことを、
 flpdfの保持donorまで拡張した。qpdfの `page_heap` は `createQPDF` のローカル寿命だが、
 flpdfは遅延foreign stream providerのため `page_source_documents` と
-`overlay_sources` をwriteまで保持する。`QPDFJob::write_qpdf` のreplace-input境界で
+`overlay_sources` をwriteまで保持する。`Job::write_qpdf` のreplace-input境界で
 primary、page donor、overlay/underlay donorの全resolverをcloseし、multi-sourceと
 self-overlayのcontroller状態を回帰テストで固定した。これはE-4のclose-before-rename
 責務であり、qtest exceptionsとCLI/rootの経路は対象外である。
@@ -2852,14 +2852,14 @@ self-overlayのcontroller状態を回帰テストで固定した。これはE-4�
 `flattenRotation` も生成 handler (`auto_job_json_init.hh:377-382`)、Config (`QPDFJob_config.cc:204-207`)、変換順序 (`QPDFJob.cc:2190-2194`) に対応する。qpdfは共有 AcroForm helper を構築した後、`QPDFPageDocumentHelper::getAllPages` が返す raw page helper を順に `QPDFPageObjectHelper::flattenRotation` へ渡す。flpdfの `flatten_rotation_on_document` も同じ順序で AcroForm helper を初期化し、`PageDocumentHelper::get_all_pages` の raw handle を `flatten_rotation_on_page_handles` から `PageObjectHelper::from_object_handle` へ渡す。`PageObjectHelper::flatten_rotation` は live page handle を使い、`ObjectRef` への projection を要求しない。qpdfの `QPDFObjectHelper` は `QPDFObjectHandle` のみを保持し (`QPDFObjectHelper.hh:26-59`)、`flattenRotation` はそのhandleの owner `QPDF` を `getQPDF` で取得して content stream を作る (`QPDFPageObjectHelper.cc:862-865,963-965`; `QPDFObjectHandle.cc:2577-2584`)。flpdfは helper が `&mut Pdf` も別に保持するため、同じ owner ID を確認してから mutation し、qpdfの構造では表現できない別文書 handle と helper の組合せが cross-document graph を作らないようにする。`coalesceContents` の直後に配置してqpdfの変換順序を保ち、qpdfに対応物のない公開 `flatten_rotation_on_pages(&[ObjectRef])` wrapper は撤去した。
 
 2026-09-10（`flpdf-v7vr`）では、top-level の no-`--pages` `--rotate`/`--split-pages`
-consumerも `QPDFJobConfig::rotate` / `split_pages` へ raw parameterを渡し、
+consumerも `job::Config::rotate` / `split_pages` へ raw parameterを渡し、
 `create_qpdf` の rotation → `prepare_document_transformations` → `write_qpdf` の
 canonical境界へ接続した。これにより `--rotate` と `--flatten-rotation` は qpdf の
 `handleRotations` → `handleTransformations` 順で同じ live documentへ適用される。
 旧 `run_rewrite_with_page_ops_opened` の direct `PdfWriter` routeはcaller closure後に
 削除した。`--pages` extractionのpost-plan rotate/image consumerも
 `flpdf-3yn9.48.94` で page-selection completion後の
-`QPDFJob::apply_transformations`へ接続し、rotationを先行させてから
+`Job::apply_transformations`へ接続し、rotationを先行させてから
 underlay/overlayとimage transformationを同じJob ownerへ渡すようにした。
 旧 `apply_rotate_specs` / `apply_image_transformations` のproduction callerは0である。
 E-12/E-13の責務はこのbounded cutoverでcanonicalへ更新したが、E-4/E-10/E-21や
@@ -2869,18 +2869,18 @@ qtest exceptions、route-wide parity closureは別スコープとして残る。
 option-table、`QPDFJob_config.cc:1101-1151` の文法・typed Config、
 `QPDFJob.cc:2196-2228` の変換責務を、`flpdf-3yn9.48.6.1` と
 `flpdf-3yn9.48.7.1` で段階的に接続した。argv/JSON は raw prefix bytes を保持する
-`PageLabelSpec` へ集約し、ordinary/native rewrite は `QPDFJob::apply_transformations`
+`PageLabelSpec` へ集約し、ordinary/native rewrite は `Job::apply_transformations`
 から `PageLabelDocumentHelper::page_label_dict_bytes` を使うため、qpdf の `/S`・`/P`・
 `/St` 省略規則と `/PageLabels` replacement order を共有する。旧 CLI の他の
 transformation caller はこの bounded cutover の残 caller として後続 `.48.7` cohort に残る。
 
 `generateAppearances` も生成 handler (`auto_job_json_init.hh:383-385`)、Config (`QPDFJob_config.cc:218-221`)、変換順序 (`QPDFJob.cc:2177-2180`) に対応し、既存の `AcroFormDocumentHelper::generate_appearances_if_needed` (`QPDFAcroFormDocumentHelper.cc:393-417`) を `job/lifecycle.rs` から `coalesceContents` の前に呼ぶ。
 
-`checkLinearization` も生成 handler (`auto_job_json_init.hh:217-219`)、Config (`QPDFJob_config.cc:80-85`)、inspection順序 (`QPDFJob.cc:1646-1666`) に対応し、既存の `QPDFJob::check_linearization` を job JSON の `checkLinearization` option から呼ぶ。Config と同じく output file を要求しない inspection-only route とし、linearized check の warning/status は共有 completion へ渡す。
+`checkLinearization` も生成 handler (`auto_job_json_init.hh:217-219`)、Config (`QPDFJob_config.cc:80-85`)、inspection順序 (`QPDFJob.cc:1646-1666`) に対応し、既存の `Job::check_linearization` を job JSON の `checkLinearization` option から呼ぶ。Config と同じく output file を要求しない inspection-only route とし、linearized check の warning/status は共有 completion へ渡す。
 
 `flpdf-egzr.8.10` では、残る generated job-JSON handlers も同じ lifecycleへ接続した。`showLinearization`、`showXref`、`showObject`、`filteredStreamData`、`rawStreamData`、`listAttachments`、`showAttachment` は `QPDFJob::doInspection` の順序 (`QPDFJob.cc:1646-1689`) で既存の inspection/attachment primitiveへ委譲する。`copyEncryption` / `encryptionFilePassword` は認証済み donor の `writer_copy_encryption_source` を `PdfWriter`へ渡し、`compressionLevel` は `QPDFJob.cc:2847-2851` と同じ writer 開始境界で適用する。`passwordMode`、`passwordIsHexKey`、`ignoreXrefStreams`、`suppressPasswordRecovery`、`suppressRecovery` は全 job-owned input source の `PdfOpenOptions`へ伝播し、`allowInsecure` は256-bit encryptionの nested handlerで検査する。`isEncrypted` / `requiresPassword` は `QPDFJob.cc:535-557` の0/2/3を job statusへ写像し、`reportMemoryUsage` は `QUtil::get_max_memory_usage` (`QUtil.cc:1941-2002`) 相当を completion 後に stderrへ出力する。`jobJsonFile` は同じ `JobConfiguration` へ `partial=true` の再帰 dispatch を行い、各 JSON dictionary を qpdf と同じキー順で適用する。したがって添付・collate・overlay などの追記型設定は両方の文書から残り、`pages` の重複指定や入力・出力設定の重複は qpdf と同じ usage error になる。include cycle はスタック枯渇を避ける既存のRust側防御として拒否する。
 
-`.48.2` では `QUtil::parse_numrange` (`QUtil.cc:1304-1429`) を raw-byte `qutil::parse_numrange` として先行移植し、`parseRotationParameter` (`QPDFJob.cc:369-415`) の angle/relative/raw-range stateを、job JSONではlifecycle内のNUL処理後に直接parseし、CLI configurationでは `QPDFJobConfig::rotate` 経由で同じparserへ渡す。qpdf-private parser/stateのRust visibilityは `flpdf-3yn9.48.98` でcrate-internalへ揃えた。これは rotation consumerの限定sliceであり、pages/overlay/page-plan/combine/specsの既存`PageRange` consumerは後続移行として残る。
+`.48.2` では `QUtil::parse_numrange` (`QUtil.cc:1304-1429`) を raw-byte `qutil::parse_numrange` として先行移植し、`parseRotationParameter` (`QPDFJob.cc:369-415`) の angle/relative/raw-range stateを、job JSONではlifecycle内のNUL処理後に直接parseし、CLI configurationでは `job::Config::rotate` 経由で同じparserへ渡す。qpdf-private parser/stateのRust visibilityは `flpdf-3yn9.48.98` でcrate-internalへ揃えた。これは rotation consumerの限定sliceであり、pages/overlay/page-plan/combine/specsの既存`PageRange` consumerは後続移行として残る。
 
 2026-09-10（`flpdf-iym2`）では、`job/page_range.rs::PageRange` の重複 parser と
 resolver を削除し、`QUtil::parse_numrange` を parse (`max=0`) と resolve
@@ -2924,7 +2924,7 @@ rotationのpage countは`QPDFJob::handleRotations` (`QPDFJob.cc:2638`) の`QIntC
 
 `testJsonSchema` の schema 不一致は、qpdf の `doJSON` (`QPDFJob.cc:1631-1642`) と同じく、生成済みJSONを出力へ流し終えた後に固定ヘッダーと各エラーを `QPDFLogger` の error pipeline へ書き出し、ジョブを失敗させずに戻る。flpdfの `job/json.rs::validate_json_schema` はこの責務を `QPDFJob` の logger から受け取り、JSON parse / 出力 pipeline の実障害だけをエラーとして返す。
 
-`showNpages` も生成 handler (`auto_job_json_init.hh:235-237`)、Config (`QPDFJob_config.cc:573-579`)、inspection順序 (`QPDFJob.cc:1646-1655`) に対応し、既存の `QPDFJob::show_npages` を job JSON の `showNpages` option から呼ぶ。`/Pages /Count` はページツリーを再走査せず、qpdfと同じ generic accessor のwarning/zero fallbackを通し、`check`・`showEncryption`・`checkLinearization` との複合時も `doInspection` の順序で一度だけ completion する。残る schema-valid option の未接続責務は別の bounded Job JSON slices で扱う。
+`showNpages` も生成 handler (`auto_job_json_init.hh:235-237`)、Config (`QPDFJob_config.cc:573-579`)、inspection順序 (`QPDFJob.cc:1646-1655`) に対応し、既存の `Job::show_npages` を job JSON の `showNpages` option から呼ぶ。`/Pages /Count` はページツリーを再走査せず、qpdfと同じ generic accessor のwarning/zero fallbackを通し、`check`・`showEncryption`・`checkLinearization` との複合時も `doInspection` の順序で一度だけ completion する。残る schema-valid option の未接続責務は別の bounded Job JSON slices で扱う。
 
 `showPages` は生成 handler (`auto_job_json_init.hh:241-243`)、Config (`QPDFJob_config.cc:581-587`)、`doShowPages` (`QPDFJob.cc:842-874`) を同じ `job/inspection.rs` のcanonical routeへ接続した。各ページの `page N: obj gen R`、`content:` と `getPageContents()` のstream referenceを出力し、`withImages` (`auto_job_json_init.hh:247-249`, `QPDFJob_config.cc:654-658`) 指定時だけ `images:` のname/reference/width/heightをqpdf順で追加する。`showPages` はoutput fileを要求せず、`withImages`単独は要求を解除しない。top-level `--show-pages` も同じrouteを使い、旧来のeffective page-attribute formatterは使用しない。
 
@@ -2957,7 +2957,7 @@ code）は変換結果を反映する。実測でも
 warning を出して exit 3 になる（変換なしなら exit 0）。
 
 `flpdf-uwu7.1` では、この同じ Config state をjob-json後のargv layeringから
-変更できるよう、`QPDFJobConfig::keep_inline_images` と
+変更できるよう、`job::Config::keep_inline_images` と
 `ii_min_bytes`/`oi_min_width`/`oi_min_height`/`oi_min_area` を個別のmutation
 boundaryとして公開した。各thresholdは `QUtil::string_to_uint` 相当の
 `parse_qpdf_collate_uint`を通り、partial JSONで既に設定された他のimage stateを
@@ -2971,7 +2971,7 @@ configuration consumerの合成入口として残り、別のargv parserやimage
 適用する責務（`QPDFJob_config.cc:774-784,422-447`）を、CLIの既存
 `qpdf_cli_events` replayへ接続した。`--externalize-inline-images`、
 `--optimize-images`、`--keep-inline-images` は既存のJSON threshold/policyを
-上書きしない個別flag setter (`QPDFJobConfig::set_externalize_inline_images`,
+上書きしない個別flag setter (`job::Config::set_externalize_inline_images`,
 `set_optimize_images`, `keep_inline_images`)を出現順に呼び、`--ii-min-bytes` /
 `--oi-min-*` は同じConfigのthreshold setterへ直ちに渡す。これにより
 `QPDFJob::handleTransformations` の外部化→最適化順序
@@ -3002,7 +3002,7 @@ image 診断が payload と混ざらない。
 attachment mutation・linearization inspection より前に無条件で走らせ、
 `checkConfiguration` (`QPDFJob.cc:566-641`) にはこれらの組み合わせを拒否する
 分岐が無い。flpdf は `InspectionTransformOptions` から
-`QPDFJob::apply_transformations` を通し、`AcroFormDocumentHelper` と
+`Job::apply_transformations` を通し、`AcroFormDocumentHelper` と
 `PageDocumentHelper` の canonical primitive を同じ順序で再利用する。
 `crates/flpdf-cli/tests/cli_inspection_transform_combinations.rs` は qpdf
 11.9.0 の list/show/add/copy/remove/linearization 組み合わせの exit・stdout・
@@ -3014,9 +3014,9 @@ CLI の page-operation route も同じ順序を保つ。qpdf は `createQPDF` �
 `--pages` / `--rotate` / `--flatten-rotation` を文書へ適用した後、
 `writeQPDF` の `setWriterOptions` で linearization を設定する
 （`QPDFJob.cc:450-507,2137-2248,2847-2945`）。flpdf は page selection と
-rotation の完了後に `QPDFJob::write_qpdf` へ渡し、`--split-pages` では
+rotation の完了後に `Job::write_qpdf` へ渡し、`--split-pages` では
 `doSplitPages` 相当の各 chunk writer に同じ
-linearization 設定を再適用する（`QPDFJob::write_qpdf` と
+linearization 設定を再適用する（`Job::write_qpdf` と
 `crates/flpdf/src/job/page_split.rs`）。rewrite の linearized branch でも
 `--flatten-rotation` を writer planning 前に実行する。
 
@@ -3035,13 +3035,13 @@ flpdf の top-level / `rewrite` page-operation route も、ページ選択後の
 `qdf-fix` は手編集 QDF の byte-level 修復であり、この Job cutover の対象外に保持する。
 
 2026-09-17（`flpdf-3yn9.48.142`）: rewrite サブコマンドの `--pages … --split-pages`
-も、ページ選択後の CLI-local split helper を削除して `QPDFJob::write_qpdf` の
+も、ページ選択後の CLI-local split helper を削除して `Job::write_qpdf` の
 `writeQPDF` → `doSplitPages` 分岐へ接続した。qpdf の `setWriterOptions` が最初の
 chunk の page-copy 後に行われる順序に合わせ、暗号化パスワード通知と弱暗号判定は
 `job/page_split.rs` の chunk writer 設定時へ移し、resource/page-copy 診断より前に
 通知されないことを `cli_pages_verbose_diagnostics.rs` の qpdf 11.9.0 differential
 で固定した。qpdf の `doSplitPages` は private なので `SplitPageOptions` と
-`QPDFJob::split_pages` は crate 内 API に狭めた。
+`Job::split_pages` は crate 内 API に狭めた。
 
 ### Attachment mutation with split-pages output dispatch (`flpdf-8q13h`, 2026-09-16)
 
@@ -3054,7 +3054,7 @@ chunk writer に同じ writer options が設定される（`libqpdf/QPDFJob.cc:2
 flpdf の attachment 3 経路は既に同じ `QPDFJob` の create/write boundary と canonical
 attachment transformation を使っていたが、共有 `configure_attachment_job` が
 `PageOpArgs::split_pages` を job configuration へ渡していなかった。既存の
-`QPDFJob::write_qpdf` / `QPDFJob::split_pages` を再利用してこの設定だけを接続し、
+`Job::write_qpdf` / `Job::split_pages` を再利用してこの設定だけを接続し、
 add/remove/copy と `--pages . 1` + add の qdf whole-file parity test で qpdf の numbered
 chunk output を固定する。新しい attachment-specific split writer、filename rewrite、
 compatibility bridge、qpdf-deviation marker は追加しない。
@@ -3070,7 +3070,7 @@ qpdf の `Config::emptyInput` は `infilename` を null ではなく空文字列
 通常の output 必須判定へ進む（`libqpdf/QPDFJob.cc:567-595`）。
 
 flpdf の attachment 3 経路も、empty 時だけ positional `(input, output)` を
-`(None, output)` へ remap し、既存 `QPDFJobConfig::empty_input` と同じ empty-document
+`(None, output)` へ remap し、既存 `job::Config::empty_input` と同じ empty-document
 creation boundary を使用する。非 empty の input/output 判定、page spec の source、
 attachment transformation、writer completion は変更しない。add/copy の file output、
 stdout、`--empty --pages <source> 1` の add/copy を qpdf 11.9.0 と qdf whole-file parity
@@ -3107,8 +3107,8 @@ flpdfも `PdfOpenOptions` のread-side opt-in/error gateを撤去し、`--allow-
 `QPDFJob::createQPDF`（`QPDFJob.cc:428-481`）は update-JSON、page selection、rotation、
 under/overlay、transformationsを完了してからdocumentを返し、`writeQPDF`
 （同 `:484-503`）は `createsOutput()`（同 `:529-532`）に応じて inspection / split /
-writeを選ぶ。flpdfも `QPDFJob::create_qpdf` 内の `prepare_document` /
-`prepare_document_transformations` と `QPDFJob::write_qpdf` にこの境界を集約し、`run` は
+writeを選ぶ。flpdfも `Job::create_qpdf` 内の `prepare_document` /
+`prepare_document_transformations` と `Job::write_qpdf` にこの境界を集約し、`run` は
 create→write→`get_exit_code` の合成だけを担う。multi-source page selectionのerased target
 とprovider-backed source ownerはcreate stageからwrite stageまで保持する。2026-09-08
 （`flpdf-8uuw`）では、通常 non-linearized rewrite の direct CLI route も
@@ -3148,8 +3148,8 @@ page-label/output 順序を一つの Job owner へ集約した。残る direct C
 JSON/page-operation/inspection cohort であり、`.48.8`〜`.48.10` の後続範囲である。
 
 2026-09-10（`flpdf-3yn9.48.76`）では、top-level `--pages` と no-output inspection
-の consumer を `QPDFJobConfig::empty_input`/`add_page_spec`/`collate` と
-`QPDFJob::run`（`create_qpdf` → `write_qpdf`）へ接続した。これは qpdf の
+の consumer を `job::Config::empty_input`/`add_page_spec`/`collate` と
+`Job::run`（`create_qpdf` → `write_qpdf`）へ接続した。これは qpdf の
 `Config::emptyInput`/`collate`、`handlePageSpecs`、`writeQPDF`/`doInspection`
 （`QPDFJob_config.cc:27-40,95-125`, `QPDFJob.cc:428-511,1645-1693,2359-2633`）に
 対応し、`--empty --pages ... -- --show-pages` が空の primary を直接表示して
@@ -3185,7 +3185,7 @@ flpdf CLIもこのmutationを保持し、`--remove-restrictions` による `remo
 
 `flpdf-innn` では、`WriterConfiguration::normalize_encryption_passwords` が
 `maybeFixWritePassword` の user→owner 順を `PasswordWriteNotice` の列として保持し、
-CLI と `QPDFJob::write_qpdf` が各noticeをその場で対応する logger pipeline へ fallibly
+CLI と `Job::write_qpdf` が各noticeをその場で対応する logger pipeline へ fallibly
 配送する。`write_qpdf` は `outputFile "-"` の save pipeline を診断より先に予約し、
 `QPDFJob.cc:339-345,614-626,2655-2723,2750-2751` の順序・失敗伝播を維持する。
 
@@ -3215,7 +3215,7 @@ logger consumer に移行済みである。
 `doInspection` の `showNpages` はstderrへ移り、その後の `showAttachment` bytesだけが
 stdoutへ出る（`QPDFJob.cc:428-431,614-626,1646-1693`）。`QPDFLogger::setSave` は
 標準出力が既に使用済みなら `std::logic_error` を投げる
-（`QPDFLogger.cc:184-222`）。flpdf は同じ予約を `QPDFJob::check_configuration` と
+（`QPDFLogger.cc:184-222`）。flpdf は同じ予約を `Job::check_configuration` と
 `reserve_standard_output` に持ち、CLIのcreate-stage変換経路も従来の早期予約を保つ。
 `crates/flpdf/src/job/lifecycle.rs::check_configuration_reserves_stdout_for_nonempty_attachment_inspection`
 はpublic Jobのsave/info sink選択を、
@@ -3230,7 +3230,7 @@ stdoutへ出る（`QPDFJob.cc:428-431,614-626,1646-1693`）。`QPDFLogger::setSa
 （`QPDFJob.cc:2137-2248,2847-2945,3029-3058`）。flpdf の
 `run_all_attachment_mutations` は `configure_attachment_job` と
 `run_configured_attachment_job` を通じて mutation を Job に積み、
-`QPDFJob::create_qpdf` → `QPDFJob::write_qpdf` へ渡すため、
+`Job::create_qpdf` → `Job::write_qpdf` へ渡すため、
 `--stream-data`、`--decode-level`、`--newline-before-endstream`、ObjStm、QDF、
 encryption、decrypt、linearization、version、ID、progress を attachment output にも
 適用する。`QPDFWriter.cc:1538-1564,1735-1755` の stream/object-stream framing と
@@ -3244,8 +3244,8 @@ raw bytes を保持した info/error message と同じ completion order を使�
 
 上記の旧 `flpdf-5nle` 記述は `flpdf-3yn9.48.81`（2026-09-10）で
 supersede された。現在の `run_all_attachment_mutations` は direct `PdfWriter`、手動
-normalization、手動 warning completionを持たず、`QPDFJobConfig`へ設定して
-`QPDFJob::create_qpdf` → `QPDFJob::write_qpdf`へ渡す。これにより
+normalization、手動 warning completionを持たず、`job::Config`へ設定して
+`Job::create_qpdf` → `Job::write_qpdf`へ渡す。これにより
 `handleTransformations` の remove → add → copy 順、全 writer option、donorの
 per-file direct open（`open_job_source`）、stdout予約、warning summary、
 `--replace-input` renameを一つのJob境界で共有する。stdout出力時のcompletion
@@ -3256,14 +3256,14 @@ suffixも、qpdfが `writeOutfile` 内で `outfilename` を `nullptr` にする�
 `QPDFJob::writeOutfile` は `writeJSON` が file pipeline を閉じた直後、かつ
 `writeQPDF` の warning summary より前に、明示 output path がある場合の
 `doIfVerbose` `wrote file` info を出す（`QPDFJob.cc:3042-3062` の後に `:493-503`）。
-flpdf は `QPDFJob::write_json_with_version` の中で、serialize 後・`complete` の
+flpdf は `Job::write_json_with_version` の中で、serialize 後・`complete` の
 手前に同じ message を出す。出力名は `m->outfilename` と同じ raw path bytes で
 書く（`Path::display()` は非 UTF-8 バイトを U+FFFD に置換してしまう）。JSON を
 stdout に流す場合は qpdf 側で `m->outfilename` が null になる
 （`QPDFJob.cc:3036-3040`）のと同じく output path が無いため抑止する。
 
-`flpdf-25kg.5.5` では、top-level `--show-linearization` も `QPDFJob::open` が
-設定した同じ `Pdf` を `QPDFJob::show_linearization` に渡す。これは qpdf の
+`flpdf-25kg.5.5` では、top-level `--show-linearization` も `Job::open` が
+設定した同じ `Pdf` を `Job::show_linearization` に渡す。これは qpdf の
 `setQPDFOptions` による logger/suppression 設定（`QPDFJob.cc:650-665`）、同じ
 documentへの `isLinearized` / `showLinearizationData`（同 `:1646-1674`）、および
 writer側の同一document利用（同 `:3030-3058`）に対応する。show用の hint decode は
@@ -3296,9 +3296,9 @@ loggerで再openする経路はtop-level CLIから除去し、`--show-linearizat
 |---|---|
 | `doJSONObjects`(958) の **v1 分岐**(960-981) / `doJSONObjectinfo`(1002) | `document_json.rs::write_json_v1_objects_key` / `write_json_v1_objectinfo_key`（`job/json.rs` の `version == 1` 分岐から呼ぶ）。どちらも JSON v1 専用（`doJSONObjectinfo` は `QPDFJob.cc:1620` の version guard 内）。flpdf CLI は `--json=1` / `--json=2` を受け付け、qpdf の `checkConfiguration`（`QPDFJob.cc:633-641`）と同じく v2 で `objects` / `objectinfo`、v1 で `qpdf` を指定すると usage error にする。owner が job 層ではなく `document_json.rs` にある点は責務配置の差として残る |
 | `doJSONObjects`(958) の **v2 分岐**(981-997) | 自前では何も組み立てず `QPDF::writeJSON` に委譲するだけ。実体は §8 の `QPDF_json.cc` 出力側の行を参照（ここに再掲すると二重帰属になる） |
-| `doJSONPages`(1030) | `job/json_sections.rs::build_pages_section` (raw page handles; outline association keyed by `QpdfObjGen`) |
+| `doJSONPages`(1030) | `job/json_sections.rs::build_pages_section` (raw page handles; outline association keyed by `ObjGen`) |
 | `doJSONPageLabels`(1095) | `job/json_sections.rs::build_pagelabels_section` |
-| `doJSONOutlines`(1143) | `job/json_sections.rs::build_outlines_section` (page positions and indirect destinations keyed by raw `QpdfObjGen`) |
+| `doJSONOutlines`(1143) | `job/json_sections.rs::build_outlines_section` (page positions and indirect destinations keyed by raw `ObjGen`) |
 | `doJSONAcroform`(1159) | `job/json_sections.rs::build_acroform_section` (raw page handles from `PageDocumentHelper::get_all_pages()`; Widget lookup and orphan association preserve raw `ObjectHandle` identity) |
 | `doJSONEncrypt`(1206) | `job/json_sections.rs::build_encrypt_section` |
 | `doJSONAttachments`(1281) | `job/json_sections.rs::build_attachments_section` |
@@ -3771,7 +3771,7 @@ closed here.
 The top-level CLI now routes combined inspection selections through the
 qpdf-shaped `QPDFJob` inspection configuration. `QPDFJob::Config`-equivalent
 inspection setters select the existing report-only owners, and
-`QPDFJob::inspect_configured` runs the existing independent branch column and
+`Job::inspect_configured` runs the existing independent branch column and
 one warning/completion boundary. This follows qpdf's
 `QPDFJob::doInspection` order (`libqpdf/QPDFJob.cc:1646-1693`) and its
 no-output `writeQPDF` branch (`libqpdf/QPDFJob.cc:483-511,528-564`), rather
@@ -3815,7 +3815,7 @@ last-wins, and list-plus-show attachment output.
 qpdf の `wrap_qpdfjob`（`libqpdf/qpdfjob-c.cc:32-40`）は、
 `QPDFJob::initializeFromJson`/`run` が投げた例外を job logger の error
 pipeline へ prefix・区切り・本文・改行の順に送り、`EXIT_ERROR`へ変換する。
-flpdf の `QPDFJob::run` は通常のエラーをそのまま返し、このC-wrapper動作は
+flpdf の `Job::run` は通常のエラーをそのまま返し、このC-wrapper動作は
 `qpdfjob_ctest.rs` のC API adapter内で行う。`QPDFJob` 公開面にはC wrapper
 専用の報告関数を置かない。Rust CLIは別のqpdf同等境界で通常例外を一度だけ
 描画し、`UsageError`は既存のusage表示経路へ渡す。
@@ -3831,7 +3831,7 @@ warning をすべて drain してから terminal error を1件出し、`C test 2
 成功のままである。
 
 `crates/flpdf-qtest-tools/src/bin/qpdf_ctest.rs::run_test2` は、入力 open の
-失敗を `qpdf_file_io_message` から `QpdfExc` へ投影し、入力が開けた場合は
+失敗を `qpdf_file_io_message` から `Exc` へ投影し、入力が開けた場合は
 `PdfWriter::set_output_file` と `PdfWriter::write` の結果を同じ completion
 経路へ送る。writer の失敗時も `write_pdf_diagnostics` を先に呼ぶため、
 qpdf と同じ warning → terminal error → `C test 2 done` の順序になる。
@@ -3926,7 +3926,7 @@ fixture の warning、page count、QDF output bytes を qpdf 11.9.0 と一致さ
 `/Font`・`/XObject` pruning algorithmを再実装しない。
 `.48.99` では qpdf の private heuristicに対応するflpdfのsilent free wrapperを
 `job/resource_pruning.rs` の `pub(crate)` 境界へ狭め、job/rootのpublic re-exportを撤去した。
-publicな `RemoveUnreferencedResources` enumと `QPDFJobConfig` の設定setterは、qpdfの
+publicな `RemoveUnreferencedResources` enumと `job::Config` の設定setterは、qpdfの
 public Config設定面に対応するため保持する。
 `.18` では `QPDFJob.cc:2251-2337,2442-2455,2520-2555` の
 `--remove-unreferenced-resources={auto,yes,no}` を `job/page_specs.rs` から
@@ -4154,7 +4154,7 @@ library convenience だが、qpdf `QPDFJob::PageData` が `QPDF::getAllPages()` 
 page handles と selected indices を保持する責務に合わせ、選択元は
 `PageDocumentHelper::get_all_pages()` の raw handles のまま扱う
 （`QPDFJob.cc:72-80,259-269,2531-2545`）。unique-page map と duplicate tracking は
-raw `QpdfObjGen` で行い、`ObjectRef` の generation gate を通さずに canonical
+raw `ObjGen` で行い、`ObjectRef` の generation gate を通さずに canonical
 `copyForeignObject` 相当へ渡す（`QPDF.cc:2019-2134`; `QPDF_pages.cc:205-250`）。
 qpdf の source-side inherited-attribute preparation と destination-side page-tree
 mutation もこのまま組み合わせる。`job/page_merge.rs` も `pushInheritedAttributesToPage` 相当の
@@ -4189,7 +4189,7 @@ handle mutation で行うため、page merge に raw metadata closure bridge は
 
 `.4wq4` では、single-source `PageSpecJobOutput::InPlace` の page-selection
 completion（navigation remap、structural `/Pg`/`/P` drop、subset prune、
-AcroForm prune）を `QPDFJob::complete_in_place_page_selection` に集約する。
+AcroForm prune）を `Job::complete_in_place_page_selection` に集約する。
 これは qpdf の `QPDFJob::createQPDF` における
 `handlePageSpecs` → `handleRotations` → `handleTransformations` の順序
 （`QPDFJob.cc:428-535,2137-2210,2360-2632`）に対応する。CLI の overlay、
@@ -4437,7 +4437,7 @@ in its V=5 and `/Perms` consumers.
 
 The DCT row above predates the qtest `qpdf_dl_all` follow-up. The legacy
 whole-buffer adapter is no longer passthrough-only: it drives the same
-`PlDCT` stage as `decode_pipeline`, preserving qpdf's buffered finish,
+`Dct` stage as `decode_pipeline`, preserving qpdf's buffered finish,
 scanline output, output-limit enforcement, and codec diagnostics. The writer
 encoded-stream passthrough remains a separate responsibility. The qpdf
 11.9.0 `test_driver` differential covers `/DCTDecode`, `/DCT`, non-null
@@ -4485,7 +4485,7 @@ raw fallback behavior. The differential regression
 an unknown `/PlateDecode` filter and compares qpdf 11.9.0's exit code, stdout,
 stderr, and object-specific error text.
 
-The post-writer page-content pass follows the same handle boundary in flpdf: `job/check.rs::check_document_with_suppression` obtains raw page handles through the public `PageDocumentHelper::get_all_pages()` and constructs `PageObjectHelper::from_object_handle`, preserving `QpdfObjGen` identity for this qpdf-shaped loop. `get_all_pages()` mirrors `QPDFPageDocumentHelper::getAllPages()` and returns raw handles; `pages::page_refs()` is crate-private and remains only for internal callers whose signatures require valid `ObjectRef`s (`flpdf-ihyup.9`; `QPDFPageDocumentHelper.cc:13-20`, `QPDFJob.cc:745-790`).
+The post-writer page-content pass follows the same handle boundary in flpdf: `job/check.rs::check_document_with_suppression` obtains raw page handles through the public `PageDocumentHelper::get_all_pages()` and constructs `PageObjectHelper::from_object_handle`, preserving `ObjGen` identity for this qpdf-shaped loop. `get_all_pages()` mirrors `QPDFPageDocumentHelper::getAllPages()` and returns raw handles; `pages::page_refs()` is crate-private and remains only for internal callers whose signatures require valid `ObjectRef`s (`flpdf-ihyup.9`; `QPDFPageDocumentHelper.cc:13-20`, `QPDFJob.cc:745-790`).
 
 ### qtest document-construction helper ports (`flpdf-egzr.5`)
 
@@ -4797,7 +4797,7 @@ qpdf 自身のこの問題への答えは **スレッドごとに別の `QPDFLog
 
 そこで `crates/flpdf/src/logger.rs` に、所有スレッドにだけ見える error
 pipeline の overlay（`LoggerState::error_capture` と
-`QPDFLogger::with_error_capture`）を置く。`get_error` は呼び出しスレッドが
+`Logger::with_error_capture`）を置く。`get_error` は呼び出しスレッドが
 overlay の所有者のときだけそれを返し、他スレッドには通常の error sink を
 返す。qpdf の `QPDFLogger::getError` は 1 本の error pipeline を無条件に
 返すので、この分岐は qpdf に対応物が無い。該当箇所は
@@ -4871,7 +4871,7 @@ dangling reference を object map から誤って消さないための exact-key
 object number zero は parser の `ObjectRef` projection には入らないが、qpdf の raw xref
 walk には残る。`readObjectAtOffset` は expected `QPDFObjGen(0, 0)` を「offset の実体を
 検査しない probe」として扱い、header mismatch の recovery を行わない
-（`libqpdf/QPDF.cc:1541-1553`）。flpdf は `QpdfObjGen(0, 0)` を canonical cache に
+（`libqpdf/QPDF.cc:1541-1553`）。flpdf は `ObjGen(0, 0)` を canonical cache に
 materializeし、raw free/type-0 row を qpdf と同じ warning 後の null にし、in-use row は
 同じ probe reader を通した後に object-zero slot を null にする。これにより malformed
 `issue-143.pdf` の `obj:0 0 R` と warning order、および正常な in-use object-zero xref
@@ -5225,7 +5225,7 @@ against qpdf 11.9.0.
 
 The combined top-level inspection route now also preserves qpdf's
 `createQPDF` password-error boundary. When `show_encryption` is configured,
-`QPDFJob::create_qpdf` uses the existing partial encryption-inspection opener;
+`Job::create_qpdf` uses the existing partial encryption-inspection opener;
 an encrypted document without a derived file key emits the parsed
 `showEncryption` report and returns the successful null-document result before
 update, transformation, or `writeQPDF` continuation. Ordinary open failures
@@ -5299,8 +5299,8 @@ qpdf 11.9.0 の `QPDFJob::checkConfiguration` は、output-free inspection と
 （`libqpdf/QPDFJob.cc:2044-2248,3030-3057`; `libqpdf/QPDFJob_config.cc:311-324`）。
 
 flpdfはtop-level `Cli` の該当conflicts_withを除去し、JSON routeでは既存の
-`QPDFJob::apply_transformations`へattachment設定を渡してから
-`QPDFJob::write_json_with_version`を呼ぶ。`cli_qpdf_conflict_matrix.rs` は、
+`Job::apply_transformations`へattachment設定を渡してから
+`Job::write_json_with_version`を呼ぶ。`cli_qpdf_conflict_matrix.rs` は、
 attachmentのadd/remove/copy、encrypt/decrypt/linearizeとJSON、encrypt/decryptと
 check/show-npagesの10通りをpinned qpdf 11.9.0とstatus/stdout/stderr比較する。
 qpdfに対応する独自compatibility bridgeやdeviation markerは追加しない。
@@ -5336,8 +5336,8 @@ ID の2設定は JSON serializer では writer-only のため出力処理を妨�
 
 flpdf は top-level `--json` / `--json-output` の clap conflict からこの3
 optionを除去し、3分岐の JSON route で `coalesce_contents` を既存の
-`QPDFJob::apply_transformations` 境界へ渡してから
-`QPDFJob::write_json_with_version` を呼ぶ。テストは3 option × 3 JSON mode
+`Job::apply_transformations` 境界へ渡してから
+`Job::write_json_with_version` を呼ぶ。テストは3 option × 3 JSON mode
 の9組について qpdf 11.9.0 と exit status・stdout・stderr・JSON output
 bytes を比較する。未監査の route-specific conflict はこの issue の範囲に
 含めず、独自 bridge や qpdf-deviation marker は追加しない。
@@ -5353,7 +5353,7 @@ qpdf例外自体に保持され、CLIはその `what()` を描画する。
 
 flpdf の secondary-source open が `Error::Encrypted(BadPassword)` を返した
 場合、`open_job_source` は qpdf の `QPDFExc` と同じ Password code・source
-filename・`what()` に変換する。public `QPDFJob::apply_transformations` はこの
+filename・`what()` に変換する。public `Job::apply_transformations` はこの
 例外を呼び出し元へ返し、CLI の最上位 catch が raw `what()` を一度だけ描画する。回帰は
 `crates/flpdf/tests/job_lifecycle_tests.rs` の public API テストと
 `crates/flpdf-cli/tests/cli_json_donor_policy.rs` の通常/JSON differential
@@ -5394,7 +5394,7 @@ flpdf の `QPDFJob::Config::rotate` / `apply_configured_rotations` は既に
 `InspectionTransformOptions`がrotationを運ばず、`run_show_object`等の
 manual-open consumerが回転前documentを表示していた。`flpdf-9r7ti` はraw
 `OsString` rotation parameter sliceを共通inspection configuratorへ渡し、
-既存の `QPDFJob::apply_transformations` 境界でrotationを他の変換より前に
+既存の `Job::apply_transformations` 境界でrotationを他の変換より前に
 適用する。個別show-object分岐や別parserは追加していない。
 
 `crates/flpdf-cli/tests/cli_inspection_combinations.rs::standalone_show_object_inspection_applies_rotation_before_the_consumer`
@@ -5442,7 +5442,7 @@ flpdf はこの責務に合わせ、top-level `Cli` の qpdf 非対応
 inspection/output、JSON implicit output、password-status pair）は残し、
 writer-only・transformation・JSON input/update・overlay・attachment の
 非対応 guard は除去した。`attachment_op` の parser-level ArgGroup も除去し、
-既存の `QPDFJob::prepare_document_transformations` が所有する
+既存の `Job::prepare_document_transformations` が所有する
 remove → add → copy orderへ接続した。top-level attachment mutation は
 `run_all_attachment_mutations` から既存の `QPDFJob` create/write boundaryへ
 入り、JSON input/update、page selection、overlay、inspection を同じ state で扱う。
@@ -5471,10 +5471,10 @@ output-freeなら `doInspection` へ渡し、`checkConfiguration` は
 （`libqpdf/QPDFJob.cc:428-520,614-626,914-925,1646-1693,1937-2015,2138-2194`）。
 
 flpdf の `run_json_input_inspection` は、JSON input/update の作成・更新後に
-`QPDFJob::apply_transformations` を呼び、rotation、overlay/underlay、その他の
+`Job::apply_transformations` を呼び、rotation、overlay/underlay、その他の
 create-stage transformationを canonical job ownerへ渡す。`show-attachment` は
 JSON import/open より前に同じ logger の save pipelineを予約し、最後は
-`QPDFJob::inspect_configured` の独立 report/completionへ接続する。これにより
+`Job::inspect_configured` の独立 report/completionへ接続する。これにより
 `show-npages` の先行 info が attachment payload の stdoutを消費せず、JSON
 input/update の overlay/underlayも `show-object` が観測する。
 
@@ -5493,9 +5493,9 @@ qpdf の `createQPDF` は status inspection の早期 return より前に
 （`libqpdf/QPDFJob.cc:428-456,1699-1711`、
 `libqpdf/QPDFJob_config.cc:305-308`）。
 
-flpdf の `QPDFJob::create_qpdf` は `json_input` なら既存の
+flpdf の `Job::create_qpdf` は `json_input` なら既存の
 `create_from_json_document` を使い、status query時は `finish_created_document` を
-通らずに暗号状態だけを保持する。`QPDFJob::run` も同じcreate routeを呼ぶ。
+通らずに暗号状態だけを保持する。`Job::run` も同じcreate routeを呼ぶ。
 `job_lifecycle_tests.rs::json_input_encryption_status_opens_the_json_document` と
 `cli_job_json.rs::job_json_file_encryption_status_with_json_input_matches_qpdf` が
 `isEncrypted` / `requiresPassword` の終了コード・stdout・stderrをqpdf 11.9.0と比較する。
@@ -5581,7 +5581,7 @@ attachment mutation through the existing `QPDFJob` configuration and
 completion boundary. `--check`, `--list-attachments`, and `--show-npages`
 therefore inspect the mutated document and preserve mutation-stage exit-2
 errors. The page-selection inspection route receives the same attachment
-configuration before `QPDFJob::run`, so its selected document follows the
+configuration before `Job::run`, so its selected document follows the
 same transformation/inspection order. qpdf 11.9.0 status/stdout/stderr
 differential coverage is in
 `crates/flpdf-cli/tests/cli_inspection_combinations.rs`.
@@ -5712,7 +5712,7 @@ The four malformed page-tree fixtures were probed with qpdf 11.9.0
 The Catalog boundary was also probed. When `/Pages` is absent, qpdf exits 3
 with one containment warning and an empty page list; `page_refs` now does the
 same. A direct `/Pages null` produces qpdf's type error and exit 2; `page_refs`
-now propagates the same `QpdfExc` from the canonical route. The existing
+now propagates the same `Exc` from the canonical route. The existing
 `PageDocumentHelper` route matched qpdf for both cases before the cutover.
 
 The writer and `--check` routes already used `pages::repair`; this change brings
@@ -5764,12 +5764,12 @@ file was given (`libqpdf/QPDFJob.cc:428-431,582-586`); `writeQPDF` dispatches on
 `writeJSON` picks its destination from it
 (`libqpdf/QPDFJob.cc:484-489,3031-3042,3093-3115`). flpdf-cli's `--json` route
 bypassed all of it — it selected a `JsonJobOutput` itself and called
-`QPDFJob::write_json_with_version` directly, leaving `json_version` and the
+`Job::write_json_with_version` directly, leaving `json_version` and the
 output file unset on the job, so `creates_output()` answered `false` for every
 JSON invocation. The route now configures the job (input/output file, JSON
 version and mode, keys, object selectors, stream data, stream prefix, schema
-validation, decode level), calls `QPDFJob::check_configuration`, and hands the
-created document to `QPDFJob::write_qpdf`.
+validation, decode level), calls `Job::check_configuration`, and hands the
+created document to `Job::write_qpdf`.
 
 Two qpdf divergences on the job's own JSON arm were fixed with it, both observed
 against qpdf 11.9.0 through the job-JSON route before the cutover:
@@ -5781,13 +5781,13 @@ against qpdf 11.9.0 through the job-JSON route before the cutover:
   output name to derive one from (`:3105-3110`). That `QPDFUsage` escapes
   `writeOutfile`/`writeQPDF`/`run` uncaught and reaches the CLI's `usageExit`
   (`qpdf/qpdf.cc:37-38`); flpdf reported it as an ordinary job error and folded
-  it into an exit status, losing qpdf's usage block. `QPDFJob::write_qpdf` and
-  `QPDFJob::run` now propagate `Error::Usage` unreported, as
-  `QPDFJob::create_qpdf` already did.
+  it into an exit status, losing qpdf's usage block. `Job::write_qpdf` and
+  `Job::run` now propagate `Error::Usage` unreported, as
+  `Job::create_qpdf` already did.
 
 Deviations recorded with the cutover:
 
-* `QPDFJobConfig`'s new JSON selectors (`json`, `json_output`, `json_key`,
+* `job::Config`'s new JSON selectors (`json`, `json_output`, `json_key`,
   `json_object`, `json_stream_data`, `json_stream_prefix`, `test_json_schema`,
   `decode_level`) take parsed values where qpdf's `Config` callbacks parse
   strings (`libqpdf/QPDFJob_config.cc:253-340,717-732`); flpdf's argv boundaries

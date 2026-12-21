@@ -91,7 +91,8 @@ use crate::annotation_object_helper::AnnotationObjectHelper;
 use crate::content_stream::ObjectHandleParserCallbacks;
 use crate::object_handle::{ObjectHandle, ObjectHandleIdentity};
 use crate::pages::is_inheritable_page_attribute;
-use crate::pipeline::{Pipeline, PipelineError, PlString};
+use crate::pipeline;
+use crate::pipeline::{Pipeline, PipelineError};
 use crate::token_filter::TokenFilter;
 use crate::tokenizer::{Token, TokenType};
 use crate::writer::DecodeLevel;
@@ -1134,7 +1135,7 @@ impl<'a, R: Read + Seek> PageObjectHelper<'a, R> {
     /// already copied the source `/Annots`, so the transformed annotations
     /// replace the destination array instead of being appended to it.
     /// `Pdf::acroform_cache` memoizes the source's full AcroForm analysis
-    /// per source `Pdf` (`QPDFJob::get_afdh_for_qpdf`, `QPDFJob.cc:1847-1856`),
+    /// per source `Pdf` (`Job::get_afdh_for_qpdf`, `QPDFJob.cc:1847-1856`),
     /// so a repeated `AcroFormDocumentHelper::new(source)` across per-page
     /// copies reuses that warm cache instead of rescanning; the orphan-widget
     /// page walk that self-associates a widget unreachable from
@@ -1713,7 +1714,8 @@ fn externalize_inline_images_for_target<R: Read + Seek + 'static>(
     let mut rewritten = Vec::new();
     let any_images = {
         let mut filter = InlineImageExternalizer::new(min_size, resources.clone(), pdf);
-        let mut sink = PlString::new("externalized inline image content", None, &mut rewritten);
+        let mut sink =
+            pipeline::String::new("externalized inline image content", None, &mut rewritten);
         // qpdf catches filter/parser failures here, warns, and leaves the
         // original content untouched. The Rust Result boundary is retained
         // for setup/mutation errors; an unsuccessful filter is the same

@@ -771,7 +771,7 @@ mod tests {
         SharedObjectHintEntry,
     };
     use crate::linearization::renumber::RenumberMap;
-    use crate::qpdf_obj_gen::QpdfObjGen;
+    use crate::qpdf_obj_gen::ObjGen;
     use crate::ObjectRef;
 
     // -----------------------------------------------------------------------
@@ -859,8 +859,8 @@ mod tests {
 
     #[test]
     fn raw_shared_identifiers_follow_qpdf_objgen_order_across_linearization_parts() {
-        let checked_first = QpdfObjGen::new(6, 0);
-        let raw_second = QpdfObjGen::new(20, 65_536);
+        let checked_first = ObjGen::new(6, 0);
+        let raw_second = ObjGen::new(20, 65_536);
         let plan = LinearizationPlan {
             part2_objects: vec![ObjectRef::new(1, 0)],
             part3_objects: vec![ObjectRef::new(6, 0)],
@@ -879,7 +879,7 @@ mod tests {
                 },
             ],
             raw: RawLinearizationPlan {
-                part2_objects: vec![QpdfObjGen::new(1, 0)],
+                part2_objects: vec![ObjGen::new(1, 0)],
                 part3_objects: vec![checked_first],
                 part4_other_pages_shared: vec![raw_second],
                 shared_hints: vec![

@@ -9,7 +9,7 @@ use super::{
     crt_open_error_message, emit_new_diagnostics, open_error_bytes, os_str_diagnostic_bytes,
 };
 use flpdf::{
-    job::{JobExitCode, QPDFJob},
+    job::{Job, JobExitCode},
     AcroFormDocumentHelper, Error, Matrix, ObjectHandle, ObjectRef, PageObjectHelper, Pdf,
     PdfOpenOptions, PdfWriter, Pipeline, PipelineError, PipelineHandle, PipelineResult,
 };
@@ -190,8 +190,8 @@ pub(crate) fn run_test_81<R: Read + Seek>(
         .expect_err("test 81 integer accessor must raise the qpdf object error");
     assert!(matches!(
         error,
-        Error::QpdfExc(warning)
-            if warning.get_error_code() == flpdf::QpdfErrorCode::Object
+        Error::Exc(warning)
+            if warning.get_error_code() == flpdf::ErrorCode::Object
     ));
     Ok(())
 }
@@ -292,7 +292,7 @@ pub(crate) fn run_test_83<R: Read + Seek>(
     // bytes through the public byte-taking QPDFJob boundary so valid high-bit
     // string values are handled by the qpdf-compatible parser rather than
     // rejected by an adapter-level UTF-8 conversion.
-    let result = QPDFJob::new().initialize_from_json_bytes(&bytes);
+    let result = Job::new().initialize_from_json_bytes(&bytes);
     match result {
         Ok(()) => writeln!(stdout, "called initializeFromJson")?,
         Err(Error::Usage(error)) => writeln!(stderr, "usage: {error}")?,
@@ -317,7 +317,7 @@ pub(crate) fn run_test_84<R: Read + Seek>(
     writeln!(stdout, "normal")?;
 
     {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         {
             let mut config = job.config();
             config.input_file("minimal.pdf")?;
@@ -335,7 +335,7 @@ pub(crate) fn run_test_84<R: Read + Seek>(
     {
         let progress = Rc::new(RefCell::new(Vec::new()));
         let progress_for_job = Rc::clone(&progress);
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.register_progress_reporter(move |percent| {
             progress_for_job
                 .borrow_mut()
@@ -358,7 +358,7 @@ pub(crate) fn run_test_84<R: Read + Seek>(
 
     writeln!(stdout, "error caught by check")?;
     {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         {
             let mut config = job.config();
             config.output_file("a.pdf")?;
@@ -378,7 +378,7 @@ pub(crate) fn run_test_84<R: Read + Seek>(
 
     writeln!(stdout, "error caught by run")?;
     {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         {
             let mut config = job.config();
             config.output_file("a.pdf")?;
@@ -400,7 +400,7 @@ pub(crate) fn run_test_84<R: Read + Seek>(
     {
         let captured_stdout = Arc::new(Mutex::new(Vec::new()));
         let captured_stderr = Arc::new(Mutex::new(Vec::new()));
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_output_streams(
             Some(PipelineHandle::new(CapturedPipeline {
                 bytes: Arc::clone(&captured_stdout),

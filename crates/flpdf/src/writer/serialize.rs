@@ -262,8 +262,8 @@ pub(crate) mod xref_stream {
 
     use std::collections::BTreeMap;
 
-    use crate::pipeline::buffer::PlBuffer;
-    use crate::pipeline::flate::{Flate, FlateAction, DEFAULT_OUT_BUFFER_SIZE};
+    use crate::pipeline::buffer::Buffer;
+    use crate::pipeline::flate::{FlateAction, FlateStage, DEFAULT_OUT_BUFFER_SIZE};
     use crate::pipeline::png_filter::{PngFilter, PngFilterAction};
     use crate::pipeline::{Pipeline, PipelineError, PipelineResult};
 
@@ -349,9 +349,9 @@ pub(crate) mod xref_stream {
         widths: XrefWidths,
     ) -> Result<Vec<u8>> {
         let columns = predictor_columns(widths);
-        let mut sink = PlBuffer::new(XREF_BUFFER_ID, None);
+        let mut sink = Buffer::new(XREF_BUFFER_ID, None);
         {
-            let mut flate = Flate::new(
+            let mut flate = FlateStage::new(
                 XREF_FLATE_ID,
                 &mut sink,
                 FlateAction::Deflate,
@@ -377,7 +377,7 @@ pub(crate) mod xref_stream {
         entries: &[XrefStreamEntry],
         widths: XrefWidths,
     ) -> Result<Vec<u8>> {
-        let mut sink = PlBuffer::new(XREF_BUFFER_ID, None);
+        let mut sink = Buffer::new(XREF_BUFFER_ID, None);
         write_entries(&mut sink, entries, widths)?;
         sink.finish()?;
         Ok(sink.get_buffer()?)
@@ -392,7 +392,7 @@ pub(crate) mod xref_stream {
         widths: XrefWidths,
     ) -> Result<Vec<u8>> {
         let columns = predictor_columns(widths);
-        let mut sink = PlBuffer::new(XREF_BUFFER_ID, None);
+        let mut sink = Buffer::new(XREF_BUFFER_ID, None);
         {
             let mut predictor = PngFilter::new(
                 XREF_PNG_ID,

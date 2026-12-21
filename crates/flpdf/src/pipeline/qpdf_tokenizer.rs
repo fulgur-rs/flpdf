@@ -21,7 +21,8 @@ enum TokenFilterSource<'a> {
 /// Mirrors qpdf's `Pl_QPDFTokenizer`: input is buffered until
 /// [`Pipeline::finish`], then tokenized; the filter writes its output to
 /// `next` when one is given.
-pub struct PlQPDFTokenizer<'a> {
+#[doc(alias = "Pl_QPDFTokenizer")]
+pub struct QpdfTokenizer<'a> {
     identifier: String,
     filter: TokenFilterSource<'a>,
     next: Option<PipelineRef<'a>>,
@@ -29,7 +30,7 @@ pub struct PlQPDFTokenizer<'a> {
     data: Vec<u8>,
 }
 
-impl<'a> PlQPDFTokenizer<'a> {
+impl<'a> QpdfTokenizer<'a> {
     /// Create a tokenizer stage that feeds `filter` and, when given, writes
     /// the filter's output to `next`.
     pub fn new(
@@ -95,7 +96,7 @@ impl<'a> PlQPDFTokenizer<'a> {
     }
 }
 
-impl Pipeline for PlQPDFTokenizer<'_> {
+impl Pipeline for QpdfTokenizer<'_> {
     fn identifier(&self) -> &str {
         &self.identifier
     }
@@ -142,7 +143,7 @@ impl Pipeline for PlQPDFTokenizer<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::PlQPDFTokenizer;
+    use super::QpdfTokenizer;
     use crate::{
         pipeline::{Pipeline, PipelineError, PipelineRef, PipelineResult},
         token_filter::{TokenFilter, TokenFilterOutput},
@@ -355,7 +356,7 @@ mod tests {
         let mut sink = RecordingSink::default();
         {
             let next = with_downstream.then_some(&mut sink as &mut dyn Pipeline);
-            let mut stage = PlQPDFTokenizer::new("token filter", &mut filter, next);
+            let mut stage = QpdfTokenizer::new("token filter", &mut filter, next);
             for chunk in chunks {
                 stage.write(chunk)?;
             }
@@ -373,7 +374,7 @@ mod tests {
     fn chunk_boundaries_do_not_change_tokens_or_output() {
         let input = b"%c\r\nBI /W 1 ID \0/F1 9 Tf EI /F2 12 Tf";
         let mut identifier_filter = RecordingFilter::default();
-        let identifier_stage = PlQPDFTokenizer::new("token filter", &mut identifier_filter, None);
+        let identifier_stage = QpdfTokenizer::new("token filter", &mut identifier_filter, None);
         assert_eq!(identifier_stage.identifier(), "token filter");
         let one = run_recording(&[input.as_slice()], true).unwrap();
         let bytewise_chunks = input.iter().map(std::slice::from_ref).collect::<Vec<_>>();
@@ -408,7 +409,7 @@ mod tests {
 
         let filter = Rc::new(RefCell::new(AppendOnEof));
         let mut sink = RecordingSink::default();
-        let mut stage = PlQPDFTokenizer::new_shared(
+        let mut stage = QpdfTokenizer::new_shared(
             "shared token filter",
             filter.clone(),
             Some(PipelineRef::Borrowed(&mut sink)),
@@ -433,7 +434,7 @@ mod tests {
     fn filter_failure_does_not_finish_downstream() {
         let mut sink = RecordingSink::default();
         let mut filter = FailOnWord("Tf");
-        let mut stage = PlQPDFTokenizer::new("token filter", &mut filter, Some(&mut sink));
+        let mut stage = QpdfTokenizer::new("token filter", &mut filter, Some(&mut sink));
         stage.write(b"/F1 12 Tf").unwrap();
         assert_eq!(stage.finish().unwrap_err().message(), "filter failed at Tf");
         drop(stage);
@@ -444,7 +445,7 @@ mod tests {
     fn downstream_finish_failure_is_returned_after_eof_callback() {
         let mut sink = FinishFailSink;
         let mut filter = RecordingFilter::default();
-        let mut stage = PlQPDFTokenizer::new("token filter", &mut filter, Some(&mut sink));
+        let mut stage = QpdfTokenizer::new("token filter", &mut filter, Some(&mut sink));
         stage.write(b"q").unwrap();
         assert_eq!(stage.finish().unwrap_err().message(), "sink finish failed");
         drop(stage);
@@ -456,7 +457,7 @@ mod tests {
         let mut sink = RecordingSink::default();
         let mut filter = RecordingFilter::default();
         {
-            let mut stage = PlQPDFTokenizer::new("token filter", &mut filter, Some(&mut sink));
+            let mut stage = QpdfTokenizer::new("token filter", &mut filter, Some(&mut sink));
             stage.write(b"q").unwrap();
         }
         assert_eq!(sink.finishes, 0);
@@ -467,7 +468,7 @@ mod tests {
     fn handle_eof_failure_does_not_finish_downstream() {
         let mut sink = RecordingSink::default();
         let mut filter = FailOnEof;
-        let mut stage = PlQPDFTokenizer::new("token filter", &mut filter, Some(&mut sink));
+        let mut stage = QpdfTokenizer::new("token filter", &mut filter, Some(&mut sink));
         stage.write(b"q").unwrap();
         assert_eq!(stage.finish().unwrap_err().message(), "filter EOF failed");
         drop(stage);
@@ -478,7 +479,7 @@ mod tests {
     fn second_finish_delivers_empty_eof_but_filter_output_stays_detached() {
         let mut sink = RecordingSink::default();
         let mut filter = EofWritingFilter::default();
-        let mut stage = PlQPDFTokenizer::new("token filter", &mut filter, Some(&mut sink));
+        let mut stage = QpdfTokenizer::new("token filter", &mut filter, Some(&mut sink));
         stage.write(b"q").unwrap();
         stage.finish().unwrap();
         stage.finish().unwrap();
@@ -501,7 +502,7 @@ mod tests {
     fn write_after_finish_delivers_callbacks_but_not_more_filter_output() {
         let mut sink = RecordingSink::default();
         let mut filter = EofWritingFilter::default();
-        let mut stage = PlQPDFTokenizer::new("token filter", &mut filter, Some(&mut sink));
+        let mut stage = QpdfTokenizer::new("token filter", &mut filter, Some(&mut sink));
         stage.write(b"q").unwrap();
         stage.finish().unwrap();
         stage.write(b"Q").unwrap();
@@ -525,7 +526,7 @@ mod tests {
     fn downstream_finish_failure_retry_keeps_filter_output_detached() {
         let mut sink = FinishFailOnceSink::default();
         let mut filter = EofWritingFilter::default();
-        let mut stage = PlQPDFTokenizer::new("token filter", &mut filter, Some(&mut sink));
+        let mut stage = QpdfTokenizer::new("token filter", &mut filter, Some(&mut sink));
         stage.write(b"q").unwrap();
         assert_eq!(
             stage.finish().unwrap_err().message(),
@@ -555,7 +556,7 @@ mod tests {
     fn callback_failure_consumes_the_failed_cycle_before_the_next_finish() {
         let mut sink = RecordingSink::default();
         let mut filter = FailOnWord("Tf");
-        let mut stage = PlQPDFTokenizer::new("token filter", &mut filter, Some(&mut sink));
+        let mut stage = QpdfTokenizer::new("token filter", &mut filter, Some(&mut sink));
         stage.write(b"Tf").unwrap();
         assert_eq!(stage.finish().unwrap_err().message(), "filter failed at Tf");
         stage.finish().unwrap();
@@ -568,7 +569,7 @@ mod tests {
     fn token_callback_failure_keeps_filter_output_attached_for_retry() {
         let mut sink = RecordingSink::default();
         let mut filter = FailOnceOnWord::default();
-        let mut stage = PlQPDFTokenizer::new("token filter", &mut filter, Some(&mut sink));
+        let mut stage = QpdfTokenizer::new("token filter", &mut filter, Some(&mut sink));
         stage.write(b"q").unwrap();
         assert_eq!(
             stage.finish().unwrap_err().message(),
@@ -585,7 +586,7 @@ mod tests {
     fn handle_eof_failure_keeps_filter_output_attached_for_retry() {
         let mut sink = RecordingSink::default();
         let mut filter = FailOnceOnEof::default();
-        let mut stage = PlQPDFTokenizer::new("token filter", &mut filter, Some(&mut sink));
+        let mut stage = QpdfTokenizer::new("token filter", &mut filter, Some(&mut sink));
         stage.write(b"q").unwrap();
         assert_eq!(
             stage.finish().unwrap_err().message(),
@@ -658,8 +659,7 @@ mod tests {
         };
         let mut sink = RecordingSink::default();
         {
-            let mut stage =
-                PlQPDFTokenizer::new("token filter probe", &mut filter, Some(&mut sink));
+            let mut stage = QpdfTokenizer::new("token filter probe", &mut filter, Some(&mut sink));
             let mut offset = 0;
             for &chunk_len in chunks {
                 let end = offset + chunk_len;
@@ -730,7 +730,7 @@ mod tests {
             let mut sink = RecordingSink::default();
             let mut filter = EofWritingFilter::default();
             let mut stage =
-                PlQPDFTokenizer::new("reusable token filter", &mut filter, Some(&mut sink));
+                QpdfTokenizer::new("reusable token filter", &mut filter, Some(&mut sink));
             stage.write(input).unwrap();
             stage.finish().unwrap();
             stage.finish().unwrap();
@@ -751,8 +751,7 @@ mod tests {
         {
             let mut sink = FinishFailOnceSink::default();
             let mut filter = EofWritingFilter::default();
-            let mut stage =
-                PlQPDFTokenizer::new("retry token filter", &mut filter, Some(&mut sink));
+            let mut stage = QpdfTokenizer::new("retry token filter", &mut filter, Some(&mut sink));
             stage.write(input).unwrap();
             let error = stage.finish().unwrap_err();
             writeln!(records, "fail-retry\tfirst-error\t{}", error.message()).unwrap();

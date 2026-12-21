@@ -3,7 +3,7 @@
 //! Drives the subset pipeline in the production order used by
 //! `run_page_extraction` (`rebuild_page_tree` -> `remap_outline_and_dests` ->
 //! `drop_struct_elem_dangling_pg` -> `drop_thread_bead_dangling_p` ->
-//! `QPDFJob::prune_after_subset` -> `prune_acroform_after_subset` -> inspection) and
+//! `Job::prune_after_subset` -> `prune_acroform_after_subset` -> inspection) and
 //! asserts the qpdf 11.9.0 behaviour for the structural-reference *drop* family:
 //! a bead whose `/P` points at a removed page has the `/P` key dropped (not
 //! nulled), the bead and its ring links are kept, and the page — once
@@ -11,7 +11,7 @@
 //! annotation/outline null-out family, where the reference is kept verbatim and
 //! the page object becomes `null`.
 
-use flpdf::job::{JobExitCode, QPDFJob};
+use flpdf::job::{Job, JobExitCode};
 use flpdf::{
     extract_pages, rebuild_page_tree, ObjectHandle, ObjectRef, Pdf, RemoveUnreferencedResources,
 };
@@ -108,7 +108,7 @@ fn run_subset(pages: &[ObjectRef]) -> Pdf<Cursor<Vec<u8>>> {
 fn run_subset_bytes(bytes: Vec<u8>, pages: &[ObjectRef]) -> Pdf<Cursor<Vec<u8>>> {
     let mut pdf = Pdf::open(Cursor::new(bytes)).expect("open fixture");
     let result = rebuild_page_tree(&mut pdf, pages).expect("rebuild");
-    QPDFJob::complete_in_place_page_selection(&mut pdf, &result, RemoveUnreferencedResources::Yes)
+    Job::complete_in_place_page_selection(&mut pdf, &result, RemoveUnreferencedResources::Yes)
         .expect("complete in-place page selection");
     pdf
 }
@@ -143,7 +143,7 @@ fn qpdf_job_in_place_page_selection_drops_dangling_bead_p() {
     })
     .to_string();
 
-    let mut job = QPDFJob::new();
+    let mut job = Job::new();
     job.initialize_from_json(&json)
         .expect("initialize the qpdf-shaped page job");
     assert_eq!(

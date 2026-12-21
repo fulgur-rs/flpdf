@@ -215,7 +215,7 @@ mod tests {
     use super::*;
     use crate::pipeline::{Pipeline, PipelineError, PipelineResult};
     use crate::PdfOpenOptions;
-    use crate::{ObjectHandle, ObjectRef, QPDFLogger};
+    use crate::{Logger, ObjectHandle, ObjectRef};
     use crate::{PageDocumentHelper, PageInput, PdfWriter};
     use std::io::Cursor;
     use std::rc::Rc;
@@ -862,7 +862,7 @@ mod tests {
             d
         });
         let ap_ref = set_stream(&mut pdf, 4, &[("Resources", resources)], b"/F1 18 Tf [");
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_warn(Some(crate::PipelineHandle::new(FailingWarningSink)));
         pdf.set_logger(logger);
 
@@ -895,7 +895,7 @@ mod tests {
         });
         let ap_ref = set_stream(&mut pdf, 4, &[("Resources", resources)], b"/F1 18 Tf [");
         let warnings = Arc::new(Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_warn(Some(crate::PipelineHandle::new(RecordingWarningSink(
             Arc::clone(&warnings),
         ))));

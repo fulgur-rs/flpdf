@@ -1,5 +1,5 @@
 use flpdf::pipeline::{Pipeline, PipelineError, PipelineHandle, PipelineResult};
-use flpdf::{Error, QPDFLogger};
+use flpdf::{Error, Logger};
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
@@ -40,7 +40,7 @@ fn recording(identifier: &'static str) -> (PipelineHandle, Arc<Mutex<SinkState>>
 
 #[test]
 fn default_routes_and_unset_save_match_qpdf() {
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
 
     assert_eq!(logger.standard_output().identifier(), "track stdout");
     assert!(logger
@@ -65,9 +65,9 @@ fn default_routes_and_unset_save_match_qpdf() {
 
 #[test]
 fn default_logger_is_process_global_and_create_is_independent() {
-    let first = QPDFLogger::default_logger();
-    let second = QPDFLogger::default_logger();
-    let independent = QPDFLogger::create();
+    let first = Logger::default_logger();
+    let second = Logger::default_logger();
+    let independent = Logger::create();
 
     assert_eq!(first, second);
     assert_ne!(first, independent);
@@ -76,7 +76,7 @@ fn default_logger_is_process_global_and_create_is_independent() {
 
 #[test]
 fn default_routes_deliver_info_warn_and_error_to_the_selected_sinks() {
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     let (output, output_state) = recording("output");
     let (error, error_state) = recording("error");
     logger.set_output_streams(Some(output), Some(error));
@@ -91,7 +91,7 @@ fn default_routes_deliver_info_warn_and_error_to_the_selected_sinks() {
 
 #[test]
 fn warn_follows_error_until_it_is_independently_assigned() {
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     let (errors, errors_state) = recording("errors");
     let (warnings, warnings_state) = recording("warnings");
     let (errors_two, errors_two_state) = recording("errors-two");
@@ -123,7 +123,7 @@ fn warn_follows_error_until_it_is_independently_assigned() {
 
 #[test]
 fn reset_and_set_output_streams_restore_qpdf_route_relationships() {
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     let (output, output_state) = recording("output");
     let (errors, errors_state) = recording("errors");
     let (separate_warn, separate_warn_state) = recording("separate-warn");
@@ -146,7 +146,7 @@ fn reset_and_set_output_streams_restore_qpdf_route_relationships() {
 
 #[test]
 fn null_output_streams_select_defaults_around_stdout_save() {
-    let normal = QPDFLogger::create();
+    let normal = Logger::create();
     let (output, _) = recording("output");
     let (errors, _) = recording("errors");
     normal.set_output_streams(Some(output), Some(errors));
@@ -162,7 +162,7 @@ fn null_output_streams_select_defaults_around_stdout_save() {
         .is_same(&normal.standard_error()));
     assert!(normal.get_warn().unwrap().is_same(&normal.standard_error()));
 
-    let saving = QPDFLogger::create();
+    let saving = Logger::create();
     saving.save_to_standard_output(false).unwrap();
     saving.set_output_streams(None, None);
     assert!(saving.get_info().unwrap().is_same(&saving.standard_error()));
@@ -170,7 +170,7 @@ fn null_output_streams_select_defaults_around_stdout_save() {
 
 #[test]
 fn explicit_standard_streams_are_normalized_before_default_route_selection() {
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     logger.save_to_standard_output(false).unwrap();
 
     logger.set_output_streams(
@@ -188,7 +188,7 @@ fn explicit_standard_streams_are_normalized_before_default_route_selection() {
 
 #[test]
 fn save_first_reroutes_and_later_restores_default_info() {
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
 
     logger.save_to_standard_output(true).unwrap();
     assert!(logger
@@ -210,7 +210,7 @@ fn save_first_reroutes_and_later_restores_default_info() {
 
 #[test]
 fn stdout_use_collision_is_internal_even_for_an_empty_write() {
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     logger.info(b"").unwrap();
 
     let error = logger.save_to_standard_output(false).unwrap_err();
@@ -223,13 +223,13 @@ fn stdout_use_collision_is_internal_even_for_an_empty_write() {
 
 #[test]
 fn same_save_and_only_if_not_set_short_circuit_stdout_collision() {
-    let same = QPDFLogger::create();
+    let same = Logger::create();
     same.save_to_standard_output(false).unwrap();
     let stdout = same.standard_output();
     same.get_save().unwrap().write(b"").unwrap();
     same.set_save(Some(stdout), false).unwrap();
 
-    let only_if = QPDFLogger::create();
+    let only_if = Logger::create();
     let (custom, _) = recording("custom-save");
     only_if.set_save(Some(custom.clone()), false).unwrap();
     only_if.info(b"").unwrap();
@@ -243,11 +243,11 @@ struct FailingSink {
 
 #[test]
 fn logger_translates_downstream_pipeline_error_categories() {
-    let logic_logger = QPDFLogger::create();
+    let logic_logger = Logger::create();
     logic_logger.set_info(Some(PipelineHandle::new(FailingSink {
         error: Some(PipelineError::logic("logic detail")),
     })));
-    let runtime_logger = QPDFLogger::create();
+    let runtime_logger = Logger::create();
     runtime_logger.set_info(Some(PipelineHandle::new(FailingSink {
         error: Some(PipelineError::runtime("runtime detail")),
     })));
@@ -266,7 +266,7 @@ fn logger_translates_downstream_pipeline_error_categories() {
 fn dropping_logger_does_not_finish_a_custom_sink() {
     let (custom, state) = recording("custom");
     {
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_info(Some(custom.clone()));
         logger.info(b"payload").unwrap();
     }

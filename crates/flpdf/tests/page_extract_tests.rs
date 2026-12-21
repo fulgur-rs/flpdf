@@ -1741,7 +1741,7 @@ fn extract_pages_copies_a_raw_generation_page_handle_by_index() {
     assert_eq!(source_pages.len(), 1);
     assert_eq!(
         source_pages[0].get_obj_gen(),
-        flpdf::QpdfObjGen::new(17, 65_535)
+        flpdf::ObjGen::new(17, 65_535)
     );
 
     let mut extracted = extract_pages(&mut source, &[0]).expect("copy the raw page handle");

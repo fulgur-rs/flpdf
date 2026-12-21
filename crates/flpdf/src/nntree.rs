@@ -26,7 +26,7 @@
 
 use crate::object_handle::{canonical_dictionary_key, ObjectHandleIdentity};
 use crate::pdf_string::{new_unicode_string, normalized_utf8_value};
-use crate::{Error, ObjectHandle, ObjectRef, Pdf, QpdfErrorCode, QpdfExc, Result};
+use crate::{Error, ErrorCode, Exc, ObjectHandle, ObjectRef, Pdf, Result};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Debug;
@@ -1235,7 +1235,7 @@ impl<K: TreeKey> NNTree<K> {
     ) -> Result<NNTreeCursor<K>> {
         match self.find_internal(pdf, key, return_previous_if_missing) {
             Ok(cursor) => Ok(cursor),
-            Err(Error::QpdfExc(warning)) if self.auto_repair => {
+            Err(Error::Exc(warning)) if self.auto_repair => {
                 let root = self.root_node(pdf)?;
                 let mut detail = b"attempting to repair after error: ".to_vec();
                 detail.extend_from_slice(warning.what_bytes());
@@ -2191,7 +2191,7 @@ impl<K: TreeKey> NNTree<K> {
             let dictionary = match self.load_node(pdf, &node) {
                 Ok(dictionary) => dictionary,
                 Err(error) => {
-                    if matches!(error, Error::QpdfExc(_)) {
+                    if matches!(error, Error::Exc(_)) {
                         self.warn(
                             pdf,
                             &node,
@@ -2560,8 +2560,8 @@ impl<K: TreeKey> NNTree<K> {
             Some(object_ref) => format!("Name/Number tree node (object {})", object_ref.number),
             None => "Name/Number tree node".to_owned(),
         };
-        pdf.push_qpdf_warning(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        pdf.push_qpdf_warning(Exc::new(
+            ErrorCode::DamagedPdf,
             pdf.input_description(),
             object,
             0,
@@ -2705,8 +2705,8 @@ fn structural_error(
         Some(object_ref) => format!("Name/Number tree node (object {})", object_ref.number),
         None => "Name/Number tree node".to_owned(),
     };
-    Error::QpdfExc(QpdfExc::new(
-        QpdfErrorCode::DamagedPdf,
+    Error::Exc(Exc::new(
+        ErrorCode::DamagedPdf,
         filename,
         object,
         0,
@@ -2750,7 +2750,7 @@ mod tests {
             .expect_err("binary search must inspect the invalid middle kid");
         assert!(matches!(
             error,
-            Error::QpdfExc(warning)
+            Error::Exc(warning)
                 if warning.get_object() == b"Name/Number tree node"
                     && warning.get_message_detail() == b"invalid kid at index 1"
         ));
@@ -2828,7 +2828,7 @@ mod tests {
         );
         assert!(matches!(
             parse,
-            Error::QpdfExc(warning)
+            Error::Exc(warning)
                 if warning.get_object() == b"Name/Number tree node (object 8)"
                     && warning.get_message_detail() == b"bad node"
         ));
@@ -2861,8 +2861,8 @@ mod tests {
         what.extend_from_slice(b"): bad node");
         assert!(matches!(
             error,
-            Error::QpdfExc(warning)
-                if warning.get_error_code() == QpdfErrorCode::DamagedPdf
+            Error::Exc(warning)
+                if warning.get_error_code() == ErrorCode::DamagedPdf
                     && warning.get_filename() == b"input\xFF.pdf"
                     && warning.get_object() == object.as_bytes()
                     && warning.get_file_position() == 0

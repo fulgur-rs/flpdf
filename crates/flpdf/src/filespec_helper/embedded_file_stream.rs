@@ -6,7 +6,7 @@
 use super::shared::{ensure_indirect_handle_belongs_to_pdf, qpdf_style_open_error};
 use crate::object_handle::{canonical_dictionary_key, StreamDataProvider};
 use crate::pdf_string::utf8_value;
-use crate::pipeline::count::PlCount;
+use crate::pipeline::count::Count;
 use crate::pipeline::md5::PlMd5;
 use crate::pipeline::{Discard, Pipeline};
 use crate::writer::DecodeLevel;
@@ -89,7 +89,7 @@ impl<'a, R: Read + Seek> EmbeddedFileStream<'a, R> {
         let mut discard = Discard;
         let mut md5 = PlMd5::new("EF md5", &mut discard)?;
         let (success, size, checksum) = {
-            let mut count = PlCount::new("EF size", &mut md5);
+            let mut count = Count::new("EF size", &mut md5);
             let mut filtering_attempted = false;
             let success = stream.pipe_stream_data(
                 &mut count,
@@ -249,8 +249,8 @@ impl<'a, R: Read + Seek> EmbeddedFileStream<'a, R> {
     /// a null object, and [`Error::System`] when it resolves to a non-null
     /// object that is not a stream — the latter is qpdf's `asStreamWithAssert`
     /// runtime error (`libqpdf/QPDFObjectHandle.cc:319-324,2215-2223`).
-    /// Returns [`Error::QpdfExc`] with
-    /// [`QpdfErrorCode::Unsupported`](crate::QpdfErrorCode::Unsupported)
+    /// Returns [`Error::Exc`] with
+    /// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported)
     /// when the stream itself has no usable filter branch, matching qpdf's
     /// `getStreamData` throw contract — this is also what a document-backed
     /// attachment reports when its decoder fails fatally, because that path

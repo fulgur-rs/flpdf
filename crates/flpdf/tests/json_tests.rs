@@ -1,8 +1,9 @@
+use flpdf::pipeline;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use flpdf::json::Json;
-use flpdf::pipeline::{Pipeline, PipelineError, PipelineResult, PlString};
+use flpdf::pipeline::{Pipeline, PipelineError, PipelineResult};
 
 #[derive(Default)]
 struct RecordingPipeline {
@@ -134,7 +135,7 @@ fn write_with_pl_string(
 ) -> Vec<u8> {
     let mut bytes = Vec::new();
     {
-        let mut output = PlString::new("json test output", None, &mut bytes);
+        let mut output = pipeline::String::new("json test output", None, &mut bytes);
         callback(&mut output).unwrap();
     }
     bytes
@@ -463,7 +464,7 @@ fn unparse_uses_pl_string_without_finishing() {
     let mut bytes = Vec::new();
     let mut downstream = RecordingPipeline::default();
     {
-        let mut output = PlString::new("unparse", Some(&mut downstream), &mut bytes);
+        let mut output = pipeline::String::new("unparse", Some(&mut downstream), &mut bytes);
         value.write_with_depth(&mut output, 0).unwrap();
     }
 

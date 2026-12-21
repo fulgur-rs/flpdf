@@ -2,7 +2,7 @@
 //!
 //! qpdf correspondence: `QPDFArgParser.cc:429-566`, `QPDFJob_argv.cc`, `QPDFJob_config.cc`, and `qpdf/auto_job_init.hh`.
 //! The parser lives below `job::lifecycle` so it can
-//! mutate the one `JobConfiguration` owned by [`super::QPDFJob`]; it does not
+//! mutate the one `JobConfiguration` owned by [`super::Job`]; it does not
 //! create a CLI-specific configuration copy.
 
 use super::*;
@@ -15,7 +15,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// Initialize one job from the already-byte-preserved argv vector.
-pub(super) fn initialize(job: &mut QPDFJob, argv: Vec<Vec<u8>>) -> Result<()> {
+pub(super) fn initialize(job: &mut Job, argv: Vec<Vec<u8>>) -> Result<()> {
     let expanded = expand_arg_files(argv)?;
     initialize_expanded(job, expanded)
 }
@@ -31,7 +31,7 @@ pub(super) fn initialize(job: &mut QPDFJob, argv: Vec<Vec<u8>>) -> Result<()> {
 /// clap subcommand grammar and qpdf's named-segment boundaries before this
 /// parser can run) is the one such caller; qpdf has no equivalent two-pass
 /// argv boundary to translate.
-pub(super) fn initialize_expanded(job: &mut QPDFJob, expanded: Vec<Vec<u8>>) -> Result<()> {
+pub(super) fn initialize_expanded(job: &mut Job, expanded: Vec<Vec<u8>>) -> Result<()> {
     // qpdf's initializeFromArgv parses options directly into `config()` and
     // leaves settings established by prior fluent/JSON/argv calls intact
     // (`libqpdf/QPDFJob_argv.cc:418-430`). Start each parser at the qpdf main
@@ -81,7 +81,7 @@ impl Table {
 }
 
 struct Parser<'a> {
-    job: &'a mut QPDFJob,
+    job: &'a mut Job,
     table: Table,
     active: Option<ActiveSegment>,
     gave_input: bool,
@@ -98,7 +98,7 @@ enum ActiveSegment {
 }
 
 impl<'a> Parser<'a> {
-    fn new(job: &'a mut QPDFJob) -> Self {
+    fn new(job: &'a mut Job) -> Self {
         // qpdf's ArgParser starts `gave_input`/`gave_output` false for every
         // parse (`libqpdf/QPDFJob_argv.cc:42-43`); a selector already present
         // on the job is rejected by `Config::inputFile`/`outputFile`
@@ -2321,7 +2321,7 @@ fn os_string_bytes(value: &std::ffi::OsString) -> Vec<u8> {
 }
 
 fn completion_with_values(
-    job: &QPDFJob,
+    job: &Job,
     argv0: &[u8],
     zsh: bool,
     qpdf_executable: Option<&[u8]>,
@@ -2339,7 +2339,7 @@ fn completion_with_values(
     Ok(())
 }
 
-fn completion(job: &QPDFJob, argv0: &[u8], zsh: bool) -> Result<()> {
+fn completion(job: &Job, argv0: &[u8], zsh: bool) -> Result<()> {
     let qpdf_executable = std::env::var_os("QPDF_EXECUTABLE");
     let appdir = std::env::var_os("APPDIR");
     let appimage = std::env::var_os("APPIMAGE");
@@ -2358,7 +2358,7 @@ fn completion(job: &QPDFJob, argv0: &[u8], zsh: bool) -> Result<()> {
 
 /// qpdf `ArgParser::argShowCrypto` (`QPDFJob_argv.cc:153-163`): the default
 /// crypto implementation, then every other registered one in sorted order.
-fn show_crypto(job: &QPDFJob) -> Result<()> {
+fn show_crypto(job: &Job) -> Result<()> {
     let crypto = crate::crypto_provider::CryptoProvider::get_registered_impls()?;
     let default_crypto = crate::crypto_provider::CryptoProvider::get_default_provider()?;
     job.logger
@@ -2427,7 +2427,7 @@ fn help_text(value: Option<&[u8]>, program: &[u8]) -> Vec<u8> {
     // cov:ignore-end
 }
 
-fn handle_sole_help_option(job: &mut QPDFJob, argv0: &[u8], argument: &[u8]) -> Result<bool> {
+fn handle_sole_help_option(job: &mut Job, argv0: &[u8], argument: &[u8]) -> Result<bool> {
     let Some((name, value)) = option_parts(argument) else {
         return Ok(false);
     };
@@ -2482,7 +2482,7 @@ fn handle_sole_help_option(job: &mut QPDFJob, argv0: &[u8], argument: &[u8]) -> 
     }
 } // cov:ignore: LLVM attributes the read-password helper boundary to its neighboring function records
 
-fn read_password_file(job: &QPDFJob, value: &[u8]) -> Result<Option<Vec<u8>>> {
+fn read_password_file(job: &Job, value: &[u8]) -> Result<Option<Vec<u8>>> {
     let path = path_from_bytes(value);
     let bytes = if value == b"-" {
         let mut bytes = Vec::new();
@@ -2534,7 +2534,7 @@ fn read_password_file(job: &QPDFJob, value: &[u8]) -> Result<Option<Vec<u8>>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::QPDFLogger;
+    use crate::Logger;
     use std::ffi::OsString;
 
     #[test]
@@ -2548,10 +2548,10 @@ mod tests {
 
     #[test]
     fn completion_reports_a_relative_executable_warning() {
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_info(Some(logger.discard()));
         logger.set_error(Some(logger.discard()));
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
 
         completion_with_values(&job, b"./qpdf", false, None, None, None).unwrap();
@@ -2642,7 +2642,7 @@ mod tests {
         std::fs::write(&marker_path, b"--linearize\n").expect("write marker file");
         let marker_token = format!("@{}", marker_path.display()).into_bytes();
 
-        let mut expanding = QPDFJob::new();
+        let mut expanding = Job::new();
         expanding
             .initialize_from_raw_argv(&[
                 b"qpdfjob".to_vec(),
@@ -2652,7 +2652,7 @@ mod tests {
             ])
             .expect("expansion turns @marker into the valid --linearize option");
 
-        let mut not_expanding = QPDFJob::new();
+        let mut not_expanding = Job::new();
         let error = not_expanding
             .initialize_from_expanded_raw_argv(&[
                 b"qpdfjob".to_vec(),
@@ -2666,7 +2666,7 @@ mod tests {
 
     #[test]
     fn raw_argv_preserves_program_bytes_for_prefix_and_version() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_raw_argv(&[b"/tmp/custom-\xff.exe".to_vec(), b"--version".to_vec()])
             .unwrap();
 
@@ -2685,7 +2685,7 @@ mod tests {
         // positional token it is not accepted as an opaque attachment
         // filename either -- qpdf's generic sub-parser rejects any dashed
         // token that isn't a known sub-flag name.
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         let error = job
             .initialize_from_raw_argv(&[
                 b"qpdf".to_vec(),
@@ -2707,7 +2707,7 @@ mod tests {
         // Confirmed live: `qpdf in.pdf --add-attachment=x --bogus=1 -- out.pdf`
         // prints the *complete* original token, `=1` included -- qpdf
         // captures `o_arg` before splitting on `=` (flpdf-3yn9.48.193).
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         let error = job
             .initialize_from_raw_argv(&[
                 b"qpdf".to_vec(),
@@ -2730,7 +2730,7 @@ mod tests {
         // out.pdf` prints this message, with "copy attachment" (not
         // "attachment") naming the sub-parser table
         // (`libqpdf/qpdf/auto_job_init.hh:183`, flpdf-3yn9.48.193).
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         let error = job
             .initialize_from_raw_argv(&[
                 b"qpdf".to_vec(),

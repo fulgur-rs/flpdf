@@ -71,7 +71,7 @@ fn compression_level_test_lock_owned_by_current_thread() -> bool {
     COMPRESSION_LEVEL_TEST_LOCK_OWNER.with(std::cell::Cell::get)
 }
 
-/// The zlib operation performed by [`PlFlate`].
+/// The zlib operation performed by [`Flate`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FlateAction {
     /// Decode a zlib stream.
@@ -198,7 +198,7 @@ impl InflateState {
 
 type WarnCallback<'a> = dyn FnMut(&str, i32) -> PipelineResult<()> + 'a;
 
-pub(crate) struct Flate<'a> {
+pub(crate) struct FlateStage<'a> {
     identifier: String,
     next: PipelineRef<'a>,
     action: FlateAction,
@@ -216,7 +216,7 @@ pub(crate) struct Flate<'a> {
     warn_callback: Option<Box<WarnCallback<'a>>>,
 }
 
-impl<'a> Flate<'a> {
+impl<'a> FlateStage<'a> {
     pub(crate) fn new(
         identifier: impl Into<String>,
         next: impl Into<PipelineRef<'a>>,
@@ -555,7 +555,7 @@ impl<'a> Flate<'a> {
     }
 }
 
-impl Pipeline for Flate<'_> {
+impl Pipeline for FlateStage<'_> {
     fn identifier(&self) -> &str {
         &self.identifier
     }
@@ -646,11 +646,12 @@ impl Pipeline for Flate<'_> {
 /// the writer's internal pipeline also needs the same codec. This wrapper
 /// exposes only the public qpdf consumer boundary and keeps the ownership
 /// adapter (`PipelineRef`) private to the crate.
-pub struct PlFlate<'a> {
-    inner: Flate<'a>,
+#[doc(alias = "Pl_Flate")]
+pub struct Flate<'a> {
+    inner: FlateStage<'a>,
 }
 
-impl<'a> PlFlate<'a> {
+impl<'a> Flate<'a> {
     /// Construct a zlib pipeline with qpdf's default 65,536-byte output buffer.
     pub fn new(
         identifier: impl Into<String>,
@@ -668,7 +669,7 @@ impl<'a> PlFlate<'a> {
         out_buffer_size: usize,
     ) -> PipelineResult<Self> {
         Ok(Self {
-            inner: Flate::new(identifier, next, action, out_buffer_size)?,
+            inner: FlateStage::new(identifier, next, action, out_buffer_size)?,
         })
     }
 
@@ -684,7 +685,7 @@ impl<'a> PlFlate<'a> {
         compression_level: i32,
     ) -> PipelineResult<Self> {
         Ok(Self {
-            inner: Flate::new_with_compression_level(
+            inner: FlateStage::new_with_compression_level(
                 identifier,
                 next,
                 action,
@@ -696,7 +697,7 @@ impl<'a> PlFlate<'a> {
 
     /// Set qpdf's process-wide deflate compression level.
     pub fn set_compression_level(level: i32) -> PipelineResult<()> {
-        Flate::set_compression_level(level)
+        FlateStage::set_compression_level(level)
     }
 
     /// Install qpdf's warning callback for inflate `Z_BUF_ERROR` conditions.
@@ -708,7 +709,7 @@ impl<'a> PlFlate<'a> {
     }
 }
 
-impl Pipeline for PlFlate<'_> {
+impl Pipeline for Flate<'_> {
     fn identifier(&self) -> &str {
         self.inner.identifier()
     }
@@ -725,12 +726,12 @@ impl Pipeline for PlFlate<'_> {
 #[cfg(test)]
 mod tests {
     use super::{
-        lock_compression_level_for_tests, Flate, FlateAction, PlFlate, BUF_ERROR_WARNING,
+        lock_compression_level_for_tests, Flate, FlateAction, FlateStage, BUF_ERROR_WARNING,
         Z_BUF_ERROR,
     };
     #[cfg(not(feature = "qpdf-zlib-compat"))]
     use super::{FlateCodec, InflateCodec};
-    use crate::pipeline::buffer::PlBuffer;
+    use crate::pipeline::buffer::Buffer;
     use crate::pipeline::{Pipeline, PipelineError, PipelineResult};
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
@@ -739,10 +740,10 @@ mod tests {
     #[test]
     fn default_inflate_route_uses_the_direct_zlib_rs_codec() {
         let encoded = deflate_chunks(&[b"backend"], 64).expect("encode probe input");
-        let mut sink = PlBuffer::new("sink", None);
+        let mut sink = Buffer::new("sink", None);
         {
-            let mut flate =
-                Flate::new("flate", &mut sink, FlateAction::Inflate, 64).expect("inflate stage");
+            let mut flate = FlateStage::new("flate", &mut sink, FlateAction::Inflate, 64)
+                .expect("inflate stage");
             flate.write(&encoded).expect("inflate probe input");
 
             assert!(matches!(
@@ -756,10 +757,11 @@ mod tests {
 
     fn deflate_chunks(chunks: &[&[u8]], out_buffer_size: usize) -> PipelineResult<Vec<u8>> {
         let _guard = lock_compression_level_for_tests();
-        Flate::set_compression_level(-1)?;
-        let mut sink = PlBuffer::new("sink", None);
+        FlateStage::set_compression_level(-1)?;
+        let mut sink = Buffer::new("sink", None);
         {
-            let mut flate = Flate::new("flate", &mut sink, FlateAction::Deflate, out_buffer_size)?;
+            let mut flate =
+                FlateStage::new("flate", &mut sink, FlateAction::Deflate, out_buffer_size)?;
             for chunk in chunks {
                 flate.write(chunk)?;
             }
@@ -772,9 +774,10 @@ mod tests {
         chunks: impl IntoIterator<Item = &'b [u8]>,
         out_buffer_size: usize,
     ) -> PipelineResult<Vec<u8>> {
-        let mut sink = PlBuffer::new("sink", None);
+        let mut sink = Buffer::new("sink", None);
         {
-            let mut flate = Flate::new("flate", &mut sink, FlateAction::Inflate, out_buffer_size)?;
+            let mut flate =
+                FlateStage::new("flate", &mut sink, FlateAction::Inflate, out_buffer_size)?;
             for chunk in chunks {
                 flate.write(chunk)?;
             }
@@ -811,11 +814,11 @@ mod tests {
         level_at_new: i32,
         level_at_first_write: i32,
     ) -> Vec<u8> {
-        Flate::set_compression_level(level_at_new).unwrap();
-        let mut sink = PlBuffer::new("sink", None);
+        FlateStage::set_compression_level(level_at_new).unwrap();
+        let mut sink = Buffer::new("sink", None);
         {
-            let mut flate = Flate::new("flate", &mut sink, FlateAction::Deflate, 17).unwrap();
-            Flate::set_compression_level(level_at_first_write).unwrap();
+            let mut flate = FlateStage::new("flate", &mut sink, FlateAction::Deflate, 17).unwrap();
+            FlateStage::set_compression_level(level_at_first_write).unwrap();
             flate.write(input).unwrap();
             flate.finish().unwrap();
         }
@@ -825,14 +828,15 @@ mod tests {
     #[test]
     fn up_predictor_row_keeps_qpdf_byte_chunking_and_deflate_output() {
         let _guard = lock_compression_level_for_tests();
-        Flate::set_compression_level(-1).unwrap();
+        FlateStage::set_compression_level(-1).unwrap();
         let row = [1, 2, 3, 4];
         let previous = [0, 1, 1, 0];
 
         let mut expected_sink = RecordingSink::default();
         {
             let mut expected =
-                Flate::new("expected", &mut expected_sink, FlateAction::Deflate, 65_536).unwrap();
+                FlateStage::new("expected", &mut expected_sink, FlateAction::Deflate, 65_536)
+                    .unwrap();
             for byte in [[2], [1], [1], [2], [4]] {
                 expected.write(&byte).unwrap();
             }
@@ -842,7 +846,7 @@ mod tests {
         let mut actual_sink = RecordingSink::default();
         {
             let mut actual =
-                Flate::new("actual", &mut actual_sink, FlateAction::Deflate, 65_536).unwrap();
+                FlateStage::new("actual", &mut actual_sink, FlateAction::Deflate, 65_536).unwrap();
             actual
                 .write_up_predictor_row(&row, Some(&previous))
                 .unwrap();
@@ -855,17 +859,17 @@ mod tests {
     #[test]
     fn predictor_row_hook_keeps_inflate_fallback_and_terminal_error_shape() {
         let mut sink = RecordingSink::default();
-        let mut inflate = Flate::new("inflate", &mut sink, FlateAction::Inflate, 64).unwrap();
+        let mut inflate = FlateStage::new("inflate", &mut sink, FlateAction::Inflate, 64).unwrap();
         assert!(inflate.write_up_predictor_row(&[0], Some(&[0])).is_err());
 
         let mut sink = RecordingSink::default();
-        let mut inflate = Flate::new("inflate", &mut sink, FlateAction::Inflate, 64).unwrap();
+        let mut inflate = FlateStage::new("inflate", &mut sink, FlateAction::Inflate, 64).unwrap();
         inflate
             .write_up_predictor_row(&[], None)
             .expect("an incomplete header is deferred until finish");
 
         let mut sink = RecordingSink::default();
-        let mut deflate = Flate::new("deflate", &mut sink, FlateAction::Deflate, 64).unwrap();
+        let mut deflate = FlateStage::new("deflate", &mut sink, FlateAction::Deflate, 64).unwrap();
         deflate
             .finish()
             .expect("an unused deflate stage can finish before any write");
@@ -877,7 +881,7 @@ mod tests {
             .contains("write() called after finish() called"));
 
         let mut sink = RecordingSink::default();
-        let mut deflate = Flate::new("deflate", &mut sink, FlateAction::Deflate, 64).unwrap();
+        let mut deflate = FlateStage::new("deflate", &mut sink, FlateAction::Deflate, 64).unwrap();
         deflate
             .write_up_predictor_row(&[1], None)
             .expect("a first predictor row uses the direct row path");
@@ -970,8 +974,8 @@ mod tests {
 
     #[test]
     fn write_after_finish_matches_qpdf_logic_error() {
-        let mut sink = PlBuffer::new("sink", None);
-        let mut flate = Flate::new("flate", &mut sink, FlateAction::Deflate, 8).unwrap();
+        let mut sink = Buffer::new("sink", None);
+        let mut flate = FlateStage::new("flate", &mut sink, FlateAction::Deflate, 8).unwrap();
         flate.finish().unwrap();
         let err = flate.write(b"x").unwrap_err();
         assert_eq!(
@@ -1006,20 +1010,20 @@ mod tests {
     #[test]
     fn compression_level_setter_accepts_qpdf_zlib_values() {
         let _guard = lock_compression_level_for_tests();
-        Flate::set_compression_level(-1).unwrap();
-        Flate::set_compression_level(0).unwrap();
-        Flate::set_compression_level(1).unwrap();
-        Flate::set_compression_level(9).unwrap();
-        assert!(Flate::set_compression_level(-2).is_ok());
-        assert!(Flate::set_compression_level(10).is_ok());
-        Flate::set_compression_level(-1).unwrap();
+        FlateStage::set_compression_level(-1).unwrap();
+        FlateStage::set_compression_level(0).unwrap();
+        FlateStage::set_compression_level(1).unwrap();
+        FlateStage::set_compression_level(9).unwrap();
+        assert!(FlateStage::set_compression_level(-2).is_ok());
+        assert!(FlateStage::set_compression_level(10).is_ok());
+        FlateStage::set_compression_level(-1).unwrap();
     }
 
     #[test]
     fn invalid_deflate_level_fails_at_first_nonempty_write_like_qpdf() {
         let _guard = lock_compression_level_for_tests();
-        let mut sink = PlBuffer::new("sink", None);
-        let mut flate = Flate::new_with_compression_level(
+        let mut sink = Buffer::new("sink", None);
+        let mut flate = FlateStage::new_with_compression_level(
             "flate",
             &mut sink,
             FlateAction::Deflate,
@@ -1034,8 +1038,8 @@ mod tests {
     #[test]
     fn invalid_deflate_level_is_not_initialized_for_empty_input() {
         let _guard = lock_compression_level_for_tests();
-        let mut sink = PlBuffer::new("sink", None);
-        let mut flate = Flate::new_with_compression_level(
+        let mut sink = Buffer::new("sink", None);
+        let mut flate = FlateStage::new_with_compression_level(
             "flate",
             &mut sink,
             FlateAction::Deflate,
@@ -1052,15 +1056,15 @@ mod tests {
     #[test]
     fn public_pl_flate_boundary_delegates_to_the_canonical_stage() {
         let _guard = lock_compression_level_for_tests();
-        PlFlate::set_compression_level(1).unwrap();
-        let mut sink = PlBuffer::new("sink", None);
-        let mut flate = PlFlate::new("public flate", &mut sink, FlateAction::Deflate).unwrap();
+        Flate::set_compression_level(1).unwrap();
+        let mut sink = Buffer::new("sink", None);
+        let mut flate = Flate::new("public flate", &mut sink, FlateAction::Deflate).unwrap();
         assert_eq!(flate.identifier(), "public flate");
         flate.write(b"public boundary").unwrap();
         flate.finish().unwrap();
         drop(flate);
         assert!(!sink.get_buffer().unwrap().is_empty());
-        Flate::set_compression_level(-1).unwrap();
+        FlateStage::set_compression_level(-1).unwrap();
     }
 
     #[test]
@@ -1071,7 +1075,7 @@ mod tests {
         let changed_after_new = deflate_after_level_change(input, -1, 1);
         let level_one = deflate_after_level_change(input, 1, 1);
         let level_nine = deflate_after_level_change(input, 9, 9);
-        Flate::set_compression_level(-1).unwrap();
+        FlateStage::set_compression_level(-1).unwrap();
 
         assert_eq!(changed_after_new, level_one);
         assert_ne!(level_one, level_nine);
@@ -1080,7 +1084,7 @@ mod tests {
     #[test]
     fn codec_finish_error_still_finishes_downstream_and_keeps_first_error() {
         let mut sink = FinishFaultSink::default();
-        let mut flate = Flate::new("inflate", &mut sink, FlateAction::Inflate, 8).unwrap();
+        let mut flate = FlateStage::new("inflate", &mut sink, FlateAction::Inflate, 8).unwrap();
         flate.write(b"not zlib").unwrap_or(());
         let err = flate.finish().unwrap_err();
         assert!(matches!(err, PipelineError::Runtime(_)));
@@ -1095,7 +1099,7 @@ mod tests {
     #[test]
     fn zero_output_buffer_is_rejected_as_runtime_error() {
         let mut sink = RecordingSink::default();
-        let err = Flate::new("flate", &mut sink, FlateAction::Inflate, 0)
+        let err = FlateStage::new("flate", &mut sink, FlateAction::Inflate, 0)
             .err()
             .unwrap();
         assert!(matches!(err, PipelineError::Runtime(_)));
@@ -1109,7 +1113,7 @@ mod tests {
     #[test]
     fn output_buffer_larger_than_zlibs_u32_domain_is_rejected_before_allocation() {
         let mut sink = RecordingSink::default();
-        let err = Flate::new(
+        let err = FlateStage::new(
             "oversized flate",
             &mut sink,
             FlateAction::Inflate,
@@ -1134,7 +1138,7 @@ mod tests {
         let warnings = Rc::new(RefCell::new(Vec::new()));
         let mut sink = RecordingSink::default();
         {
-            let mut flate = Flate::new("inflate", &mut sink, FlateAction::Inflate, 1).unwrap();
+            let mut flate = FlateStage::new("inflate", &mut sink, FlateAction::Inflate, 1).unwrap();
             let observed = Rc::clone(&warnings);
             flate.set_warn_callback(move |message, code| {
                 observed.borrow_mut().push((message.to_owned(), code));
@@ -1176,7 +1180,7 @@ mod tests {
             0x78, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
         ];
         let mut sink = RecordingSink::default();
-        let mut flate = Flate::new("inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
+        let mut flate = FlateStage::new("inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
         let err = flate.write(&INVALID_STORED_BLOCK).unwrap_err();
         assert_eq!(
             err.to_string(),
@@ -1193,7 +1197,7 @@ mod tests {
             0x78, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
         ];
         let mut sink = RecordingSink::default();
-        let mut flate = Flate::new("inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
+        let mut flate = FlateStage::new("inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
         let err = flate.write(&INVALID_STORED_BLOCK).unwrap_err();
         assert!(matches!(err, PipelineError::Runtime(_)));
         assert!(err.to_string().starts_with("inflate: inflate: data: "));
@@ -1205,7 +1209,7 @@ mod tests {
         let mut sink = RecordingSink::default();
         {
             let mut flate =
-                Flate::new("stream inflate", &mut sink, FlateAction::Inflate, 65_536).unwrap();
+                FlateStage::new("stream inflate", &mut sink, FlateAction::Inflate, 65_536).unwrap();
             let error = flate.write(&encoded).unwrap_err();
             assert!(
                 error
@@ -1238,7 +1242,7 @@ mod tests {
         ] {
             let mut sink = RecordingSink::default();
             assert_eq!(sink.identifier(), "recording");
-            let mut flate = Flate::new("inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
+            let mut flate = FlateStage::new("inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
             let err = flate.write(&header).unwrap_err();
             assert!(matches!(err, PipelineError::Runtime(_)));
             assert_eq!(err.message(), format!("inflate: inflate: data: {detail}"));
@@ -1251,7 +1255,7 @@ mod tests {
         let mut sink = RecordingSink::default();
         {
             let mut flate =
-                Flate::new("oracle inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
+                FlateStage::new("oracle inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
             let observed = Rc::clone(&warnings);
             flate.set_warn_callback(move |message, code| {
                 observed.borrow_mut().push((message.to_owned(), code));
@@ -1274,7 +1278,7 @@ mod tests {
         let mut sink = RecordingSink::default();
         {
             let mut flate =
-                Flate::new("oracle inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
+                FlateStage::new("oracle inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
             let observed = Rc::clone(&warnings);
             flate.set_warn_callback(move |message, code| {
                 observed.borrow_mut().push((message.to_owned(), code));
@@ -1296,7 +1300,8 @@ mod tests {
     #[test]
     fn complete_fdict_dictid_reports_qpdf_unknown_error_two() {
         let mut sink = RecordingSink::default();
-        let mut flate = Flate::new("oracle inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
+        let mut flate =
+            FlateStage::new("oracle inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
         let err = flate
             .write(&[0x78, 0x20, 0x00, 0x00, 0x00, 0x01])
             .unwrap_err();
@@ -1316,7 +1321,7 @@ mod tests {
         for split in 1..FDICT_STREAM.len() {
             let mut sink = RecordingSink::default();
             let mut flate =
-                Flate::new("oracle inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
+                FlateStage::new("oracle inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
             flate.write(&FDICT_STREAM[..split]).unwrap();
             let err = flate.write(&FDICT_STREAM[split..]).unwrap_err();
             assert!(matches!(err, PipelineError::Runtime(_)));
@@ -1330,7 +1335,8 @@ mod tests {
     #[test]
     fn fdict_finish_keeps_local_error_and_still_finishes_downstream() {
         let mut sink = FinishFaultSink::default();
-        let mut flate = Flate::new("oracle inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
+        let mut flate =
+            FlateStage::new("oracle inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
         assert_eq!(
             flate
                 .write(&[0x78, 0x20, 0x00, 0x00, 0x00, 0x01])
@@ -1355,7 +1361,8 @@ mod tests {
         const EXPECTED: &str = "oracle inflate: inflate: data: zlib unknown error (2)";
 
         let mut sink = RecordingSink::default();
-        let mut flate = Flate::new("oracle inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
+        let mut flate =
+            FlateStage::new("oracle inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
         assert_eq!(
             flate.write(&FDICT_STREAM).unwrap_err().to_string(),
             EXPECTED
@@ -1371,9 +1378,9 @@ mod tests {
     fn split_header_and_trailer_are_consumed_incrementally() {
         let encoded = deflate_chunks(&[b"split framing"], 5).unwrap();
         let trailer_start = encoded.len() - 4;
-        let mut sink = PlBuffer::new("sink", None);
+        let mut sink = Buffer::new("sink", None);
         {
-            let mut flate = Flate::new("inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
+            let mut flate = FlateStage::new("inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
             flate.write(&encoded[..1]).unwrap();
             flate.write(&encoded[1..trailer_start + 2]).unwrap();
             flate.write(&encoded[trailer_start + 2..]).unwrap();
@@ -1389,7 +1396,7 @@ mod tests {
         final_chunk.extend_from_slice(b"ignored");
         let mut sink = RecordingSink::default();
         {
-            let mut flate = Flate::new("inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
+            let mut flate = FlateStage::new("inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
             flate.write(&encoded[..2]).unwrap();
             flate.write(&encoded[2..3]).unwrap();
             flate.write(&final_chunk).unwrap();
@@ -1403,7 +1410,7 @@ mod tests {
         let warnings = Rc::new(RefCell::new(Vec::new()));
         let mut sink = RecordingSink::default();
         {
-            let mut flate = Flate::new("inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
+            let mut flate = FlateStage::new("inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
             let observed = Rc::clone(&warnings);
             flate.set_warn_callback(move |message, code| {
                 observed.borrow_mut().push((message.to_owned(), code));
@@ -1425,7 +1432,7 @@ mod tests {
         let warnings = Rc::new(RefCell::new(Vec::new()));
         let mut sink = RecordingSink::default();
         {
-            let mut flate = Flate::new("inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
+            let mut flate = FlateStage::new("inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
             let observed = Rc::clone(&warnings);
             flate.set_warn_callback(move |message, code| {
                 observed.borrow_mut().push((message.to_owned(), code));
@@ -1446,7 +1453,7 @@ mod tests {
     fn buf_error_without_callback_is_nonfatal() {
         const ENCODED_PREFIX: [u8; 4] = [0x78, 0x9c, 0x4b, 0x04];
         let mut sink = RecordingSink::default();
-        let mut flate = Flate::new("inflate", &mut sink, FlateAction::Inflate, 1).unwrap();
+        let mut flate = FlateStage::new("inflate", &mut sink, FlateAction::Inflate, 1).unwrap();
         flate.write(&ENCODED_PREFIX).unwrap();
         drop(flate);
         assert_eq!(sink.chunks.concat(), b"a");
@@ -1455,7 +1462,7 @@ mod tests {
     #[test]
     fn downstream_finish_error_is_returned_when_local_finish_succeeds() {
         let mut sink = FinishFaultSink::default();
-        let mut flate = Flate::new("flate", &mut sink, FlateAction::Deflate, 8).unwrap();
+        let mut flate = FlateStage::new("flate", &mut sink, FlateAction::Deflate, 8).unwrap();
         flate.write(b"x").unwrap();
         let err = flate.finish().unwrap_err();
         assert!(matches!(err, PipelineError::Logic(_)));
@@ -1467,7 +1474,7 @@ mod tests {
     #[test]
     fn finish_callback_logic_is_reconstructed_as_runtime_like_qpdf() {
         let mut sink = RecordingSink::default();
-        let mut flate = Flate::new("inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
+        let mut flate = FlateStage::new("inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
         flate.set_warn_callback(|_, _| {
             Err(PipelineError::logic(
                 "warning consumer: finish callback rejected warning",
@@ -1492,7 +1499,7 @@ mod tests {
             armed: Rc::clone(&armed),
             finishes: 0,
         };
-        let mut flate = Flate::new("flate", &mut sink, FlateAction::Deflate, 8).unwrap();
+        let mut flate = FlateStage::new("flate", &mut sink, FlateAction::Deflate, 8).unwrap();
         flate.write(b"x").unwrap();
         armed.set(true);
 
@@ -1506,9 +1513,9 @@ mod tests {
     #[test]
     fn write_after_inflate_stream_end_is_not_write_after_finish() {
         let encoded = deflate_chunks(&[b"ended"], 8).unwrap();
-        let mut sink = PlBuffer::new("sink", None);
+        let mut sink = Buffer::new("sink", None);
         {
-            let mut flate = Flate::new("inflate", &mut sink, FlateAction::Inflate, 2).unwrap();
+            let mut flate = FlateStage::new("inflate", &mut sink, FlateAction::Inflate, 2).unwrap();
             flate.write(&encoded).unwrap();
             flate.write(b"ignored").unwrap();
             flate.finish().unwrap();
@@ -1520,7 +1527,7 @@ mod tests {
     fn repeated_finish_only_repeats_downstream_finish_and_stays_terminal() {
         let mut sink = RecordingSink::default();
         {
-            let mut flate = Flate::new("flate", &mut sink, FlateAction::Deflate, 8).unwrap();
+            let mut flate = FlateStage::new("flate", &mut sink, FlateAction::Deflate, 8).unwrap();
             assert_eq!(flate.identifier(), "flate");
             flate.write(b"").unwrap();
             flate.write(b"x").unwrap();
@@ -1538,7 +1545,7 @@ mod tests {
     fn warn_callback_error_propagates_unchanged_like_qpdf() {
         const ENCODED_PREFIX: [u8; 4] = [0x78, 0x9c, 0x4b, 0x04];
         let mut sink = RecordingSink::default();
-        let mut flate = Flate::new("inflate", &mut sink, FlateAction::Inflate, 1).unwrap();
+        let mut flate = FlateStage::new("inflate", &mut sink, FlateAction::Inflate, 1).unwrap();
         flate.set_warn_callback(|_, _| {
             Err(PipelineError::logic(
                 "warning consumer: callback rejected warning",
@@ -1556,7 +1563,7 @@ mod tests {
     #[test]
     fn malformed_input_is_a_qpdf_runtime_error() {
         let mut sink = RecordingSink::default();
-        let mut flate = Flate::new("inflate", &mut sink, FlateAction::Inflate, 8).unwrap();
+        let mut flate = FlateStage::new("inflate", &mut sink, FlateAction::Inflate, 8).unwrap();
         let err = flate.write(b"not zlib").unwrap_err();
         assert!(matches!(err, PipelineError::Runtime(_)));
         assert_eq!(

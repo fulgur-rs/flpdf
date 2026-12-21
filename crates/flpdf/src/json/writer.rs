@@ -5,8 +5,8 @@
 //!
 //!
 
-use crate::pipeline::{Base64Action, Pipeline, PipelineResult, PlBase64, PlConcatenate, PlString};
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::pipeline::{self, Base64, Base64Action, Concatenate, Pipeline, PipelineResult};
+use crate::qpdf_obj_gen::ObjGen;
 
 use super::value::{ContainerOrBlobSnapshot, ValueSnapshot};
 use super::Json;
@@ -94,7 +94,7 @@ impl Json {
     pub(crate) fn write_qpdf_object_key(
         out: &mut dyn Pipeline,
         first: &mut bool,
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
         depth: usize,
     ) -> PipelineResult<()> {
         let mut key = [0u8; 32];
@@ -170,7 +170,7 @@ impl Json {
     pub fn unparse(&self) -> PipelineResult<Vec<u8>> {
         let mut bytes = Vec::new();
         {
-            let mut output = PlString::new("unparse", None, &mut bytes);
+            let mut output = pipeline::String::new("unparse", None, &mut bytes);
             self.write(&mut output)?;
         }
         Ok(bytes)
@@ -224,9 +224,8 @@ fn write_container_or_blob(
         ContainerOrBlobSnapshot::Blob(writer) => {
             out.write(b"\"")?;
             {
-                let mut concatenate = PlConcatenate::new("blob concatenate", out);
-                let mut base64 =
-                    PlBase64::new("blob base64", &mut concatenate, Base64Action::Encode);
+                let mut concatenate = Concatenate::new("blob concatenate", out);
+                let mut base64 = Base64::new("blob base64", &mut concatenate, Base64Action::Encode);
                 writer(&mut base64)?;
                 base64.finish()?;
             }
@@ -294,14 +293,14 @@ fn append_decimal_i32(buffer: &mut [u8], length: &mut usize, value: i32) {
 #[cfg(test)]
 mod tests {
     use super::{append_decimal_i32, write_indented, Json};
-    use crate::pipeline::PlString;
+    use crate::pipeline;
 
     #[test]
     fn long_dictionary_keys_use_the_heap_fallback() {
         let key = vec![b'k'; Json::DICTIONARY_KEY_STACK_CAPACITY + 1];
         let mut bytes = Vec::new();
         {
-            let mut output = PlString::new("json long key", None, &mut bytes);
+            let mut output = pipeline::String::new("json long key", None, &mut bytes);
             let mut first = true;
             Json::write_dictionary_key(&mut output, &mut first, &key, 0)
                 .expect("long dictionary key should write");
@@ -315,7 +314,7 @@ mod tests {
     fn deeply_indented_json_uses_the_heap_fallback() {
         let mut bytes = Vec::new();
         {
-            let mut output = PlString::new("json deep indent", None, &mut bytes);
+            let mut output = pipeline::String::new("json deep indent", None, &mut bytes);
             write_indented(&mut output, b"\n", 200, b"}").expect("deep indentation should write");
         }
         assert_eq!(bytes.len(), 402);

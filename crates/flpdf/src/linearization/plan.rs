@@ -35,7 +35,7 @@
 use crate::linearization::renumber::RenumberMap;
 use crate::object_handle::{LiveDictionaryKeyBuffer, ObjectHandle, ObjectValue};
 use crate::pdf::WriterObjectOrderKey;
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::writer::object_streams::{
     compressible_objgens_qpdf_plan, eligibility_context, is_eligible_for_objstm_handle,
     ObjectStreamMode, PlannerConfig,
@@ -95,9 +95,9 @@ pub struct SharedObjectHintEntry {
 // Closure helpers
 // ---------------------------------------------------------------------------
 
-/// The raw set of page-content stream identities, keyed by [`QpdfObjGen`]
+/// The raw set of page-content stream identities, keyed by [`ObjGen`]
 /// like qpdf's `old_og`-keyed membership test (`QPDFWriter.cc:1279`). The
-/// snapshot branch clones a `BTreeSet<QpdfObjGen>` and the fallback inserts
+/// snapshot branch clones a `BTreeSet<ObjGen>` and the fallback inserts
 /// each handle's raw `qpdf_obj_gen()`, so a `gen >= 65535` content stream
 /// stays in it -- which is what
 /// `linearized_normalizes_a_raw_page_content_and_drops_its_parameters`
@@ -112,8 +112,8 @@ pub struct SharedObjectHintEntry {
 fn linearization_content_normalize_refs(
     options: &crate::writer::WriterOptions,
     page_handles: &[ObjectHandle],
-    normalized_streams_snapshot: Option<&BTreeSet<QpdfObjGen>>,
-) -> Result<BTreeSet<QpdfObjGen>> {
+    normalized_streams_snapshot: Option<&BTreeSet<ObjGen>>,
+) -> Result<BTreeSet<ObjGen>> {
     if !options.content_normalization {
         return Ok(BTreeSet::new());
     }
@@ -187,9 +187,9 @@ fn stream_has_indirect_parameter_edge(handle: &ObjectHandle) -> Result<bool> {
 /// report whether `/Filter` and `/DecodeParms` will be removed.
 fn stream_parameters_removed_for_linearization(
     handle: &ObjectHandle,
-    stream_ref: Option<QpdfObjGen>,
+    stream_ref: Option<ObjGen>,
     options: &crate::writer::WriterOptions,
-    content_normalize_refs: &BTreeSet<QpdfObjGen>,
+    content_normalize_refs: &BTreeSet<ObjGen>,
 ) -> Result<bool> {
     // qpdf's linearization optimizer probes a token-filtered stream even when
     // its /Filter and /DecodeParms entries are direct. That probe is
@@ -223,7 +223,7 @@ fn collect_direct_handle_refs(handle: &ObjectHandle, out: &mut Vec<ObjectRef>) -
 fn collect_direct_handle_refs_with_stream_parameters(
     handle: &ObjectHandle,
     out: &mut Vec<ObjectRef>,
-    skipped_stream_parameter_streams: &BTreeSet<QpdfObjGen>,
+    skipped_stream_parameter_streams: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     let mut contextual = Vec::new();
     collect_direct_handle_refs_with_stream_parameters_context(
@@ -258,7 +258,7 @@ fn collect_direct_handle_refs_with_stream_parameters_context(
     handle: &ObjectHandle,
     in_array: bool,
     out: &mut Vec<(ObjectRef, bool)>,
-    skipped_stream_parameter_streams: &BTreeSet<QpdfObjGen>,
+    skipped_stream_parameter_streams: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     if let Some(object_ref) = handle.object_ref() {
         out.push((object_ref, in_array));
@@ -289,7 +289,7 @@ where
 
 fn collect_direct_handle_children_with_stream_parameters<F>(
     handle: &ObjectHandle,
-    skipped_stream_parameter_streams: &BTreeSet<QpdfObjGen>,
+    skipped_stream_parameter_streams: &BTreeSet<ObjGen>,
     visit: &mut F,
 ) -> Result<()>
 where
@@ -377,7 +377,7 @@ where
 
 fn handle_has_stream_parameter_skip(
     handle: &ObjectHandle,
-    skipped_stream_parameter_streams: &BTreeSet<QpdfObjGen>,
+    skipped_stream_parameter_streams: &BTreeSet<ObjGen>,
 ) -> Result<bool> {
     Ok(handle
         .qpdf_obj_gen()
@@ -387,7 +387,7 @@ fn handle_has_stream_parameter_skip(
 fn collect_handle_children_with_stream_parameters(
     handle: &ObjectHandle,
     out: &mut Vec<(ObjectRef, bool)>,
-    skipped_stream_parameter_streams: &BTreeSet<QpdfObjGen>,
+    skipped_stream_parameter_streams: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     collect_direct_handle_children_with_stream_parameters(
         handle,
@@ -413,7 +413,7 @@ fn compute_closure_with_stream_parameters<R: Read + Seek>(
     root: ObjectRef,
     live: &BTreeSet<ObjectRef>,
     resurrectable: &BTreeSet<ObjectRef>,
-    skipped_stream_parameter_streams: &BTreeSet<QpdfObjGen>,
+    skipped_stream_parameter_streams: &BTreeSet<ObjGen>,
 ) -> crate::Result<Vec<ObjectRef>> {
     let mut visited: BTreeSet<ObjectRef> = BTreeSet::new();
     let mut order: Vec<ObjectRef> = Vec::new();
@@ -753,24 +753,24 @@ fn compute_closure_with_stream_parameters<R: Read + Seek>(
 #[allow(dead_code)]
 #[derive(Debug, Clone, Default)]
 pub(crate) struct RawLinearizationPlan {
-    pub(crate) part2_objects: Vec<QpdfObjGen>,
-    pub(crate) part3_objects: Vec<QpdfObjGen>,
-    pub(crate) part4_other_pages_private: Vec<QpdfObjGen>,
-    pub(crate) part4_other_pages_shared: Vec<QpdfObjGen>,
-    pub(crate) part4_rest: Vec<QpdfObjGen>,
-    pub(crate) part4_open_document_plain: Vec<QpdfObjGen>,
-    pub(crate) root: Option<QpdfObjGen>,
-    pub(crate) pages_tree: Option<QpdfObjGen>,
-    pub(crate) info: Option<QpdfObjGen>,
-    pub(crate) per_page_private_objects: Vec<Vec<QpdfObjGen>>,
+    pub(crate) part2_objects: Vec<ObjGen>,
+    pub(crate) part3_objects: Vec<ObjGen>,
+    pub(crate) part4_other_pages_private: Vec<ObjGen>,
+    pub(crate) part4_other_pages_shared: Vec<ObjGen>,
+    pub(crate) part4_rest: Vec<ObjGen>,
+    pub(crate) part4_open_document_plain: Vec<ObjGen>,
+    pub(crate) root: Option<ObjGen>,
+    pub(crate) pages_tree: Option<ObjGen>,
+    pub(crate) info: Option<ObjGen>,
+    pub(crate) per_page_private_objects: Vec<Vec<ObjGen>>,
     /// qpdf Part-9 thumbnail objects in emitted order: private thumbnails
     /// grouped by page, followed by shared thumbnails.
-    pub(crate) part9_thumbnail_objects: Vec<QpdfObjGen>,
-    pub(crate) outline_first_page_members: Vec<QpdfObjGen>,
-    pub(crate) part9_outline_objects: Vec<QpdfObjGen>,
-    pub(crate) part6_outline_objects: Vec<QpdfObjGen>,
-    pub(crate) content_normalize_refs: BTreeSet<QpdfObjGen>,
-    pub(crate) removed_refs: BTreeSet<QpdfObjGen>,
+    pub(crate) part9_thumbnail_objects: Vec<ObjGen>,
+    pub(crate) outline_first_page_members: Vec<ObjGen>,
+    pub(crate) part9_outline_objects: Vec<ObjGen>,
+    pub(crate) part6_outline_objects: Vec<ObjGen>,
+    pub(crate) content_normalize_refs: BTreeSet<ObjGen>,
+    pub(crate) removed_refs: BTreeSet<ObjGen>,
     pub(crate) shared_hints: Vec<RawSharedObjectHintEntry>,
     /// Whether any raw part list contains an identity that cannot be projected
     /// to the checked `ObjectRef` representation.  qpdf keeps ObjGen as its
@@ -781,7 +781,7 @@ pub(crate) struct RawLinearizationPlan {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RawSharedObjectHintEntry {
-    pub(crate) object: Option<QpdfObjGen>,
+    pub(crate) object: Option<ObjGen>,
     pub(crate) container: Option<u32>,
     pub(crate) referencing_pages: Vec<u32>,
 }
@@ -976,17 +976,17 @@ pub struct LinearizationPlan {
     pub(crate) raw: RawLinearizationPlan,
 }
 
-fn raw_refs_from_object_refs(refs: impl IntoIterator<Item = ObjectRef>) -> Vec<QpdfObjGen> {
+fn raw_refs_from_object_refs(refs: impl IntoIterator<Item = ObjectRef>) -> Vec<ObjGen> {
     refs.into_iter()
-        .filter_map(|object_ref| QpdfObjGen::try_from_object_ref(object_ref).ok())
+        .filter_map(|object_ref| ObjGen::try_from_object_ref(object_ref).ok())
         .collect()
 }
 
 fn raw_refs_with_extras(
     refs: impl IntoIterator<Item = ObjectRef>,
-    extras: impl IntoIterator<Item = QpdfObjGen>,
+    extras: impl IntoIterator<Item = ObjGen>,
     sort: bool,
-) -> Vec<QpdfObjGen> {
+) -> Vec<ObjGen> {
     let extras: Vec<_> = extras.into_iter().collect();
     let mut result = raw_refs_from_object_refs(refs);
     result.extend(extras.iter().copied());
@@ -1022,8 +1022,8 @@ fn canonicalize_preserve_refs(
 
 fn raw_refs_with_extras_preserving_first(
     refs: impl IntoIterator<Item = ObjectRef>,
-    extras: impl IntoIterator<Item = QpdfObjGen>,
-) -> Vec<QpdfObjGen> {
+    extras: impl IntoIterator<Item = ObjGen>,
+) -> Vec<ObjGen> {
     let mut result = raw_refs_from_object_refs(refs);
     let first = result.first().copied();
     let extras: Vec<_> = extras.into_iter().collect();
@@ -1042,9 +1042,9 @@ fn raw_refs_with_extras_preserving_first(
 
 fn raw_refs_with_extras_root_first(
     refs: impl IntoIterator<Item = ObjectRef>,
-    extras: impl IntoIterator<Item = QpdfObjGen>,
-    root: Option<QpdfObjGen>,
-) -> Vec<QpdfObjGen> {
+    extras: impl IntoIterator<Item = ObjGen>,
+    root: Option<ObjGen>,
+) -> Vec<ObjGen> {
     let mut result = raw_refs_from_object_refs(refs);
     result.extend(extras);
     result.sort_unstable();
@@ -1074,17 +1074,17 @@ fn build_raw_linearization_plan<R: Read + Seek>(
     root_ref: Option<ObjectRef>,
     pages_tree_ref: Option<ObjectRef>,
     info_ref: Option<ObjectRef>,
-    content_normalize_refs: &BTreeSet<QpdfObjGen>,
+    content_normalize_refs: &BTreeSet<ObjGen>,
     removed_refs: &BTreeSet<ObjectRef>,
     outlines_in_first_page: bool,
 ) -> Result<RawLinearizationPlan> {
-    let raw_removed_refs: BTreeSet<QpdfObjGen> = removed_refs
+    let raw_removed_refs: BTreeSet<ObjGen> = removed_refs
         .iter()
-        .filter_map(|object_ref| QpdfObjGen::try_from_object_ref(*object_ref).ok())
+        .filter_map(|object_ref| ObjGen::try_from_object_ref(*object_ref).ok())
         .collect();
 
     let outline_refs = optimization.raw_objects_for_root_key(b"Outlines");
-    let open_document_refs: BTreeSet<QpdfObjGen> = optimization
+    let open_document_refs: BTreeSet<ObjGen> = optimization
         .raw_objects_for_trailer_key(b"Encrypt")
         .into_iter()
         .chain(
@@ -1100,7 +1100,7 @@ fn build_raw_linearization_plan<R: Read + Seek>(
     let mut raw_part4_shared_extra = Vec::new();
     let mut raw_part4_rest_extra = Vec::new();
     let mut raw_open_document_plain_extra = Vec::new();
-    let mut raw_private_by_page: BTreeMap<u32, Vec<QpdfObjGen>> = BTreeMap::new();
+    let mut raw_private_by_page: BTreeMap<u32, Vec<ObjGen>> = BTreeMap::new();
 
     // `Optimization` has already traversed every qpdf user root.  Its raw
     // inverse is therefore the authoritative reachable universe for source
@@ -1177,7 +1177,7 @@ fn build_raw_linearization_plan<R: Read + Seek>(
             objects[1..].sort_unstable();
         }
     }
-    let raw_part4_private: Vec<QpdfObjGen> = raw_per_page_private_objects
+    let raw_part4_private: Vec<ObjGen> = raw_per_page_private_objects
         .iter()
         .skip(1)
         .flatten()
@@ -1221,7 +1221,7 @@ fn build_raw_linearization_plan<R: Read + Seek>(
     );
     let raw_part4_rest =
         raw_refs_with_extras(part4_rest.iter().copied(), raw_part4_rest_extra, true);
-    let raw_part4_rest_set: BTreeSet<QpdfObjGen> = raw_part4_rest.iter().copied().collect();
+    let raw_part4_rest_set: BTreeSet<ObjGen> = raw_part4_rest.iter().copied().collect();
     let raw_part9_thumbnail_objects =
         part9_thumbnail_objects(pdf, optimization, page_refs, &raw_part4_rest_set)?;
 
@@ -1258,10 +1258,10 @@ fn build_raw_linearization_plan<R: Read + Seek>(
             raw_open_document_plain_extra,
             true,
         ),
-        root: root_ref.and_then(|object_ref| QpdfObjGen::try_from_object_ref(object_ref).ok()),
+        root: root_ref.and_then(|object_ref| ObjGen::try_from_object_ref(object_ref).ok()),
         pages_tree: pages_tree_ref
-            .and_then(|object_ref| QpdfObjGen::try_from_object_ref(object_ref).ok()),
-        info: info_ref.and_then(|object_ref| QpdfObjGen::try_from_object_ref(object_ref).ok()),
+            .and_then(|object_ref| ObjGen::try_from_object_ref(object_ref).ok()),
+        info: info_ref.and_then(|object_ref| ObjGen::try_from_object_ref(object_ref).ok()),
         per_page_private_objects: raw_per_page_private_objects,
         part9_thumbnail_objects: raw_part9_thumbnail_objects,
         outline_first_page_members: raw_part6_outline_objects.clone(),
@@ -1361,8 +1361,8 @@ fn part9_thumbnail_objects<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     optimization: &crate::optimization::Optimization,
     page_refs: &[ObjectRef],
-    part4_rest: &BTreeSet<QpdfObjGen>,
-) -> Result<Vec<QpdfObjGen>> {
+    part4_rest: &BTreeSet<ObjGen>,
+) -> Result<Vec<ObjGen>> {
     let mut ordered = Vec::new();
     let mut placed = BTreeSet::new();
 
@@ -1370,7 +1370,7 @@ fn part9_thumbnail_objects<R: Read + Seek>(
         let page_number = page_index as u32;
         let page = pdf.get_object_handle(*page_ref);
         let thumb_root = page.try_get_key(b"/Thumb")?.qpdf_obj_gen();
-        let is_private = |object: QpdfObjGen| {
+        let is_private = |object: ObjGen| {
             part4_rest.contains(&object)
                 && matches!(
                     part9_thumbnail_category(optimization.raw_users_for(object)),
@@ -1392,7 +1392,7 @@ fn part9_thumbnail_objects<R: Read + Seek>(
         }
     }
 
-    let mut shared: Vec<QpdfObjGen> = part4_rest
+    let mut shared: Vec<ObjGen> = part4_rest
         .iter()
         .copied()
         .filter(|object| {
@@ -1408,7 +1408,7 @@ fn part9_thumbnail_objects<R: Read + Seek>(
 }
 
 fn raw_shared_hints_for_objects(
-    objects: &[QpdfObjGen],
+    objects: &[ObjGen],
     optimization: &crate::optimization::Optimization,
     include_first_page: bool,
 ) -> Vec<RawSharedObjectHintEntry> {
@@ -1427,10 +1427,10 @@ fn raw_shared_hints_for_objects(
 }
 
 fn raw_part2_objects_for_hints(
-    part2: &[QpdfObjGen],
-    part3: &[QpdfObjGen],
-    outline: &[QpdfObjGen],
-    part4_shared: &[QpdfObjGen],
+    part2: &[ObjGen],
+    part3: &[ObjGen],
+    outline: &[ObjGen],
+    part4_shared: &[ObjGen],
     optimization: &crate::optimization::Optimization,
 ) -> Vec<RawSharedObjectHintEntry> {
     let mut entries = raw_shared_hints_for_objects(part2, optimization, false);
@@ -1539,7 +1539,7 @@ impl LinearizationPlan {
         options: &crate::writer::WriterOptions,
         source_membership_snapshot: Option<&BTreeMap<u32, u32>>,
         generated_compressible_snapshot: Option<&crate::writer::object_streams::CompressiblePlan>,
-        normalized_streams_snapshot: Option<&BTreeSet<QpdfObjGen>>,
+        normalized_streams_snapshot: Option<&BTreeSet<ObjGen>>,
     ) -> crate::Result<Self> {
         let object_stream_mode = options.object_streams;
         let use_generate_objstm = matches!(
@@ -1627,13 +1627,13 @@ impl LinearizationPlan {
                 .iter()
                 .map(|(&member, &source)| (ObjectRef::new(member, 0), ObjectRef::new(source, 0)))
                 .collect();
-        let preserve_source_container_by_member_raw: BTreeMap<QpdfObjGen, QpdfObjGen> =
+        let preserve_source_container_by_member_raw: BTreeMap<ObjGen, ObjGen> =
             preserve_source_container_by_member
                 .iter()
                 .map(|(&member, &source)| {
                     Ok((
-                        QpdfObjGen::try_from_object_ref(member)?,
-                        QpdfObjGen::try_from_object_ref(source)?,
+                        ObjGen::try_from_object_ref(member)?,
+                        ObjGen::try_from_object_ref(source)?,
                     ))
                 })
                 .collect::<Result<_>>()?;
@@ -1673,7 +1673,7 @@ impl LinearizationPlan {
             prepared_page_handles,
             normalized_streams_snapshot,
         )?; // cov:ignore: LLVM attributes this executed multiline call terminator to the preceding line.
-        let mut skipped_raw_stream_parameter_streams: BTreeSet<QpdfObjGen> = BTreeSet::new();
+        let mut skipped_raw_stream_parameter_streams: BTreeSet<ObjGen> = BTreeSet::new();
         let mut optimization = crate::optimization::Optimization::optimize(
             pdf,
             &preserve_object_stream_data,
@@ -3051,7 +3051,7 @@ impl LinearizationPlan {
                 .shared_hints
                 .iter()
                 .filter_map(|entry| {
-                    QpdfObjGen::try_from_object_ref(entry.object_ref)
+                    ObjGen::try_from_object_ref(entry.object_ref)
                         .ok()
                         .map(|object| RawSharedObjectHintEntry {
                             object: Some(object),
@@ -3078,7 +3078,7 @@ impl LinearizationPlan {
                         referencing_pages: entry.referencing_pages,
                     })
                 } else {
-                    QpdfObjGen::try_from_object_ref(entry.object_ref)
+                    ObjGen::try_from_object_ref(entry.object_ref)
                         .ok()
                         .map(|object| RawSharedObjectHintEntry {
                             object: Some(object),
@@ -3112,7 +3112,7 @@ impl LinearizationPlan {
             }
         }
 
-        let first_page_raw: BTreeSet<QpdfObjGen> = self
+        let first_page_raw: BTreeSet<ObjGen> = self
             .raw
             .part2_objects
             .iter()
@@ -3121,7 +3121,7 @@ impl LinearizationPlan {
             .filter(|object| object.to_object_ref().is_none())
             .copied()
             .collect();
-        let part8_raw: BTreeSet<QpdfObjGen> = self
+        let part8_raw: BTreeSet<ObjGen> = self
             .raw
             .part4_other_pages_shared
             .iter()
@@ -3232,7 +3232,7 @@ impl LinearizationPlan {
     /// generation-preserving counterpart to `renumber_assigned_refs`; the
     /// latter intentionally remains a checked projection for ObjStm planner
     /// APIs that can only accept valid PDF references.
-    pub(crate) fn renumber_assigned_raw(&self) -> BTreeSet<QpdfObjGen> {
+    pub(crate) fn renumber_assigned_raw(&self) -> BTreeSet<ObjGen> {
         let has_raw_plan = self.raw.root.is_some()
             || !self.raw.part2_objects.is_empty()
             || !self.raw.part3_objects.is_empty()
@@ -3256,7 +3256,7 @@ impl LinearizationPlan {
         } else {
             self.renumber_assigned_refs()
                 .into_iter()
-                .filter_map(|object_ref| QpdfObjGen::try_from_object_ref(object_ref).ok())
+                .filter_map(|object_ref| ObjGen::try_from_object_ref(object_ref).ok())
                 .collect()
         }
     }
@@ -3986,8 +3986,8 @@ fn is_document_other_user(user: &crate::optimization::ObjectUser) -> bool {
 /// into Part 6.
 fn first_page_is_private(
     optimization: &crate::optimization::Optimization,
-    first_page_gen: QpdfObjGen,
-    source_container_by_member: &BTreeMap<QpdfObjGen, QpdfObjGen>,
+    first_page_gen: ObjGen,
+    source_container_by_member: &BTreeMap<ObjGen, ObjGen>,
 ) -> bool {
     let first_page_gen = source_container_by_member
         .get(&first_page_gen)
@@ -4033,8 +4033,8 @@ fn has_page_user_objects(optimization: &crate::optimization::Optimization) -> bo
 }
 
 fn qpdf_stop_on_error<R: Read + Seek>(pdf: &Pdf<R>, message: impl AsRef<[u8]>) -> crate::Error {
-    crate::Error::QpdfExc(crate::QpdfExc::new(
-        crate::QpdfErrorCode::DamagedPdf,
+    crate::Error::Exc(crate::Exc::new(
+        crate::ErrorCode::DamagedPdf,
         pdf.input_description(),
         b"",
         i64::try_from(pdf.source_last_offset()).unwrap_or(i64::MAX),
@@ -4247,7 +4247,7 @@ mod tests {
     use crate::object_handle::ObjectHandle;
     use crate::optimization::{ObjectUser, Optimization};
     use crate::parser::MAX_PARSE_DEPTH;
-    use crate::qpdf_obj_gen::QpdfObjGen;
+    use crate::qpdf_obj_gen::ObjGen;
     use crate::writer::{ObjectStreamMode, WriterOptions};
     use crate::{Error, ObjectRef, Pdf};
     use flate2::write::ZlibEncoder;
@@ -4259,7 +4259,7 @@ mod tests {
 
     #[test]
     fn first_page_private_matches_qpdf_object_user_classification() {
-        let page = QpdfObjGen::new(3, 0);
+        let page = ObjGen::new(3, 0);
         let mut private = Optimization::default();
         private.record_raw_for_test(ObjectUser::Page(0), page);
         assert!(first_page_is_private(&private, page, &BTreeMap::new()));
@@ -4282,14 +4282,14 @@ mod tests {
 
         assert!(!first_page_is_private(
             &Optimization::default(),
-            QpdfObjGen::new(i32::MAX, 0),
+            ObjGen::new(i32::MAX, 0),
             &BTreeMap::new()
         ));
     }
 
     #[test]
     fn first_page_privacy_keeps_raw_generation_65535() {
-        let page = QpdfObjGen::new(3, 65_535);
+        let page = ObjGen::new(3, 65_535);
         let mut optimization = Optimization::default();
         optimization.record_raw_for_test(ObjectUser::Page(0), page);
 
@@ -4298,8 +4298,8 @@ mod tests {
 
     #[test]
     fn first_page_privacy_maps_source_objstm_members_by_raw_identity() {
-        let page = QpdfObjGen::new(3, 0);
-        let container = QpdfObjGen::new(10, 0);
+        let page = ObjGen::new(3, 0);
+        let container = ObjGen::new(10, 0);
         let mut optimization = Optimization::default();
         optimization.record_raw_for_test(ObjectUser::Page(0), container);
         let source_container_by_member = [(page, container)].into_iter().collect();
@@ -4314,7 +4314,7 @@ mod tests {
     #[test]
     fn linearization_page_presence_accepts_a_raw_generation_user() {
         let mut optimization = Optimization::default();
-        optimization.record_raw_for_test(ObjectUser::Page(0), QpdfObjGen::new(11, 65_535));
+        optimization.record_raw_for_test(ObjectUser::Page(0), ObjGen::new(11, 65_535));
 
         assert!(super::has_page_user_objects(&optimization));
     }

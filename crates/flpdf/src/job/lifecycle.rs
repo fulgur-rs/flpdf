@@ -25,9 +25,9 @@ use crate::linearization::{show_linearization_pdf_with_warnings, ShowLinearizati
 use crate::pipeline::{Pipeline, PipelineHandle, PipelineResult};
 use crate::qutil::{qpdf_string_to_int_checked, QpdfIntParse};
 use crate::{
-    AcroFormDocumentHelper, Error, ObjectHandle, ObjectStreamMode, PageDocumentHelper,
-    PageObjectHelper, Pdf, PdfOpenOptions, PdfVersion, PdfWriter, QPDFLogger, QpdfErrorCode,
-    QpdfExc, ReadSeek, Result, UsageError, WriterConfiguration,
+    AcroFormDocumentHelper, Error, ErrorCode, Exc, Logger, ObjectHandle, ObjectStreamMode,
+    PageDocumentHelper, PageObjectHelper, Pdf, PdfOpenOptions, PdfVersion, PdfWriter, ReadSeek,
+    Result, UsageError, WriterConfiguration,
 };
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -57,8 +57,8 @@ fn path_description_bytes(path: &Path) -> Vec<u8> {
 
 fn qpdf_source_error(source_name: &[u8], error: Error) -> Error {
     match error {
-        Error::Encrypted(crate::EncryptedError::BadPassword) => Error::QpdfExc(QpdfExc::new(
-            QpdfErrorCode::Password,
+        Error::Encrypted(crate::EncryptedError::BadPassword) => Error::Exc(Exc::new(
+            ErrorCode::Password,
             source_name,
             b"",
             0,
@@ -67,8 +67,8 @@ fn qpdf_source_error(source_name: &[u8], error: Error) -> Error {
         Error::Parse { message, .. }
             if message == "unable to find trailer dictionary while recovering damaged file" =>
         {
-            Error::QpdfExc(QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            Error::Exc(Exc::new(
+                ErrorCode::DamagedPdf,
                 source_name,
                 b"",
                 0,
@@ -434,7 +434,7 @@ struct PageLabelSpec {
 enum JobObjectSelector {
     Trailer,
     /// qpdf's raw `int obj, int gen` object identity
-    /// (`QPDFJob::parse_object_id`, `libqpdf/QPDFJob.cc:929-940`), not the
+    /// (`Job::parse_object_id`, `libqpdf/QPDFJob.cc:929-940`), not the
     /// ordinary `ObjectRef`: `gen` can exceed `u16::MAX` (`5 65536 obj` is valid
     /// qpdf object-header syntax) and must still resolve through
     /// `Pdf::get_object_handle_by_raw_identity`
@@ -1517,7 +1517,7 @@ pub enum JobExitCode {
     Success = 0,
     /// qpdf's status value for a completed operation that reports errors,
     /// such as `--requires-password` on an unencrypted document. Ordinary
-    /// create and write exceptions are returned by [`QPDFJob::run`] as
+    /// create and write exceptions are returned by [`Job::run`] as
     /// `Err`.
     Error = 2,
     /// Warnings were recorded and the job was not configured to suppress the
@@ -1550,8 +1550,9 @@ impl JobExitCode {
 /// output/inspection. The operation-specific stages are intentionally not
 /// duplicated here; they consume this one state object so warning summaries
 /// and progress callbacks cannot diverge between CLI and library consumers.
-pub struct QPDFJob {
-    logger: QPDFLogger,
+#[doc(alias = "QPDFJob")]
+pub struct Job {
+    logger: Logger,
     input_name: String,
     input_name_bytes: Vec<u8>,
     message_prefix: String,
@@ -1572,7 +1573,7 @@ pub struct QPDFJob {
     /// qpdf's status bits consumed by the side-effect-free exit-code query.
     encryption_status: EncryptionStatus,
     /// Whether this job created its primary document through
-    /// [`QPDFJob::create_empty_document`]. qpdf's `Config::emptyInput` keys the
+    /// [`Job::create_empty_document`]. qpdf's `Config::emptyInput` keys the
     /// page-spec source map with the empty string while `QPDF::emptyPDF`
     /// leaves the job configuration alone (`libqpdf/QPDFJob_config.cc:27-38`,
     /// `libqpdf/QPDF.cc:290-293`); track the factory outcome separately so a
@@ -1590,11 +1591,12 @@ pub struct QPDFJob {
 /// return the same proxy (`include/qpdf/QPDFJob.hh:317-375`). Rust expresses
 /// that lifetime as a mutable borrow, so the proxy cannot outlive the
 /// `QPDFJob` it configures and every setter remains on the canonical job state.
-pub struct QPDFJobConfig<'a> {
-    job: &'a mut QPDFJob,
+#[doc(alias = "QPDFJob::Config")]
+pub struct Config<'a> {
+    job: &'a mut Job,
 }
 
-impl Default for QPDFJob {
+impl Default for Job {
     fn default() -> Self {
         Self::new()
     }
@@ -1621,12 +1623,12 @@ impl From<Error> for InspectionFailure {
     }
 }
 
-impl QPDFJob {
+impl Job {
     /// Return a fluent proxy for the qpdf job configuration subset used by
     /// direct API consumers.
     #[must_use]
-    pub fn config(&mut self) -> QPDFJobConfig<'_> {
-        QPDFJobConfig { job: self }
+    pub fn config(&mut self) -> Config<'_> {
+        Config { job: self }
     }
 
     /// Parse one qpdf `--collate` parameter into its ordered group sizes.
@@ -1662,7 +1664,7 @@ impl QPDFJob {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            logger: QPDFLogger::default_logger(),
+            logger: Logger::default_logger(),
             input_name: String::new(),
             input_name_bytes: Vec::new(),
             message_prefix: "qpdf".to_owned(),
@@ -1682,12 +1684,12 @@ impl QPDFJob {
 
     /// Return the logger shared by this job and documents it creates.
     #[must_use]
-    pub fn logger(&self) -> QPDFLogger {
+    pub fn logger(&self) -> Logger {
         self.logger.clone()
     }
 
     /// Replace the logger used for subsequent job and document output.
-    pub fn set_logger(&mut self, logger: QPDFLogger) {
+    pub fn set_logger(&mut self, logger: Logger) {
         self.logger = logger;
     }
 
@@ -1702,7 +1704,7 @@ impl QPDFJob {
         output: Option<PipelineHandle>,
         error: Option<PipelineHandle>,
     ) {
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_output_streams(output, error);
         self.logger = logger;
     }
@@ -2271,7 +2273,7 @@ impl QPDFJob {
 
     /// Initialize a job from a partial qpdf job-JSON document. Configuration
     /// checks that require command-line input/output values are deferred until
-    /// [`QPDFJob::run`], matching qpdf's
+    /// [`Job::run`], matching qpdf's
     /// `QPDFJob::Config::jobJsonFile` call to `initializeFromJson(..., true)`
     /// (`libqpdf/QPDFJob_config.cc:774-784`).
     pub fn initialize_from_json_partial(&mut self, json: &str) -> Result<()> {
@@ -2279,7 +2281,7 @@ impl QPDFJob {
     }
 
     /// Initialize a job from raw qpdf job-JSON bytes while deferring the
-    /// command-boundary input/output checks until [`QPDFJob::run`].
+    /// command-boundary input/output checks until [`Job::run`].
     ///
     /// This is the byte-preserving counterpart of
     /// [`Self::initialize_from_json_partial`], used by qpdf's
@@ -3239,7 +3241,7 @@ impl QPDFJob {
                 let primary = page_sources
                     .first_mut()
                     .ok_or_else(|| Error::Internal("page selection lost its primary".to_owned()))?;
-                QPDFJob::complete_in_place_page_selection(primary, &result, prune_mode)?;
+                Job::complete_in_place_page_selection(primary, &result, prune_mode)?;
             }
             let mut primary = page_sources
                 .pop()
@@ -4971,7 +4973,7 @@ impl QPDFJob {
     }
 }
 
-impl QPDFJobConfig<'_> {
+impl Config<'_> {
     /// Configure qpdf's copy-encryption donor and the password used when it
     /// is opened during the write stage.
     ///
@@ -5021,7 +5023,7 @@ impl QPDFJobConfig<'_> {
     ///
     /// This is `QPDFJob::Config::emptyInput` (`libqpdf/QPDFJob_config.cc:27-40`).
     /// Keep the explicit configuration bit separate from the empty document's
-    /// display description: `QPDFJob::create_qpdf` uses it to choose the
+    /// display description: `Job::create_qpdf` uses it to choose the
     /// `emptyPDF` creation path, while the resulting document is still named
     /// `empty PDF` for diagnostics. Like qpdf, selecting an empty input after
     /// an input file (or selecting it twice) is a usage error.
@@ -5248,7 +5250,7 @@ impl QPDFJobConfig<'_> {
     /// Select qpdf's `--is-encrypted` encryption-status query.
     ///
     /// This is `QPDFJob::Config::isEncrypted`
-    /// (`libqpdf/QPDFJob_config.cc:239-244`). `QPDFJob::run` opens the input,
+    /// (`libqpdf/QPDFJob_config.cc:239-244`). `Job::run` opens the input,
     /// records encryption state, and returns qpdf's 0/2 status without
     /// entering the writer path (`libqpdf/QPDFJob.cc:428-456,535-545`).
     pub fn is_encrypted(&mut self) -> &mut Self {
@@ -5260,7 +5262,7 @@ impl QPDFJobConfig<'_> {
     /// Select qpdf's `--requires-password` encryption-status query.
     ///
     /// This is `QPDFJob::Config::requiresPassword`
-    /// (`libqpdf/QPDFJob_config.cc:528-533`). `QPDFJob::run` opens the input
+    /// (`libqpdf/QPDFJob_config.cc:528-533`). `Job::run` opens the input
     /// and returns qpdf's 0/2/3 authentication status without entering the
     /// writer path (`libqpdf/QPDFJob.cc:428-456,545-557`).
     pub fn requires_password(&mut self) -> &mut Self {
@@ -5716,7 +5718,7 @@ mod tests {
             flatten_rotation: true,
             ..JobConfiguration::default()
         };
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.prepare_document_transformations(&mut pdf, &configuration)
             .expect("rotation flattening must keep the raw page and Widget identities");
 
@@ -5796,7 +5798,7 @@ mod tests {
             PageSpecInput::new(2, range),
         ];
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_keep_files_open_threshold(1);
         assert!(job.keep_files_open_for_page_specs(&one_source));
         assert!(!job.keep_files_open_for_page_specs(&two_sources));
@@ -5806,10 +5808,7 @@ mod tests {
         job.set_keep_files_open(false);
         assert!(!job.keep_files_open_for_page_specs(&one_source));
 
-        assert_eq!(
-            QPDFJob::parse_keep_files_open_threshold("+50junk").unwrap(),
-            50
-        );
+        assert_eq!(Job::parse_keep_files_open_threshold("+50junk").unwrap(), 50);
     }
 
     #[test]
@@ -5817,7 +5816,7 @@ mod tests {
         let range = PageRange::parse_numrange("1").unwrap();
         let specs = [PageSpecInput::new(1, range)];
 
-        let mut argv_job = QPDFJob::new();
+        let mut argv_job = Job::new();
         argv_job
             .initialize_from_argv(&[
                 "qpdfjob".to_owned(),
@@ -5836,14 +5835,14 @@ mod tests {
             "keepFilesOpenThreshold": "50junk"
         })
         .to_string();
-        let mut json_job = QPDFJob::new();
+        let mut json_job = Job::new();
         json_job.initialize_from_json(&json).unwrap();
         assert!(!json_job.keep_files_open_for_page_specs(&specs));
     }
 
     #[test]
     fn config_verbose_enables_the_job_verbose_setting() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.config().verbose();
 
         assert!(job.verbose());
@@ -5851,7 +5850,7 @@ mod tests {
 
     #[test]
     fn config_image_setters_layer_individual_options_on_partial_job_json_state() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(
             r#"{"keepInlineImages":"","iiMinBytes":"7","oiMinWidth":"8"}"#,
         )
@@ -5872,7 +5871,7 @@ mod tests {
         assert_eq!(job.configuration.image_options.min_height, 44);
         assert_eq!(job.configuration.image_options.min_area, 45);
 
-        let mut invalid = QPDFJob::new();
+        let mut invalid = Job::new();
         assert!(matches!(
             invalid.config().ii_min_bytes("-1"),
             Err(Error::System(message)) if message.contains("underflow")
@@ -5881,7 +5880,7 @@ mod tests {
 
     #[test]
     fn config_normalize_content_enables_the_job_inspection_setting() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.config().normalize_content(true);
 
         assert!(job.content_normalization_enabled());
@@ -5894,7 +5893,7 @@ mod tests {
                 .join("../../tests/fixtures/compat/one-page-v17.pdf"),
         )
         .expect("committed versioned fixture");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.open_document(
             Cursor::new(bytes),
             "one-page-v17.pdf",
@@ -5934,7 +5933,7 @@ mod tests {
 
         let tempdir = tempfile::tempdir().expect("temporary directory");
         let output_path = tempdir.path().join("normalized.pdf");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_output_file(&output_path).expect("output path");
         job.set_content_normalization(true);
         job.config()
@@ -5981,7 +5980,7 @@ mod tests {
             .expect("committed one-page fixture"),
         ))
         .expect("one-page fixture parses");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_output_file(&output)
             .expect("output path is accepted");
         let mut writer = WriterConfiguration::default();
@@ -6000,7 +5999,7 @@ mod tests {
 
     #[test]
     fn overlay_verbose_progress_rejects_an_invalid_source_index() {
-        let job = QPDFJob::new();
+        let job = Job::new();
         let report = [OverlayVerbosePage {
             dest_page: 1,
             sources: vec![OverlayVerboseSource {
@@ -6027,7 +6026,7 @@ mod tests {
     /// still keying the empty primary with qpdf's empty source-map name.
     #[test]
     fn create_empty_document_keeps_the_input_configuration_reusable() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.create_empty_document().expect("empty document");
 
         assert_eq!(
@@ -6064,7 +6063,7 @@ mod tests {
 
     #[test]
     fn open_rejects_a_dangling_root_before_returning_a_job_document() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
 
         assert!(matches!(
             job.open(
@@ -6072,13 +6071,13 @@ mod tests {
                 "dangling-root.pdf",
                 PdfOpenOptions::default(),
             ),
-            Err(Error::QpdfExc(warning)) if warning.get_message_detail() == b"unable to find /Root dictionary"
+            Err(Error::Exc(warning)) if warning.get_message_detail() == b"unable to find /Root dictionary"
         ));
     }
 
     #[test]
     fn open_rejects_a_non_dictionary_root_before_returning_a_job_document() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
 
         assert!(matches!(
             job.open(
@@ -6086,13 +6085,13 @@ mod tests {
                 "wrong-type-root.pdf",
                 PdfOpenOptions::default(),
             ),
-            Err(Error::QpdfExc(warning)) if warning.get_message_detail() == b"unable to find /Root dictionary"
+            Err(Error::Exc(warning)) if warning.get_message_detail() == b"unable to find /Root dictionary"
         ));
     }
 
     #[test]
     fn open_accepts_a_direct_dictionary_root() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
 
         assert!(job
             .open(
@@ -6117,7 +6116,7 @@ mod tests {
             .as_bytes(),
         );
         let mut pdf = Pdf::open(Cursor::new(bytes)).expect("rootless trailer still opens");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.configuration.set_page_labels = Some(Vec::new());
         let configuration = job.configuration.clone();
 
@@ -6131,7 +6130,7 @@ mod tests {
         let root_ref = pdf.root_ref().expect("empty PDF has a root");
         pdf.replace_object(root_ref, ObjectHandle::integer(0))
             .expect("replace the root with a scalar");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.configuration.set_page_labels = Some(Vec::new());
         let configuration = job.configuration.clone();
 
@@ -6186,13 +6185,13 @@ mod tests {
         let encrypted = writer.get_buffer().expect("encrypted bytes");
 
         let bytes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         logger.set_info(Some(crate::pipeline::PipelineHandle::new(
             RecordingInfoSink {
                 bytes: std::sync::Arc::clone(&bytes),
             },
         )));
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.configuration.verbose = true;
         job.set_message_prefix("job");
@@ -6249,7 +6248,7 @@ mod tests {
         // `crates/flpdf-cli/tests/cli_password_hex_key_tests.rs`).
         let hex_key = b"fc459408a5282b7c59daa5162f860e82315679cc04942ef57993bfd287f30290".to_vec();
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         let result = job.open_for_encryption_inspection(
             Cursor::new(source),
             "dangling-root-hex-key.pdf",
@@ -6261,7 +6260,7 @@ mod tests {
         );
 
         match result {
-            Err(Error::QpdfExc(warning)) => assert_eq!(
+            Err(Error::Exc(warning)) => assert_eq!(
                 warning.get_message_detail(),
                 b"unable to find /Root dictionary"
             ),
@@ -6322,7 +6321,7 @@ mod tests {
         page.replace_key(b"/Contents", ObjectHandle::integer(42))
             .expect("page remains mutable");
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.config().check();
         let failure = job
             .inspect_configured(&mut pdf)
@@ -6342,9 +6341,9 @@ mod tests {
             .to_vec(),
         ))
         .expect("minimal fixture parses");
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_warn(Some(PipelineHandle::new(crate::pipeline::Discard)));
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.config().show_npages();
         job.configuration.report_memory_usage = true;
@@ -6358,9 +6357,9 @@ mod tests {
 
     #[test]
     fn complete_report_returns_success_with_no_recorded_warnings() {
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_warn(Some(PipelineHandle::new(crate::pipeline::Discard)));
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
 
         assert_eq!(
@@ -6371,9 +6370,9 @@ mod tests {
 
     #[test]
     fn complete_report_returns_warning_after_record_warnings() {
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_warn(Some(PipelineHandle::new(crate::pipeline::Discard)));
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.record_warnings();
 
@@ -6439,7 +6438,7 @@ mod tests {
 
     #[test]
     fn json_config_selectors_follow_qpdf_json_output_defaults() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         {
             let mut configuration = job.config();
             configuration.json_key(JsonKey::Pages);
@@ -6471,7 +6470,7 @@ mod tests {
 
     #[test]
     fn explicit_json_selectors_survive_the_json_output_defaults() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         {
             let mut configuration = job.config();
             configuration.json_stream_data(JsonStreamData::None);
@@ -6500,7 +6499,7 @@ mod tests {
 
     #[test]
     fn json_selector_records_the_requested_version() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.config().json(1);
 
         assert_eq!(job.configuration.json_version, Some(1));
@@ -6525,14 +6524,14 @@ mod tests {
         ))
         .expect("minimal fixture parses");
         let bytes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_info(Some(PipelineHandle::new(RecordingInfoSink {
             bytes: std::sync::Arc::clone(&bytes),
         })));
         logger.set_warn(Some(logger.discard()));
         logger.set_error(Some(logger.discard()));
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.set_output_file(&output)
             .expect("output path is accepted");
@@ -6575,7 +6574,7 @@ mod tests {
         })
         .to_string();
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json(&json)
             .expect("multi-source replace-input configuration");
         let mut pdf = job
@@ -6616,7 +6615,7 @@ mod tests {
         })
         .to_string();
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json(&json)
             .expect("self-overlay replace-input configuration");
         let mut pdf = job
@@ -6650,7 +6649,7 @@ mod tests {
         ))
         .expect("minimal fixture parses");
         let bytes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         let sink = PipelineHandle::new(RecordingInfoSink {
             bytes: std::sync::Arc::clone(&bytes),
         });
@@ -6658,7 +6657,7 @@ mod tests {
         logger.set_warn(Some(logger.discard()));
         logger.set_error(Some(sink));
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.set_output_file(&output)
             .expect("output path is accepted");
@@ -6699,12 +6698,12 @@ mod tests {
             .expect("committed minimal fixture"),
         ))
         .expect("minimal fixture parses");
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_info(Some(PipelineHandle::new(
             crate::pipeline::test_support::NthWriteFailure::new(1),
         )));
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.set_output_file(&output)
             .expect("output path is accepted");
@@ -6736,12 +6735,12 @@ mod tests {
         ))
         .expect("minimal fixture parses");
         let errors = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_error(Some(PipelineHandle::new(RecordingInfoSink {
             bytes: std::sync::Arc::clone(&errors),
         })));
         logger.set_warn(Some(logger.discard()));
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.set_output_file("-").expect("stdout output is accepted");
         job.set_verbose(true);
@@ -6772,8 +6771,8 @@ mod tests {
             .expect("committed minimal fixture"),
         ))
         .expect("minimal fixture parses");
-        let logger = QPDFLogger::create();
-        let mut job = QPDFJob::new();
+        let logger = Logger::create();
+        let mut job = Job::new();
         job.set_logger(logger.clone());
         job.set_output_file("-").expect("stdout output is accepted");
         job.set_verbose(true);
@@ -6802,8 +6801,8 @@ mod tests {
     #[test]
     fn check_configuration_reserves_stdout_for_nonempty_attachment_inspection() {
         for (key, should_reserve_stdout) in [(b"payload".to_vec(), true), (Vec::new(), false)] {
-            let logger = QPDFLogger::create();
-            let mut job = QPDFJob::new();
+            let logger = Logger::create();
+            let mut job = Job::new();
             job.set_logger(logger.clone());
             {
                 let mut config = job.config();
@@ -6831,7 +6830,7 @@ mod tests {
 
     #[test]
     fn password_interpretation_setters_reach_job_owned_opens() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_password_mode(PasswordMode::HexBytes);
         job.set_password_is_hex_key(true);
         job.set_suppress_password_recovery(true);
@@ -6854,7 +6853,7 @@ mod tests {
         ))
         .expect("minimal fixture parses");
         let errors = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_error(Some(PipelineHandle::new(RecordingInfoSink {
             bytes: std::sync::Arc::clone(&errors),
         })));
@@ -6866,7 +6865,7 @@ mod tests {
             .info(b"")
             .expect("empty info write marks stdout as used");
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.set_output_file("-").expect("stdout output is accepted");
 
@@ -6884,7 +6883,7 @@ mod tests {
             br#"{"inputFile":"input.pdf","outputFile":"output.pdf","password":""}"#.to_vec();
         json.insert(json.len() - 2, 0x80);
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_bytes(&json).unwrap();
 
         assert_eq!(job.configuration.password, vec![0x80]);
@@ -6894,7 +6893,7 @@ mod tests {
     fn job_json_version_rejects_non_utf8_bytes_instead_of_replacing_them() {
         let json = b"{\"inputFile\":\"input.pdf\",\"outputFile\":\"output.pdf\",\"forceVersion\":\"\xff\"}";
 
-        let error = QPDFJob::new()
+        let error = Job::new()
             .initialize_from_json_bytes(json)
             .expect_err("non-UTF-8 job JSON version must not be lossy");
         assert!(error.to_string().contains(".forceVersion"));
@@ -7012,9 +7011,9 @@ mod tests {
             parse_job_version(b"invalid", ".version").unwrap(),
             ("invalid".to_string(), 0)
         );
-        assert_eq!(QPDFJob::parse_collate("2").unwrap(), vec![2]);
-        assert_eq!(QPDFJob::parse_collate("0").unwrap(), vec![0]);
-        assert_eq!(QPDFJob::parse_collate("not-number").unwrap(), vec![0]);
+        assert_eq!(Job::parse_collate("2").unwrap(), vec![2]);
+        assert_eq!(Job::parse_collate("0").unwrap(), vec![0]);
+        assert_eq!(Job::parse_collate("not-number").unwrap(), vec![0]);
 
         for value in ["all", "annotate", "form", "assembly", "none"] {
             let mut permissions = crate::PermissionsConfig::default();
@@ -7119,8 +7118,8 @@ mod tests {
     /// A logger whose save pipeline is already claimed, so a job that writes
     /// to standard output neither emits the document into the test harness's
     /// own stream nor competes with another test for the process-wide one.
-    fn discarding_save_logger() -> QPDFLogger {
-        let logger = QPDFLogger::create();
+    fn discarding_save_logger() -> Logger {
+        let logger = Logger::create();
         logger
             .set_save(Some(PipelineHandle::new(crate::pipeline::Discard)), false)
             .expect("claim the save pipeline");
@@ -7131,7 +7130,7 @@ mod tests {
     fn write_qpdf_clears_the_output_name_for_standard_output() {
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/compat/one-page.pdf");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_input_file(&fixture).expect("input path");
         job.set_output_file("-").expect("standard output");
         job.set_logger(discarding_save_logger());
@@ -7159,7 +7158,7 @@ mod tests {
         let tempdir = tempfile::tempdir().expect("temporary replace-input directory");
         let primary = tempdir.path().join("primary.pdf");
         std::fs::copy(&fixture, &primary).expect("copy fixture");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_input_file(&primary).expect("input path");
         job.config().replace_input().expect("replace input");
         let mut pdf = job
@@ -7193,7 +7192,7 @@ mod tests {
         logger.set_error(Some(PipelineHandle::new(RecordingInfoSink {
             bytes: std::sync::Arc::clone(&errors),
         })));
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.set_input_file(&fixture).expect("input path");
         job.configuration.json_version = Some(2);
@@ -7227,7 +7226,7 @@ mod tests {
     fn run_propagates_a_json_usage_error_to_its_caller() {
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/compat/one-page.pdf");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(discarding_save_logger());
         job.set_input_file(&fixture).expect("input path");
         job.configuration.json_version = Some(2);
@@ -7252,7 +7251,7 @@ mod tests {
             .join("../../tests/fixtures/compat/one-page.pdf");
         let directory = tempfile::tempdir().expect("temporary directory");
         let unwritable = directory.path().join("missing").join("out.json");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(discarding_save_logger());
         job.set_input_file(&fixture).expect("input path");
         job.set_output_file(&unwritable).expect("output path");
@@ -7274,7 +7273,7 @@ mod tests {
 
     #[test]
     fn check_configuration_assigns_the_implicit_json_output_destination() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(discarding_save_logger());
         job.initialize_from_json_partial(r#"{"inputFile":"input.pdf","json":"2"}"#)
             .unwrap();
@@ -7299,7 +7298,7 @@ mod tests {
 
     #[test]
     fn check_configuration_keeps_an_explicit_json_output_destination() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(
             r#"{"inputFile":"input.pdf","outputFile":"out.json","json":"2"}"#,
         )
@@ -7324,7 +7323,7 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary directory");
         let input = directory.path().join("input.pdf");
         std::fs::write(&input, b"%PDF-1.4\n").expect("input file");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(discarding_save_logger());
         job.set_input_file(input).expect("input path");
         job.configuration.json_version = Some(2);
@@ -7341,7 +7340,7 @@ mod tests {
 
     #[test]
     fn job_json_implicit_stdout_rejects_split_pages_before_writing() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(
             r#"{"inputFile":"input.pdf","json":"2","splitPages":"1"}"#,
         )
@@ -7418,25 +7417,25 @@ mod tests {
 
     #[test]
     fn job_collate_parser_matches_qpdf_parameter_semantics() {
-        assert_eq!(QPDFJob::parse_collate("").unwrap(), vec![1]);
-        assert_eq!(QPDFJob::parse_collate("2,3").unwrap(), vec![2, 3]);
-        assert_eq!(QPDFJob::parse_collate("2,,3").unwrap(), vec![2, 0, 3]);
-        assert_eq!(QPDFJob::parse_collate("0").unwrap(), vec![0]);
-        assert_eq!(QPDFJob::parse_collate("2abc").unwrap(), vec![2]);
-        assert_eq!(QPDFJob::parse_collate("abc").unwrap(), vec![0]);
-        assert_eq!(QPDFJob::parse_collate(" +2").unwrap(), vec![2]);
+        assert_eq!(Job::parse_collate("").unwrap(), vec![1]);
+        assert_eq!(Job::parse_collate("2,3").unwrap(), vec![2, 3]);
+        assert_eq!(Job::parse_collate("2,,3").unwrap(), vec![2, 0, 3]);
+        assert_eq!(Job::parse_collate("0").unwrap(), vec![0]);
+        assert_eq!(Job::parse_collate("2abc").unwrap(), vec![2]);
+        assert_eq!(Job::parse_collate("abc").unwrap(), vec![0]);
+        assert_eq!(Job::parse_collate(" +2").unwrap(), vec![2]);
 
-        let leading_comma = QPDFJob::parse_collate(",2").unwrap_err();
+        let leading_comma = Job::parse_collate(",2").unwrap_err();
         assert!(leading_comma.to_string().contains("trailing comma"));
-        let trailing_comma = QPDFJob::parse_collate("2,").unwrap_err();
+        let trailing_comma = Job::parse_collate("2,").unwrap_err();
         assert!(trailing_comma.to_string().contains("trailing comma"));
-        let underflow = QPDFJob::parse_collate("-1").unwrap_err();
+        let underflow = Job::parse_collate("-1").unwrap_err();
         assert!(underflow.to_string().contains("underflow converting -1"));
-        let overflow = QPDFJob::parse_collate("18446744073709551616").unwrap_err();
+        let overflow = Job::parse_collate("18446744073709551616").unwrap_err();
         assert!(overflow
             .to_string()
             .contains("overflow converting 18446744073709551616"));
-        let narrowing = QPDFJob::parse_collate("4294967296").unwrap_err();
+        let narrowing = Job::parse_collate("4294967296").unwrap_err();
         assert!(narrowing
             .to_string()
             .contains("integer out of range converting 4294967296"));
@@ -7575,11 +7574,11 @@ mod tests {
             serde_json::json!(["1:D", "2:a/2/prefix"]),
         );
         let json = serde_json::Value::Object(root).to_string();
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(&json)
             .expect("all parsed qpdf job handlers should accept their valid shapes");
 
-        let mut latest = QPDFJob::new();
+        let mut latest = Job::new();
         latest
             .initialize_from_json_partial(r#"{"json":""}"#)
             .unwrap();
@@ -7617,65 +7616,65 @@ mod tests {
     #[test]
     fn job_json_private_parser_covers_remaining_choices_and_validation_errors() {
         for stream_data in ["compress", "preserve", "uncompress"] {
-            let mut job = QPDFJob::new();
+            let mut job = Job::new();
             job.initialize_from_json_partial(&format!(r#"{{"streamData":"{stream_data}"}}"#))
                 .unwrap();
         }
         for stream_data in ["none", "inline", "file"] {
-            let mut job = QPDFJob::new();
+            let mut job = Job::new();
             job.initialize_from_json_partial(&format!(r#"{{"jsonStreamData":"{stream_data}"}}"#))
                 .unwrap();
         }
         for resources in ["auto", "yes", "no"] {
-            let mut job = QPDFJob::new();
+            let mut job = Job::new();
             job.initialize_from_json_partial(&format!(
                 r#"{{"removeUnreferencedResources":"{resources}"}}"#
             ))
             .unwrap();
         }
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(r#"{"passwordMode":"invalid"}"#)
             .expect_err("passwordMode choices must be known");
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(r#"{"addAttachment":[{"file":"/"}]}"#)
             .expect_err("a root path has no attachment basename");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(r#"{"overlay":[{}]}"#)
             .expect_err("overlay file is required");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(r#"{"overlay":{"file":"overlay.pdf"}}"#)
             .unwrap();
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(r#"{"pages":[{}]}"#)
             .expect_err("page file is required");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(r#"{"pages":{"file":"page.pdf","range":"1-2"}}"#)
             .unwrap();
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(r#"{"pages":[]}"#)
             .expect_err("an empty pages array must finish with qpdf's no-specification error");
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(r#"{"jsonKey":[1]}"#)
             .expect_err("jsonKey entries must be strings");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(r#"{"jsonKey":["unknown"]}"#)
             .expect_err("jsonKey choices must be known");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(r#"{"jsonObject":[1]}"#)
             .expect_err("jsonObject entries must be strings");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(r#"{"jsonObject":["2147483648"]}"#)
             .expect("jsonObject selector parsing is deferred until JSON output");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(r#"{"removeAttachment":[1]}"#)
             .expect_err("attachment names must be strings");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(r#"{"setPageLabels":[1]}"#)
             .expect_err("page labels must be strings");
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(r#"{"inputFile":"input.pdf","empty":""}"#)
             .expect_err("empty and inputFile are mutually exclusive");
     }
@@ -7696,7 +7695,7 @@ mod tests {
         )
         .unwrap();
         let json = serde_json::json!({"jobJsonFile": first.display().to_string()}).to_string();
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         let error = job
             .initialize_from_json_partial(&json)
             .expect_err("recursive job JSON includes must be bounded");
@@ -7704,13 +7703,13 @@ mod tests {
             .to_string()
             .contains("recursive jobJsonFile reference"));
 
-        let mut non_dictionary_job = QPDFJob::new();
+        let mut non_dictionary_job = Job::new();
         assert!(non_dictionary_job
             .initialize_from_json_partial("[]")
             .is_err());
         let scalar_file = tempdir.path().join("scalar.json");
         std::fs::write(&scalar_file, b"[]").unwrap();
-        let mut scalar_job = QPDFJob::new();
+        let mut scalar_job = Job::new();
         assert!(scalar_job
             .initialize_from_json_partial(
                 &serde_json::json!({
@@ -7743,7 +7742,7 @@ mod tests {
         })
         .to_string();
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(&json).unwrap();
 
         assert_eq!(job.configuration.collate, Some(vec![4, 2, 3]));
@@ -7755,7 +7754,7 @@ mod tests {
 
     #[test]
     fn job_json_rotation_keeps_qpdf_raw_range_and_relative_state() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(&serde_json::json!({"rotate": "+90:1-5,x3"}).to_string())
             .unwrap();
         let rotation = &job.configuration.rotations[b"1-5,x3".as_slice()];
@@ -7769,7 +7768,7 @@ mod tests {
 
     #[test]
     fn job_json_rotation_applies_qpdf_c_string_boundary_before_parsing() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(
             &serde_json::json!({"rotate": "90:1\u{0000}junk"}).to_string(),
         )
@@ -7783,7 +7782,7 @@ mod tests {
 
     #[test]
     fn config_rotation_and_split_pages_store_qpdf_values() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         {
             let mut configuration = job.config();
             configuration
@@ -7841,7 +7840,7 @@ mod tests {
 
     #[test]
     fn config_rotation_replaces_duplicate_ranges_in_lexical_order() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         {
             let mut configuration = job.config();
             configuration
@@ -7888,7 +7887,7 @@ mod tests {
         })
         .to_string();
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(&json).unwrap();
 
         assert_eq!(
@@ -7920,7 +7919,7 @@ mod tests {
         })
         .to_string();
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         let error = job
             .initialize_from_json_partial(&json)
             .expect_err("qpdf accepts only one output file");
@@ -7955,8 +7954,8 @@ mod tests {
             ),
         ];
         for (json, expected) in cases {
-            let mut job = QPDFJob::new();
-            let logger = QPDFLogger::create();
+            let mut job = Job::new();
+            let logger = Logger::create();
             logger.set_info(Some(logger.discard()));
             logger.set_warn(Some(logger.discard()));
             logger.set_error(Some(logger.discard()));
@@ -7967,8 +7966,8 @@ mod tests {
 
         let tempdir = tempfile::tempdir().unwrap();
         let missing = tempdir.path().join("missing.pdf");
-        let mut missing_job = QPDFJob::new();
-        let logger = QPDFLogger::create();
+        let mut missing_job = Job::new();
+        let logger = Logger::create();
         logger.set_info(Some(logger.discard()));
         logger.set_warn(Some(logger.discard()));
         logger.set_error(Some(logger.discard()));
@@ -7996,8 +7995,8 @@ mod tests {
 
         let malformed = tempdir.path().join("malformed.pdf");
         std::fs::write(&malformed, b"not a PDF").unwrap();
-        let mut malformed_job = QPDFJob::new();
-        let logger = QPDFLogger::create();
+        let mut malformed_job = Job::new();
+        let logger = Logger::create();
         logger.set_info(Some(logger.discard()));
         logger.set_warn(Some(logger.discard()));
         logger.set_error(Some(logger.discard()));
@@ -8016,8 +8015,8 @@ mod tests {
             .expect_err("qpdf propagates a failed status-query processFile");
         assert!(malformed_error.open_failure().is_some());
 
-        let mut copy_job = QPDFJob::new();
-        let logger = QPDFLogger::create();
+        let mut copy_job = Job::new();
+        let logger = Logger::create();
         logger.set_info(Some(logger.discard()));
         logger.set_warn(Some(logger.discard()));
         logger.set_error(Some(logger.discard()));
@@ -8039,7 +8038,7 @@ mod tests {
     fn job_json_status_rejects_combined_encryption_queries() {
         let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/minimal.pdf");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial(
             &serde_json::json!({
                 "inputFile": input.display().to_string(),
@@ -8073,8 +8072,8 @@ mod tests {
         let input = tempdir.path().join("linearized.pdf");
         std::fs::write(&input, bytes).unwrap();
 
-        let mut job = QPDFJob::new();
-        let logger = QPDFLogger::create();
+        let mut job = Job::new();
+        let logger = Logger::create();
         logger.set_info(Some(logger.discard()));
         logger.set_warn(Some(logger.discard()));
         logger.set_error(Some(logger.discard()));
@@ -8095,8 +8094,8 @@ mod tests {
         let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/minimal.pdf");
         for selector in ["trailer", "1", "-1", "1,65536"] {
-            let mut job = QPDFJob::new();
-            let logger = QPDFLogger::create();
+            let mut job = Job::new();
+            let logger = Logger::create();
             logger.set_info(Some(logger.discard()));
             logger.set_warn(Some(logger.discard()));
             logger.set_error(Some(logger.discard()));
@@ -8112,8 +8111,8 @@ mod tests {
             assert_eq!(job.run().unwrap(), JobExitCode::Success);
         }
 
-        let mut job = QPDFJob::new();
-        let logger = QPDFLogger::create();
+        let mut job = Job::new();
+        let logger = Logger::create();
         logger.set_info(Some(logger.discard()));
         logger.set_warn(Some(logger.discard()));
         logger.set_error(Some(logger.discard()));
@@ -8135,7 +8134,7 @@ mod tests {
 
     #[test]
     fn job_input_setters_preserve_qpdf_configuration_boundaries() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_input_file("input.pdf").unwrap();
         assert_eq!(job.input_name(), "input.pdf");
         assert!(job.set_input_file("second.pdf").is_err());
@@ -8144,13 +8143,13 @@ mod tests {
         assert!(job.set_output_file("second-output.pdf").is_err());
         job.set_password(b"password".to_vec());
 
-        let mut empty_job = QPDFJob::new();
+        let mut empty_job = Job::new();
         empty_job
             .initialize_from_json_partial(r#"{"empty":""}"#)
             .unwrap();
         assert!(empty_job.set_input_file("input.pdf").is_err());
 
-        let mut replace_job = QPDFJob::new();
+        let mut replace_job = Job::new();
         replace_job
             .initialize_from_json_partial(r#"{"replaceInput":""}"#)
             .unwrap();
@@ -8265,7 +8264,7 @@ mod tests {
         append_member(&mut json, &mut first, b"jobJsonFile", nested_bytes);
         json.push(b'}');
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.initialize_from_json_partial_bytes(&json).unwrap();
 
         assert_eq!(job.configuration.input_file.as_ref(), Some(&input));
@@ -8285,7 +8284,7 @@ mod tests {
 
     #[test]
     fn partial_job_json_preserves_preconfigured_qpdf_state() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_input_file("cli-input.pdf")
             .expect("the CLI input setter accepts the first input");
         job.set_password_mode(PasswordMode::HexBytes);
@@ -8311,7 +8310,7 @@ mod tests {
         assert!(job.configuration.check_linearization);
     }
 
-    // `QPDFJob::write_json`/`write_json_with_version` moved in-crate:
+    // `Job::write_json`/`write_json_with_version` moved in-crate:
     // `write_json`'s pub visibility has no rule-8 ground (qpdf's own
     // `QPDFJob::writeJSON` is private, flpdf-cli's `--json` route no longer
     // calls it directly since it joined `write_qpdf` in `flpdf-3yn9.48.150.3`,
@@ -8400,9 +8399,9 @@ mod tests {
         // cov:ignore-end
     }
 
-    fn json_logger_with_warning_sink(
-    ) -> (QPDFLogger, std::sync::Arc<std::sync::Mutex<JsonSinkState>>) {
-        let logger = QPDFLogger::create();
+    fn json_logger_with_warning_sink() -> (Logger, std::sync::Arc<std::sync::Mutex<JsonSinkState>>)
+    {
+        let logger = Logger::create();
         let state = std::sync::Arc::new(std::sync::Mutex::new(JsonSinkState::default()));
         logger.set_warn(Some(PipelineHandle::new(JsonRecordingSink {
             state: std::sync::Arc::clone(&state),
@@ -8410,9 +8409,8 @@ mod tests {
         (logger, state)
     }
 
-    fn json_logger_with_info_sink() -> (QPDFLogger, std::sync::Arc<std::sync::Mutex<JsonSinkState>>)
-    {
-        let logger = QPDFLogger::create();
+    fn json_logger_with_info_sink() -> (Logger, std::sync::Arc<std::sync::Mutex<JsonSinkState>>) {
+        let logger = Logger::create();
         let state = std::sync::Arc::new(std::sync::Mutex::new(JsonSinkState::default()));
         logger.set_info(Some(PipelineHandle::new(JsonRecordingSink {
             state: std::sync::Arc::clone(&state),
@@ -8422,7 +8420,7 @@ mod tests {
 
     #[test]
     fn json_create_update_and_write_share_one_job_lifecycle() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         let mut pdf = job
             .create_from_json(Cursor::new(COMPLETE_JSON), "input.json")
             .expect("complete JSON input");
@@ -8478,7 +8476,7 @@ mod tests {
         ))
         .expect("minimal fixture parses");
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.set_verbose(true);
         let status = job
@@ -8510,7 +8508,7 @@ mod tests {
     #[test]
     fn json_write_derives_file_completion_suffix_from_output_destination() {
         let (logger, state) = json_logger_with_warning_sink();
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.record_warnings();
         let mut pdf = job
@@ -8545,9 +8543,9 @@ mod tests {
 
     #[test]
     fn json_write_reports_completion_sink_errors() {
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_warn(Some(PipelineHandle::new(JsonFailingSink)));
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.record_warnings();
         let mut pdf = job
@@ -8579,7 +8577,7 @@ mod tests {
     #[test]
     fn json_write_failure_does_not_emit_completion_summary() {
         let (logger, state) = json_logger_with_warning_sink();
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.record_warnings();
         let mut pdf = Pdf::create_from_json(Cursor::new(ROOTLESS_JSON), "input.json")
@@ -8629,7 +8627,7 @@ mod tests {
             } // cov:ignore-end
         };
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         let mut pdf = job
             .create_from_json(
                 File::open(&path).expect("complete JSON fixture"),

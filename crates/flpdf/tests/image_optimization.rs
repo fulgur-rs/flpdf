@@ -1,8 +1,7 @@
 //! Canonical library coverage for qpdf's image optimizer.
 
 use flpdf::{
-    optimize_images, ImageOptimizationOptions, PageDocumentHelper, PageObjectHelper, Pdf,
-    QPDFLogger,
+    optimize_images, ImageOptimizationOptions, Logger, PageDocumentHelper, PageObjectHelper, Pdf,
 };
 use std::io::Cursor;
 
@@ -136,7 +135,7 @@ fn filter_name<R: std::io::Read + std::io::Seek + 'static>(
 #[test]
 fn optimizer_matches_qpdf_metadata_decisions_and_installs_lazy_jpeg() {
     let bytes = optimizer_fixture();
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     logger.set_info(Some(logger.discard()));
     let mut pdf = Pdf::open(Cursor::new(bytes.clone())).expect("fixture PDF");
     let options = ImageOptimizationOptions {

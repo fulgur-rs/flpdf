@@ -10,8 +10,7 @@
 use crate::object_handle::DocumentResolver;
 use crate::pages::tree_rebuild::page_tree_root_handle;
 use crate::{
-    Error, ObjectHandle, ObjectRef, PageObjectHelper, Pdf, QpdfErrorCode, QpdfExc, QpdfObjGen,
-    Result,
+    Error, ErrorCode, Exc, ObjGen, ObjectHandle, ObjectRef, PageObjectHelper, Pdf, Result,
 };
 use std::io::{Read, Seek};
 
@@ -154,11 +153,11 @@ impl<'a, R: Read + Seek> PageDocumentHelper<'a, R> {
         Ok((prepared, pages_root))
     }
 
-    fn page_not_in_tree_error(&self, page: QpdfObjGen) -> Error {
+    fn page_not_in_tree_error(&self, page: ObjGen) -> Error {
         let description_bytes = self.pdf.resolver.input_description();
         let object = format!("page object: object {} {}", page.get_obj(), page.get_gen());
-        Error::QpdfExc(QpdfExc::new(
-            QpdfErrorCode::Pages,
+        Error::Exc(Exc::new(
+            ErrorCode::Pages,
             description_bytes,
             object,
             0,
@@ -193,7 +192,7 @@ impl<'a, R: Read + Seek> PageDocumentHelper<'a, R> {
     /// Add `page` immediately before or after `reference_page`.
     ///
     /// Mirrors qpdf's `QPDFPageDocumentHelper::addPageAt`. Membership uses
-    /// the reference handle's raw QpdfObjGen identity.
+    /// the reference handle's raw ObjGen identity.
     pub fn add_page_at<RS: Read + Seek + 'static>(
         &mut self,
         page: PageInput<'_, RS>,
@@ -221,7 +220,7 @@ impl<'a, R: Read + Seek> PageDocumentHelper<'a, R> {
     /// Insert `page` at qpdf's 0-based array position.
     ///
     /// Follows QPDF::insertPage order: flatten, materialize direct or foreign
-    /// input, bounds-check, resolve duplicates by raw QpdfObjGen, then mutate
+    /// input, bounds-check, resolve duplicates by raw ObjGen, then mutate
     /// the live /Kids array.
     fn insert_page<RS: Read + Seek + 'static>(
         &mut self,
@@ -287,8 +286,8 @@ impl<'a, R: Read + Seek> PageDocumentHelper<'a, R> {
         else {
             let description_bytes = self.pdf.resolver.input_description();
             let object = format!("page object: object {} {}", page.number, page.generation);
-            return Err(Error::QpdfExc(QpdfExc::new(
-                QpdfErrorCode::Pages,
+            return Err(Error::Exc(Exc::new(
+                ErrorCode::Pages,
                 description_bytes,
                 object,
                 0,
@@ -424,7 +423,7 @@ impl<'a, R: Read + Seek> PageDocumentHelper<'a, R> {
     ///
     /// # Errors
     ///
-    /// - [`Error::QpdfExc`] when `page` is not a member of the repaired page
+    /// - [`Error::Exc`] when `page` is not a member of the repaired page
     ///   tree; the error retains the source description and raw page identity.
     /// - Any error propagated from page-tree repair, inherited-attribute
     ///   materialization, or live page-tree mutation.
@@ -536,7 +535,7 @@ mod job_flattened_page_tests {
         let page = crate::pages::page_refs(&mut pdf).expect("page refs")[0];
         assert!(matches!(
             PageDocumentHelper::new(&mut pdf).remove_flattened_page_for_job(page, &mut Vec::new()),
-            Err(Error::QpdfExc(_))
+            Err(Error::Exc(_))
         ));
 
         let mut pdf = three_page_pdf();

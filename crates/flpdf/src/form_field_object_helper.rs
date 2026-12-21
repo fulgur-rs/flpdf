@@ -5,7 +5,7 @@
 //!
 //!
 //! Parent-chain cycle detection follows qpdf's `QPDFObjGen::set`: indirect
-//! object identities are keyed by raw `QpdfObjGen` in a `BTreeSet` (O(log n)
+//! object identities are keyed by raw `ObjGen` in a `BTreeSet` (O(log n)
 //! per check), while direct handles are not inserted
 //! (`include/qpdf/QPDFObjGen.hh:105-124`). This mirrors qpdf exactly for
 //! indirect cycles, but qpdf's own guard has the same gap flpdf would
@@ -32,7 +32,7 @@
 //! already avoid via the `BTreeSet`.
 
 use crate::object_handle::ObjectHandle;
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::{Error, ObjectRef, Pdf, Result};
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
@@ -49,7 +49,7 @@ const BROKEN_CHECKBOX_WARNING: &str = "unable to set the value of this checkbox"
 #[path = "form_field_object_helper/rendering.rs"]
 mod rendering;
 
-fn mark_field_node_seen(seen: &mut BTreeSet<QpdfObjGen>, current: &ObjectHandle) -> bool {
+fn mark_field_node_seen(seen: &mut BTreeSet<ObjGen>, current: &ObjectHandle) -> bool {
     current
         .qpdf_obj_gen()
         .filter(|object_gen| object_gen.is_indirect())
@@ -59,7 +59,7 @@ fn mark_field_node_seen(seen: &mut BTreeSet<QpdfObjGen>, current: &ObjectHandle)
 
 /// Detect an actual repeat among **direct** `/Parent` nodes by live handle
 /// identity. Indirect nodes are ignored here (they are already turned into
-/// termination by the raw `QpdfObjGen` seen set); a direct node not yet seen is
+/// termination by the raw `ObjGen` seen set); a direct node not yet seen is
 /// recorded and the walk continues. See the module doc for why direct nodes
 /// need this separate, identity-based guard.
 #[deprecated(
@@ -156,7 +156,7 @@ impl<'a, R: Read + Seek> FormFieldObjectHelper<'a, R> {
     ///
     /// Mirrors `QPDFFormFieldObjectHelper::getTopLevelField`
     /// (`libqpdf/QPDFFormFieldObjectHelper.cc:35-46`). The returned handle
-    /// retains its raw `QpdfObjGen` identity, including generations outside
+    /// retains its raw `ObjGen` identity, including generations outside
     /// the valid `ObjectRef` projection.
     #[allow(deprecated)]
     pub fn get_top_level_field(&mut self) -> Result<(ObjectHandle, bool)> {
@@ -180,7 +180,7 @@ impl<'a, R: Read + Seek> FormFieldObjectHelper<'a, R> {
                 ObjectHandle::null()
             } else {
                 match node.try_get_key(b"/Parent") {
-                    Err(Error::QpdfExc(warning)) if !node.try_is_dictionary()? => {
+                    Err(Error::Exc(warning)) if !node.try_is_dictionary()? => {
                         // qpdf's getKeyIfDict invokes getKey for non-null
                         // scalars, warns, and returns null instead of
                         // aborting top-level field lookup.

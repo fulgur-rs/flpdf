@@ -708,7 +708,7 @@ fn assert_qpdf_perms_warning_matches_flpdf(path: &Path, bytes: Vec<u8>, password
     let diagnostics = pdf.repair_diagnostics();
     assert_eq!(diagnostics.entries().len(), 1);
     let warning = &diagnostics.entries()[0];
-    assert_eq!(warning.get_error_code(), flpdf::QpdfErrorCode::DamagedPdf);
+    assert_eq!(warning.get_error_code(), flpdf::ErrorCode::DamagedPdf);
     assert_eq!(warning.get_filename(), description.as_bytes());
     assert_eq!(warning.get_object(), b"encryption dictionary");
     assert_eq!(

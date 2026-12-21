@@ -16,9 +16,9 @@ use crate::content_stream::{
 #[cfg(test)]
 use crate::object_handle::DocumentResolver;
 use crate::object_handle::ObjectHandle;
-use crate::pipeline::buffer::PlBuffer;
+use crate::pipeline::buffer::Buffer;
 #[cfg(test)]
-use crate::pipeline::qpdf_tokenizer::PlQPDFTokenizer;
+use crate::pipeline::qpdf_tokenizer::QpdfTokenizer;
 #[cfg(test)]
 use crate::pipeline::Pipeline;
 use crate::pipeline::{PipelineError, PipelineResult};
@@ -162,7 +162,7 @@ pub(crate) fn filter_resource_names_from_stream(
     renames: &ResourceRenames,
     names: &ResourceNamesByType,
 ) -> crate::Result<Vec<u8>> {
-    let mut buffer = PlBuffer::new("ResourceReplacer buffer", None);
+    let mut buffer = Buffer::new("ResourceReplacer buffer", None);
     let mut replacer = ResourceReplacer::new(renames, names);
     stream.filter_as_contents_with_pipeline(&mut replacer, Some(&mut buffer))?;
     Ok(buffer.get_buffer()?)
@@ -178,9 +178,9 @@ pub(crate) fn filter_resource_names(
     renames: &ResourceRenames,
     names: &ResourceNamesByType,
 ) -> crate::Result<Vec<u8>> {
-    let mut buffer = PlBuffer::new("ResourceReplacer buffer", None);
+    let mut buffer = Buffer::new("ResourceReplacer buffer", None);
     let mut replacer = ResourceReplacer::new(renames, names);
-    let mut tokenizer = PlQPDFTokenizer::new(
+    let mut tokenizer = QpdfTokenizer::new(
         "ResourceReplacer tokenizer",
         &mut replacer,
         Some(&mut buffer),

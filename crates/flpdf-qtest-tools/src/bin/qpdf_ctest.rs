@@ -14,11 +14,11 @@
 //! path.
 
 use flpdf::json_inspect::{DecodeLevel as JsonDecodeLevel, JsonObjectSelector, StreamDataMode};
-use flpdf::pipeline::PlOStream;
+use flpdf::pipeline::OStream;
 use flpdf::{
-    document_json, DecodeLevel, EncryptMethod, EncryptParams, EncryptedError, Error, Pdf,
-    PdfOpenOptions, PdfWriter, Permissions, PermissionsConfig, PrintPermission, QpdfErrorCode,
-    QpdfExc, R2PermissionsConfig, Result,
+    document_json, DecodeLevel, EncryptMethod, EncryptParams, EncryptedError, Error, ErrorCode,
+    Exc, Pdf, PdfOpenOptions, PdfWriter, Permissions, PermissionsConfig, PrintPermission,
+    R2PermissionsConfig, Result,
 };
 use std::env;
 use std::fs::File;
@@ -243,7 +243,7 @@ fn open_input(input_arg: &std::ffi::OsStr, password_arg: &std::ffi::OsStr) -> Re
 /// `report_errors` at `:45-68`): C API callers observe the
 /// structured QPDFExc fields after qpdf has already collected the warning
 /// objects. The C ABI itself remains outside this crate.
-fn write_c_api_error(output: &mut impl Write, label: &[u8], error: &QpdfExc) -> Result<()> {
+fn write_c_api_error(output: &mut impl Write, label: &[u8], error: &Exc) -> Result<()> {
     output.write_all(label)?;
     output.write_all(b": ")?;
     output.write_all(error.what_bytes())?;
@@ -259,30 +259,30 @@ fn write_c_api_error(output: &mut impl Write, label: &[u8], error: &QpdfExc) -> 
     Ok(())
 }
 
-fn qpdf_exception_from_error(input: &Path, error: &Error) -> QpdfExc {
+fn qpdf_exception_from_error(input: &Path, error: &Error) -> Exc {
     match error {
-        Error::QpdfExc(error) => error.clone(),
+        Error::Exc(error) => error.clone(),
         Error::OpenFailure { source, .. } => qpdf_exception_from_error(input, source),
         Error::FileIo {
             operation,
             path,
             source,
-        } => QpdfExc::new(
-            QpdfErrorCode::System,
+        } => Exc::new(
+            ErrorCode::System,
             b"",
             b"",
             0,
             qpdf_file_io_message(operation, path, source),
         ),
-        Error::Parse { offset, message } => QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        Error::Parse { offset, message } => Exc::new(
+            ErrorCode::DamagedPdf,
             path_description(input),
             b"",
             i64::try_from(*offset).unwrap_or(i64::MAX),
             message.as_bytes(),
         ),
-        Error::Encrypted(EncryptedError::BadPassword) => QpdfExc::new(
-            QpdfErrorCode::Password,
+        Error::Encrypted(EncryptedError::BadPassword) => Exc::new(
+            ErrorCode::Password,
             path_description(input),
             b"",
             0,
@@ -293,22 +293,22 @@ fn qpdf_exception_from_error(input: &Path, error: &Error) -> QpdfExc {
         // `damagedPDF` (`qpdf_e_damaged_pdf`) for a malformed `/Encrypt`
         // dictionary (`QPDF_encryption.cc:748-794`). Only a rejected password
         // is `qpdf_e_password`.
-        Error::Encrypted(error @ EncryptedError::UnsupportedHandler { .. }) => QpdfExc::new(
-            QpdfErrorCode::Unsupported,
+        Error::Encrypted(error @ EncryptedError::UnsupportedHandler { .. }) => Exc::new(
+            ErrorCode::Unsupported,
             path_description(input),
             b"",
             0,
             error.to_string().as_bytes(),
         ),
-        Error::Encrypted(error @ EncryptedError::Malformed { .. }) => QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        Error::Encrypted(error @ EncryptedError::Malformed { .. }) => Exc::new(
+            ErrorCode::DamagedPdf,
             path_description(input),
             b"",
             0,
             error.to_string().as_bytes(),
         ),
-        Error::Unsupported(message) => QpdfExc::new(
-            QpdfErrorCode::Unsupported,
+        Error::Unsupported(message) => Exc::new(
+            ErrorCode::Unsupported,
             path_description(input),
             b"",
             0,
@@ -321,30 +321,14 @@ fn qpdf_exception_from_error(input: &Path, error: &Error) -> QpdfExc {
         // whole `what()` becomes the detail. `QPDFSystemError::what()` already
         // carries the filename, so repeating it here would print the path
         // twice and report a filename qpdf leaves blank.
-        Error::SystemBytes(message) => QpdfExc::new(QpdfErrorCode::System, b"", b"", 0, message),
-        Error::System(message) => {
-            QpdfExc::new(QpdfErrorCode::System, b"", b"", 0, message.as_bytes())
-        }
+        Error::SystemBytes(message) => Exc::new(ErrorCode::System, b"", b"", 0, message),
+        Error::System(message) => Exc::new(ErrorCode::System, b"", b"", 0, message.as_bytes()),
         // `Error::Internal` is qpdf's `std::logic_error` family, which the C
         // API's `catch (std::exception&)` arm reports as `qpdf_e_internal`
         // rather than `qpdf_e_system` (`qpdf-c.cc:80-82`).
-        Error::Internal(message) => {
-            QpdfExc::new(QpdfErrorCode::Internal, b"", b"", 0, message.as_bytes())
-        }
-        Error::Io(error) => QpdfExc::new(
-            QpdfErrorCode::System,
-            b"",
-            b"",
-            0,
-            error.to_string().as_bytes(),
-        ),
-        other => QpdfExc::new(
-            QpdfErrorCode::System,
-            b"",
-            b"",
-            0,
-            other.to_string().as_bytes(),
-        ),
+        Error::Internal(message) => Exc::new(ErrorCode::Internal, b"", b"", 0, message.as_bytes()),
+        Error::Io(error) => Exc::new(ErrorCode::System, b"", b"", 0, error.to_string().as_bytes()),
+        other => Exc::new(ErrorCode::System, b"", b"", 0, other.to_string().as_bytes()),
     }
 }
 
@@ -817,7 +801,7 @@ fn write_json_test_output<R: Read + Seek>(
 ) -> Result<()> {
     let output = PathBuf::from(output_arg);
     let file = File::create(&output)?;
-    let mut sink = PlOStream::new("json output", file);
+    let mut sink = OStream::new("json output", file);
     document_json::write_json(pdf, 2, &mut sink, decode_level, stream_mode, objects)?;
     Ok(())
 }

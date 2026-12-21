@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use flpdf::{AcroFormDocumentHelper, ObjectRef, PageDocumentHelper, Pdf, QpdfObjGen};
+use flpdf::{AcroFormDocumentHelper, ObjGen, ObjectRef, PageDocumentHelper, Pdf};
 
 fn classic_pdf(objects: &[&[u8]]) -> Vec<u8> {
     let mut bytes = b"%PDF-1.7\n".to_vec();
@@ -73,7 +73,7 @@ fn remove_form_fields_is_public_and_keeps_fields_array_and_cache_in_sync() {
         .is_some());
 
     helper
-        .remove_form_fields(&BTreeSet::from([QpdfObjGen::new(4, 0)]))
+        .remove_form_fields(&BTreeSet::from([ObjGen::new(4, 0)]))
         .expect("remove one top-level field");
 
     assert_eq!(fields.object_ref(), Some(ObjectRef::new(9, 0)));

@@ -1,4 +1,4 @@
-use flpdf::{pipeline::PlString, DecodeLevel, ObjectHandle, ObjectRef, PageObjectHelper, Pdf};
+use flpdf::{pipeline, DecodeLevel, ObjectHandle, ObjectRef, PageObjectHelper, Pdf};
 use std::rc::Rc;
 mod common;
 
@@ -125,7 +125,7 @@ fn pipe_page_contents_decodes_and_joins_streams_with_qpdf_newline_rules() {
         stream(b"x"),
     ]));
     let mut output = Vec::new();
-    let mut pipeline = PlString::new("page content output", None, &mut output);
+    let mut pipeline = pipeline::String::new("page content output", None, &mut output);
 
     page.pipe_page_contents(&mut pipeline).unwrap();
 
@@ -139,7 +139,7 @@ fn pipe_page_contents_uses_qpdf_specialized_filter_decoding() {
         stream(b"Q"),
     ]));
     let mut output = Vec::new();
-    let mut pipeline = PlString::new("filtered page content output", None, &mut output);
+    let mut pipeline = pipeline::String::new("filtered page content output", None, &mut output);
 
     page.pipe_page_contents(&mut pipeline).unwrap();
 
@@ -157,14 +157,14 @@ fn pipe_page_contents_reports_a_provider_decode_failure_at_the_stream_boundary()
     page.replace_key(b"/Contents", failing).unwrap();
 
     let mut output = Vec::new();
-    let mut pipeline = PlString::new("failing page content output", None, &mut output);
+    let mut pipeline = pipeline::String::new("failing page content output", None, &mut output);
     let error = page
         .pipe_page_contents(&mut pipeline)
         .expect_err("qpdf reports a failed stream provider as a damaged content stream");
 
     match error {
-        flpdf::Error::QpdfExc(warning) => {
-            assert_eq!(warning.get_error_code(), flpdf::QpdfErrorCode::DamagedPdf);
+        flpdf::Error::Exc(warning) => {
+            assert_eq!(warning.get_error_code(), flpdf::ErrorCode::DamagedPdf);
             assert_eq!(warning.get_filename(), b"content stream");
             assert_eq!(warning.get_object(), b"content stream object 4 0");
             assert_eq!(warning.get_file_position(), 0);
@@ -197,7 +197,7 @@ fn form_pipe_contents_ignores_an_unsuccessful_stream_pipe_like_qpdf() {
 
     let mut helper = PageObjectHelper::from_object_handle(form, &mut pdf);
     let mut output = Vec::new();
-    let mut pipeline = PlString::new("form content output", None, &mut output);
+    let mut pipeline = pipeline::String::new("form content output", None, &mut output);
     helper
         .pipe_contents(&mut pipeline)
         .expect("qpdf ignores false from Form pipeStreamData");
@@ -224,7 +224,7 @@ fn form_pipe_contents_propagates_provider_errors() {
 
     let mut helper = PageObjectHelper::from_object_handle(form, &mut pdf);
     let mut output = Vec::new();
-    let mut pipeline = PlString::new("form content output", None, &mut output);
+    let mut pipeline = pipeline::String::new("form content output", None, &mut output);
     let error = helper
         .pipe_contents(&mut pipeline)
         .expect_err("provider exceptions must cross Form pipeContents");
@@ -246,7 +246,7 @@ fn pipe_page_contents_propagates_provider_errors_before_content_diagnostics() {
     page.replace_key(b"/Contents", failing).unwrap();
 
     let mut output = Vec::new();
-    let mut pipeline = PlString::new("erroring page content output", None, &mut output);
+    let mut pipeline = pipeline::String::new("erroring page content output", None, &mut output);
     let error = page
         .pipe_page_contents(&mut pipeline)
         .expect_err("provider errors must cross the canonical pipe boundary");
@@ -262,7 +262,7 @@ fn pipe_content_streams_updates_the_full_qpdf_stream_description() {
     let second_ref = second.object_ref().expect("second qpdf stream identity");
     let contents = ObjectHandle::array(vec![first, second]);
     let mut output = Vec::new();
-    let mut pipeline = PlString::new("content output", None, &mut output);
+    let mut pipeline = pipeline::String::new("content output", None, &mut output);
     let mut all_description = String::new();
 
     contents

@@ -85,9 +85,9 @@
 use super::hint_page::PageOffsetHintTable;
 use super::hint_shared::SharedObjectHintTable;
 use crate::bit_writer::BitWriter;
-use crate::pipeline::buffer::PlBuffer;
-use crate::pipeline::count::PlCount;
-use crate::pipeline::flate::{Flate, FlateAction, DEFAULT_OUT_BUFFER_SIZE};
+use crate::pipeline::buffer::Buffer;
+use crate::pipeline::count::Count;
+use crate::pipeline::flate::{FlateAction, FlateStage, DEFAULT_OUT_BUFFER_SIZE};
 use crate::pipeline::{Pipeline, PipelineResult};
 
 // ---------------------------------------------------------------------------
@@ -425,8 +425,8 @@ fn encode_shared_object_entries(
     // (`QPDF_linearization.cc:1715-1745`). The reader still supports skipping
     // signature bytes from existing input (`:374-405`).
     if t.objects.iter().any(|entry| entry.signature_present) {
-        return Err(crate::Error::QpdfExc(crate::QpdfExc::new(
-            crate::QpdfErrorCode::DamagedPdf,
+        return Err(crate::Error::Exc(crate::Exc::new(
+            crate::ErrorCode::DamagedPdf,
             b"",
             b"",
             0,
@@ -499,7 +499,7 @@ fn encode_hint_sections_for_test(
     tables: &(PageOffsetHintTable, SharedObjectHintTable),
     mut terminal: impl Pipeline,
 ) -> crate::Result<()> {
-    let mut count = PlCount::new("count hint stream", &mut terminal);
+    let mut count = Count::new("count hint stream", &mut terminal);
     {
         let mut writer = BitWriter::new(&mut count);
         encode_page_section(&mut writer, &tables.0)?;
@@ -583,23 +583,23 @@ fn encode_hint_stream_selected_with_out_buffer_size(
     mode: HintStreamMode,
     out_buffer_size: usize,
 ) -> crate::Result<SelectedHintStream> {
-    let mut payload_sink = PlBuffer::new("selected hint stream", None);
+    let mut payload_sink = Buffer::new("selected hint stream", None);
     let (shared_section_offset, outline_section_offset) = match mode {
         HintStreamMode::Uncompressed => {
-            let mut count = PlCount::new("count hint stream", &mut payload_sink);
+            let mut count = Count::new("count hint stream", &mut payload_sink);
             let offsets =
                 encode_hint_sections_into(&mut count, page_offset, shared_object, outline)?;
             count.finish()?;
             offsets
         }
         HintStreamMode::Compressed => {
-            let mut flate = Flate::new(
+            let mut flate = FlateStage::new(
                 "compress hint stream",
                 &mut payload_sink,
                 FlateAction::Deflate,
                 out_buffer_size,
             )?;
-            let mut count = PlCount::new("count hint stream", &mut flate);
+            let mut count = Count::new("count hint stream", &mut flate);
             let offsets =
                 encode_hint_sections_into(&mut count, page_offset, shared_object, outline)?;
             count.finish()?;
@@ -622,16 +622,16 @@ fn encode_hint_stream_with_out_buffer_size(
     outline: Option<&OutlineHintTable>,
     out_buffer_size: usize,
 ) -> crate::Result<HintStreamBytes> {
-    let mut compressed_sink = PlBuffer::new("compressed hint stream", None);
+    let mut compressed_sink = Buffer::new("compressed hint stream", None);
     let (uncompressed, shared_section_offset, outline_section_offset) = {
-        let mut flate = Flate::new(
+        let mut flate = FlateStage::new(
             "compress hint stream",
             &mut compressed_sink,
             FlateAction::Deflate,
             out_buffer_size,
         )?;
-        let mut raw = PlBuffer::new("raw hint stream", Some(&mut flate));
-        let mut count = PlCount::new("count hint stream", &mut raw);
+        let mut raw = Buffer::new("raw hint stream", Some(&mut flate));
+        let mut count = Count::new("count hint stream", &mut raw);
         let (shared_section_offset, outline_section_offset) =
             encode_hint_sections_into(&mut count, page_offset, shared_object, outline)?;
         count.finish()?;
@@ -649,7 +649,7 @@ fn encode_hint_stream_with_out_buffer_size(
 }
 
 fn encode_hint_sections_into(
-    count: &mut PlCount<'_>,
+    count: &mut Count<'_>,
     page_offset: &PageOffsetHintTable,
     shared_object: &SharedObjectHintTable,
     outline: Option<&OutlineHintTable>,
@@ -866,8 +866,8 @@ mod tests {
             .expect("qpdf rejects signature-present shared-object entries");
         assert!(matches!(
             error,
-            crate::Error::QpdfExc(ref error)
-                if error.get_error_code() == crate::QpdfErrorCode::DamagedPdf
+            crate::Error::Exc(ref error)
+                if error.get_error_code() == crate::ErrorCode::DamagedPdf
                     && error.get_message_detail()
                         == b"found unexpected signature present while writing linearization data"
         ));

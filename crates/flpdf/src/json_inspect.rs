@@ -294,7 +294,7 @@ pub(crate) const QPDF_JSON_VERSION: i32 = 2;
 pub enum ConvertError {
     /// A qpdf exception that the command boundary renders without a JSON or
     /// PDF conversion prefix.
-    QpdfExc(crate::QpdfExc),
+    Exc(crate::Exc),
     /// An underlying PDF read/parse error.
     PdfError(String),
     /// A shared JSON value could not be mutated as the requested container.
@@ -304,7 +304,7 @@ pub enum ConvertError {
 impl std::fmt::Display for ConvertError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ConvertError::QpdfExc(error) => std::fmt::Display::fmt(error, f),
+            ConvertError::Exc(error) => std::fmt::Display::fmt(error, f),
             ConvertError::PdfError(msg) => write!(f, "PDF error: {msg}"),
             ConvertError::JsonError(msg) => write!(f, "JSON error: {msg}"),
         }
@@ -316,7 +316,7 @@ impl std::error::Error for ConvertError {}
 impl From<crate::Error> for ConvertError {
     fn from(err: crate::Error) -> Self {
         match err {
-            crate::Error::QpdfExc(error) => ConvertError::QpdfExc(error),
+            crate::Error::Exc(error) => ConvertError::Exc(error),
             error => ConvertError::PdfError(error.to_string()),
         }
     }
@@ -392,7 +392,7 @@ pub(crate) fn side_file_io_error(
 impl From<JsonOutputError> for crate::Error {
     fn from(error: JsonOutputError) -> Self {
         match error {
-            JsonOutputError::Convert(ConvertError::QpdfExc(error)) => crate::Error::QpdfExc(error),
+            JsonOutputError::Convert(ConvertError::Exc(error)) => crate::Error::Exc(error),
             JsonOutputError::Convert(error) => crate::Error::System(error.to_string()),
             JsonOutputError::Pipeline(error) => crate::Error::from(error),
             JsonOutputError::ObjectSelector(message) => crate::Error::System(message),
@@ -519,14 +519,14 @@ mod tests {
 
     #[test]
     fn qpdf_exception_json_error_round_trip_retains_raw_what_bytes() {
-        let original = crate::QpdfExc::new(
-            crate::QpdfErrorCode::Object,
+        let original = crate::Exc::new(
+            crate::ErrorCode::Object,
             b"",
             b"",
             0,
             b"raw qpdf error \xff",
         );
-        let convert_error = ConvertError::from(crate::Error::QpdfExc(original.clone()));
+        let convert_error = ConvertError::from(crate::Error::Exc(original.clone()));
         let output_error: crate::Error = JsonOutputError::Convert(convert_error).into();
 
         assert_eq!(output_error.raw_message(), Some(original.what_bytes()));
@@ -629,16 +629,16 @@ mod tests {
         let unknown = stream(b"raw".to_vec(), Some(b"UnknownDecode"));
         assert!(matches!(
             unknown.get_stream_data(crate::writer::DecodeLevel::All),
-            Err(crate::Error::QpdfExc(error))
-                if error.get_error_code() == crate::QpdfErrorCode::Unsupported
+            Err(crate::Error::Exc(error))
+                if error.get_error_code() == crate::ErrorCode::Unsupported
                     && error.get_message_detail() == b"getStreamData called on unfilterable stream"
         ));
 
         let specialized = stream(b"raw".to_vec(), Some(b"RunLengthDecode"));
         assert!(matches!(
             specialized.get_stream_data(crate::writer::DecodeLevel::Generalized),
-            Err(crate::Error::QpdfExc(error))
-                if error.get_error_code() == crate::QpdfErrorCode::Unsupported
+            Err(crate::Error::Exc(error))
+                if error.get_error_code() == crate::ErrorCode::Unsupported
                     && error.get_message_detail() == b"getStreamData called on unfilterable stream"
         ));
         assert!(!specialized

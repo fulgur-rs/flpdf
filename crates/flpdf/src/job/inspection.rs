@@ -7,12 +7,12 @@
 //!
 //!
 
-use super::lifecycle::{JobExitCode, QPDFJob};
+use super::lifecycle::{Job, JobExitCode};
 use crate::writer::DecodeLevel;
 use crate::{Error, ObjectHandle, PageDocumentHelper, PageObjectHelper, Pdf, Result, XrefEntry};
 use std::io::{Read, Seek};
 
-impl QPDFJob {
+impl Job {
     /// Show one object through the canonical qpdf object/stream boundary.
     pub fn show_object<R: Read + Seek>(
         &mut self,
@@ -122,7 +122,7 @@ impl QPDFJob {
     }
 }
 
-fn emit_xref<R: Read + Seek>(pdf: &mut Pdf<R>, logger: &crate::QPDFLogger) -> Result<()> {
+fn emit_xref<R: Read + Seek>(pdf: &mut Pdf<R>, logger: &crate::Logger) -> Result<()> {
     for (object_ref, entry) in pdf.get_raw_xref_table() {
         // qpdf writes `og.unparse('/') << ": "` unconditionally before
         // switching on the entry type (`QPDF.cc:1219-1220`), so that partial
@@ -152,7 +152,7 @@ fn emit_xref<R: Read + Seek>(pdf: &mut Pdf<R>, logger: &crate::QPDFLogger) -> Re
 
 fn emit_show_object<R: Read + Seek>(
     pdf: &mut Pdf<R>,
-    logger: &crate::QPDFLogger,
+    logger: &crate::Logger,
     object: &ObjectHandle,
     raw_stream_data: bool,
     filtered_stream_data: bool,
@@ -171,7 +171,7 @@ fn emit_show_object<R: Read + Seek>(
                     )));
                 }
                 if normalize_content {
-                    let mut output = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+                    let mut output = crate::pipeline::buffer::Buffer::new("stream data", None);
                     let mut _filtering_attempted = false;
                     let _stream_data_succeeded = object.pipe_stream_data(
                         &mut output,
@@ -219,21 +219,21 @@ fn show_object_generation(object: &ObjectHandle) -> String {
         .unwrap_or_else(|| "0,0".to_owned())
 }
 
-fn emit_npages<R: Read + Seek>(pdf: &mut Pdf<R>, logger: &crate::QPDFLogger) -> Result<()> {
+fn emit_npages<R: Read + Seek>(pdf: &mut Pdf<R>, logger: &crate::Logger) -> Result<()> {
     let root = pdf.root_handle()?;
     let pages = root.try_get_key(b"/Pages")?;
     let count = pages.try_get_key(b"/Count")?.try_get_int_value()?;
     logger.info(format!("{count}\n"))
 }
 
-fn write_to_standard_output(logger: &crate::QPDFLogger, data: &[u8]) -> Result<()> {
+fn write_to_standard_output(logger: &crate::Logger, data: &[u8]) -> Result<()> {
     logger.save_to_standard_output(true)?;
     logger.get_save()?.write(data).map_err(Error::from)
 }
 
 fn emit_show_pages<R: Read + Seek>(
     pdf: &mut Pdf<R>,
-    logger: &crate::QPDFLogger,
+    logger: &crate::Logger,
     show_page_images: bool,
 ) -> Result<()> {
     let pages = PageDocumentHelper::new(pdf).get_all_pages()?;
@@ -295,11 +295,11 @@ mod tests {
     use super::*;
     use crate::ObjectRef;
 
-    fn quiet_job() -> QPDFJob {
-        let logger = crate::QPDFLogger::create();
+    fn quiet_job() -> Job {
+        let logger = crate::Logger::create();
         logger.set_info(Some(logger.discard()));
         logger.set_warn(Some(logger.discard()));
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job
     }
@@ -391,14 +391,14 @@ mod tests {
             .insert_default_xref_entry_for_test(ObjectRef::new(99, 0));
 
         let bytes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         logger.set_info(Some(crate::pipeline::PipelineHandle::new(
             RecordingInfoSink {
                 bytes: std::sync::Arc::clone(&bytes),
             },
         )));
         logger.set_warn(Some(logger.discard()));
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
 
         let error = job

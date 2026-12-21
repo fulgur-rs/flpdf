@@ -55,7 +55,7 @@ pub(crate) enum SharedResourceFinding {
 /// The finding is intentionally emitted without a job prefix: qpdf's
 /// `doIfVerbose` callback writes these indented continuation lines directly to
 /// the info pipeline (`libqpdf/QPDFJob.cc:2288-2320`). The owning
-/// [`QPDFJob`](super::QPDFJob) adds the prefix only to the surrounding
+/// [`Job`](super::Job) adds the prefix only to the surrounding
 /// source/checking and completion messages.
 pub(crate) fn shared_resource_finding_message(finding: SharedResourceFinding) -> Vec<u8> {
     match finding {

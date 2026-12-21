@@ -56,19 +56,19 @@ pub mod stdio_file;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-pub use base64::{Base64Action, PlBase64};
-pub use buffer::PlBuffer;
-pub use count::PlCount;
-pub use dct::PlDCT;
-pub use flate::{FlateAction, PlFlate};
-pub use qpdf_tokenizer::PlQPDFTokenizer;
-pub use run_length::{PlRunLength, RunLengthAction};
+pub use base64::{Base64, Base64Action};
+pub use buffer::Buffer;
+pub use count::Count;
+pub use dct::Dct;
+pub use flate::{Flate, FlateAction};
+pub use qpdf_tokenizer::QpdfTokenizer;
+pub use run_length::{RunLength, RunLengthAction};
 pub mod string;
-pub use concatenate::PlConcatenate;
+pub use concatenate::Concatenate;
 pub use discard::Discard;
-pub use ostream::PlOStream;
-pub use stdio_file::PlStdioFile;
-pub use string::PlString;
+pub use ostream::OStream;
+pub use stdio_file::StdioFile;
+pub use string::String;
 
 pub type PipelineResult<T> = std::result::Result<T, PipelineError>;
 
@@ -84,14 +84,14 @@ impl PipelineErrorDetail {
         &self.0
     }
 
-    pub(crate) fn into_string_lossy(self) -> String {
-        String::from_utf8_lossy(&self.0).into_owned()
+    pub(crate) fn into_string_lossy(self) -> std::string::String {
+        std::string::String::from_utf8_lossy(&self.0).into_owned()
     }
 }
 
 impl fmt::Display for PipelineErrorDetail {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&String::from_utf8_lossy(&self.0))
+        formatter.write_str(&std::string::String::from_utf8_lossy(&self.0))
     }
 }
 
@@ -131,7 +131,7 @@ impl PipelineError {
     pub fn message(&self) -> Cow<'_, str> {
         match self {
             Self::Logic(message) | Self::Runtime(message) => {
-                String::from_utf8_lossy(message.as_bytes())
+                std::string::String::from_utf8_lossy(message.as_bytes())
             }
         }
     }
@@ -143,7 +143,7 @@ impl PipelineError {
         }
     }
 
-    pub(crate) fn into_string_lossy(self) -> String {
+    pub(crate) fn into_string_lossy(self) -> std::string::String {
         match self {
             Self::Logic(message) | Self::Runtime(message) => message.into_string_lossy(),
         }
@@ -282,7 +282,7 @@ impl PipelineHandle {
         }
     }
 
-    pub fn identifier(&self) -> String {
+    pub fn identifier(&self) -> std::string::String {
         self.lock().identifier().to_owned()
     }
 
@@ -326,7 +326,7 @@ impl Eq for PipelineHandle {}
 mod tests {
     use super::*;
 
-    use crate::pipeline::count::PlCount;
+    use crate::pipeline::count::Count;
     use crate::pipeline::test_support::{RecordingSink, TraceCall};
 
     struct FaultSink {
@@ -428,7 +428,7 @@ mod tests {
         let mut sink = RecordingSink::new(&[], &[]);
         let trace = sink.trace();
         {
-            let stage: Box<dyn Pipeline + '_> = Box::new(PlCount::new("count", &mut sink));
+            let stage: Box<dyn Pipeline + '_> = Box::new(Count::new("count", &mut sink));
             let mut next = PipelineRef::from(stage);
             assert_eq!(next.identifier(), "count");
             next.write(b"ab").unwrap();
@@ -452,7 +452,7 @@ mod tests {
         let mut sink = RecordingSink::new(&[], &[]);
         let trace = sink.trace();
         {
-            let stage: Box<dyn Pipeline + '_> = Box::new(PlCount::new("count", &mut sink));
+            let stage: Box<dyn Pipeline + '_> = Box::new(Count::new("count", &mut sink));
             let mut next = PipelineRef::from(stage);
             next.write_up_predictor_row(&[1, 2], Some(&[0, 1])).unwrap();
             next.finish().unwrap();
@@ -608,5 +608,17 @@ mod tests {
         let mut sink = RecordingSink::new(&[], &[]);
         let next = PipelineRef::from(&mut sink);
         assert_eq!(next.identifier(), "recording");
+    }
+
+    #[test]
+    fn pipeline_error_into_string_lossy_keeps_message_for_both_categories() {
+        assert_eq!(
+            PipelineError::logic("logic failure").into_string_lossy(),
+            "logic failure"
+        );
+        assert_eq!(
+            PipelineError::runtime(b"bad \xff byte").into_string_lossy(),
+            "bad \u{fffd} byte"
+        );
     }
 }

@@ -227,7 +227,7 @@ mod tests {
 
     #[test]
     fn pass_through_filter_forwards_a_token_to_its_pipeline_output() {
-        let mut buffer = crate::pipeline::buffer::PlBuffer::new("PCLm token buffer", None);
+        let mut buffer = crate::pipeline::buffer::Buffer::new("PCLm token buffer", None);
         let mut output = TokenFilterOutput::new(Some(&mut buffer));
         let mut filter = PassThroughFilter;
         let token = Token::new(TokenType::Word, b"Do".to_vec());

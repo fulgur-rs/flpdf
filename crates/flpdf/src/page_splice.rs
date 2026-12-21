@@ -1200,8 +1200,8 @@ mod tests {
         // (getAllPages)`.
         let is_qpdf_pages_exception = matches!(
             &err,
-            Error::QpdfExc(exception)
-                if exception.get_error_code() == crate::QpdfErrorCode::Pages
+            Error::Exc(exception)
+                if exception.get_error_code() == crate::ErrorCode::Pages
                     && exception.get_message_detail()
                         == b"Loop detected in /Pages structure (getAllPages)"
                     && exception.get_object() == b"object 4 0"
@@ -1227,8 +1227,8 @@ mod tests {
         // (getAllPages)`.
         let is_qpdf_pages_exception = matches!(
             &err,
-            Error::QpdfExc(exception)
-                if exception.get_error_code() == crate::QpdfErrorCode::Pages
+            Error::Exc(exception)
+                if exception.get_error_code() == crate::ErrorCode::Pages
                     && exception.get_message_detail()
                         == b"Loop detected in /Pages structure (getAllPages)"
                     && exception.get_object() == b"object 3 0"

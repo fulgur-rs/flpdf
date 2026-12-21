@@ -9,7 +9,7 @@ use std::process::Command;
 
 use super::ascii85_decoder::Ascii85Decoder;
 use super::ascii_hex::AsciiHexDecoder;
-use super::run_length::{PlRunLength, RunLengthAction};
+use super::run_length::{RunLength, RunLengthAction};
 use super::test_support::{RecordingSink, TraceCall};
 use super::{Pipeline, PipelineError, PipelineResult};
 
@@ -293,11 +293,11 @@ fn flpdf_trace(case: &OracleCase) -> String {
             execute_operations(&mut stage, &case.operations)
         }
         Codec::RunLengthDecode => {
-            let mut stage = PlRunLength::new("oracle codec", &mut sink, RunLengthAction::Decode);
+            let mut stage = RunLength::new("oracle codec", &mut sink, RunLengthAction::Decode);
             execute_operations(&mut stage, &case.operations)
         }
         Codec::RunLengthEncode => {
-            let mut stage = PlRunLength::new("oracle codec", &mut sink, RunLengthAction::Encode);
+            let mut stage = RunLength::new("oracle codec", &mut sink, RunLengthAction::Encode);
             execute_operations(&mut stage, &case.operations)
         }
     };

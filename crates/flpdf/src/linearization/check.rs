@@ -26,7 +26,7 @@
 //! - `Err(LinearizationCheckError::NotLinearized)` — the first object in the
 //!   file (physical position, not object number) has no `/Linearized` key
 //! - `Err(LinearizationCheckError::InvalidParam { … })` — a param-dict invariant failed
-//! - `Err(LinearizationCheckError::QpdfExc(…))` — qpdf raised a structured
+//! - `Err(LinearizationCheckError::Exc(…))` — qpdf raised a structured
 //!   damaged-PDF exception while checking the hint data
 //! - `Err(LinearizationCheckError::Io(…))` — I/O failure reading the file
 
@@ -35,7 +35,7 @@ use super::show::{
     HPageOffset, HSharedObject, ShowLinearizationError,
 };
 use crate::optimization::{ObjectUser, Optimization};
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::{DecodeLevel, ObjectHandle, ObjectRef, PageDocumentHelper, Pdf, Result, XrefEntry};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -60,7 +60,7 @@ pub enum LinearizationCheckError {
     InvalidParam { message: String },
     /// A qpdf-shaped damaged-PDF exception whose complete location context
     /// must survive the caller's warning conversion.
-    QpdfExc(crate::QpdfExc),
+    Exc(crate::Exc),
     /// An I/O or parse error occurred while reading the file.
     Io(Box<dyn std::error::Error + Send + Sync>),
 }
@@ -77,7 +77,7 @@ impl fmt::Display for LinearizationCheckError {
             LinearizationCheckError::InvalidParam { message } => {
                 write!(f, "linearization check failed: {message}")
             }
-            LinearizationCheckError::QpdfExc(error) => error.fmt(f),
+            LinearizationCheckError::Exc(error) => error.fmt(f),
             LinearizationCheckError::Io(e) => write!(f, "I/O error: {e}"),
         }
     }
@@ -88,7 +88,7 @@ impl std::error::Error for LinearizationCheckError {}
 impl From<crate::Error> for LinearizationCheckError {
     fn from(e: crate::Error) -> Self {
         match e {
-            crate::Error::QpdfExc(error) => LinearizationCheckError::QpdfExc(error),
+            crate::Error::Exc(error) => LinearizationCheckError::Exc(error),
             other => LinearizationCheckError::Io(Box::new(other)),
         }
     }
@@ -421,25 +421,25 @@ fn first_page_source_extent<R: Read + Seek>(pdf: &mut Pdf<R>) -> Result<(i64, i6
 struct ComputedHintData {
     optimization: Optimization,
     page_object_counts: Vec<u32>,
-    page_shared_objects: Vec<Vec<QpdfObjGen>>,
-    part8_objects: Vec<QpdfObjGen>,
-    outline_root: Option<QpdfObjGen>,
-    outline_objects: BTreeSet<QpdfObjGen>,
+    page_shared_objects: Vec<Vec<ObjGen>>,
+    part8_objects: Vec<ObjGen>,
+    outline_root: Option<ObjGen>,
+    outline_objects: BTreeSet<ObjGen>,
 }
 
 fn uncompressed_object_gen(
-    object_gen: QpdfObjGen,
-    xref: &BTreeMap<QpdfObjGen, XrefEntry>,
-) -> Result<QpdfObjGen> {
+    object_gen: ObjGen,
+    xref: &BTreeMap<ObjGen, XrefEntry>,
+) -> Result<ObjGen> {
     match xref.get(&object_gen) {
         Some(XrefEntry::Compressed { stream, .. }) => {
-            QpdfObjGen::try_from_object_ref(ObjectRef::new(*stream, 0))
+            ObjGen::try_from_object_ref(ObjectRef::new(*stream, 0))
         }
         _ => Ok(object_gen),
     }
 }
 
-fn root_outlines_gen<R: Read + Seek>(pdf: &mut Pdf<R>) -> Result<Option<QpdfObjGen>> {
+fn root_outlines_gen<R: Read + Seek>(pdf: &mut Pdf<R>) -> Result<Option<ObjGen>> {
     let root = pdf.root_handle()?;
     let outlines = root.try_get_key(b"/Outlines")?;
     let object_gen = outlines.get_obj_gen();
@@ -460,7 +460,7 @@ fn outlines_in_first_page<R: Read + Seek>(pdf: &mut Pdf<R>) -> Result<bool> {
 /// before `checkHPageOffset`, `checkHSharedObject`, and `checkHOutlines`.
 fn compute_hint_data<R: Read + Seek>(
     pdf: &mut Pdf<R>,
-    pages: &[QpdfObjGen],
+    pages: &[ObjGen],
 ) -> Result<ComputedHintData> {
     let valid_xref = pdf.get_xref_table();
     let raw_xref = pdf.get_raw_xref_table();
@@ -560,7 +560,7 @@ fn compute_hint_data<R: Read + Seek>(
         page_object_counts.push((private_count + 1) as u32);
     }
 
-    let part8_objects: Vec<QpdfObjGen> = other_page_shared.into_iter().collect();
+    let part8_objects: Vec<ObjGen> = other_page_shared.into_iter().collect();
 
     let shared_object_numbers: BTreeSet<i32> = part6_objects
         .iter()
@@ -629,9 +629,9 @@ fn qpdf_shared_object_count(nobjects_minus_one: u64) -> i32 {
 }
 
 fn linearization_offset(
-    xref: &BTreeMap<QpdfObjGen, XrefEntry>,
-    object_gen: QpdfObjGen,
-    seen: &mut BTreeSet<QpdfObjGen>,
+    xref: &BTreeMap<ObjGen, XrefEntry>,
+    object_gen: ObjGen,
+    seen: &mut BTreeSet<ObjGen>,
 ) -> std::result::Result<u64, LinearizationCheckError> {
     if !seen.insert(object_gen) {
         return Err(LinearizationCheckError::InvalidParam {
@@ -645,7 +645,7 @@ fn linearization_offset(
     let result = match xref.get(&object_gen).copied() {
         Some(XrefEntry::Uncompressed { offset }) => Ok(offset),
         Some(XrefEntry::Compressed { stream, .. }) => {
-            let stream_gen = QpdfObjGen::try_from_object_ref(ObjectRef::new(stream, 0))
+            let stream_gen = ObjGen::try_from_object_ref(ObjectRef::new(stream, 0))
                 .map_err(LinearizationCheckError::from)?;
             linearization_offset(xref, stream_gen, seen)
         }
@@ -659,7 +659,7 @@ fn linearization_offset(
 
 fn length_next_n<R: Read + Seek>(
     pdf: &mut Pdf<R>,
-    xref: &BTreeMap<QpdfObjGen, XrefEntry>,
+    xref: &BTreeMap<ObjGen, XrefEntry>,
     first_object: i32,
     nobjects: u64,
     file_len: u64,
@@ -701,7 +701,7 @@ fn length_next_n<R: Read + Seek>(
                 message: format!("object sequence starting at {first_object} overflows qpdf int"),
             }
         })?;
-        let object_gen = QpdfObjGen::new(object_number, 0);
+        let object_gen = ObjGen::new(object_number, 0);
         if !xref.contains_key(&object_gen) {
             hint_warning(
                 collect_soft_warnings,
@@ -738,7 +738,7 @@ struct HintTableCheckInput<'a> {
 
 fn check_hint_tables<R: Read + Seek>(
     pdf: &mut Pdf<R>,
-    pages: &[QpdfObjGen],
+    pages: &[ObjGen],
     input: HintTableCheckInput<'_>,
 ) -> std::result::Result<(), LinearizationCheckError> {
     let computed = compute_hint_data(pdf, pages).map_err(LinearizationCheckError::from)?;
@@ -747,7 +747,7 @@ fn check_hint_tables<R: Read + Seek>(
 
 fn check_hint_tables_with_computed_data<R: Read + Seek>(
     pdf: &mut Pdf<R>,
-    pages: &[QpdfObjGen],
+    pages: &[ObjGen],
     computed: ComputedHintData,
     input: HintTableCheckInput<'_>,
 ) -> std::result::Result<(), LinearizationCheckError> {
@@ -808,7 +808,7 @@ fn check_hint_tables_with_computed_data<R: Read + Seek>(
                     )?; // cov:ignore: llvm maps this warning closure cleanup to the following object sequence
                 }
                 current_object = first_shared_obj;
-                let object_gen = QpdfObjGen::new(current_object, 0);
+                let object_gen = ObjGen::new(current_object, 0);
                 let mut seen = BTreeSet::new();
                 if !computed.part8_objects.is_empty() {
                     if !xref.contains_key(&object_gen) {
@@ -1086,7 +1086,7 @@ fn check_hint_tables_with_computed_data<R: Read + Seek>(
 /// hint stream cannot be located or decoded, or strict `/T` position
 /// comparison reports a mismatch against the xref parser's first item.
 ///
-/// Returns [`LinearizationCheckError::QpdfExc`] when a damaged-PDF condition
+/// Returns [`LinearizationCheckError::Exc`] when a damaged-PDF condition
 /// has qpdf's structured filename, object description, and offset context,
 /// such as an out-of-bounds hint-table offset.
 ///
@@ -1383,8 +1383,8 @@ fn check_linearization_inner<R: Read + Seek>(
     let (shared_offset, outline_offset) = read_hint_offsets(&hint_dict).map_err(map_show_error)?;
     if shared_offset >= hint_bytes.len() {
         let offset = pdf.source_last_offset();
-        return Err(LinearizationCheckError::QpdfExc(crate::QpdfExc::new(
-            crate::QpdfErrorCode::DamagedPdf,
+        return Err(LinearizationCheckError::Exc(crate::Exc::new(
+            crate::ErrorCode::DamagedPdf,
             pdf.input_description(),
             b"linearization hint table",
             i64::try_from(offset).unwrap_or(i64::MAX),
@@ -1502,7 +1502,7 @@ fn check_linearization_inner<R: Read + Seek>(
     // qpdf passes the same raw page handles from getAllPages() into both
     // checkHSharedObject and checkHPageOffset (`QPDF_linearization.cc:529-534`);
     // these consumers identify page xref entries by the full QPDFObjGen.
-    let page_objgens: Vec<QpdfObjGen> = pages.iter().map(ObjectHandle::get_obj_gen).collect();
+    let page_objgens: Vec<ObjGen> = pages.iter().map(ObjectHandle::get_obj_gen).collect();
     check_hint_tables(
         pdf,
         &page_objgens,
@@ -1911,14 +1911,14 @@ mod tests {
     };
     use crate::linearization::show::{HPageOffset, HSharedObject};
     use crate::object_handle::ObjectValue;
-    use crate::{ObjectHandle, PageDocumentHelper, PageInput, Pdf, QpdfObjGen, XrefEntry};
+    use crate::{ObjGen, ObjectHandle, PageDocumentHelper, PageInput, Pdf, XrefEntry};
     use std::collections::{BTreeMap, BTreeSet};
     use std::io::Cursor;
 
     struct LinearizedTwoPageInputs {
         file_bytes: Vec<u8>,
         pdf: Pdf<Cursor<Vec<u8>>>,
-        pages: Vec<QpdfObjGen>,
+        pages: Vec<ObjGen>,
         page_hints: HPageOffset,
         shared_hints: HSharedObject,
     }
@@ -1980,18 +1980,17 @@ mod tests {
 
     #[test]
     fn qpdf_exception_conversion_preserves_structured_display() {
-        let check_error =
-            LinearizationCheckError::from(crate::Error::QpdfExc(crate::QpdfExc::new(
-                crate::QpdfErrorCode::DamagedPdf,
-                b"input.pdf",
-                b"trailer",
-                7,
-                b"broken trailer",
-            )));
+        let check_error = LinearizationCheckError::from(crate::Error::Exc(crate::Exc::new(
+            crate::ErrorCode::DamagedPdf,
+            b"input.pdf",
+            b"trailer",
+            7,
+            b"broken trailer",
+        )));
 
         assert!(matches!(
             &check_error,
-            LinearizationCheckError::QpdfExc(error)
+            LinearizationCheckError::Exc(error)
                 if error.get_filename() == b"input.pdf"
                     && error.get_object() == b"trailer"
                     && error.get_file_position() == 7
@@ -2042,8 +2041,8 @@ mod tests {
 
     #[test]
     fn linearization_offset_follows_raw_object_streams_and_detects_cycles() {
-        let object = QpdfObjGen::new(1, 0);
-        let stream = QpdfObjGen::new(2, 0);
+        let object = ObjGen::new(1, 0);
+        let stream = ObjGen::new(2, 0);
         let xref = BTreeMap::from([
             (
                 object,

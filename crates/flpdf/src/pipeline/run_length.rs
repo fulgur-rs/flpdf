@@ -6,7 +6,7 @@
 use super::PipelineError;
 use super::{Pipeline, PipelineRef, PipelineResult};
 
-/// Direction of a [`PlRunLength`] stage, qpdf's `Pl_RunLength::action_e`.
+/// Direction of a [`RunLength`] stage, qpdf's `Pl_RunLength::action_e`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunLengthAction {
     /// Run-length encode the input.
@@ -25,7 +25,8 @@ enum State {
 /// Run-length encode or decode the bytes written to it.
 ///
 /// Mirrors qpdf's `Pl_RunLength`.
-pub struct PlRunLength<'a> {
+#[doc(alias = "Pl_RunLength")]
+pub struct RunLength<'a> {
     identifier: String,
     next: PipelineRef<'a>,
     action: RunLengthAction,
@@ -34,7 +35,7 @@ pub struct PlRunLength<'a> {
     buf: [u8; 128],
 }
 
-impl<'a> PlRunLength<'a> {
+impl<'a> RunLength<'a> {
     /// Create a run-length stage in front of `next`.
     pub fn new(
         identifier: impl Into<String>,
@@ -136,7 +137,7 @@ impl<'a> PlRunLength<'a> {
     }
 }
 
-impl Pipeline for PlRunLength<'_> {
+impl Pipeline for RunLength<'_> {
     fn identifier(&self) -> &str {
         &self.identifier
     }
@@ -162,12 +163,12 @@ impl Pipeline for PlRunLength<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{PlRunLength, RunLengthAction, State};
+    use super::{RunLength, RunLengthAction, State};
     use crate::pipeline::test_support::{RecordingSink, Trace, TraceCall};
     use crate::pipeline::{Pipeline, PipelineError};
 
     fn decode_trace(
-        operation: impl FnOnce(&mut PlRunLength<'_>),
+        operation: impl FnOnce(&mut RunLength<'_>),
         fail_writes: &[usize],
         fail_finishes: &[usize],
     ) -> Trace {
@@ -175,7 +176,7 @@ mod tests {
         let trace = sink.trace();
         {
             let mut decoder =
-                PlRunLength::new("runlength decode", &mut sink, RunLengthAction::Decode);
+                RunLength::new("runlength decode", &mut sink, RunLengthAction::Decode);
             operation(&mut decoder);
         }
         let observed = trace.borrow().clone();
@@ -419,7 +420,7 @@ mod tests {
     #[test]
     fn decode_identifier_exposes_the_constructor_name() {
         let mut sink = RecordingSink::new(&[], &[]);
-        let decoder = PlRunLength::new("custom runlength", &mut sink, RunLengthAction::Decode);
+        let decoder = RunLength::new("custom runlength", &mut sink, RunLengthAction::Decode);
 
         assert_eq!(decoder.identifier(), "custom runlength");
     }
@@ -429,7 +430,7 @@ mod tests {
         let mut sink = RecordingSink::new(&[], &[]);
         {
             let mut encoder =
-                PlRunLength::new("runlength encode", &mut sink, RunLengthAction::Encode);
+                RunLength::new("runlength encode", &mut sink, RunLengthAction::Encode);
             encoder.state = State::Top;
             encoder.length = 2;
             let error = encoder.write(b"X").unwrap_err();
@@ -442,7 +443,7 @@ mod tests {
 
         for length in [1, 129] {
             let mut encoder =
-                PlRunLength::new("runlength encode", &mut sink, RunLengthAction::Encode);
+                RunLength::new("runlength encode", &mut sink, RunLengthAction::Encode);
             encoder.state = State::Run;
             encoder.length = length;
             let error = encoder.finish().unwrap_err();
@@ -455,7 +456,7 @@ mod tests {
     }
 
     fn encode_trace(
-        operation: impl FnOnce(&mut PlRunLength<'_>),
+        operation: impl FnOnce(&mut RunLength<'_>),
         fail_writes: &[usize],
         fail_finishes: &[usize],
     ) -> Trace {
@@ -463,7 +464,7 @@ mod tests {
         let trace = sink.trace();
         {
             let mut encoder =
-                PlRunLength::new("runlength encode", &mut sink, RunLengthAction::Encode);
+                RunLength::new("runlength encode", &mut sink, RunLengthAction::Encode);
             operation(&mut encoder);
         }
         let observed = trace.borrow().clone();
@@ -690,7 +691,7 @@ mod tests {
             let trace = sink.trace();
             {
                 let mut encoder =
-                    PlRunLength::new("runlength encode", &mut sink, RunLengthAction::Encode);
+                    RunLength::new("runlength encode", &mut sink, RunLengthAction::Encode);
                 assert_eq!(
                     encoder.write(b"ABCC").unwrap_err().to_string(),
                     format!("sink write failure {failure}")
@@ -753,7 +754,7 @@ mod tests {
             let trace = sink.trace();
             {
                 let mut encoder =
-                    PlRunLength::new("runlength encode", &mut sink, RunLengthAction::Encode);
+                    RunLength::new("runlength encode", &mut sink, RunLengthAction::Encode);
                 encoder.write(b"ABCC").unwrap();
                 assert_eq!(
                     encoder.finish().unwrap_err().to_string(),
@@ -777,7 +778,7 @@ mod tests {
         let trace = sink.trace();
         {
             let mut encoder =
-                PlRunLength::new("runlength encode", &mut sink, RunLengthAction::Encode);
+                RunLength::new("runlength encode", &mut sink, RunLengthAction::Encode);
             encoder.write(b"ABCC").unwrap();
             assert_eq!(
                 encoder.finish().unwrap_err().to_string(),

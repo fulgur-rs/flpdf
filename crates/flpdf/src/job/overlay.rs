@@ -1577,13 +1577,13 @@ mod tests {
             .replace_key(b"/P", source_page.clone())
             .expect("point the source annotation at its raw page");
 
-        assert_eq!(dest_page.get_obj_gen(), crate::QpdfObjGen::new(17, 65_535));
+        assert_eq!(dest_page.get_obj_gen(), crate::ObjGen::new(17, 65_535));
         assert_eq!(
             crate::PageDocumentHelper::new(&mut source)
                 .get_all_pages()
                 .expect("enumerate source page handles")[0]
                 .get_obj_gen(),
-            crate::QpdfObjGen::new(17, 65_535)
+            crate::ObjGen::new(17, 65_535)
         );
 
         let mut specs = vec![OverlaySpec {
@@ -1600,7 +1600,7 @@ mod tests {
             .get_all_pages()
             .expect("enumerate destination page handles");
         assert_eq!(pages.len(), 1);
-        assert_eq!(pages[0].get_obj_gen(), crate::QpdfObjGen::new(17, 65_535));
+        assert_eq!(pages[0].get_obj_gen(), crate::ObjGen::new(17, 65_535));
         let annots = pages[0]
             .try_get_key(b"/Annots")
             .expect("read destination annotations")

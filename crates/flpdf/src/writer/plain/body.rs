@@ -8,7 +8,7 @@ use std::io::{Read, Seek};
 use std::rc::Rc;
 
 use crate::object_handle::LiveDictionaryKeyBuffer;
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::writer::object_streams;
 use crate::writer::output::{write_decimal_u64, write_object_ref, OutputSink};
 #[cfg(test)]
@@ -35,7 +35,7 @@ use crate::{ObjectHandle, ObjectRef, Pdf};
 struct LiveQueue {
     next_objid: u32,
     old_to_new: BTreeMap<ObjectRef, ObjectRef>,
-    raw_old_to_new: BTreeMap<QpdfObjGen, ObjectRef>,
+    raw_old_to_new: BTreeMap<ObjGen, ObjectRef>,
     pending: VecDeque<ObjectHandle>,
     removed_refs: BTreeSet<ObjectRef>,
     /// Source ObjGen of an ObjStm member -> source ObjGen of its container.
@@ -59,7 +59,7 @@ struct LiveQueue {
     generated_container_sources: BTreeSet<ObjectRef>,
     /// QDF does not enqueue source XRef streams, but references to them are
     /// still written as qpdf's `0 0 R` null placeholder.
-    qdf_ignored_refs: BTreeSet<QpdfObjGen>,
+    qdf_ignored_refs: BTreeSet<ObjGen>,
     qdf: bool,
 }
 
@@ -264,7 +264,7 @@ impl LiveQueue {
 pub(crate) struct LiveBodyOutput {
     pub(crate) layout: BodyLayout,
     pub(crate) old_to_new: BTreeMap<ObjectRef, ObjectRef>,
-    pub(crate) ignored_refs: BTreeSet<QpdfObjGen>,
+    pub(crate) ignored_refs: BTreeSet<ObjGen>,
     pub(crate) object_count: usize,
 }
 
@@ -510,7 +510,7 @@ fn emit_live_body<R: Read + Seek + 'static>(
     removed_refs: BTreeSet<ObjectRef>,
     object_streams: &[crate::writer::object_streams::ObjectStreamGroup],
     encryption_context: Option<&crate::writer::EncryptionContext>,
-    content_container_refs: &BTreeSet<QpdfObjGen>,
+    content_container_refs: &BTreeSet<ObjGen>,
     content_stream_state: crate::writer::LiveContentStreamState,
 ) -> crate::Result<LiveBodyOutput> {
     out.write_bytes(format!("%PDF-{version}\n").as_bytes())?;
@@ -530,7 +530,7 @@ fn emit_live_body<R: Read + Seek + 'static>(
     let raw_removed_refs = removed_refs
         .iter()
         .copied()
-        .map(QpdfObjGen::try_from_object_ref)
+        .map(ObjGen::try_from_object_ref)
         .collect::<crate::Result<BTreeSet<_>>>()?;
     if options.qdf {
         out.write_bytes(b"%QDF-1.0\n\n")?;
@@ -609,7 +609,7 @@ pub(crate) fn emit_live<R: Read + Seek + 'static>(
     removed_refs: BTreeSet<ObjectRef>,
     object_streams: &[crate::writer::object_streams::ObjectStreamGroup],
     encryption_context: Option<&crate::writer::EncryptionContext>,
-    content_container_refs: &BTreeSet<QpdfObjGen>,
+    content_container_refs: &BTreeSet<ObjGen>,
     content_stream_state: crate::writer::LiveContentStreamState,
 ) -> crate::Result<LiveBodyOutput> {
     emit_live_body(
@@ -695,10 +695,10 @@ fn map_queued_output(
 }
 
 fn map_queued_raw_output(
-    raw_queued_map: &BTreeMap<QpdfObjGen, ObjectRef>,
+    raw_queued_map: &BTreeMap<ObjGen, ObjectRef>,
     queued_map: &BTreeMap<ObjectRef, ObjectRef>,
-    ignored_refs: &BTreeSet<QpdfObjGen>,
-    object_gen: QpdfObjGen,
+    ignored_refs: &BTreeSet<ObjGen>,
+    object_gen: ObjGen,
 ) -> crate::Result<ObjectRef> {
     raw_queued_map
         .get(&object_gen)
@@ -727,7 +727,7 @@ fn map_queued_raw_output(
 /// parsed objects that entered the queue before raw identity became visible.
 fn live_queue_raw_output_map(
     queue: &RefCell<LiveQueue>,
-) -> impl Fn(QpdfObjGen) -> crate::Result<ObjectRef> + '_ {
+) -> impl Fn(ObjGen) -> crate::Result<ObjectRef> + '_ {
     move |object_gen| {
         let queue = queue.borrow();
         map_queued_raw_output(
@@ -816,12 +816,12 @@ struct LiveObjectEmitter<'pdf, 'output, 'sink, R: Read + Seek + 'static> {
     version: &'pdf str,
     final_extension_level: i64,
     removed_refs: BTreeSet<ObjectRef>,
-    raw_removed_refs: BTreeSet<QpdfObjGen>,
+    raw_removed_refs: BTreeSet<ObjGen>,
     lengths: BTreeMap<u32, usize>,
     encryption: crate::writer::encryption_state::WriterEncryptionState,
     encrypted_strings: Option<crate::writer::encrypted_strings::EncryptedStringEmitter>,
     encryption_context: Option<&'pdf crate::writer::EncryptionContext>,
-    content_container_refs: BTreeSet<QpdfObjGen>,
+    content_container_refs: BTreeSet<ObjGen>,
     current_raw_output: Option<ObjectRef>,
     content_stream_state: crate::writer::LiveContentStreamState,
     current_stream_length: Option<IndirectStreamLength>,
@@ -896,7 +896,7 @@ impl<'pdf, 'output, 'sink, R: Read + Seek + 'static> crate::writer::write_object
 {
     type ObjectStreamContainer = Vec<ObjectRef>;
 
-    fn object_stream_container(&self, object: QpdfObjGen) -> Option<Vec<ObjectRef>> {
+    fn object_stream_container(&self, object: ObjGen) -> Option<Vec<ObjectRef>> {
         object.to_object_ref().and_then(|object_ref| {
             self.queue
                 .borrow()
@@ -918,11 +918,11 @@ impl<'pdf, 'output, 'sink, R: Read + Seek + 'static> crate::writer::write_object
         crate::writer::report_progress_event(self.options)
     }
 
-    fn qdf_object_info(&self, object: QpdfObjGen) -> Option<QdfObjectInfo> {
+    fn qdf_object_info(&self, object: ObjGen) -> Option<QdfObjectInfo> {
         let source = object.to_object_ref();
         let original_object_id = source
             .map(|source| self.pdf.writer_original_object_ref(source))
-            .and_then(|source| QpdfObjGen::try_from_object_ref(source).ok())
+            .and_then(|source| ObjGen::try_from_object_ref(source).ok())
             .unwrap_or(object);
         self.options.qdf.then(|| QdfObjectInfo {
             page_sequence: self
@@ -944,7 +944,7 @@ impl<'pdf, 'output, 'sink, R: Read + Seek + 'static> crate::writer::write_object
         self.current_stream_length
     }
 
-    fn output_number(&self, object: QpdfObjGen) -> crate::Result<u32> {
+    fn output_number(&self, object: ObjGen) -> crate::Result<u32> {
         // cov:ignore-start: llvm-coverage attributes this raw-orphan branch's
         // closing guard to the integration-tested return path.
         if !object.is_indirect() {
@@ -1018,8 +1018,7 @@ impl<'pdf, 'output, 'sink, R: Read + Seek + 'static> crate::writer::write_object
         {
             self.enqueue_surviving_children(object)?;
             let raw_static_map = live_queue_raw_output_map(&self.queue);
-            let output =
-                self.output_number(object.qpdf_obj_gen().unwrap_or(QpdfObjGen::new(0, 0)))?;
+            let output = self.output_number(object.qpdf_obj_gen().unwrap_or(ObjGen::new(0, 0)))?;
             if let Some(emitter) = self.encrypted_strings.as_mut() {
                 emitter.write_handle_content_container_with_qpdf_obj_gen_map(
                     self.out,
@@ -1051,7 +1050,7 @@ impl<'pdf, 'output, 'sink, R: Read + Seek + 'static> crate::writer::write_object
                 self.enqueue_surviving_children(&root)?; // cov:ignore: LLVM maps the covered root-child discovery continuation to this line
                 let raw_static_map = live_queue_raw_output_map(&self.queue);
                 let output =
-                    self.output_number(object.qpdf_obj_gen().unwrap_or(QpdfObjGen::new(0, 0)))?; // cov:ignore: LLVM maps the covered root output-number continuation to this line
+                    self.output_number(object.qpdf_obj_gen().unwrap_or(ObjGen::new(0, 0)))?; // cov:ignore: LLVM maps the covered root output-number continuation to this line
                 if let Some(emitter) = self.encrypted_strings.as_mut() {
                     if self.options.qdf {
                         emitter.write_handle_object_with_qpdf_obj_gen_map(
@@ -1100,7 +1099,7 @@ impl<'pdf, 'output, 'sink, R: Read + Seek + 'static> crate::writer::write_object
                 }
             } else {
                 let output =
-                    self.output_number(object.qpdf_obj_gen().unwrap_or(QpdfObjGen::new(0, 0)))?;
+                    self.output_number(object.qpdf_obj_gen().unwrap_or(ObjGen::new(0, 0)))?;
                 let mut map = |child: &ObjectHandle| {
                     self.queue
                         .borrow_mut()
@@ -1154,7 +1153,7 @@ impl<'pdf, 'output, 'sink, R: Read + Seek + 'static> crate::writer::write_object
             )?;
             self.enqueue_surviving_handles(surviving_children)?;
             let output_number =
-                self.output_number(object.qpdf_obj_gen().unwrap_or(QpdfObjGen::new(0, 0)))?;
+                self.output_number(object.qpdf_obj_gen().unwrap_or(ObjGen::new(0, 0)))?;
             let emitted_ref = ObjectRef::new(output_number, 0);
             let encryption_context = self.encryption_context;
             let encrypt_stream = encryption_context
@@ -1284,8 +1283,7 @@ impl<'pdf, 'output, 'sink, R: Read + Seek + 'static> crate::writer::write_object
         } else if self.encrypted_strings.is_some() || self.options.qdf {
             self.enqueue_surviving_children(object)?;
             let raw_static_map = live_queue_raw_output_map(&self.queue);
-            let output =
-                self.output_number(object.qpdf_obj_gen().unwrap_or(QpdfObjGen::new(0, 0)))?;
+            let output = self.output_number(object.qpdf_obj_gen().unwrap_or(ObjGen::new(0, 0)))?;
             if let Some(emitter) = self.encrypted_strings.as_mut() {
                 if self.options.qdf {
                     emitter.write_handle_object_with_qpdf_obj_gen_map(
@@ -1333,8 +1331,7 @@ impl<'pdf, 'output, 'sink, R: Read + Seek + 'static> crate::writer::write_object
                 )?; // cov:ignore: LLVM maps the covered QDF plain ordinary-object call continuation to this line
             }
         } else {
-            let output =
-                self.output_number(object.qpdf_obj_gen().unwrap_or(QpdfObjGen::new(0, 0)))?;
+            let output = self.output_number(object.qpdf_obj_gen().unwrap_or(ObjGen::new(0, 0)))?;
             let mut map = |child: &ObjectHandle| {
                 self.queue
                     .borrow_mut()
@@ -1982,8 +1979,8 @@ pub(crate) fn emit_content_container_from_handle_with_qpdf_obj_gen_map(
     container: &ObjectHandle,
     options: &WriterOptions,
     out: &mut OutputSink<'_>,
-    map: &dyn Fn(crate::qpdf_obj_gen::QpdfObjGen) -> crate::Result<ObjectRef>,
-    removed_refs: &BTreeSet<crate::qpdf_obj_gen::QpdfObjGen>,
+    map: &dyn Fn(crate::qpdf_obj_gen::ObjGen) -> crate::Result<ObjectRef>,
+    removed_refs: &BTreeSet<crate::qpdf_obj_gen::ObjGen>,
 ) -> crate::Result<()> {
     let mut write_string =
         |out: &mut OutputSink<'_>, value: &[u8]| crate::pdf_syntax::write_string_value(out, value);
@@ -2001,8 +1998,8 @@ pub(crate) fn emit_content_container_from_handle_with_qpdf_obj_gen_map_and_strin
     container: &ObjectHandle,
     options: &WriterOptions,
     out: &mut OutputSink<'_>,
-    map: &dyn Fn(crate::qpdf_obj_gen::QpdfObjGen) -> crate::Result<ObjectRef>,
-    removed_refs: &BTreeSet<crate::qpdf_obj_gen::QpdfObjGen>,
+    map: &dyn Fn(crate::qpdf_obj_gen::ObjGen) -> crate::Result<ObjectRef>,
+    removed_refs: &BTreeSet<crate::qpdf_obj_gen::ObjGen>,
     write_string: &mut F,
 ) -> crate::Result<()>
 where
@@ -2101,8 +2098,8 @@ where
 {
     qdf: bool,
     out: &'out mut OutputSink<'sink>,
-    map: &'map dyn Fn(crate::qpdf_obj_gen::QpdfObjGen) -> crate::Result<ObjectRef>,
-    removed_refs: &'removed BTreeSet<crate::qpdf_obj_gen::QpdfObjGen>,
+    map: &'map dyn Fn(crate::qpdf_obj_gen::ObjGen) -> crate::Result<ObjectRef>,
+    removed_refs: &'removed BTreeSet<crate::qpdf_obj_gen::ObjGen>,
     write_string: &'writer mut F,
 }
 
@@ -2322,7 +2319,7 @@ fn has_direct_stream_in_value_body(value: &ObjectHandle) -> crate::Result<bool> 
 
 fn is_removed_content_reference(
     value: &ObjectHandle,
-    removed_refs: &BTreeSet<crate::qpdf_obj_gen::QpdfObjGen>,
+    removed_refs: &BTreeSet<crate::qpdf_obj_gen::ObjGen>,
 ) -> bool {
     value
         .qpdf_obj_gen()
@@ -2566,7 +2563,7 @@ fn canonical_stream_data_with_rewrite_policy(
             let mut attempt = 1_u8;
             let (data, filtering_attempted, _source_success) = loop {
                 let mut buffer =
-                    crate::pipeline::buffer::PlBuffer::new("canonical writer stream", None);
+                    crate::pipeline::buffer::Buffer::new("canonical writer stream", None);
                 let mut actual_filtering_attempted = false;
                 let (attempt_encode_flags, attempt_decode_level) = if attempt == 1 {
                     (encode_flags, decode_level)
@@ -2637,7 +2634,7 @@ fn canonical_stream_data_with_rewrite_policy(
 /// because filtering is already disabled and does not enter the retry branch.
 /// Keep the source success bit out of this writer result for the same reason.
 fn canonical_stream_source_data(handle: &ObjectHandle) -> crate::Result<Vec<u8>> {
-    let mut buffer = crate::pipeline::buffer::PlBuffer::new("canonical writer stream", None);
+    let mut buffer = crate::pipeline::buffer::Buffer::new("canonical writer stream", None);
     let mut filtering_attempted = false;
     let _source_success = handle.pipe_stream_data(
         &mut buffer,
@@ -3665,7 +3662,7 @@ mod object_emitter_tests {
             &BTreeMap::new(),
             &BTreeMap::new(),
             &BTreeSet::new(),
-            QpdfObjGen::new(7, 2),
+            ObjGen::new(7, 2),
         )
         .expect_err("an absent raw queued output must be diagnosed");
         assert!(matches!(
@@ -3673,7 +3670,7 @@ mod object_emitter_tests {
             crate::Error::Unsupported(message) if message.contains("raw reference 7 2 R absent from queue")
         ));
 
-        let raw_identity = QpdfObjGen::new(7, 2);
+        let raw_identity = ObjGen::new(7, 2);
         let ignored = [raw_identity].into_iter().collect();
         assert_eq!(
             map_queued_raw_output(&BTreeMap::new(), &BTreeMap::new(), &ignored, raw_identity,)?,
@@ -3980,7 +3977,7 @@ mod object_emitter_tests {
                 BTreeSet::new(),
                 &[],
                 Some(&encryption_context()),
-                &[QpdfObjGen::from_valid_object_ref_for_test(root_source)]
+                &[ObjGen::from_valid_object_ref_for_test(root_source)]
                     .into_iter()
                     .collect(),
                 crate::writer::LiveContentStreamState::default(),
@@ -4001,7 +3998,7 @@ mod object_emitter_tests {
     /// `m->normalized_streams` -- a `std::set<QPDFObjGen>`
     /// (`QPDFWriter.cc:1279`, `include/qpdf/QPDFWriter.hh:676`) -- not
     /// against the `contents_sequences` map the plain live QDF marker text
-    /// separately reads. Both maps use raw `QpdfObjGen` keys, but this test
+    /// separately reads. Both maps use raw `ObjGen` keys, but this test
     /// keeps their membership independent to pin which one controls
     /// normalization.
     #[test]
@@ -4019,8 +4016,7 @@ mod object_emitter_tests {
         {
             let mut pdf = pdf();
             let stream = pdf.new_stream_with_data(Rc::new(b"q\r\nQ".to_vec()))?;
-            let stream_gen =
-                QpdfObjGen::from_valid_object_ref_for_test(stream.object_ref().unwrap());
+            let stream_gen = ObjGen::from_valid_object_ref_for_test(stream.object_ref().unwrap());
             pdf.root_handle()?
                 .replace_key(b"/Contents", stream)
                 .expect("attach indirect content stream");
@@ -4076,7 +4072,7 @@ mod object_emitter_tests {
                     &BTreeSet::new(),
                     crate::writer::LiveContentStreamState {
                         contents_sequences: [(
-                            QpdfObjGen::from_valid_object_ref_for_test(stream_ref),
+                            ObjGen::from_valid_object_ref_for_test(stream_ref),
                             1,
                         )]
                         .into_iter()
@@ -4118,7 +4114,7 @@ mod object_emitter_tests {
                 BTreeSet::new(),
                 &[],
                 None,
-                &[QpdfObjGen::from_valid_object_ref_for_test(root_source)]
+                &[ObjGen::from_valid_object_ref_for_test(root_source)]
                     .into_iter()
                     .collect(),
                 crate::writer::LiveContentStreamState::default(),
@@ -4244,18 +4240,18 @@ mod object_emitter_tests {
         assert_eq!(
             content_stream_state
                 .page_sequences
-                .get(&QpdfObjGen::from_valid_object_ref_for_test(page_ref)),
+                .get(&ObjGen::from_valid_object_ref_for_test(page_ref)),
             Some(&1)
         );
         assert_eq!(
             content_stream_state
                 .contents_sequences
-                .get(&QpdfObjGen::from_valid_object_ref_for_test(content_ref)),
+                .get(&ObjGen::from_valid_object_ref_for_test(content_ref)),
             Some(&1)
         );
         assert!(content_stream_state
             .normalized_streams
-            .contains(&QpdfObjGen::from_valid_object_ref_for_test(content_ref)));
+            .contains(&ObjGen::from_valid_object_ref_for_test(content_ref)));
         Ok(())
     }
 
@@ -4409,9 +4405,7 @@ mod object_emitter_tests {
         };
 
         let queue = initialize_live_queue(&mut pdf, &options, BTreeSet::new(), &[])?;
-        assert!(queue
-            .raw_old_to_new
-            .contains_key(&QpdfObjGen::new(5, 65_536)));
+        assert!(queue.raw_old_to_new.contains_key(&ObjGen::new(5, 65_536)));
         Ok(())
     }
 

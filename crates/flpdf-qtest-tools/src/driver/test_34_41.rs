@@ -11,7 +11,7 @@ use std::ffi::OsStr;
 use std::io::{Read, Seek, Write};
 use std::rc::Rc;
 
-use flpdf::pipeline::{FlateAction, PlFlate};
+use flpdf::pipeline::{Flate, FlateAction};
 use flpdf::{
     DecodeLevel, ObjectHandle, PageObjectHelper, Pdf, PdfWriter, Pipeline, PipelineResult,
     TokenFilter, TokenFilterOutput,
@@ -172,7 +172,7 @@ impl Pipeline for FlateBuffer {
 fn inflate_with_pipeline(raw: &[u8]) -> flpdf::Result<Vec<u8>> {
     let mut sink = FlateBuffer::default();
     {
-        let mut flate = PlFlate::new("compress", &mut sink, FlateAction::Inflate)?;
+        let mut flate = Flate::new("compress", &mut sink, FlateAction::Inflate)?;
         flate.write(raw)?;
         flate.finish()?;
     }

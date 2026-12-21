@@ -10,10 +10,8 @@ use crate::encryption::standard::ObjectKeyAlg;
 use crate::encryption::CopyEncryptionSource;
 use crate::error::EncryptedError;
 use crate::object_handle::DocumentResolver;
-use crate::qpdf_obj_gen::QpdfObjGen;
-use crate::{
-    Diagnostics, Error, ObjectHandle, ObjectRef, QpdfErrorCode, QpdfExc, Result, XrefEntry,
-};
+use crate::qpdf_obj_gen::ObjGen;
+use crate::{Diagnostics, Error, ErrorCode, Exc, ObjectHandle, ObjectRef, Result, XrefEntry};
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -216,7 +214,7 @@ pub struct PdfOpenOptions {
     pub password_is_hex_key: bool,
     /// Logger that receives document warnings as they occur. `None` selects
     /// the process-global qpdf-compatible default logger.
-    pub logger: Option<crate::QPDFLogger>,
+    pub logger: Option<crate::Logger>,
     /// Emit qpdf job-level informational messages while opening the document.
     /// This carries `QPDFJob::doIfVerbose` policy into the reader-owned
     /// authentication retry boundary.
@@ -278,12 +276,12 @@ const READER_STACK_GROWTH_SIZE: usize = 1024 * 1024;
 
 impl<R: Read + Seek> Pdf<R> {
     /// Return this document's current shared logger.
-    pub fn logger(&self) -> crate::QPDFLogger {
+    pub fn logger(&self) -> crate::Logger {
         self.resolver.logger()
     }
 
     /// Replace the shared logger used for warnings raised after this call.
-    pub fn set_logger(&mut self, logger: crate::QPDFLogger) {
+    pub fn set_logger(&mut self, logger: crate::Logger) {
         self.resolver.set_logger(logger);
     }
 
@@ -358,7 +356,7 @@ impl<R: Read + Seek> Pdf<R> {
 
     /// Record and route a complete qpdf warning value without rebuilding its
     /// source/object context at a higher layer.
-    pub(crate) fn push_qpdf_warning(&self, warning: QpdfExc) -> Result<()> {
+    pub(crate) fn push_qpdf_warning(&self, warning: Exc) -> Result<()> {
         self.resolver.push_qpdf_warning(warning)
     }
 
@@ -683,7 +681,7 @@ impl<R: Read + Seek> Pdf<R> {
         let logger = options
             .logger
             .clone()
-            .unwrap_or_else(crate::QPDFLogger::default_logger);
+            .unwrap_or_else(crate::Logger::default_logger);
         let mut warned = false;
         for candidate in candidates.into_iter().chain(std::iter::once(original)) {
             let mut attempt = options.clone();
@@ -734,8 +732,8 @@ impl<R: Read + Seek> Pdf<R> {
         }
         if !encrypt_handle.try_is_dictionary()? {
             let object = self.resolver.last_object_description();
-            return Err(Error::QpdfExc(self.encryption_qpdf_exception(
-                QpdfErrorCode::DamagedPdf,
+            return Err(Error::Exc(self.encryption_qpdf_exception(
+                ErrorCode::DamagedPdf,
                 &object,
                 b"/Encrypt in trailer dictionary is not a dictionary",
             )));
@@ -747,13 +745,8 @@ impl<R: Read + Seek> Pdf<R> {
         Ok(Some(inspection))
     }
 
-    fn encryption_qpdf_exception(
-        &self,
-        code: QpdfErrorCode,
-        object: &[u8],
-        message: &[u8],
-    ) -> QpdfExc {
-        QpdfExc::new(
+    fn encryption_qpdf_exception(&self, code: ErrorCode, object: &[u8], message: &[u8]) -> Exc {
+        Exc::new(
             code,
             self.input_description(),
             object,
@@ -765,8 +758,8 @@ impl<R: Read + Seek> Pdf<R> {
     fn validate_qpdf_encryption_initialization(&self, encrypt: &ObjectHandle) -> Result<()> {
         let filter = encrypt.try_get_key(b"/Filter")?;
         if filter.try_as_name()?.as_deref() != Some(b"Standard") {
-            return Err(Error::QpdfExc(self.encryption_qpdf_exception(
-                QpdfErrorCode::Unsupported,
+            return Err(Error::Exc(self.encryption_qpdf_exception(
+                ErrorCode::Unsupported,
                 b"encryption dictionary",
                 b"unsupported encryption filter",
             )));
@@ -775,7 +768,7 @@ impl<R: Read + Seek> Pdf<R> {
         let subfilter = encrypt.try_get_key(b"/SubFilter")?;
         if !subfilter.try_is_null()? {
             let warning = self.encryption_qpdf_exception(
-                QpdfErrorCode::Unsupported,
+                ErrorCode::Unsupported,
                 b"encryption dictionary",
                 b"file uses encryption SubFilters, which qpdf does not support",
             );
@@ -812,8 +805,8 @@ impl<R: Read + Seek> Pdf<R> {
             let message = format!(
                 "Unsupported /R or /V in encryption dictionary; R = {revision} (max 6), V = {version} (max 5)"
             );
-            return Err(Error::QpdfExc(self.encryption_qpdf_exception(
-                QpdfErrorCode::Unsupported,
+            return Err(Error::Exc(self.encryption_qpdf_exception(
+                ErrorCode::Unsupported,
                 b"encryption dictionary",
                 message.as_bytes(),
             )));
@@ -822,8 +815,8 @@ impl<R: Read + Seek> Pdf<R> {
         // qpdf pads short V<5 /O and /U entries before checking their exact
         // 32-byte lengths, so only longer values fail this initializer gate.
         if version < 5 && (owner.len() > 32 || user.len() > 32) {
-            return Err(Error::QpdfExc(self.encryption_qpdf_exception(
-                QpdfErrorCode::DamagedPdf,
+            return Err(Error::Exc(self.encryption_qpdf_exception(
+                ErrorCode::DamagedPdf,
                 b"encryption dictionary",
                 b"incorrect length for /O and/or /U in encryption dictionary",
             )));
@@ -833,8 +826,8 @@ impl<R: Read + Seek> Pdf<R> {
             for key in [b"/OE".as_ref(), b"/UE", b"/Perms"] {
                 let value = encrypt.try_get_key(key)?;
                 if !value.try_is_string()? {
-                    return Err(Error::QpdfExc(self.encryption_qpdf_exception(
-                        QpdfErrorCode::DamagedPdf,
+                    return Err(Error::Exc(self.encryption_qpdf_exception(
+                        ErrorCode::DamagedPdf,
                         b"encryption dictionary",
                         b"some V=5 encryption dictionary parameters are missing or the wrong type",
                     )));
@@ -846,8 +839,8 @@ impl<R: Read + Seek> Pdf<R> {
     }
 
     fn damaged_encryption_dictionary(&self) -> Error {
-        Error::QpdfExc(self.encryption_qpdf_exception(
-            QpdfErrorCode::DamagedPdf,
+        Error::Exc(self.encryption_qpdf_exception(
+            ErrorCode::DamagedPdf,
             b"encryption dictionary",
             b"some encryption dictionary parameters are missing or the wrong type",
         ))
@@ -875,8 +868,8 @@ impl<R: Read + Seek> Pdf<R> {
         )?;
         let state = authenticated.state;
         if let Some(warning) = authenticated.perms_warning {
-            let warning = QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            let warning = Exc::new(
+                ErrorCode::DamagedPdf,
                 self.input_description(),
                 b"encryption dictionary",
                 i64::try_from(self.resolver.last_offset()).unwrap_or(i64::MAX),
@@ -979,7 +972,7 @@ impl<R: Read + Seek> Pdf<R> {
 
     /// Return qpdf's raw cross-reference table, preserving signed
     /// object/generation identity before the valid `ObjectRef` boundary.
-    pub(crate) fn get_raw_xref_table(&self) -> BTreeMap<QpdfObjGen, XrefEntry> {
+    pub(crate) fn get_raw_xref_table(&self) -> BTreeMap<ObjGen, XrefEntry> {
         self.resolver.raw_xref_entries()
     }
 
@@ -1105,7 +1098,7 @@ impl<R: Read + Seek> Pdf<R> {
         generation: i32,
     ) -> ObjectHandle {
         self.resolver
-            .get_object_handle_qpdf_obj_gen(QpdfObjGen::new(object_number, generation))
+            .get_object_handle_qpdf_obj_gen(ObjGen::new(object_number, generation))
     }
 
     /// Whether this document holds the only strong reference to its resolver.
@@ -1425,7 +1418,7 @@ impl<R: Read + Seek> Pdf<R> {
     pub(crate) fn take_foreign_object_map(
         &mut self,
         source_id: u64,
-    ) -> BTreeMap<QpdfObjGen, ObjectRef> {
+    ) -> BTreeMap<ObjGen, ObjectRef> {
         self.foreign_object_maps
             .remove(&source_id)
             .unwrap_or_default()
@@ -1433,13 +1426,13 @@ impl<R: Read + Seek> Pdf<R> {
 
     /// Return a snapshot of qpdf's persistent per-source foreign-object map
     /// without taking ownership of it. The map is keyed by the source's raw
-    /// `QpdfObjGen`; page merge projects only its parser-valid source keys at
+    /// `ObjGen`; page merge projects only its parser-valid source keys at
     /// its `ObjectRef`-typed consumer boundaries while the same raw map remains
     /// live for subsequent copies.
     pub(crate) fn foreign_object_map_snapshot(
         &self,
         source_id: u64,
-    ) -> BTreeMap<QpdfObjGen, ObjectRef> {
+    ) -> BTreeMap<ObjGen, ObjectRef> {
         self.foreign_object_maps
             .get(&source_id)
             .cloned()
@@ -1449,7 +1442,7 @@ impl<R: Read + Seek> Pdf<R> {
     pub(crate) fn set_foreign_object_map(
         &mut self,
         source_id: u64,
-        map: BTreeMap<QpdfObjGen, ObjectRef>,
+        map: BTreeMap<ObjGen, ObjectRef>,
     ) {
         self.foreign_object_maps.insert(source_id, map);
     }
@@ -1471,7 +1464,7 @@ impl<R: Read + Seek> Pdf<R> {
     /// qpdf's `ObjCopier::visiting` equivalent (see
     /// [`Pdf::foreign_object_visiting`]'s own doc). Used only by the
     /// canonical `copy_foreign_object` port.
-    pub(crate) fn take_foreign_object_visiting(&mut self, source_id: u64) -> BTreeSet<QpdfObjGen> {
+    pub(crate) fn take_foreign_object_visiting(&mut self, source_id: u64) -> BTreeSet<ObjGen> {
         self.foreign_object_visiting
             .remove(&source_id)
             .unwrap_or_default()
@@ -1480,7 +1473,7 @@ impl<R: Read + Seek> Pdf<R> {
     pub(crate) fn set_foreign_object_visiting(
         &mut self,
         source_id: u64,
-        visiting: BTreeSet<QpdfObjGen>,
+        visiting: BTreeSet<ObjGen>,
     ) {
         self.foreign_object_visiting.insert(source_id, visiting);
     }
@@ -1522,7 +1515,7 @@ impl<R: Read + Seek> Pdf<R> {
         Ok(())
     }
 
-    /// Return qpdf's complete canonical object cache in raw `QpdfObjGen` order.
+    /// Return qpdf's complete canonical object cache in raw `ObjGen` order.
     ///
     /// `QPDF::getAllObjects` first calls `fixDanglingReferences` and then
     /// walks `m->obj_cache` (`libqpdf/QPDF.cc:1258-1294`). The canonical
@@ -1716,7 +1709,7 @@ mod reopenable_source_tests {
 #[cfg(test)]
 mod encryption_state_commit_tests {
     use super::{Pdf, PdfOpenOptions};
-    use crate::{Error, ObjectHandle, QPDFLogger};
+    use crate::{Error, Logger, ObjectHandle};
     use std::io::Cursor;
 
     #[test]
@@ -1763,7 +1756,7 @@ mod encryption_state_commit_tests {
             .expect("replace /Perms");
         *pdf.encryption.borrow_mut() = None;
 
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             crate::pipeline::test_support::NthWriteFailure::new(1),
         )));

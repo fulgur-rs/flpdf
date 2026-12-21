@@ -25,11 +25,11 @@ use crate::json_inspect::{
     side_file_io_error, ConvertError, DecodeLevel, JsonObjectSelector, JsonOutputError,
     StreamDataMode,
 };
-use crate::object_handle::{ObjectHandle, QpdfStreamJsonData};
-use crate::pipeline::buffer::PlBuffer;
+use crate::object_handle::{JsonStreamData, ObjectHandle};
+use crate::pipeline::buffer::Buffer;
 use crate::pipeline::stdio_file::StdioBuffer;
-use crate::pipeline::{Pipeline, PlStdioFile};
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::pipeline::{Pipeline, StdioFile};
+use crate::qpdf_obj_gen::ObjGen;
 use crate::Pdf;
 use std::fs::File;
 use std::io::{Read, Seek, Write};
@@ -159,7 +159,7 @@ pub(crate) fn write_json_v1_objectinfo_key<R: Read + Seek>(
 /// qpdf 11.9.0 names side files `<prefix>-<obj_num>` — the bare object
 /// number with no zero-padding. Centralized here so the JSON `datafile`
 /// value and the side-file writer always produce the same name.
-pub(crate) fn format_json_side_file_path(prefix: &[u8], object_gen: QpdfObjGen) -> Vec<u8> {
+pub(crate) fn format_json_side_file_path(prefix: &[u8], object_gen: ObjGen) -> Vec<u8> {
     let mut path = prefix.to_vec();
     path.push(b'-');
     path.extend_from_slice(object_gen.get_obj().to_string().as_bytes());
@@ -174,7 +174,7 @@ pub(crate) fn format_json_side_file_path(prefix: &[u8], object_gen: QpdfObjGen) 
 /// outside the `N G R` parser range still appears as `obj:5 65536 R`. Keying
 /// this map from the narrower indirect-reference projection would drop such an
 /// object instead.
-fn object_map_identity(handle: &ObjectHandle) -> QpdfObjGen {
+fn object_map_identity(handle: &ObjectHandle) -> ObjGen {
     handle
         .qpdf_obj_gen()
         .expect("qpdf object-map entries are indirect handles")
@@ -299,14 +299,14 @@ pub fn write_json_key<R: Read + Seek>(
             StreamDataMode::None => write_non_file_mode_object_entry(
                 &handle,
                 decode_level,
-                QpdfStreamJsonData::None,
+                JsonStreamData::None,
                 out,
                 &mut objects_first,
             ),
             StreamDataMode::Inline => write_non_file_mode_object_entry(
                 &handle,
                 decode_level,
-                QpdfStreamJsonData::Inline,
+                JsonStreamData::Inline,
                 out,
                 &mut objects_first,
             ),
@@ -340,7 +340,7 @@ pub fn write_json_key<R: Read + Seek>(
 
 fn object_selected(
     selectors: &[JsonObjectSelector],
-    object_gen: QpdfObjGen,
+    object_gen: ObjGen,
     zero_object_is_all: bool,
 ) -> bool {
     selectors.is_empty()
@@ -376,7 +376,7 @@ fn stream_decode_level(level: DecodeLevel) -> crate::writer::DecodeLevel {
 fn write_non_file_mode_object_entry(
     handle: &ObjectHandle,
     decode_level: DecodeLevel,
-    stream_mode: QpdfStreamJsonData,
+    stream_mode: JsonStreamData,
     out: &mut dyn Pipeline,
     objects_first: &mut bool,
 ) -> Result<(), JsonOutputError> {
@@ -392,7 +392,7 @@ fn write_non_file_mode_object_entry(
         // stream value before it wrote the object key. Keep that established
         // failure prefix while routing the conversion itself through the
         // canonical ObjectHandle writer.
-        let mut stream_value = PlBuffer::new("stream JSON", None);
+        let mut stream_value = Buffer::new("stream JSON", None);
         handle.write_stream_json(
             SUPPORTED_JSON_VERSION,
             &mut stream_value,
@@ -453,7 +453,7 @@ fn write_file_mode_object_entry(
 
 fn write_non_stream_value_entry(
     handle: &ObjectHandle,
-    object_gen: QpdfObjGen,
+    object_gen: ObjGen,
     out: &mut dyn Pipeline,
     objects_first: &mut bool,
 ) -> Result<(), JsonOutputError> {
@@ -478,11 +478,11 @@ pub(crate) fn write_json_stream_file(
     out: &mut dyn Pipeline,
 ) -> Result<(), JsonOutputError> {
     let mut buffered = StdioBuffer::new(side_file);
-    let mut terminal = PlStdioFile::new("stream data", &mut buffered);
+    let mut terminal = StdioFile::new("stream data", &mut buffered);
     handle.write_stream_json(
         SUPPORTED_JSON_VERSION,
         out,
-        QpdfStreamJsonData::File,
+        JsonStreamData::File,
         stream_decode_level(decode_level),
         Some(&mut terminal),
         side_path,

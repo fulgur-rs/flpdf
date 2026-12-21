@@ -106,14 +106,12 @@ use crate::parser::{
 use crate::pipeline::aes::PlAesPdf;
 use crate::pipeline::rc4::PlRc4;
 use crate::pipeline::Pipeline;
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::tokenizer::{Token, TokenType, Tokenizer};
 use crate::xref::{
     XrefLoadOptions, XrefReconstructionRequest, XrefReconstructionResult, XrefRegistration,
 };
-use crate::{
-    Diagnostics, Error, ObjectHandle, ObjectRef, QpdfErrorCode, QpdfExc, Result, XrefEntry,
-};
+use crate::{Diagnostics, Error, ErrorCode, Exc, ObjectHandle, ObjectRef, Result, XrefEntry};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek, SeekFrom};
@@ -432,7 +430,7 @@ pub(crate) struct ResolverCore<R: Read + Seek + 'static> {
     /// handle from the document owner.
     trailer: Option<ObjectHandle>,
     /// qpdf `m->obj_cache` (`QPDF.hh:1467`), and the document's *only*
-    /// canonical [`QpdfObjGen`] → [`ObjectHandle`] map.
+    /// canonical [`ObjGen`] → [`ObjectHandle`] map.
     ///
     /// **It absorbed what was `Pdf::handle_registry`.** An earlier revision
     /// of this doc said the map was "empty for the whole of this slice … not
@@ -450,7 +448,7 @@ pub(crate) struct ResolverCore<R: Read + Seek + 'static> {
     ///
     /// The teardown walk moved with it: [`ResolverHandle::disconnect_all`] is
     /// what `Pdf::drop` now calls.
-    object_cache: BTreeMap<QpdfObjGen, ObjectCacheEntry>,
+    object_cache: BTreeMap<ObjGen, ObjectCacheEntry>,
     /// qpdf m->last_object_description (QPDF.hh:1457), retained for
     /// damaged-PDF warnings raised after a cache-preparing operation such as
     /// QPDF::nextObjGen (QPDF.cc:1873-1879). This UTF-8-facing projection is
@@ -467,18 +465,18 @@ pub(crate) struct ResolverCore<R: Read + Seek + 'static> {
     /// cases in `m->obj_cache`, but the provenance is needed by the Pdf
     /// object-ref view to distinguish a real allocated null from a resolved
     /// dangling reference (`QPDF.cc:1882-1894,1986-1993`).
-    allocated_object_refs: BTreeSet<QpdfObjGen>,
+    allocated_object_refs: BTreeSet<ObjGen>,
     /// The first-registration order of qpdf-shaped allocations. The set above
     /// answers membership queries, while this log preserves the allocator's
     /// event order when target object numbers are not traversal-ordered.
-    allocated_object_order: Vec<QpdfObjGen>,
+    allocated_object_order: Vec<ObjGen>,
     /// qpdf `m->resolving` (`include/qpdf/QPDF.hh:1468`), the set
     /// `QPDF::resolve` tests to detect "an object references itself directly
     /// or indirectly in some key that has to be resolved during object
     /// parsing, such as stream length" (`libqpdf/QPDF.cc:1706-1708`).
     ///
     /// Written only through [`ResolveMark`], never directly.
-    resolving: BTreeSet<QpdfObjGen>,
+    resolving: BTreeSet<ObjGen>,
     /// qpdf `m->in_parse` (`include/qpdf/QPDF.hh:1483`), the flag
     /// `QPDF::inParse` toggles and `QPDF::ParseGuard`
     /// (`include/qpdf/QPDF.hh:797-816`) sets for the duration of one
@@ -499,12 +497,12 @@ pub(crate) struct ResolverCore<R: Read + Seek + 'static> {
     /// an object that was never looked up at all. The effective source table
     /// still contains only live type-1/type-2 entries; this set records the
     /// lookup side effect needed for a later `resolve(og)` warning.
-    default_xref_entries: BTreeSet<QpdfObjGen>,
+    default_xref_entries: BTreeSet<ObjGen>,
     /// Default type-0 rows whose qpdf warning has already been delivered.
     /// ObjStm header inspection can create object 0 while resolving another
     /// object; qpdf then visits that row at the surrounding xref boundary,
     /// before the next xref entry is resolved.
-    default_xref_warnings: BTreeSet<QpdfObjGen>,
+    default_xref_warnings: BTreeSet<ObjGen>,
     /// qpdf `m->attempt_recovery` (`QPDF.hh:1461`).
     ///
     /// Same on/off flag and default: qpdf initialises it to `true` and
@@ -555,7 +553,7 @@ pub(crate) struct ResolverCore<R: Read + Seek + 'static> {
     repair_diagnostics: Diagnostics,
     /// qpdf `m->logger`, shared with callers and replaceable on the live
     /// document.
-    logger: crate::QPDFLogger,
+    logger: crate::Logger,
     /// qpdf `m->suppress_warnings`; collection remains active while true.
     suppress_warnings: bool,
     /// qpdf input-source description used when formatting warning locations.
@@ -588,7 +586,7 @@ pub(crate) struct ResolverCore<R: Read + Seek + 'static> {
 
 #[derive(Clone)]
 pub(crate) struct ResolverWarningOptions {
-    logger: crate::QPDFLogger,
+    logger: crate::Logger,
     suppress_warnings: bool,
     description: Vec<u8>,
 }
@@ -623,7 +621,7 @@ impl From<crate::pipeline::PipelineError> for ObjectStreamResolutionError {
 
 impl ResolverWarningOptions {
     pub(crate) fn new(
-        logger: crate::QPDFLogger,
+        logger: crate::Logger,
         suppress_warnings: bool,
         description: Vec<u8>,
     ) -> Self {
@@ -638,7 +636,7 @@ impl ResolverWarningOptions {
 impl<R: Read + Seek> ResolverCore<R> {
     /// Record one qpdf-shaped allocation while retaining both membership and
     /// the order in which the destination allocator first registered it.
-    fn record_allocated_object(&mut self, object_gen: QpdfObjGen) {
+    fn record_allocated_object(&mut self, object_gen: ObjGen) {
         if self.allocated_object_refs.insert(object_gen) {
             self.allocated_object_order.push(object_gen);
         }
@@ -730,8 +728,8 @@ impl<R: Read + Seek> ResolverCore<R> {
                 // QPDFExc carrying only the source name, offset, and
                 // requested read length (`FileInputSource.cc:116-132`);
                 // the platform errno is intentionally not part of what().
-                Err(Error::QpdfExc(QpdfExc::new(
-                    QpdfErrorCode::System,
+                Err(Error::Exc(Exc::new(
+                    ErrorCode::System,
                     &self.description,
                     b"",
                     i64::try_from(offset).unwrap_or(i64::MAX),
@@ -768,7 +766,7 @@ impl<R: Read + Seek> ResolverCore<R> {
 /// [`ResolverCore::resolving`] is not otherwise written.
 struct ResolveMark<'a, R: Read + Seek + 'static> {
     core: &'a RefCell<ResolverCore<R>>,
-    object_gen: QpdfObjGen,
+    object_gen: ObjGen,
 }
 
 impl<'a, R: Read + Seek> ResolveMark<'a, R> {
@@ -787,7 +785,7 @@ impl<'a, R: Read + Seek> ResolveMark<'a, R> {
     ///
     /// Borrow discipline: the `borrow_mut()` is taken and dropped inside this
     /// expression, so no borrow is live when the caller runs its body.
-    fn begin(core: &'a RefCell<ResolverCore<R>>, object_gen: QpdfObjGen) -> Option<Self> {
+    fn begin(core: &'a RefCell<ResolverCore<R>>, object_gen: ObjGen) -> Option<Self> {
         if core.borrow_mut().resolving.insert(object_gen) {
             Some(Self { core, object_gen })
         } else {
@@ -848,7 +846,7 @@ impl<R: Read + Seek> Drop for ResolverHandle<R> {
 /// The `QPDF::StringDecrypter` qpdf binds to one indirect object immediately
 /// before `QPDFParser::parse` (`libqpdf/QPDF.cc:1331-1340`).
 struct ResolverStringDecrypter<'resolver, R: Read + Seek + 'static> {
-    object_gen: QpdfObjGen,
+    object_gen: ObjGen,
     encryption_parameters: Rc<RefCell<Option<crate::encryption::state::EncryptionState>>>,
     resolver: &'resolver ResolverHandle<R>,
 }
@@ -871,7 +869,7 @@ struct ResolverStringDecrypter<'resolver, R: Read + Seek + 'static> {
 struct ForeignStreamData<R: Read + Seek + 'static> {
     input: Rc<StreamInput<R>>,
     encryption_parameters: Rc<RefCell<Option<crate::encryption::state::EncryptionState>>>,
-    object_gen: QpdfObjGen,
+    object_gen: ObjGen,
     parsed_offset: i64,
     stream_length: usize,
     local_dict: ObjectHandle,
@@ -958,7 +956,7 @@ impl<R: Read + Seek + 'static> StringDecrypter for ResolverStringDecrypter<'_, R
 /// they bracket the indirect object's terminator and following whitespace.
 #[derive(Debug)]
 struct ParsedObjectAtOffset {
-    object_gen: QpdfObjGen,
+    object_gen: ObjGen,
     value: ObjectValue,
     /// Parser diagnostics observed while recovering this object's body. A
     /// recovered null is kept distinct from a literal null at the canonical
@@ -999,13 +997,13 @@ impl ReadObjectAtOffsetError {
 /// Return qpdf's object-count bound from the greatest ordered cache key.
 ///
 /// `QPDF::getObjectCount` reads `m->obj_cache.rbegin()->first` after cache
-/// preparation (`libqpdf/QPDF.cc:1271-1283`). `QpdfObjGen` has the same
+/// preparation (`libqpdf/QPDF.cc:1271-1283`). `ObjGen` has the same
 /// object-number-major, generation-minor ordering as qpdf's `QPDFObjGen`
 /// (`include/qpdf/QPDFObjGen.hh:48-52`), so the reverse key bound avoids
 /// scanning the complete cache.
 fn max_object_number_from_ordered_keys<'a, I>(mut keys: I) -> Option<u32>
 where
-    I: DoubleEndedIterator<Item = &'a QpdfObjGen>,
+    I: DoubleEndedIterator<Item = &'a ObjGen>,
 {
     keys.next_back()
         .and_then(|object_gen| u32::try_from(object_gen.get_obj()).ok())
@@ -1182,7 +1180,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         let resolver: Weak<dyn DocumentResolver> = self.self_weak.clone();
         let reserved =
             ObjectHandle::new_reserved_for_pdf(object_ref, self.pdf_unique_id.get(), resolver);
-        let object_gen = QpdfObjGen::try_from_object_ref(object_ref)?;
+        let object_gen = ObjGen::try_from_object_ref(object_ref)?;
         let mut core = self.core.borrow_mut();
         let previous = core
             .object_cache
@@ -1341,7 +1339,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// Borrow discipline: the `borrow_mut()` spans only the map lookup and
     /// the `ObjectHandle` construction, neither of which resolves anything.
     pub(crate) fn get_object_handle(&self, object_ref: ObjectRef) -> ObjectHandle {
-        let Ok(object_gen) = QpdfObjGen::try_from_object_ref(object_ref) else {
+        let Ok(object_gen) = ObjGen::try_from_object_ref(object_ref) else {
             return ObjectHandle::uninitialized();
         };
         self.get_object_handle_qpdf_obj_gen(object_gen)
@@ -1359,7 +1357,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
 
     /// Return the canonical handle for qpdf's raw object identity, including
     /// a generation that cannot be projected to `ObjectRef`.
-    pub(crate) fn get_object_handle_qpdf_obj_gen(&self, object_gen: QpdfObjGen) -> ObjectHandle {
+    pub(crate) fn get_object_handle_qpdf_obj_gen(&self, object_gen: ObjGen) -> ObjectHandle {
         let handle = self
             .core
             .borrow_mut()
@@ -1392,7 +1390,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// null when no object definition replaces it
     /// (`libqpdf/QPDF.cc:1935-1943`).
     pub(crate) fn reserve_object_if_not_exists(&self, object_ref: ObjectRef) -> ObjectHandle {
-        let Ok(object_gen) = QpdfObjGen::try_from_object_ref(object_ref) else {
+        let Ok(object_gen) = ObjGen::try_from_object_ref(object_ref) else {
             return ObjectHandle::uninitialized();
         };
         if self.registered_handle(object_ref).is_some()
@@ -1466,8 +1464,8 @@ impl<R: Read + Seek> ResolverHandle<R> {
         };
         let parsed = parse_object_handle_with_context(input, &mut handles)?;
         for diagnostic in &parsed.diagnostics {
-            self.push_object_warning(QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            self.push_object_warning(Exc::new(
+                ErrorCode::DamagedPdf,
                 b"parsed object",
                 object_description.as_bytes(),
                 i64::try_from(diagnostic.relative_offset).unwrap_or(i64::MAX),
@@ -1480,7 +1478,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         Ok(parsed.value)
     }
 
-    fn parser_description_template_qpdf_obj_gen(&self, object_gen: QpdfObjGen) -> Vec<u8> {
+    fn parser_description_template_qpdf_obj_gen(&self, object_gen: ObjGen) -> Vec<u8> {
         let core = self.core.borrow();
         let mut description = core.description.clone();
         description.extend_from_slice(
@@ -1496,7 +1494,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
 
     fn parser_description_template_for_read_qpdf_obj_gen(
         &self,
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
         read_description: &[u8],
     ) -> Vec<u8> {
         let core = self.core.borrow();
@@ -1514,7 +1512,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         description
     }
 
-    fn stream_description_qpdf_obj_gen(&self, object_gen: QpdfObjGen) -> Vec<u8> {
+    fn stream_description_qpdf_obj_gen(&self, object_gen: ObjGen) -> Vec<u8> {
         let core = self.core.borrow();
         let mut description = core.description.clone();
         description.extend_from_slice(
@@ -1533,11 +1531,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// `setLastObjectDescription(description, og)` (`QPDF.cc:1298-1310`):
     /// the caller's description is part of the state, not only a formatter
     /// argument at the eventual warning site.
-    fn set_last_qpdf_obj_gen_description(
-        &self,
-        object_ref: QpdfObjGen,
-        description: Option<&[u8]>,
-    ) {
+    fn set_last_qpdf_obj_gen_description(&self, object_ref: ObjGen, description: Option<&[u8]>) {
         let mut rendered = Vec::new();
         if let Some(description) = description.filter(|description| !description.is_empty()) {
             rendered.extend_from_slice(description);
@@ -1561,7 +1555,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         object_ref: ObjectRef,
         description: Option<&[u8]>,
     ) -> Result<()> {
-        let object_gen = QpdfObjGen::try_from_object_ref(object_ref)?;
+        let object_gen = ObjGen::try_from_object_ref(object_ref)?;
         self.set_last_qpdf_obj_gen_description(object_gen, description);
         Ok(())
     }
@@ -1575,8 +1569,8 @@ impl<R: Read + Seek> ResolverHandle<R> {
             let core = self.core.borrow();
             let offset = core.input.borrow().last_offset();
             let object = core.last_object_description.clone();
-            QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            Exc::new(
+                ErrorCode::DamagedPdf,
                 core.description.clone(),
                 object.into_bytes(),
                 i64::try_from(offset).unwrap_or(i64::MAX),
@@ -1595,7 +1589,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// `linearization hint stream` keeps its prefix on this warning too.
     fn push_expected_endobj_warning_qpdf_obj_gen(
         &self,
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
         offset: u64,
         read_description: Option<&[u8]>,
     ) -> Result<()> {
@@ -1635,13 +1629,13 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// The read-only counterpart of [`Self::get_object_handle`], for the
     /// `&self` callers that ask whether a reference has a handle at all.
     pub(crate) fn registered_handle(&self, object_ref: ObjectRef) -> Option<ObjectHandle> {
-        let object_gen = QpdfObjGen::try_from_object_ref(object_ref).ok()?;
+        let object_gen = ObjGen::try_from_object_ref(object_ref).ok()?;
         self.registered_qpdf_obj_gen_handle(object_gen)
     }
 
     pub(crate) fn registered_qpdf_obj_gen_handle(
         &self,
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
     ) -> Option<ObjectHandle> {
         self.core
             .borrow()
@@ -1655,13 +1649,13 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// This is the provenance distinction required when both cases currently
     /// hold a resolved null in the same canonical object cache.
     pub(crate) fn is_allocated_object(&self, object_ref: ObjectRef) -> bool {
-        let Ok(object_gen) = QpdfObjGen::try_from_object_ref(object_ref) else {
+        let Ok(object_gen) = ObjGen::try_from_object_ref(object_ref) else {
             return false;
         };
         self.is_allocated_qpdf_obj_gen(object_gen)
     }
 
-    pub(crate) fn is_allocated_qpdf_obj_gen(&self, object_gen: QpdfObjGen) -> bool {
+    pub(crate) fn is_allocated_qpdf_obj_gen(&self, object_gen: ObjGen) -> bool {
         self.core
             .borrow()
             .allocated_object_refs
@@ -1729,7 +1723,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// raw xref loader has already removed the rows from its returned table,
     /// while the canonical cache may also contain a handle parsed from a
     /// trailer or another object before that cleanup ran.
-    pub(crate) fn discard_cached_generations(&self, object_gens: &[QpdfObjGen]) {
+    pub(crate) fn discard_cached_generations(&self, object_gens: &[ObjGen]) {
         for &object_gen in object_gens {
             let cached = {
                 let mut core = self.core.borrow_mut();
@@ -1760,7 +1754,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     fn resolve_xref_table(&self) -> Result<bool> {
         let may_change = !self.reconstructed_xref();
         for (object_gen, entry) in self.effective_xref_entries() {
-            if object_gen == QpdfObjGen::new(0, 0) {
+            if object_gen == ObjGen::new(0, 0) {
                 let handle = self.get_object_handle_qpdf_obj_gen(object_gen);
                 match entry {
                     XrefEntry::Uncompressed { offset } => {
@@ -1821,7 +1815,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// the signed `QPDFObjGen` as the expected identity, so a header mismatch
     /// enters the ordinary reconstruction/retry path and keeps the raw
     /// generation in its warning text (`QPDF.cc:1239-1254,1580-1632`).
-    fn resolve_raw_xref_entry(&self, object_gen: QpdfObjGen, offset: u64) -> Result<()> {
+    fn resolve_raw_xref_entry(&self, object_gen: ObjGen, offset: u64) -> Result<()> {
         if offset == 0 {
             self.set_last_qpdf_obj_gen_description(object_gen, None);
             self.push_warning_at_with_last_object_description(0, "object has offset 0")?;
@@ -1932,7 +1926,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
             ));
         }
         let object_ref = self.next_obj_gen()?;
-        let object_gen = QpdfObjGen::try_from_object_ref(object_ref)?;
+        let object_gen = ObjGen::try_from_object_ref(object_ref)?;
         {
             let mut core = self.core.borrow_mut();
             core.object_cache
@@ -1976,7 +1970,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 "QPDF::replaceObject called with indirect object handle".to_owned(),
             ));
         }
-        let object_gen = QpdfObjGen::try_from_object_ref(object_ref)?;
+        let object_gen = ObjGen::try_from_object_ref(object_ref)?;
 
         replacement.promote_to_indirect(
             object_ref,
@@ -2022,8 +2016,8 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// xref-less-generation provenance recording below has no qpdf
     /// counterpart, and the body marks it.
     pub(crate) fn swap_objects(&self, first: ObjectRef, second: ObjectRef) -> Result<()> {
-        let first_gen = QpdfObjGen::try_from_object_ref(first)?;
-        let second_gen = QpdfObjGen::try_from_object_ref(second)?;
+        let first_gen = ObjGen::try_from_object_ref(first)?;
+        let second_gen = ObjGen::try_from_object_ref(second)?;
         let first_handle = self
             .registered_handle(first)
             .unwrap_or_else(|| self.get_object_handle(first));
@@ -2063,7 +2057,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// that do not have an effective xref row.
     pub(crate) fn has_newer_cached_generation(&self, object_ref: ObjectRef) -> bool {
         use std::ops::Bound::{Excluded, Unbounded};
-        let Ok(object_gen) = QpdfObjGen::try_from_object_ref(object_ref) else {
+        let Ok(object_gen) = ObjGen::try_from_object_ref(object_ref) else {
             return false;
         };
         self.core
@@ -2091,7 +2085,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// does not invalidate qpdf's already-completed dangling reference
     /// preparation. No resolver borrow spans value destruction.
     pub(crate) fn remove_object(&self, object_ref: ObjectRef) -> Result<()> {
-        let object_gen = QpdfObjGen::try_from_object_ref(object_ref)?;
+        let object_gen = ObjGen::try_from_object_ref(object_ref)?;
         let cached = {
             let mut core = self.core.borrow_mut();
             // `QPDF::removeObject` erases the one raw-keyed row every consumer reads.
@@ -2173,7 +2167,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// qpdf `QPDF::reconstruct_xref` (`libqpdf/QPDF.cc:516-530`) & `QPDF::readObjectAtOffset`
     /// recovery retry (`:1614-1637`).
     ///
-    /// Only qpdf damage (`Error::QpdfExc` or its parser-facing
+    /// Only qpdf damage (`Error::Exc` or its parser-facing
     /// `Error::Parse` form) triggers reconstruction, matching qpdf's
     /// `catch (QPDFExc&)` guard at `QPDF.cc:1614` rather than catching I/O or
     /// system errors.
@@ -2188,21 +2182,21 @@ impl<R: Read + Seek> ResolverHandle<R> {
     fn reconstruct_xref_and_retry(
         &self,
         trigger_error: Error,
-        expected: QpdfObjGen,
+        expected: ObjGen,
     ) -> Result<Option<ParsedObjectAtOffset>> {
         // qpdf `catch (QPDFExc&)` at QPDF.cc:1614 — only parse damage triggers
         // reconstruction.  I/O, system, and other errors are propagated
         // unchanged so that the reconstructed_xref guard is not tripped by an
         // unrelated failure, and the guard state is not poisoned for a later
         // genuine xref mismatch.
-        if !matches!(trigger_error, Error::QpdfExc(_) | Error::Parse { .. }) {
+        if !matches!(trigger_error, Error::Exc(_) | Error::Parse { .. }) {
             return Err(trigger_error);
         }
         let description = self.core.borrow().description.clone();
         let trigger_warning = match &trigger_error {
-            Error::QpdfExc(_) => None,
-            Error::Parse { offset, message } => Some(Error::QpdfExc(QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            Error::Exc(_) => None,
+            Error::Parse { offset, message } => Some(Error::Exc(Exc::new(
+                ErrorCode::DamagedPdf,
                 description.clone(),
                 format!("object {} {}", expected.get_obj(), expected.get_gen()),
                 i64::try_from(*offset).unwrap_or(i64::MAX),
@@ -2292,7 +2286,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// expression, so it composes with a nested resolution — but it must not
     /// be called while a borrow of the core is already held.
     ///
-    pub(crate) fn push_qpdf_warning(&self, warning: QpdfExc) -> Result<()> {
+    pub(crate) fn push_qpdf_warning(&self, warning: Exc) -> Result<()> {
         let (logger, deliver) = {
             let mut core = self.core.borrow_mut();
             #[cfg(test)]
@@ -2315,8 +2309,8 @@ impl<R: Read + Seek> ResolverHandle<R> {
         let warning = {
             let core = self.core.borrow();
             let offset = core.input.borrow().last_offset();
-            QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            Exc::new(
+                ErrorCode::DamagedPdf,
                 core.description.clone(),
                 b"",
                 i64::try_from(offset).unwrap_or(i64::MAX),
@@ -2336,8 +2330,8 @@ impl<R: Read + Seek> ResolverHandle<R> {
     pub(crate) fn push_warning_at(&self, offset: u64, message: impl Into<String>) -> Result<()> {
         let warning = {
             let core = self.core.borrow();
-            QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            Exc::new(
+                ErrorCode::DamagedPdf,
                 core.description.clone(),
                 b"",
                 i64::try_from(offset).unwrap_or(i64::MAX),
@@ -2363,8 +2357,8 @@ impl<R: Read + Seek> ResolverHandle<R> {
     ) -> Result<()> {
         let warning = {
             let core = self.core.borrow();
-            QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            Exc::new(
+                ErrorCode::DamagedPdf,
                 core.description.clone(),
                 core.last_object_description_bytes.clone(),
                 i64::try_from(offset).unwrap_or(i64::MAX),
@@ -2388,8 +2382,8 @@ impl<R: Read + Seek> ResolverHandle<R> {
         message: impl Into<String>,
     ) -> Result<()> {
         let filename = self.core.borrow().description.clone();
-        let warning = QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        let warning = Exc::new(
+            ErrorCode::DamagedPdf,
             filename,
             b"trailer",
             i64::try_from(offset).unwrap_or(i64::MAX),
@@ -2406,7 +2400,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// ordinary offset sink cannot express that shape without duplicating the
     /// filename or moving the offset into the message, so JSON input keeps a
     /// dedicated routing door here.
-    pub(crate) fn push_json_warning(&self, warning: QpdfExc) -> Result<()> {
+    pub(crate) fn push_json_warning(&self, warning: Exc) -> Result<()> {
         self.push_qpdf_warning(warning)
     }
 
@@ -2431,8 +2425,8 @@ impl<R: Read + Seek> ResolverHandle<R> {
         filename.extend_from_slice(b"object stream ");
         filename.extend_from_slice(stream_number.to_string().as_bytes());
         let object = format!("object {} {}", object_ref.number, object_ref.generation);
-        self.push_qpdf_warning(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        self.push_qpdf_warning(Exc::new(
+            ErrorCode::DamagedPdf,
             filename,
             object,
             i64::try_from(offset).unwrap_or(i64::MAX),
@@ -2463,7 +2457,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     ///
     /// Same borrow discipline as [`Self::push_warning`]: the `borrow_mut()`
     /// is taken and dropped before the logger write.
-    pub(crate) fn push_object_warning(&self, warning: QpdfExc) -> Result<()> {
+    pub(crate) fn push_object_warning(&self, warning: Exc) -> Result<()> {
         self.push_qpdf_warning(warning)
     }
 
@@ -2507,11 +2501,11 @@ impl<R: Read + Seek> ResolverHandle<R> {
         self.core.borrow().repair_diagnostics.entries().len()
     }
 
-    pub(crate) fn logger(&self) -> crate::QPDFLogger {
+    pub(crate) fn logger(&self) -> crate::Logger {
         self.core.borrow().logger.clone()
     }
 
-    pub(crate) fn set_logger(&self, logger: crate::QPDFLogger) {
+    pub(crate) fn set_logger(&self, logger: crate::Logger) {
         self.core.borrow_mut().logger = logger;
     }
 
@@ -2583,7 +2577,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// This document's cross-reference entry for `object_ref`, if the source
     /// declared one.
     pub(crate) fn xref_entry(&self, object_ref: ObjectRef) -> Option<XrefEntry> {
-        let object_gen = QpdfObjGen::try_from_object_ref(object_ref).ok()?;
+        let object_gen = ObjGen::try_from_object_ref(object_ref).ok()?;
         self.core.borrow().xref_registration.raw_entry(object_gen)
     }
 
@@ -2605,7 +2599,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     }
 
     fn insert_default_xref_entry(&self, object_ref: ObjectRef) {
-        let Ok(object_gen) = QpdfObjGen::try_from_object_ref(object_ref) else {
+        let Ok(object_gen) = ObjGen::try_from_object_ref(object_ref) else {
             return;
         };
         self.core
@@ -2618,7 +2612,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// qpdf reaches each unresolved row through `QPDF::resolveXRefTable` and
     /// reports unexpected types with empty object context and offset 0
     /// (`QPDF.cc:1239-1254,1700-1753`).
-    fn warn_default_xref_entry(&self, object_gen: QpdfObjGen) -> Result<()> {
+    fn warn_default_xref_entry(&self, object_gen: ObjGen) -> Result<()> {
         let should_warn = {
             let core = self.core.borrow();
             core.default_xref_entries.contains(&object_gen)
@@ -2644,7 +2638,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     }
 
     fn has_default_xref_entry(&self, object_ref: ObjectRef) -> bool {
-        let Some(object_gen) = QpdfObjGen::try_from_object_ref(object_ref).ok() else {
+        let Some(object_gen) = ObjGen::try_from_object_ref(object_ref).ok() else {
             return false;
         };
         self.core
@@ -2704,7 +2698,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// Return qpdf's raw cross-reference table without applying the parsed
     /// indirect-reference boundary. This is the table `showXRefTable` walks,
     /// so a signed generation such as 65536 remains visible.
-    pub(crate) fn raw_xref_entries(&self) -> BTreeMap<QpdfObjGen, XrefEntry> {
+    pub(crate) fn raw_xref_entries(&self) -> BTreeMap<ObjGen, XrefEntry> {
         let core = self.core.borrow();
         let mut entries = core.xref_registration.raw_snapshot();
         for object_gen in &core.default_xref_entries {
@@ -2715,7 +2709,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         entries
     }
 
-    fn effective_xref_entries(&self) -> Vec<(QpdfObjGen, XrefEntry)> {
+    fn effective_xref_entries(&self) -> Vec<(ObjGen, XrefEntry)> {
         #[cfg(test)]
         EFFECTIVE_XREF_SNAPSHOT_CONSTRUCTIONS.with(|constructions| {
             constructions.set(constructions.get() + 1);
@@ -3023,13 +3017,13 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// so the diagnostic keeps the exception offset rather than rendering it
     /// into the message text. Offsetless failures retain the existing text
     /// path.
-    fn push_caught_resolution_warning(&self, error: Error, object_gen: QpdfObjGen) -> Result<()> {
+    fn push_caught_resolution_warning(&self, error: Error, object_gen: ObjGen) -> Result<()> {
         match error {
-            Error::QpdfExc(warning) => self.push_qpdf_warning(warning),
+            Error::Exc(warning) => self.push_qpdf_warning(warning),
             Error::Parse { offset, message } => {
                 let object = self.core.borrow().last_object_description.clone();
-                let warning = QpdfExc::new(
-                    QpdfErrorCode::DamagedPdf,
+                let warning = Exc::new(
+                    ErrorCode::DamagedPdf,
                     self.core.borrow().description.clone(),
                     object.into_bytes(),
                     i64::try_from(offset).unwrap_or(i64::MAX),
@@ -3048,8 +3042,8 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 } else {
                     self.core.borrow().description.clone()
                 };
-                self.push_qpdf_warning(QpdfExc::new(
-                    QpdfErrorCode::DamagedPdf,
+                self.push_qpdf_warning(Exc::new(
+                    ErrorCode::DamagedPdf,
                     filename,
                     b"",
                     0,
@@ -3064,8 +3058,8 @@ impl<R: Read + Seek> ResolverHandle<R> {
                         core.last_object_description.clone().into_bytes(),
                     )
                 };
-                self.push_qpdf_warning(QpdfExc::new(
-                    QpdfErrorCode::Unsupported,
+                self.push_qpdf_warning(Exc::new(
+                    ErrorCode::Unsupported,
                     filename,
                     object,
                     0,
@@ -3082,8 +3076,8 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 .into_bytes();
                 qpdf_message.extend_from_slice(detail);
                 let filename = self.core.borrow().description.clone();
-                self.push_qpdf_warning(QpdfExc::new(
-                    QpdfErrorCode::DamagedPdf,
+                self.push_qpdf_warning(Exc::new(
+                    ErrorCode::DamagedPdf,
                     filename,
                     b"",
                     0,
@@ -3098,8 +3092,8 @@ impl<R: Read + Seek> ResolverHandle<R> {
                     object_gen.get_gen()
                 );
                 let filename = self.core.borrow().description.clone();
-                self.push_qpdf_warning(QpdfExc::new(
-                    QpdfErrorCode::DamagedPdf,
+                self.push_qpdf_warning(Exc::new(
+                    ErrorCode::DamagedPdf,
                     filename,
                     b"",
                     0,
@@ -3115,19 +3109,19 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 .into_bytes();
                 qpdf_message.extend_from_slice(error.to_string().as_bytes());
                 let filename = self.core.borrow().description.clone();
-                self.push_qpdf_warning(QpdfExc::new(
-                    QpdfErrorCode::DamagedPdf,
+                self.push_qpdf_warning(Exc::new(
+                    ErrorCode::DamagedPdf,
                     filename,
                     b"",
                     0,
                     qpdf_message,
                 ))
             }
-            // cov:ignore-start: qpdf object-read failures are normalized to the explicit System/Io/QpdfExc cases above
+            // cov:ignore-start: qpdf object-read failures are normalized to the explicit System/Io/Exc cases above
             error => {
                 let filename = self.core.borrow().description.clone();
-                self.push_qpdf_warning(QpdfExc::new(
-                    QpdfErrorCode::DamagedPdf,
+                self.push_qpdf_warning(Exc::new(
+                    ErrorCode::DamagedPdf,
                     filename,
                     format!("object {}/{}", object_gen.get_obj(), object_gen.get_gen()),
                     0,
@@ -3242,7 +3236,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         will_retry: bool,
     ) -> Result<bool> {
         self.pipe_stream_data_qpdf_obj_gen(
-            QpdfObjGen::try_from_object_ref(object_ref)?,
+            ObjGen::try_from_object_ref(object_ref)?,
             offset,
             length,
             stream_dict,
@@ -3255,7 +3249,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn pipe_stream_data_qpdf_obj_gen(
         &self,
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
         offset: i64,
         length: usize,
         stream_dict: &ObjectHandle,
@@ -3307,7 +3301,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// `QPDF::getObjectStreamData`'s existing counterpart without resolving
     /// the members (`QPDFWriter.cc:1939-1967`).
     pub(crate) fn insert_source_xref_entry(&self, object_ref: ObjectRef, entry: XrefEntry) {
-        let Ok(object_gen) = QpdfObjGen::try_from_object_ref(object_ref) else {
+        let Ok(object_gen) = ObjGen::try_from_object_ref(object_ref) else {
             return;
         };
         let core = self.core.borrow_mut();
@@ -3547,9 +3541,9 @@ impl<R: Read + Seek> ResolverHandle<R> {
         };
         // This is a valid-ObjectRef projection of rows already registered by
         // the loader. Register missing valid rows without replacing raw
-        // QpdfObjGen entries (notably invalid generations) held by the owner.
+        // ObjGen entries (notably invalid generations) held by the owner.
         for (object_ref, entry) in entries {
-            if let Ok(object_gen) = QpdfObjGen::try_from_object_ref(object_ref) {
+            if let Ok(object_gen) = ObjGen::try_from_object_ref(object_ref) {
                 registration.insert_xref_entry(object_gen, entry);
             }
         }
@@ -3558,7 +3552,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// Install qpdf's raw xref identity retained by the loader. This is the
     /// canonical table; valid `ObjectRef` views are projected from it for
     /// consumers that have the parser-valid boundary.
-    pub(crate) fn install_raw_xref_entries(&self, entries: BTreeMap<QpdfObjGen, XrefEntry>) {
+    pub(crate) fn install_raw_xref_entries(&self, entries: BTreeMap<ObjGen, XrefEntry>) {
         let core = self.core.borrow_mut();
         if core.reconstructed_xref && core.reconstruction_table_update_depth == 0 {
             // The final reconstruction path installs its raw table while the
@@ -3793,7 +3787,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         let parsed = self
             .read_object_at_offset_with_description(
                 offset,
-                QpdfObjGen::try_from_object_ref(expected)?,
+                ObjGen::try_from_object_ref(expected)?,
                 false,
                 false,
                 None,
@@ -3843,7 +3837,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         let parsed = self
             .read_object_at_offset_with_description(
                 offset,
-                QpdfObjGen::try_from_object_ref(expected)?,
+                ObjGen::try_from_object_ref(expected)?,
                 true,
                 false,
                 description,
@@ -3878,7 +3872,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         let parsed = self
             .read_object_at_offset_with_description(
                 offset,
-                QpdfObjGen::new(0, 0),
+                ObjGen::new(0, 0),
                 true,
                 false,
                 description,
@@ -3933,7 +3927,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     fn read_object_at_offset_with_description(
         &self,
         offset: u64,
-        expected: QpdfObjGen,
+        expected: ObjGen,
         capture_end_offsets: bool,
         try_recovery: bool,
         read_description: Option<Vec<u8>>,
@@ -3959,7 +3953,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                     Ok((number_token, generation_token, obj))
                 })()
             };
-            let header = (|| -> Result<(QpdfObjGen, u64)> {
+            let header = (|| -> Result<(ObjGen, u64)> {
                 let (number_token, generation_token, obj) = header_tokens?;
                 let (number, generation) = match (
                     read_live_header_integer(number_token),
@@ -3981,7 +3975,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 let object_header_offset = input.tell()?;
 
                 let found_raw = match (i32::try_from(number), i32::try_from(generation)) {
-                    (Ok(number), Ok(generation)) => QpdfObjGen::new(number, generation),
+                    (Ok(number), Ok(generation)) => ObjGen::new(number, generation),
                     _ => {
                         return Err(Error::parse(
                             offset as usize,
@@ -4103,8 +4097,8 @@ impl<R: Read + Seek> ResolverHandle<R> {
         // description rather than restoring the outer object here.
         let warning_filename = self.core.borrow().description.clone();
         if expected.is_indirect() && found_raw != expected {
-            self.push_qpdf_warning(QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            self.push_qpdf_warning(Exc::new(
+                ErrorCode::DamagedPdf,
                 &warning_filename,
                 expected_description,
                 i64::try_from(offset).unwrap_or(i64::MAX),
@@ -4116,8 +4110,8 @@ impl<R: Read + Seek> ResolverHandle<R> {
         let malformed = !parsed.diagnostics.is_empty();
         for warning in parsed.diagnostics {
             let warning_offset = warning.relative_offset as u64;
-            self.push_qpdf_warning(QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            self.push_qpdf_warning(Exc::new(
+                ErrorCode::DamagedPdf,
                 &warning_filename,
                 format!("object {} {}", found_raw.get_obj(), found_raw.get_gen()),
                 i64::try_from(warning_offset).unwrap_or(i64::MAX),
@@ -4127,8 +4121,8 @@ impl<R: Read + Seek> ResolverHandle<R> {
         }
 
         if let Some(empty_offset) = parsed.empty {
-            self.push_qpdf_warning(QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            self.push_qpdf_warning(Exc::new(
+                ErrorCode::DamagedPdf,
                 &warning_filename,
                 format!("object {} {}", found_raw.get_obj(), found_raw.get_gen()),
                 i64::try_from(empty_offset).unwrap_or(i64::MAX),
@@ -4299,7 +4293,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         dict_offset: i64,
         dict_description: Rc<Vec<u8>>,
         object_header_offset: u64,
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
         read_description: Option<&[u8]>,
     ) -> Result<(ObjectValue, i64)> {
         self.validate_stream_line_end()?;
@@ -4442,7 +4436,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         self.warn_stream_failure_qpdf_obj_gen(
             error,
             object_header_offset,
-            QpdfObjGen::from_valid_object_ref_for_test(object_ref),
+            ObjGen::from_valid_object_ref_for_test(object_ref),
             read_description,
         )
     }
@@ -4451,7 +4445,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         &self,
         error: &Error,
         object_header_offset: u64,
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
         read_description: Option<&[u8]>,
     ) -> Result<()> {
         let Error::Parse { offset, message } = error else {
@@ -4490,7 +4484,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     ) -> Result<usize> {
         self.recover_stream_length_qpdf_obj_gen(
             stream_offset,
-            QpdfObjGen::from_valid_object_ref_for_test(object_ref),
+            ObjGen::from_valid_object_ref_for_test(object_ref),
             read_description,
         )
     }
@@ -4498,7 +4492,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     fn recover_stream_length_qpdf_obj_gen(
         &self,
         stream_offset: u64,
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
         read_description: Option<&[u8]>,
     ) -> Result<usize> {
         let warning = self.push_stream_warning_with_current_description_qpdf_obj_gen(
@@ -4553,13 +4547,13 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// boundary.
     fn push_stream_warning_qpdf_obj_gen(
         &self,
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
         offset: u64,
         message: impl Into<String>,
     ) -> Result<()> {
         let filename = self.core.borrow().description.clone();
-        self.push_qpdf_warning(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        self.push_qpdf_warning(Exc::new(
+            ErrorCode::DamagedPdf,
             filename,
             format!("object {} {}", object_gen.get_obj(), object_gen.get_gen()),
             i64::try_from(offset).unwrap_or(i64::MAX),
@@ -4575,7 +4569,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// later diagnostic inspection, including arbitrary input-description bytes.
     fn push_stream_warning_with_description_qpdf_obj_gen(
         &self,
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
         offset: u64,
         message: impl Into<String>,
         read_description: Option<&[u8]>,
@@ -4607,7 +4601,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         read_description: Option<&[u8]>,
     ) -> Result<()> {
         self.push_stream_warning_with_current_description_qpdf_obj_gen(
-            QpdfObjGen::from_valid_object_ref_for_test(object_ref),
+            ObjGen::from_valid_object_ref_for_test(object_ref),
             offset,
             message,
             read_description,
@@ -4616,7 +4610,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
 
     fn push_stream_warning_with_current_description_qpdf_obj_gen(
         &self,
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
         offset: u64,
         message: impl Into<String>,
         read_description: Option<&[u8]>,
@@ -4664,8 +4658,8 @@ impl<R: Read + Seek> ResolverHandle<R> {
         message: impl Into<String>,
     ) -> Result<()> {
         let filename = self.core.borrow().description.clone();
-        let warning = QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        let warning = Exc::new(
+            ErrorCode::DamagedPdf,
             filename,
             object_description,
             i64::try_from(offset).unwrap_or(i64::MAX),
@@ -4849,7 +4843,7 @@ fn pipe_stream_data_from_input<R: Read + Seek + 'static>(
         encryption_parameters,
         warning_sink,
         description_override,
-        QpdfObjGen::from_valid_object_ref_for_test(object_ref),
+        ObjGen::from_valid_object_ref_for_test(object_ref),
         offset,
         length,
         stream_dict,
@@ -4865,7 +4859,7 @@ fn pipe_stream_data_from_qpdf_obj_gen<R: Read + Seek + 'static>(
     encryption_parameters: &Rc<RefCell<Option<crate::encryption::state::EncryptionState>>>,
     warning_sink: &dyn DocumentResolver,
     description_override: Option<&[u8]>,
-    object_gen: QpdfObjGen,
+    object_gen: ObjGen,
     offset: i64,
     length: usize,
     stream_dict: &ObjectHandle,
@@ -4914,8 +4908,8 @@ fn pipe_stream_data_from_qpdf_obj_gen<R: Read + Seek + 'static>(
         let warning_filename = description_override
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| warning_sink.input_description());
-        warning_sink.warn_stream_data(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        warning_sink.warn_stream_data(Exc::new(
+            ErrorCode::DamagedPdf,
             warning_filename,
             b"",
             i64::try_from(input.last_offset()).unwrap_or(i64::MAX),
@@ -5012,7 +5006,7 @@ fn pipe_stream_data_to_pipeline_for_input<R: Read + Seek + 'static>(
     input: &StreamInput<R>,
     warning_sink: &dyn DocumentResolver,
     description_override: Option<&[u8]>,
-    object_gen: QpdfObjGen,
+    object_gen: ObjGen,
     offset: i64,
     length: usize,
     pipeline: &mut dyn Pipeline,
@@ -5034,8 +5028,8 @@ fn pipe_stream_data_to_pipeline_for_input<R: Read + Seek + 'static>(
         .map(ToOwned::to_owned)
         .unwrap_or_else(|| warning_sink.input_description());
     let warn = |at: u64, message: String| {
-        warning_sink.warn_stream_data(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        warning_sink.warn_stream_data(Exc::new(
+            ErrorCode::DamagedPdf,
             &warning_filename,
             b"",
             i64::try_from(at).unwrap_or(i64::MAX),
@@ -5454,13 +5448,13 @@ impl<R: Read + Seek> crate::parser::HandleResolver for ChildHandles<'_, R> {
 }
 
 impl<R: Read + Seek> DocumentResolver for ResolverHandle<R> {
-    fn has_newer_cached_generation(&self, object_gen: QpdfObjGen) -> bool {
+    fn has_newer_cached_generation(&self, object_gen: ObjGen) -> bool {
         object_gen
             .to_object_ref()
             .is_some_and(|object_ref| ResolverHandle::has_newer_cached_generation(self, object_ref))
     }
 
-    fn source_extents(&self, object_gen: QpdfObjGen) -> SourceExtents {
+    fn source_extents(&self, object_gen: ObjGen) -> SourceExtents {
         self.core
             .borrow()
             .object_cache
@@ -5469,7 +5463,7 @@ impl<R: Read + Seek> DocumentResolver for ResolverHandle<R> {
             .unwrap_or(SourceExtents::UNSET)
     }
 
-    fn set_source_extents(&self, object_gen: QpdfObjGen, extents: SourceExtents) {
+    fn set_source_extents(&self, object_gen: ObjGen, extents: SourceExtents) {
         if let Some(entry) = self.core.borrow_mut().object_cache.get_mut(&object_gen) {
             entry.source_extents = extents;
         }
@@ -5517,11 +5511,11 @@ impl<R: Read + Seek> DocumentResolver for ResolverHandle<R> {
         self.immediate_copy_from()
     }
 
-    fn warn(&self, warning: QpdfExc) -> Result<()> {
+    fn warn(&self, warning: Exc) -> Result<()> {
         self.push_object_warning(warning)
     }
 
-    fn warn_stream_data(&self, warning: QpdfExc) -> Result<()> {
+    fn warn_stream_data(&self, warning: Exc) -> Result<()> {
         self.push_qpdf_warning(warning)
     }
 
@@ -5549,7 +5543,7 @@ impl<R: Read + Seek> DocumentResolver for ResolverHandle<R> {
 
     fn pipe_stream_data_qpdf_obj_gen(
         &self,
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
         offset: i64,
         length: usize,
         stream_dict: &ObjectHandle,
@@ -5699,10 +5693,10 @@ impl<R: Read + Seek> DocumentResolver for ResolverHandle<R> {
     /// `parser.rs` wraps `Parser::object`: this is the frame that appears
     /// exactly once per level, so protecting it protects every level.
     fn resolve_indirect(&self, object_ref: ObjectRef, handle: &ObjectHandle) -> Result<()> {
-        self.resolve_qpdf_obj_gen(QpdfObjGen::try_from_object_ref(object_ref)?, handle)
+        self.resolve_qpdf_obj_gen(ObjGen::try_from_object_ref(object_ref)?, handle)
     }
 
-    fn resolve_qpdf_obj_gen(&self, object_gen: QpdfObjGen, handle: &ObjectHandle) -> Result<()> {
+    fn resolve_qpdf_obj_gen(&self, object_gen: ObjGen, handle: &ObjectHandle) -> Result<()> {
         // Keep this boundary small: enter the large dispatch frame only after
         // maybe_grow has had a chance to switch away from a small caller stack.
         stacker::maybe_grow(
@@ -5725,7 +5719,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// dispatch frame. The `/Length` resolver can re-enter this frame once
     /// per indirect link, so even a small local-layout change compounds on
     /// the deep-chain path.
-    fn resolve_indirect_inner(&self, object_gen: QpdfObjGen, handle: &ObjectHandle) -> Result<()> {
+    fn resolve_indirect_inner(&self, object_gen: ObjGen, handle: &ObjectHandle) -> Result<()> {
         // ---- phase 1: short borrows only ----
 
         // Bound to a named local, not to `_`: the mark must live until
@@ -5918,10 +5912,8 @@ mod tests {
     use super::REENTRANT_PARSE_ERROR;
     use crate::encryption::state::{EncryptionMode, EncryptionState};
     use crate::object_handle::{DocumentResolver, ObjectValue, StreamValue, NO_PARSED_OFFSET};
-    use crate::qpdf_obj_gen::QpdfObjGen;
-    use crate::{
-        Diagnostics, Error, ObjectHandle, ObjectRef, Pdf, QpdfErrorCode, QpdfExc, XrefEntry,
-    };
+    use crate::qpdf_obj_gen::ObjGen;
+    use crate::{Diagnostics, Error, ErrorCode, Exc, ObjectHandle, ObjectRef, Pdf, XrefEntry};
     use std::collections::BTreeMap;
     use std::fs;
     use std::io::{self, Cursor, Read, Seek, SeekFrom};
@@ -6132,7 +6124,7 @@ mod tests {
             false,
             false, // already_reconstructed
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         )
     }
@@ -6259,7 +6251,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
         let owner: &dyn crate::xref::CanonicalTrailerOwner = resolver.as_ref();
@@ -6286,7 +6278,7 @@ mod tests {
             true,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
         let owner: &dyn crate::xref::CanonicalTrailerOwner = resolver.as_ref();
@@ -6368,7 +6360,7 @@ mod tests {
                 destination_resolver,
             )
             .expect("foreign source metadata");
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("foreign stream", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("foreign stream", None);
         let error = provider
             .provide_stream_data_with_retry_by_id(0, 0, &mut sink, false, false)
             .expect_err("destination lifetime must be checked at pipe time");
@@ -6402,7 +6394,7 @@ mod tests {
             false,
             false, // already_reconstructed
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, b"source.pdf".to_vec()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, b"source.pdf".to_vec()),
             0,
         );
         let source_stream =
@@ -6419,7 +6411,7 @@ mod tests {
             .make_indirect_from_object_handle(source_stream)
             .expect("source stream registers under a fresh identity");
 
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             WarningRecordingSink(std::sync::Arc::clone(&output)),
@@ -6445,7 +6437,7 @@ mod tests {
             )
             .expect("original foreign source metadata");
 
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("foreign stream", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("foreign stream", None);
         let ok = provider
             .provide_stream_data_with_retry_by_id(0, 0, &mut sink, false, false)
             .expect("decryptStream preparation");
@@ -6531,7 +6523,7 @@ mod tests {
 
     #[test]
     fn trailer_warning_without_positive_offset_omits_offset_like_qpdf() {
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             WarningRecordingSink(std::sync::Arc::clone(&output)),
@@ -6563,7 +6555,7 @@ mod tests {
 
     #[test]
     fn damaged_warning_keeps_object_context_without_positive_offset() {
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             WarningRecordingSink(std::sync::Arc::clone(&output)),
@@ -6605,7 +6597,7 @@ mod tests {
     /// without the parens the object-description path could otherwise add.
     #[test]
     fn described_stream_warning_omits_parens_for_an_unnamed_input() {
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             WarningRecordingSink(std::sync::Arc::clone(&output)),
@@ -6637,7 +6629,7 @@ mod tests {
 
     #[test]
     fn expected_endobj_warning_falls_back_when_description_state_is_empty() {
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             WarningRecordingSink(std::sync::Arc::clone(&output)),
@@ -6654,7 +6646,7 @@ mod tests {
         );
 
         resolver
-            .push_expected_endobj_warning_qpdf_obj_gen(QpdfObjGen::new(7, 0), 12, None)
+            .push_expected_endobj_warning_qpdf_obj_gen(ObjGen::new(7, 0), 12, None)
             .expect("warning delivery");
 
         assert_eq!(
@@ -6670,7 +6662,7 @@ mod tests {
         // precedes it. With an empty filename and no object, a positive
         // offset must stand alone as "offset N: message", not
         // "(offset N): message" -- the previously-buggy shape.
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             WarningRecordingSink(std::sync::Arc::clone(&output)),
@@ -6709,8 +6701,8 @@ mod tests {
         ] {
             output.lock().unwrap().clear();
             resolver
-                .push_qpdf_warning(QpdfExc::new(
-                    QpdfErrorCode::Json,
+                .push_qpdf_warning(Exc::new(
+                    ErrorCode::Json,
                     b"",
                     object.as_bytes(),
                     offset,
@@ -6727,7 +6719,7 @@ mod tests {
 
     #[test]
     fn json_warning_location_wraps_object_and_offset_for_named_description() {
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             WarningRecordingSink(std::sync::Arc::clone(&output)),
@@ -6766,8 +6758,8 @@ mod tests {
         ] {
             output.lock().unwrap().clear();
             resolver
-                .push_qpdf_warning(QpdfExc::new(
-                    QpdfErrorCode::Json,
+                .push_qpdf_warning(Exc::new(
+                    ErrorCode::Json,
                     b"document.pdf",
                     object.as_bytes(),
                     offset,
@@ -6790,7 +6782,7 @@ mod tests {
         std::rc::Rc<ResolverHandle<Cursor<Vec<u8>>>>,
         CapturedWarnings,
     ) {
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             WarningRecordingSink(std::sync::Arc::clone(&output)),
@@ -6978,7 +6970,7 @@ mod tests {
             .expect_err("a weak context must be gone with its resolver");
         assert!(matches!(
             error,
-            Error::QpdfExc(warning) if warning.get_object() == b", object 1 0 at offset 18" && warning.get_message_detail() == b"dropped document"
+            Error::Exc(warning) if warning.get_object() == b", object 1 0 at offset 18" && warning.get_message_detail() == b"dropped document"
         ));
     }
 
@@ -7056,8 +7048,8 @@ mod tests {
         let (resolver, output) = named_resolver_with_captured_warnings();
 
         resolver
-            .push_object_warning(QpdfExc::new(
-                QpdfErrorCode::Object,
+            .push_object_warning(Exc::new(
+                ErrorCode::Object,
                 b"",
                 b"",
                 0,
@@ -7078,13 +7070,7 @@ mod tests {
 
         resolver.push_warning("from the document").unwrap();
         resolver
-            .push_object_warning(QpdfExc::new(
-                QpdfErrorCode::Object,
-                b"",
-                b"",
-                0,
-                b"from the object",
-            ))
+            .push_object_warning(Exc::new(ErrorCode::Object, b"", b"", 0, b"from the object"))
             .unwrap();
 
         let collected: Vec<_> = resolver
@@ -7117,13 +7103,7 @@ mod tests {
         let resolver = resolver_over(Vec::new());
 
         resolver
-            .push_object_warning(QpdfExc::new(
-                QpdfErrorCode::Object,
-                b"",
-                b"",
-                0,
-                b"from the object",
-            ))
+            .push_object_warning(Exc::new(ErrorCode::Object, b"", b"", 0, b"from the object"))
             .unwrap();
 
         assert_eq!(
@@ -7147,7 +7127,7 @@ mod tests {
             false,
             false, // already_reconstructed
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         )
     }
@@ -7162,7 +7142,7 @@ mod tests {
         let parsed = resolver
             .read_object_at_offset_with_description(
                 1,
-                QpdfObjGen::from_valid_object_ref_for_test(ObjectRef::new(1, 0)),
+                ObjGen::from_valid_object_ref_for_test(ObjectRef::new(1, 0)),
                 true,
                 false,
                 None,
@@ -7221,7 +7201,7 @@ mod tests {
             false, // already_reconstructed
             Diagnostics::default(),
             ResolverWarningOptions::new(
-                crate::QPDFLogger::create(),
+                crate::Logger::create(),
                 true,
                 description.as_bytes().to_vec(),
             ),
@@ -7233,7 +7213,7 @@ mod tests {
         bytes: Vec<u8>,
         fail_at: usize,
     ) -> std::rc::Rc<ResolverHandle<Cursor<Vec<u8>>>> {
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             crate::pipeline::test_support::NthWriteFailure::new(fail_at),
         )));
@@ -7354,7 +7334,7 @@ mod tests {
             Ok(())
         }
 
-        fn warn_stream_data(&self, _warning: QpdfExc) -> crate::Result<()> {
+        fn warn_stream_data(&self, _warning: Exc) -> crate::Result<()> {
             *self.target.encryption_parameters().borrow_mut() = None;
             Ok(())
         }
@@ -7371,7 +7351,7 @@ mod tests {
             Ok(())
         }
 
-        fn warn_stream_data(&self, _warning: QpdfExc) -> crate::Result<()> {
+        fn warn_stream_data(&self, _warning: Exc) -> crate::Result<()> {
             Err(Error::Internal("stream warning sink failed".to_owned()))
         }
     }
@@ -7389,7 +7369,7 @@ mod tests {
             .expect("marker") as i64;
         let resolver = resolver_over(source);
         let dict = crate::ObjectHandle::dictionary(vec![]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         let ok = resolver
             .pipe_stream_data(
@@ -7418,7 +7398,7 @@ mod tests {
         let resolver = resolver_over(ciphertext);
         *resolver.encryption_parameters().borrow_mut() = Some(encryption);
         let dict = crate::ObjectHandle::dictionary(vec![]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         assert!(resolver
             .pipe_stream_data(
@@ -7449,7 +7429,7 @@ mod tests {
             std::rc::Rc::downgrade(&clearing),
         );
         let dict = crate::ObjectHandle::dictionary(vec![(b"Type".to_vec(), stream_type)]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         assert!(resolver
             .pipe_stream_data(object_ref, 0, source.len(), &dict, &mut sink, false, false,)
@@ -7558,7 +7538,7 @@ mod tests {
             b"Type".to_vec(),
             crate::ObjectHandle::name(b"XRef".to_vec()),
         )]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         assert!(resolver
             .pipe_stream_data(
@@ -7587,7 +7567,7 @@ mod tests {
         let resolver = resolver_over(ciphertext);
         *resolver.encryption_parameters().borrow_mut() = Some(encryption);
         let dict = crate::ObjectHandle::dictionary(vec![]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         assert!(resolver
             .pipe_stream_data(
@@ -7626,7 +7606,7 @@ mod tests {
         let resolver = resolver_over(ciphertext.clone());
         *resolver.encryption_parameters().borrow_mut() = Some(encryption);
         let dict = crate::ObjectHandle::dictionary(vec![]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         assert!(resolver
             .pipe_stream_data(
@@ -7663,7 +7643,7 @@ mod tests {
         let resolver = resolver_over(ciphertext.clone());
         *resolver.encryption_parameters().borrow_mut() = Some(encryption);
         let dict = crate::ObjectHandle::dictionary(vec![]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         assert!(resolver
             .pipe_stream_data(
@@ -7722,7 +7702,7 @@ mod tests {
         assert_eq!(encrypted_string, b"string first");
 
         let dict = crate::ObjectHandle::dictionary(vec![]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
         assert!(resolver
             .pipe_stream_data(
                 object_ref,
@@ -7767,7 +7747,7 @@ mod tests {
         let resolver = resolver_over(stream_ciphertext.clone());
         *resolver.encryption_parameters().borrow_mut() = Some(encryption);
         let dict = crate::ObjectHandle::dictionary(vec![]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
         assert!(resolver
             .pipe_stream_data(
                 object_ref,
@@ -7825,7 +7805,7 @@ mod tests {
         let dict = crate::ObjectHandle::dictionary(vec![]);
 
         for _ in 0..2 {
-            let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+            let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
             assert!(resolver
                 .pipe_stream_data(
                     object_ref,
@@ -7874,7 +7854,7 @@ mod tests {
         let encryption_parameters = resolver.encryption_parameters();
         let dict = crate::ObjectHandle::dictionary(vec![]);
         let warning_sink = FailingStreamWarningResolver;
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
         warning_sink
             .resolve_indirect(
                 ObjectRef::new(4, 0),
@@ -7909,7 +7889,7 @@ mod tests {
             "qpdf commits the unknown-filter fallback only after warning delivery"
         );
 
-        let mut retry_sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut retry_sink = crate::pipeline::buffer::Buffer::new("stream data", None);
         assert!(pipe_stream_data_from_input(
             &input,
             &encryption_parameters,
@@ -7949,7 +7929,7 @@ mod tests {
         let warning_sink = EncryptionClearingResolver {
             target: resolver.clone(),
         };
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         assert!(pipe_stream_data_from_input(
             &input,
@@ -7989,7 +7969,7 @@ mod tests {
                 crypt_filter_decode_params(b"Identity"),
             ),
         ]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         assert!(resolver
             .pipe_stream_data(
@@ -8037,7 +8017,7 @@ mod tests {
                 ]),
             ),
         ]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         assert!(resolver
             .pipe_stream_data(
@@ -8068,7 +8048,7 @@ mod tests {
             ),
             (b"DecodeParms".to_vec(), crypt_params(b"Identity")),
         ]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         assert!(resolver
             .pipe_stream_data(
@@ -8099,7 +8079,7 @@ mod tests {
             ),
             (b"DecodeParms".to_vec(), crate::ObjectHandle::array(vec![])),
         ]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         assert!(resolver
             .pipe_stream_data(
@@ -8133,7 +8113,7 @@ mod tests {
                 crypt_filter_decode_params(b"Identity"),
             ),
         ]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         assert!(resolver
             .pipe_stream_data(
@@ -8179,7 +8159,7 @@ mod tests {
                 crypt_filter_decode_params(b"NoSuchCF"),
             ),
         ]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         assert!(resolver
             .pipe_stream_data(
@@ -8222,7 +8202,7 @@ mod tests {
             b"Type".to_vec(),
             crate::ObjectHandle::name(b"Metadata".to_vec()),
         )]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         assert!(resolver
             .pipe_stream_data(
@@ -8254,7 +8234,7 @@ mod tests {
             b"Type".to_vec(),
             crate::ObjectHandle::name(b"Metadata".to_vec()),
         )]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         assert!(resolver
             .pipe_stream_data(
@@ -8299,7 +8279,7 @@ mod tests {
                 crypt_filter_decode_params(b"TestRc4"),
             ),
         ]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         assert!(resolver
             .pipe_stream_data(
@@ -8327,7 +8307,7 @@ mod tests {
         let available = source.len() - 9;
         let resolver = resolver_over(source);
         let dict = crate::ObjectHandle::dictionary(vec![]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         let ok = resolver
             .pipe_stream_data(
@@ -8365,7 +8345,7 @@ mod tests {
         let source = b"%PDF-1.4\nshort".to_vec();
         let resolver = resolver_over(source);
         let dict = crate::ObjectHandle::dictionary(vec![]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         let ok = resolver
             .pipe_stream_data(
@@ -8530,7 +8510,7 @@ mod tests {
         let past_end = source.len() as i64 + 500;
         let resolver = resolver_over(source);
         let dict = crate::ObjectHandle::dictionary(vec![]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         let ok = resolver
             .pipe_stream_data(
@@ -8572,7 +8552,7 @@ mod tests {
         let source = b"%PDF-1.4\npayload".to_vec();
         let resolver = resolver_over(source);
         let dict = crate::ObjectHandle::dictionary(vec![]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         let ok = resolver
             .pipe_stream_data(ObjectRef::new(4, 0), -1, 7, &dict, &mut sink, false, false)
@@ -8599,7 +8579,7 @@ mod tests {
         let source = b"%PDF-1.4\npayload".to_vec();
         let resolver = resolver_over(source);
         let dict = crate::ObjectHandle::dictionary(vec![]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         let ok = resolver
             .pipe_stream_data(ObjectRef::new(4, 0), 9, 0, &dict, &mut sink, false, false)
@@ -8650,11 +8630,11 @@ mod tests {
                 false,
                 false, // already_reconstructed
                 Diagnostics::default(),
-                ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+                ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
                 0,
             );
             let dict = crate::ObjectHandle::dictionary(vec![]);
-            let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+            let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
             let ok = resolver
                 .pipe_stream_data(ObjectRef::new(4, 0), 9, 7, &dict, &mut sink, false, false)
@@ -8744,19 +8724,19 @@ mod tests {
             false,
             false, // already_reconstructed
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
         let dict = crate::ObjectHandle::dictionary(vec![]);
 
         // One good pipe, so the last read is at offset 9.
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
         assert!(resolver
             .pipe_stream_data(ObjectRef::new(4, 0), 9, 7, &dict, &mut sink, false, false)
             .expect("decryptStream preparation"));
 
         resolver.with_reader_mut(|reader| reader.fail_seeks = true);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
         assert!(!resolver
             .pipe_stream_data(
                 ObjectRef::new(5, 0),
@@ -8786,7 +8766,7 @@ mod tests {
     fn a_length_too_large_to_allocate_warns_rather_than_aborting() {
         let resolver = resolver_over(b"%PDF-1.4\npayload".to_vec());
         let dict = crate::ObjectHandle::dictionary(vec![]);
-        let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         let ok = resolver
             .pipe_stream_data(
@@ -9154,7 +9134,7 @@ mod tests {
                     .expect("integer /Length"),
             )
             .expect("non-negative stream length");
-            let mut sink = crate::pipeline::buffer::PlBuffer::new("stream data", None);
+            let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
             assert!(pdf
                 .resolver
                 .pipe_stream_data(object_ref, offset, length, &dict, &mut sink, false, false,)
@@ -9290,7 +9270,7 @@ mod tests {
             false,
             false, // already_reconstructed
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
         *resolver.encryption_parameters().borrow_mut() = Some(aes128_encryption_state());
@@ -9388,7 +9368,7 @@ mod tests {
             .as_mut()
             .unwrap()
             .cf_string = crate::encryption::state::EncryptionMode::Unknown;
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             crate::pipeline::test_support::NthWriteFailure::new(1),
         )));
@@ -9596,18 +9576,15 @@ mod tests {
     fn effective_xref_snapshot_merges_raw_and_default_rows_in_qpdf_order() {
         let resolver = bare_resolver();
         resolver.install_raw_xref_entries(BTreeMap::from([
+            (ObjGen::new(1, 0), XrefEntry::Uncompressed { offset: 11 }),
             (
-                QpdfObjGen::new(1, 0),
-                XrefEntry::Uncompressed { offset: 11 },
-            ),
-            (
-                QpdfObjGen::new(3, 0),
+                ObjGen::new(3, 0),
                 XrefEntry::Compressed {
                     stream: 9,
                     index: 2,
                 },
             ),
-            (QpdfObjGen::new(4, 0), XrefEntry::Free { next: 0 }),
+            (ObjGen::new(4, 0), XrefEntry::Free { next: 0 }),
         ]));
         resolver.insert_default_xref_entry_for_test(ObjectRef::new(2, 0));
         resolver.insert_default_xref_entry_for_test(ObjectRef::new(3, 0));
@@ -9621,11 +9598,11 @@ mod tests {
                 .map(|(object_gen, _)| *object_gen)
                 .collect::<Vec<_>>(),
             [
-                QpdfObjGen::new(1, 0),
-                QpdfObjGen::new(2, 0),
-                QpdfObjGen::new(3, 0),
-                QpdfObjGen::new(4, 0),
-                QpdfObjGen::new(5, 0),
+                ObjGen::new(1, 0),
+                ObjGen::new(2, 0),
+                ObjGen::new(3, 0),
+                ObjGen::new(4, 0),
+                ObjGen::new(5, 0),
             ]
         );
         assert_eq!(entries[1].1, XrefEntry::Free { next: 0 });
@@ -9730,7 +9707,7 @@ mod tests {
         handle.set_parsed_offset_if_unset(100);
 
         let resolver = Rc::clone(&pdf.resolver);
-        let object_gen = QpdfObjGen::from_valid_object_ref_for_test(object_ref);
+        let object_gen = ObjGen::from_valid_object_ref_for_test(object_ref);
         let outer = ResolveMark::begin(&resolver.core, object_gen)
             .expect("the first mark for a reference must be recorded, not reported as a loop");
 
@@ -9849,7 +9826,7 @@ mod tests {
         );
         pdf.resolver.set_last_offset(11_551);
         pdf.resolver
-            .set_last_qpdf_obj_gen_description(QpdfObjGen::new(1, 0), None);
+            .set_last_qpdf_obj_gen_description(ObjGen::new(1, 0), None);
         pdf.resolver
             .get_object_handle(stream_ref)
             .set_resolved(ObjectValue::Stream(Box::new(StreamValue {
@@ -9880,7 +9857,7 @@ mod tests {
             .expect("the incorrect-key warning must be recorded");
         assert_eq!(warning.get_file_position(), 11_551);
         assert_eq!(warning.get_object(), b"object 1 0");
-        assert_eq!(warning.get_error_code(), QpdfErrorCode::DamagedPdf);
+        assert_eq!(warning.get_error_code(), ErrorCode::DamagedPdf);
     }
 
     #[test]
@@ -9918,7 +9895,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, b"input.pdf".to_vec()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, b"input.pdf".to_vec()),
             0,
         );
 
@@ -9999,7 +9976,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, b"input.pdf".to_vec()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, b"input.pdf".to_vec()),
             0,
         );
 
@@ -10061,7 +10038,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
         resolver
@@ -10116,7 +10093,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
 
@@ -10166,7 +10143,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
         resolver
@@ -10193,7 +10170,7 @@ mod tests {
                 diagnostic.get_message_detail() == b"getStreamData called on unfilterable stream"
             })
             .expect("typed unfilterable-stream warning");
-        assert_eq!(warning.get_error_code(), QpdfErrorCode::Unsupported);
+        assert_eq!(warning.get_error_code(), ErrorCode::Unsupported);
         assert_eq!(warning.get_filename(), b"");
         assert_eq!(warning.get_object(), b"");
         assert_eq!(warning.get_file_position(), -1);
@@ -10241,7 +10218,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
         resolver
@@ -10287,7 +10264,7 @@ mod tests {
                 ObjectHandle::name(b"FlateDecode".to_vec()),
             ),
         ]);
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             crate::pipeline::test_support::NthWriteFailure::new(1),
         )));
@@ -10346,7 +10323,7 @@ mod tests {
                 ObjectHandle::name(b"FlateDecode".to_vec()),
             ),
         ]);
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             crate::pipeline::test_support::NthWriteFailure::new(1),
         )));
@@ -10431,7 +10408,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
         resolver
@@ -10489,7 +10466,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
         resolver
@@ -10525,7 +10502,7 @@ mod tests {
                     .contains("supposed object stream 4 has wrong type")
             })
             .expect("qpdf wrong-ObjStm-type warning");
-        assert_eq!(warning.get_error_code(), QpdfErrorCode::DamagedPdf);
+        assert_eq!(warning.get_error_code(), ErrorCode::DamagedPdf);
     }
 
     #[test]
@@ -10561,7 +10538,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
         resolver
@@ -10610,7 +10587,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
 
@@ -10654,7 +10631,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
         resolver
@@ -11167,7 +11144,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
         resolver
@@ -11234,7 +11211,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
         resolver
@@ -11276,7 +11253,7 @@ mod tests {
                 ObjectHandle::integer(stream_data.len() as i64),
             ),
         ]);
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             crate::pipeline::test_support::NthWriteFailure::new(1),
         )));
@@ -11415,7 +11392,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
 
@@ -11454,7 +11431,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
 
@@ -11503,7 +11480,7 @@ mod tests {
                 ObjectHandle::integer(stream_data.len() as i64),
             ),
         ]);
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             crate::pipeline::test_support::NthWriteFailure::new(1),
         )));
@@ -11629,12 +11606,8 @@ mod tests {
         let resolver = bare_resolver();
         let object_ref = ObjectRef::new(0, 0);
         resolver.insert_default_xref_entry_for_test(object_ref);
-        resolver
-            .warn_default_xref_entry(QpdfObjGen::new(0, 0))
-            .unwrap();
-        resolver
-            .warn_default_xref_entry(QpdfObjGen::new(0, 0))
-            .unwrap();
+        resolver.warn_default_xref_entry(ObjGen::new(0, 0)).unwrap();
+        resolver.warn_default_xref_entry(ObjGen::new(0, 0)).unwrap();
         assert_eq!(
             resolver
                 .repair_diagnostics()
@@ -11647,9 +11620,7 @@ mod tests {
 
         resolver.remove_object(object_ref).unwrap();
         resolver.insert_default_xref_entry_for_test(object_ref);
-        resolver
-            .warn_default_xref_entry(QpdfObjGen::new(0, 0))
-            .unwrap();
+        resolver.warn_default_xref_entry(ObjGen::new(0, 0)).unwrap();
 
         assert_eq!(
             resolver
@@ -11677,7 +11648,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
 
@@ -11732,7 +11703,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
         *resolver.encryption_parameters().borrow_mut() = Some(encryption);
@@ -11787,7 +11758,7 @@ mod tests {
         resolver.set_last_offset(42);
         let outer = ResolveMark::begin(
             &resolver.core,
-            QpdfObjGen::from_valid_object_ref_for_test(object_ref),
+            ObjGen::from_valid_object_ref_for_test(object_ref),
         )
         .expect("first mark");
         handle.try_is_scalar().expect("a loop is not an error");
@@ -11812,7 +11783,7 @@ mod tests {
         let mut pdf = Pdf::open_mem_owned(minimal_pdf_bytes()).unwrap();
         let object_ref = ObjectRef::new(1, 0);
         let handle: ObjectHandle = pdf.get_object_handle(object_ref);
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             crate::pipeline::test_support::NthWriteFailure::new(1),
         )));
@@ -11821,7 +11792,7 @@ mod tests {
         let resolver = Rc::clone(&pdf.resolver);
         let outer = ResolveMark::begin(
             &resolver.core,
-            QpdfObjGen::from_valid_object_ref_for_test(object_ref),
+            ObjGen::from_valid_object_ref_for_test(object_ref),
         )
         .unwrap();
         assert!(matches!(
@@ -11849,7 +11820,7 @@ mod tests {
         let resolver = Rc::clone(&pdf.resolver);
         let outer = ResolveMark::begin(
             &resolver.core,
-            QpdfObjGen::from_valid_object_ref_for_test(object_ref),
+            ObjGen::from_valid_object_ref_for_test(object_ref),
         )
         .expect("first mark");
         handle.try_is_scalar().expect("a loop is not an error");
@@ -11892,7 +11863,7 @@ mod tests {
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _mark = ResolveMark::begin(
                 &pdf.resolver.core,
-                QpdfObjGen::from_valid_object_ref_for_test(object_ref),
+                ObjGen::from_valid_object_ref_for_test(object_ref),
             )
             .expect("first mark");
             panic!("simulated failure part-way through a resolution");
@@ -11904,7 +11875,7 @@ mod tests {
                 .core
                 .borrow()
                 .resolving
-                .contains(&QpdfObjGen::from_valid_object_ref_for_test(object_ref)),
+                .contains(&ObjGen::from_valid_object_ref_for_test(object_ref)),
             "an unwind must leave the reference resolvable, not permanently marked in progress"
         );
     }
@@ -12371,7 +12342,7 @@ mod tests {
             .expect_err("a short original source must fail the raw request");
         assert!(matches!(
             error,
-            Error::QpdfExc(warning)
+            Error::Exc(warning)
                 if warning.get_message_detail() == b"error getting raw stream data"
         ));
         assert!(
@@ -12802,7 +12773,7 @@ mod tests {
         let error = resolver
             .read_object_at_offset_with_description(
                 inner_offset,
-                QpdfObjGen::new(2, 0),
+                ObjGen::new(2, 0),
                 true,
                 false,
                 None,
@@ -12834,7 +12805,7 @@ mod tests {
         let resolver = resolver_over(b"0 0 obj\n42\nendobj\n".to_vec());
 
         let error = resolver
-            .read_object_at_offset_with_description(0, QpdfObjGen::new(1, 0), true, true, None)
+            .read_object_at_offset_with_description(0, ObjGen::new(1, 0), true, true, None)
             .expect_err("qpdf checks object ID zero before the expected identity");
         assert_eq!(
             error.into_error().to_string(),
@@ -12901,7 +12872,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
         assert!(matches!(
@@ -13316,7 +13287,7 @@ mod tests {
         resolver
             .push_caught_resolution_warning(
                 Error::Unsupported("unfilterable object stream".to_owned()),
-                QpdfObjGen::try_from_object_ref(ObjectRef::new(1, 0)).unwrap(),
+                ObjGen::try_from_object_ref(ObjectRef::new(1, 0)).unwrap(),
             )
             .expect("the offsetless warning should reach the document sink");
 
@@ -13346,7 +13317,7 @@ mod tests {
             resolver
                 .push_caught_resolution_warning(
                     error,
-                    QpdfObjGen::try_from_object_ref(ObjectRef::new(7, 0)).unwrap(),
+                    ObjGen::try_from_object_ref(ObjectRef::new(7, 0)).unwrap(),
                 )
                 .expect("caught resolution diagnostics should be emitted");
             assert_eq!(resolver.repair_diagnostics().len(), 1);
@@ -13569,7 +13540,7 @@ mod tests {
             .expect("endstream keyword")
             - stream_offset;
 
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             WarningRecordingSink(std::sync::Arc::clone(&output)),
@@ -13611,7 +13582,7 @@ mod tests {
     fn described_read_warning_output(
         bytes: &[u8],
     ) -> (RecordedWarnings, Rc<ResolverHandle<Cursor<Vec<u8>>>>) {
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             WarningRecordingSink(std::sync::Arc::clone(&output)),
@@ -13700,7 +13671,7 @@ mod tests {
             .windows(b"endobX".len())
             .position(|window| window == b"endobX")
             .expect("trailing token");
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             WarningRecordingSink(std::sync::Arc::clone(&output)),
@@ -13777,7 +13748,7 @@ mod tests {
             .expect("stream keyword")
             + b"stream\n".len();
 
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             WarningRecordingSink(std::sync::Arc::clone(&output)),
@@ -13816,7 +13787,7 @@ mod tests {
     #[test]
     fn described_offset_read_collects_but_suppresses_stream_warnings() {
         let bytes = b"2 0 obj\n<< /Length 100000 >>\nstream\nabc\nendstream\nendobj\n%%EOF\n";
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         let output = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             WarningRecordingSink(std::sync::Arc::clone(&output)),
@@ -14726,7 +14697,7 @@ mod tests {
         let warning_messages: Vec<_> = diagnostics
             .entries()
             .iter()
-            .map(QpdfExc::message_string)
+            .map(Exc::message_string)
             .collect();
         assert_eq!(
             warning_messages,
@@ -14742,10 +14713,7 @@ mod tests {
         assert_eq!(diagnostics.entries()[1].get_file_position(), 9);
         assert_eq!(diagnostics.entries()[3].get_filename(), b"input.pdf");
         assert_eq!(diagnostics.entries()[3].get_file_position(), 0);
-        assert_eq!(
-            diagnostics.entries()[3].get_error_code(),
-            QpdfErrorCode::System
-        );
+        assert_eq!(diagnostics.entries()[3].get_error_code(), ErrorCode::System);
     }
 
     /// A described source that reaches EOF but cannot perform qpdf's
@@ -14780,7 +14748,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, b"input.pdf".to_vec()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, b"input.pdf".to_vec()),
             0,
         );
         let error = resolver
@@ -15722,7 +15690,7 @@ mod tests {
     fn raw_invalid_generation_free_row_is_not_read() {
         let resolver = bare_resolver();
         resolver.install_raw_xref_entries(BTreeMap::from([(
-            QpdfObjGen::new(5, 65_536),
+            ObjGen::new(5, 65_536),
             XrefEntry::Free { next: 0 },
         )]));
 
@@ -15735,7 +15703,7 @@ mod tests {
     #[test]
     fn raw_object_zero_free_row_warns_and_resolves_to_null() {
         let resolver = bare_resolver();
-        let object_gen = QpdfObjGen::new(0, 0);
+        let object_gen = ObjGen::new(0, 0);
         resolver
             .install_raw_xref_entries(BTreeMap::from([(object_gen, XrefEntry::Free { next: 0 })]));
 
@@ -15760,7 +15728,7 @@ mod tests {
     #[test]
     fn raw_object_zero_default_free_row_warns_and_resolves_to_null() {
         let resolver = bare_resolver();
-        let object_gen = QpdfObjGen::new(0, 0);
+        let object_gen = ObjGen::new(0, 0);
         resolver
             .install_raw_xref_entries(BTreeMap::from([(object_gen, XrefEntry::Free { next: 0 })]));
         resolver.insert_default_xref_entry_for_test(ObjectRef::new(0, 0));
@@ -15786,7 +15754,7 @@ mod tests {
     #[test]
     fn raw_object_zero_compressed_row_resolves_to_null_after_stream_warning() {
         let resolver = bare_resolver();
-        let object_gen = QpdfObjGen::new(0, 0);
+        let object_gen = ObjGen::new(0, 0);
         resolver.install_raw_xref_entries(BTreeMap::from([(
             object_gen,
             XrefEntry::Compressed {
@@ -15813,7 +15781,7 @@ mod tests {
     fn raw_invalid_generation_zero_offset_warns() {
         let resolver = bare_resolver();
         resolver.install_raw_xref_entries(BTreeMap::from([(
-            QpdfObjGen::new(5, 65_536),
+            ObjGen::new(5, 65_536),
             XrefEntry::Uncompressed { offset: 0 },
         )]));
 
@@ -15831,7 +15799,7 @@ mod tests {
     fn raw_invalid_generation_uses_the_common_reader_without_recovery() {
         let resolver = bare_resolver();
         resolver.install_raw_xref_entries(BTreeMap::from([(
-            QpdfObjGen::new(5, 65_536),
+            ObjGen::new(5, 65_536),
             XrefEntry::Uncompressed { offset: 9 },
         )]));
         resolver.set_attempt_recovery(false);
@@ -15856,12 +15824,12 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
         resolver.set_attempt_recovery(false);
         resolver.install_raw_xref_entries(BTreeMap::from([(
-            QpdfObjGen::new(5, 65_536),
+            ObjGen::new(5, 65_536),
             XrefEntry::Uncompressed {
                 offset: offset as u64,
             },
@@ -15872,7 +15840,7 @@ mod tests {
             .expect("matching raw header is read without recovery");
         assert!(resolver.repair_diagnostics().entries().is_empty());
         assert!(resolver
-            .get_object_handle_qpdf_obj_gen(QpdfObjGen::new(5, 65_536))
+            .get_object_handle_qpdf_obj_gen(ObjGen::new(5, 65_536))
             .is_resolved());
     }
 
@@ -15888,10 +15856,10 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
-        let object_gen = QpdfObjGen::new(5, 65_536);
+        let object_gen = ObjGen::new(5, 65_536);
         resolver.install_raw_xref_entries(BTreeMap::from([(
             object_gen,
             XrefEntry::Uncompressed {
@@ -15922,10 +15890,10 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
-        let object_gen = QpdfObjGen::new(5, 65_536);
+        let object_gen = ObjGen::new(5, 65_536);
         resolver.install_raw_xref_entries(BTreeMap::from([(
             object_gen,
             XrefEntry::Uncompressed {
@@ -15946,7 +15914,7 @@ mod tests {
 
     #[test]
     fn raw_generation_string_decryption_uses_the_original_qpdf_identity() {
-        let object_gen = QpdfObjGen::new(5, 65_536);
+        let object_gen = ObjGen::new(5, 65_536);
         let mut encryption = authenticated_v2_rc4_encryption();
         let key = encryption
             .key_for_qpdf_obj_gen(object_gen, false)
@@ -15972,7 +15940,7 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
         *resolver.encryption_parameters().borrow_mut() = Some(encryption);
@@ -16017,12 +15985,12 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
         resolver.set_attempt_recovery(false);
         resolver.install_raw_xref_entries(BTreeMap::from([(
-            QpdfObjGen::new(5, 65_536),
+            ObjGen::new(5, 65_536),
             XrefEntry::Uncompressed {
                 offset: offset as u64,
             },
@@ -16050,7 +16018,7 @@ mod tests {
         .expect("open recovery fixture");
 
         pdf.resolver
-            .resolve_raw_xref_entry(QpdfObjGen::new(1, 0), 9)
+            .resolve_raw_xref_entry(ObjGen::new(1, 0), 9)
             .expect("raw resolution should retry the rebuilt object");
         assert!(pdf.reconstructed_xref());
         assert!(pdf
@@ -16071,7 +16039,7 @@ mod tests {
         .expect("open absent recovery fixture");
 
         pdf.resolver
-            .resolve_raw_xref_entry(QpdfObjGen::new(1, 0), 9)
+            .resolve_raw_xref_entry(ObjGen::new(1, 0), 9)
             .expect("absent raw object should become a warning");
         assert!(pdf.repair_diagnostics().entries().iter().any(|entry| {
             entry
@@ -16082,7 +16050,7 @@ mod tests {
 
     #[test]
     fn raw_resolution_missing_warning_delivery_failure_propagates() {
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
             crate::pipeline::test_support::NthWriteFailure::new(4),
         )));
@@ -16098,12 +16066,12 @@ mod tests {
         );
         assert!(resolver.set_trailer_if_uninitialized(ObjectHandle::dictionary(Vec::new())));
         resolver.install_raw_xref_entries(BTreeMap::from([(
-            QpdfObjGen::new(1, 0),
+            ObjGen::new(1, 0),
             XrefEntry::Uncompressed { offset: 9 },
         )]));
 
         assert!(matches!(
-            resolver.resolve_raw_xref_entry(QpdfObjGen::new(1, 0), 9),
+            resolver.resolve_raw_xref_entry(ObjGen::new(1, 0), 9),
             Err(Error::System(message)) if message == "sink write failure 4"
         ));
     }
@@ -16136,7 +16104,7 @@ mod tests {
         .expect("open malformed recovery fixture");
 
         pdf.resolver
-            .resolve_raw_xref_entry(QpdfObjGen::new(1, 0), false_offset as u64)
+            .resolve_raw_xref_entry(ObjGen::new(1, 0), false_offset as u64)
             .expect("retry read failure should become a warning");
         assert!(pdf.repair_diagnostics().entries().iter().any(|entry| {
             entry
@@ -16158,20 +16126,20 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
 
         let parsed = resolver
             .read_object_at_offset_with_description(
                 offset as u64,
-                QpdfObjGen::new(5, 65_536),
+                ObjGen::new(5, 65_536),
                 true,
                 false,
                 Some(b"described read".to_vec()),
             )
             .expect("qpdf reads a matching raw object header");
-        assert_eq!(parsed.object_gen, QpdfObjGen::new(5, 65_536));
+        assert_eq!(parsed.object_gen, ObjGen::new(5, 65_536));
     }
 
     #[test]
@@ -16188,20 +16156,20 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
 
         let parsed = resolver
             .read_object_at_offset_with_description(
                 offset as u64,
-                QpdfObjGen::new(5, 65_536),
+                ObjGen::new(5, 65_536),
                 true,
                 false,
                 None,
             )
             .expect("qpdf keeps the raw stream header identity");
-        assert_eq!(parsed.object_gen, QpdfObjGen::new(5, 65_536));
+        assert_eq!(parsed.object_gen, ObjGen::new(5, 65_536));
     }
 
     #[test]
@@ -16217,13 +16185,13 @@ mod tests {
                 true,
                 false,
                 Diagnostics::default(),
-                ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+                ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
                 0,
             );
             let parsed = resolver
                 .read_object_at_offset_with_description(
                     offset as u64,
-                    QpdfObjGen::new(5, 65_536),
+                    ObjGen::new(5, 65_536),
                     true,
                     false,
                     None,
@@ -16234,7 +16202,7 @@ mod tests {
 
         let (missing_length, missing_length_resolver) =
             read(b"5 65536 obj\n<< >>\nstream\npayload\nendstream\nendobj\n%tail\n");
-        assert_eq!(missing_length.object_gen, QpdfObjGen::new(5, 65_536));
+        assert_eq!(missing_length.object_gen, ObjGen::new(5, 65_536));
         assert!(missing_length_resolver
             .repair_diagnostics()
             .entries()
@@ -16243,7 +16211,7 @@ mod tests {
 
         let (wrong_length, wrong_length_resolver) =
             read(b"5 65536 obj\n<< /Length 1 >>\nstream\nabc\nendstream\nendobj\n%tail\n");
-        assert_eq!(wrong_length.object_gen, QpdfObjGen::new(5, 65_536));
+        assert_eq!(wrong_length.object_gen, ObjGen::new(5, 65_536));
         assert!(wrong_length_resolver
             .repair_diagnostics()
             .entries()
@@ -16252,7 +16220,7 @@ mod tests {
 
         let (wrong_endobj, wrong_endobj_resolver) =
             read(b"5 65536 obj\n<< /Length 0 >>\nstream\n\nendstream\nnot-endobj\n%tail\n");
-        assert_eq!(wrong_endobj.object_gen, QpdfObjGen::new(5, 65_536));
+        assert_eq!(wrong_endobj.object_gen, ObjGen::new(5, 65_536));
         assert!(wrong_endobj_resolver
             .repair_diagnostics()
             .entries()
@@ -16265,7 +16233,7 @@ mod tests {
         let resolver = bare_resolver();
         resolver
             .push_expected_endobj_warning_qpdf_obj_gen(
-                QpdfObjGen::new(5, 65_536),
+                ObjGen::new(5, 65_536),
                 7,
                 Some(b"described read"),
             )
@@ -16288,14 +16256,14 @@ mod tests {
             false,
             false,
             Diagnostics::default(),
-            ResolverWarningOptions::new(crate::QPDFLogger::create(), true, Vec::new()),
+            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
 
         resolver
             .read_object_at_offset_with_description(
                 offset as u64,
-                QpdfObjGen::new(5, 65_536),
+                ObjGen::new(5, 65_536),
                 true,
                 false,
                 None,
@@ -16327,7 +16295,7 @@ mod tests {
             .entries()
             .iter()
             .take(3)
-            .map(QpdfExc::message_string)
+            .map(Exc::message_string)
             .collect();
         assert_eq!(
             warning_messages,
@@ -16345,7 +16313,7 @@ mod tests {
         let err = Error::parse(10, "expected 2 0 obj");
         let result = pdf.resolver.reconstruct_xref_and_retry(
             err,
-            QpdfObjGen::try_from_object_ref(ObjectRef::new(2, 0)).unwrap(),
+            ObjGen::try_from_object_ref(ObjectRef::new(2, 0)).unwrap(),
         ); // cov:ignore: executed reconstruction retry continuation has no LLVM counter.
 
         assert!(
@@ -16372,7 +16340,7 @@ mod tests {
         // A non-parse trigger propagates unchanged without touching the guard.
         let res = pdf.resolver.reconstruct_xref_and_retry(
             err,
-            QpdfObjGen::try_from_object_ref(ObjectRef::new(1, 0)).unwrap(),
+            ObjGen::try_from_object_ref(ObjectRef::new(1, 0)).unwrap(),
         );
         assert!(
             matches!(res, Err(Error::FileIo { .. })),
@@ -16411,7 +16379,7 @@ mod tests {
         let err = Error::parse(0, "expected 5 0 obj");
         let result = pdf
             .resolver
-            .reconstruct_xref_and_retry(err, QpdfObjGen::try_from_object_ref(object_ref).unwrap());
+            .reconstruct_xref_and_retry(err, ObjGen::try_from_object_ref(object_ref).unwrap());
 
         assert!(
             matches!(result, Ok(None)),
@@ -16542,11 +16510,7 @@ mod tests {
             .expect("qpdf catches the reconstruction parse error");
         assert!(handle.peek_is_null());
         let warnings = pdf.repair_diagnostics();
-        let warning_messages: Vec<_> = warnings
-            .entries()
-            .iter()
-            .map(QpdfExc::message_string)
-            .collect();
+        let warning_messages: Vec<_> = warnings.entries().iter().map(Exc::message_string).collect();
         assert_eq!(
             warning_messages,
             [
@@ -16606,10 +16570,10 @@ mod tests {
     #[test]
     fn max_object_number_from_ordered_keys_uses_qpdfs_reverse_cache_bound() {
         let ordered_keys = [
-            QpdfObjGen::new(-1, 0),
-            QpdfObjGen::new(7, 0),
-            QpdfObjGen::new(7, 2),
-            QpdfObjGen::new(9, 1),
+            ObjGen::new(-1, 0),
+            ObjGen::new(7, 0),
+            ObjGen::new(7, 2),
+            ObjGen::new(9, 1),
         ];
 
         assert_eq!(
@@ -16617,7 +16581,7 @@ mod tests {
             Some(9)
         );
         assert_eq!(
-            super::max_object_number_from_ordered_keys([QpdfObjGen::new(-1, 0)].iter()),
+            super::max_object_number_from_ordered_keys([ObjGen::new(-1, 0)].iter()),
             None
         );
     }

@@ -7,7 +7,7 @@
 //! encoded bytes while preserving the decoded content.
 
 use assert_cmd::Command;
-use flpdf::pipeline::{FlateAction, PlFlate};
+use flpdf::pipeline::{Flate, FlateAction};
 use flpdf::Pipeline;
 use predicates::prelude::*;
 use std::path::{Path, PathBuf};
@@ -100,7 +100,7 @@ impl Pipeline for VecSink {
 fn flate(payload: &[u8], action: FlateAction) -> Vec<u8> {
     let mut sink = VecSink(Vec::new());
     {
-        let mut stage = PlFlate::new("cli compression test flate", &mut sink, action).unwrap();
+        let mut stage = Flate::new("cli compression test flate", &mut sink, action).unwrap();
         stage.write(payload).unwrap();
         stage.finish().unwrap();
     }

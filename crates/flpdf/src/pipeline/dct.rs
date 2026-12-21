@@ -29,7 +29,7 @@
 //! RGB/CMYK converter to reinterpret `JCS_UNKNOWN`
 //! (`libqpdf/Pl_DCT.cc:315-325`).
 
-use super::buffer::PlBuffer;
+use super::buffer::Buffer;
 use super::{Pipeline, PipelineError, PipelineRef, PipelineResult};
 
 #[cfg(feature = "qpdf-libjpeg-compat")]
@@ -39,10 +39,11 @@ use flpdf_libjpeg_compat::DecodeError;
 ///
 /// Mirrors qpdf's `Pl_DCT` decompressing constructor. The data is buffered
 /// until [`Pipeline::finish`] and then decoded to `next`.
-pub struct PlDCT<'a> {
+#[doc(alias = "Pl_DCT")]
+pub struct Dct<'a> {
     identifier: String,
     next: PipelineRef<'a>,
-    buffer: PlBuffer<'static>,
+    buffer: Buffer<'static>,
     mode: DctMode,
 }
 
@@ -56,13 +57,13 @@ enum DctMode {
     },
 }
 
-impl<'a> PlDCT<'a> {
+impl<'a> Dct<'a> {
     /// Create a DCT decompressing stage in front of `next`.
     pub fn new(identifier: impl Into<String>, next: impl Into<PipelineRef<'a>>) -> Self {
         Self {
             identifier: identifier.into(),
             next: next.into(),
-            buffer: PlBuffer::new("DCT buffer", None),
+            buffer: Buffer::new("DCT buffer", None),
             mode: DctMode::Decode,
         }
     }
@@ -84,7 +85,7 @@ impl<'a> PlDCT<'a> {
         Self {
             identifier: identifier.into(),
             next: next.into(),
-            buffer: PlBuffer::new("DCT uncompressed image", None),
+            buffer: Buffer::new("DCT uncompressed image", None),
             mode: DctMode::Compress {
                 width,
                 height,
@@ -404,7 +405,7 @@ impl<'a> PlDCT<'a> {
         }
     }
 }
-impl Pipeline for PlDCT<'_> {
+impl Pipeline for Dct<'_> {
     fn identifier(&self) -> &str {
         &self.identifier
     }
@@ -573,7 +574,7 @@ impl Pipeline for PlDCT<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::PlDCT;
+    use super::Dct;
     use crate::pipeline::test_support::{shared_trace, RecordingSink, TraceCall};
     use crate::pipeline::{Pipeline, PipelineError, PipelineResult};
 
@@ -667,7 +668,7 @@ mod tests {
         ));
 
         let mut sink = Sink;
-        let stage = PlDCT::new("DCT decode", &mut sink);
+        let stage = Dct::new("DCT decode", &mut sink);
         let error = stage
             .require_baseline_eoi(truncated)
             .expect_err("a one-scan baseline JPEG must include EOI");
@@ -696,7 +697,7 @@ mod tests {
         assert!(metadata.scans.len() > 1);
 
         let mut sink = Sink;
-        let stage = PlDCT::new("DCT decode", &mut sink);
+        let stage = Dct::new("DCT decode", &mut sink);
         stage
             .require_baseline_eoi(&jpeg)
             .expect("progressive JPEGs skip the baseline-only EOI boundary check");
@@ -706,7 +707,7 @@ mod tests {
     fn compressor_emits_default_grayscale_jpeg_and_finishes_downstream() {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace.clone(), &[], &[]);
-        let mut stage = PlDCT::new_compressor(
+        let mut stage = Dct::new_compressor(
             "jpg",
             &mut sink,
             8,
@@ -730,7 +731,7 @@ mod tests {
     fn compressor_empty_input_only_finishes_downstream() {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace.clone(), &[], &[]);
-        let mut stage = PlDCT::new_compressor(
+        let mut stage = Dct::new_compressor(
             "jpg",
             &mut sink,
             8,
@@ -746,8 +747,8 @@ mod tests {
     #[test]
     fn compressor_rejects_incomplete_image_buffer() {
         let mut destination = Vec::new();
-        let mut sink = super::super::PlString::new("sink", None, &mut destination);
-        let mut stage = PlDCT::new_compressor(
+        let mut sink = super::super::String::new("sink", None, &mut destination);
+        let mut stage = Dct::new_compressor(
             "jpg",
             &mut sink,
             8,
@@ -764,7 +765,7 @@ mod tests {
     fn compressor_propagates_downstream_write_and_finish_failures() {
         let write_trace = shared_trace();
         let mut write_sink = RecordingSink::with_trace(write_trace.clone(), &[1], &[]);
-        let mut write_stage = PlDCT::new_compressor(
+        let mut write_stage = Dct::new_compressor(
             "jpg",
             &mut write_sink,
             8,
@@ -779,7 +780,7 @@ mod tests {
 
         let finish_trace = shared_trace();
         let mut finish_sink = RecordingSink::with_trace(finish_trace.clone(), &[], &[1]);
-        let mut finish_stage = PlDCT::new_compressor(
+        let mut finish_stage = Dct::new_compressor(
             "jpg",
             &mut finish_sink,
             8,
@@ -799,7 +800,7 @@ mod tests {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace.clone(), &[], &[]);
         {
-            let mut stage = PlDCT::new("DCT decode", &mut sink);
+            let mut stage = Dct::new("DCT decode", &mut sink);
             stage
                 .write(&two_component_jpeg())
                 .expect("two-component JPEG must buffer");
@@ -842,7 +843,7 @@ mod tests {
             let trace = shared_trace();
             let mut sink = RecordingSink::with_trace(trace.clone(), &[], &[]);
             {
-                let mut stage = PlDCT::new("DCT decode", &mut sink);
+                let mut stage = Dct::new("DCT decode", &mut sink);
                 stage.write(&jpeg).expect("JPEG must buffer");
                 stage
                     .finish()
@@ -901,7 +902,7 @@ mod tests {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace.clone(), &[], &[]);
         let error = {
-            let mut stage = PlDCT::new("DCT decode", &mut sink);
+            let mut stage = Dct::new("DCT decode", &mut sink);
             stage.write(&jpeg).expect("JPEG must buffer");
             stage
                 .finish()
@@ -915,15 +916,15 @@ mod tests {
     #[cfg(not(feature = "qpdf-libjpeg-compat"))]
     #[test]
     fn raw_component_upsampling_rejects_inconsistent_internal_shapes() {
-        assert!(PlDCT::upsample_component_row(&[], 1, 1, 1, 1, 1, 1, 0, 1, 0).is_none());
+        assert!(Dct::upsample_component_row(&[], 1, 1, 1, 1, 1, 1, 0, 1, 0).is_none());
         assert_eq!(
-            PlDCT::upsample_component_row(&[], 0, 0, 1, 1, 0, 1, 1, 1, 0),
+            Dct::upsample_component_row(&[], 0, 0, 1, 1, 0, 1, 1, 1, 0),
             Some(Vec::new())
         );
-        assert!(PlDCT::upsample_component_row(&[], 1, 1, 0, 1, 1, 1, 1, 1, 0).is_none());
-        assert!(PlDCT::upsample_component_row(&[], 2, 1, 1, 1, 1, 1, 1, 1, 0).is_none());
-        assert!(PlDCT::upsample_component_row(&[1], 1, 1, 1, 1, 1, 2, 1, 1, 1).is_none());
-        assert!(PlDCT::upsample_component_row(&[1, 2, 3], 3, 1, 3, 1, 7, 1, 2, 2, 0).is_none());
+        assert!(Dct::upsample_component_row(&[], 1, 1, 0, 1, 1, 1, 1, 1, 0).is_none());
+        assert!(Dct::upsample_component_row(&[], 2, 1, 1, 1, 1, 1, 1, 1, 0).is_none());
+        assert!(Dct::upsample_component_row(&[1], 1, 1, 1, 1, 1, 2, 1, 1, 1).is_none());
+        assert!(Dct::upsample_component_row(&[1, 2, 3], 3, 1, 3, 1, 7, 1, 2, 2, 0).is_none());
 
         let wrong_count = libjpeg_turbo_rs::RawImage {
             planes: Vec::new(),
@@ -933,7 +934,7 @@ mod tests {
             height: 1,
             num_components: 1,
         };
-        assert!(PlDCT::unknown_component_scanline(&wrong_count, &[(1, 1); 2], 1, 1, 0).is_none());
+        assert!(Dct::unknown_component_scanline(&wrong_count, &[(1, 1); 2], 1, 1, 0).is_none());
 
         let fractional_sampling = libjpeg_turbo_rs::RawImage {
             planes: vec![vec![1], vec![2]],
@@ -943,14 +944,10 @@ mod tests {
             height: 1,
             num_components: 2,
         };
-        assert!(PlDCT::unknown_component_scanline(
-            &fractional_sampling,
-            &[(0, 1), (1, 1)],
-            1,
-            1,
-            0,
-        )
-        .is_none());
+        assert!(
+            Dct::unknown_component_scanline(&fractional_sampling, &[(0, 1), (1, 1)], 1, 1, 0,)
+                .is_none()
+        );
 
         let inconsistent_plane = libjpeg_turbo_rs::RawImage {
             planes: vec![Vec::new(), vec![2]],
@@ -961,7 +958,7 @@ mod tests {
             num_components: 2,
         };
         assert!(
-            PlDCT::unknown_component_scanline(&inconsistent_plane, &[(1, 1); 2], 1, 1, 0).is_none()
+            Dct::unknown_component_scanline(&inconsistent_plane, &[(1, 1); 2], 1, 1, 0).is_none()
         );
 
         let oversized_width = libjpeg_turbo_rs::RawImage {
@@ -972,9 +969,7 @@ mod tests {
             height: 0,
             num_components: 2,
         };
-        assert!(
-            PlDCT::unknown_component_scanline(&oversized_width, &[(1, 1); 2], 1, 1, 0).is_none()
-        );
+        assert!(Dct::unknown_component_scanline(&oversized_width, &[(1, 1); 2], 1, 1, 0).is_none());
     }
 
     #[cfg(not(feature = "qpdf-libjpeg-compat"))]
@@ -993,7 +988,7 @@ mod tests {
             num_components: 2,
         };
 
-        let row = PlDCT::unknown_component_scanline(&raw, &[(1, 1), (2, 1)], 2, 1, 0)
+        let row = Dct::unknown_component_scanline(&raw, &[(1, 1), (2, 1)], 2, 1, 0)
             .expect("raw component planes must have the declared shape");
         assert_eq!(
             row,
@@ -1023,7 +1018,7 @@ mod tests {
 
         let rows = (0..4)
             .map(|y| {
-                PlDCT::unknown_component_scanline(&raw, &[(1, 2), (1, 1)], 1, 2, y)
+                Dct::unknown_component_scanline(&raw, &[(1, 2), (1, 1)], 1, 2, y)
                     .expect("raw component planes must have the declared shape")
             })
             .collect::<Vec<_>>();
@@ -1046,13 +1041,13 @@ mod tests {
             num_components: 2,
         };
 
-        let row = PlDCT::unknown_component_scanline(&raw, &[(1, 1), (2, 2)], 2, 2, 0)
+        let row = Dct::unknown_component_scanline(&raw, &[(1, 1), (2, 2)], 2, 2, 0)
             .expect("raw component planes must have the declared shape");
         assert_eq!(
             row,
             [10, 200, 12, 200, 18, 200, 22, 200, 28, 200, 32, 200, 38, 200, 40, 200]
         );
-        let next_row = PlDCT::unknown_component_scanline(&raw, &[(1, 1), (2, 2)], 2, 2, 1)
+        let next_row = Dct::unknown_component_scanline(&raw, &[(1, 1), (2, 2)], 2, 2, 1)
             .expect("raw component planes must have the declared shape");
         assert_eq!(
             next_row,
@@ -1077,7 +1072,7 @@ mod tests {
             num_components: 2,
         };
 
-        let row = PlDCT::unknown_component_scanline(&raw, &[(1, 1), (4, 3)], 4, 3, 4)
+        let row = Dct::unknown_component_scanline(&raw, &[(1, 1), (4, 3)], 4, 3, 4)
             .expect("raw component planes must have the declared shape");
         assert_eq!(
             row,
@@ -1097,7 +1092,7 @@ mod tests {
             num_components: 5,
         };
 
-        let row = PlDCT::unknown_component_scanline(&raw, &[(1, 1); 5], 1, 1, 0)
+        let row = Dct::unknown_component_scanline(&raw, &[(1, 1); 5], 1, 1, 0)
             .expect("each frame component must produce one output sample");
         assert_eq!(row, [0x11, 0x22, 0x33, 0x44, 0x55]);
     }
@@ -1108,7 +1103,7 @@ mod tests {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace.clone(), &[], &[]);
         {
-            let mut stage = PlDCT::new("DCT decode", &mut sink);
+            let mut stage = Dct::new("DCT decode", &mut sink);
             stage
                 .write(&two_component_jpeg())
                 .expect("two-component JPEG must buffer");
@@ -1128,7 +1123,7 @@ mod tests {
     #[test]
     fn libjpeg_compat_backend_preserves_libjpeg_diagnostic() {
         let mut sink = Sink;
-        let mut stage = PlDCT::new("DCT decode", &mut sink);
+        let mut stage = Dct::new("DCT decode", &mut sink);
         stage
             .write(&[0xff, 0xd8, 0xff, 0xd9])
             .expect("DCT stage buffers input");
@@ -1149,7 +1144,7 @@ mod tests {
     #[test]
     fn default_backend_reports_a_diagnostic_for_a_reserved_marker_without_crashing() {
         let mut sink = Sink;
-        let mut stage = PlDCT::new("DCT decode", &mut sink);
+        let mut stage = Dct::new("DCT decode", &mut sink);
         stage
             .write(&[0xff, 0xd8, 0xff, 0x02, 0x00, 0x04, 0x00, 0x00, 0x00])
             .expect("DCT stage buffers input");
@@ -1169,7 +1164,7 @@ mod tests {
     fn linked_libjpeg_component_diagnostics_are_preserved() {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace, &[], &[]);
-        let stage = PlDCT::new("DCT decode", &mut sink);
+        let stage = Dct::new("DCT decode", &mut sink);
 
         for message in [
             "Too many color components: 11, max 10",
@@ -1203,23 +1198,23 @@ mod tests {
     #[test]
     fn reserved_marker_prepass_leaves_other_malformed_headers_to_decoder() {
         assert_eq!(
-            PlDCT::first_reserved_marker_before_sos(&[0xff, 0xd8, 0x00]),
+            Dct::first_reserved_marker_before_sos(&[0xff, 0xd8, 0x00]),
             None
         );
         assert_eq!(
-            PlDCT::first_reserved_marker_before_sos(&[0xff, 0xd8, 0xff, 0x00]),
+            Dct::first_reserved_marker_before_sos(&[0xff, 0xd8, 0xff, 0x00]),
             None
         );
         assert_eq!(
-            PlDCT::first_reserved_marker_before_sos(&[0xff, 0xd8, 0xff, 0xe0, 0x00, 0x01]),
+            Dct::first_reserved_marker_before_sos(&[0xff, 0xd8, 0xff, 0xe0, 0x00, 0x01]),
             None
         );
         assert_eq!(
-            PlDCT::first_reserved_marker_before_sos(&[0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00,]),
+            Dct::first_reserved_marker_before_sos(&[0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00,]),
             None
         );
         assert_eq!(
-            PlDCT::first_reserved_marker_before_sos(&[0xff, 0xd8, 0xff, 0xd8]),
+            Dct::first_reserved_marker_before_sos(&[0xff, 0xd8, 0xff, 0xd8]),
             None
         );
     }
@@ -1229,8 +1224,8 @@ mod tests {
     fn valid_jpeg_with_spliced_reserved_marker() -> Vec<u8> {
         let mut valid = Vec::new();
         {
-            let mut sink = super::super::PlString::new("sink", None, &mut valid);
-            let mut stage = PlDCT::new_compressor(
+            let mut sink = super::super::String::new("sink", None, &mut valid);
+            let mut stage = Dct::new_compressor(
                 "jpg",
                 &mut sink,
                 8,
@@ -1254,7 +1249,7 @@ mod tests {
         let spliced = valid_jpeg_with_spliced_reserved_marker();
 
         let mut sink = Sink;
-        let mut decode_stage = PlDCT::new("DCT decode", &mut sink);
+        let mut decode_stage = Dct::new("DCT decode", &mut sink);
         decode_stage.write(&spliced).unwrap();
 
         let error = decode_stage
@@ -1270,7 +1265,7 @@ mod tests {
         let spliced = valid_jpeg_with_spliced_reserved_marker();
 
         let mut sink = Sink;
-        let mut decode_stage = PlDCT::new("DCT decode", &mut sink);
+        let mut decode_stage = Dct::new("DCT decode", &mut sink);
         decode_stage.write(&spliced).unwrap();
 
         let error = decode_stage
@@ -1283,7 +1278,7 @@ mod tests {
     #[test]
     fn libjpeg_compat_backend_preserves_reserved_marker_byte() {
         let mut sink = Sink;
-        let mut stage = PlDCT::new("DCT decode", &mut sink);
+        let mut stage = Dct::new("DCT decode", &mut sink);
         stage
             .write(&[0xff, 0xd8, 0xff, 0x02, 0x00, 0x04, 0x00, 0x00, 0x00])
             .expect("DCT stage buffers input");

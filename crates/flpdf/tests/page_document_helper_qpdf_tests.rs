@@ -1,6 +1,6 @@
 use flpdf::{
-    Error, ObjectHandle, ObjectRef, PageDocumentHelper, PageInput, Pdf, PdfOpenOptions,
-    QpdfErrorCode, QpdfObjGen,
+    Error, ErrorCode, ObjGen, ObjectHandle, ObjectRef, PageDocumentHelper, PageInput, Pdf,
+    PdfOpenOptions,
 };
 use std::io::Cursor;
 
@@ -76,7 +76,7 @@ fn page_tree_root_correction_warning_uses_qpdf_damaged_pdf_code() {
                 == b"document page tree root (root -> /Pages) doesn't point to the root of the page tree; attempting to correct"
         })
         .expect("qpdf root-correction warning");
-    assert_eq!(warning.get_error_code(), QpdfErrorCode::DamagedPdf);
+    assert_eq!(warning.get_error_code(), ErrorCode::DamagedPdf);
 }
 
 #[test]
@@ -156,7 +156,7 @@ fn removing_a_raw_page_handle_outside_the_tree_preserves_its_identity() {
         .remove_page(raw_page)
         .expect_err("a page outside the tree must produce qpdf's page error");
 
-    assert!(matches!(error, Error::QpdfExc(_)));
+    assert!(matches!(error, Error::Exc(_)));
     assert_eq!(
         error.to_string(),
         "page_api_raw.pdf (page object: object 17 65535): page object not referenced in /Pages tree"
@@ -188,7 +188,7 @@ fn remove_page_flattens_with_qpdf_unsigned_count_warnings() {
             .remove_page(ObjectHandle::dictionary(Vec::new()))
             .expect_err("the direct page is not a member of the empty page tree");
 
-        assert!(matches!(error, Error::QpdfExc(_)));
+        assert!(matches!(error, Error::Exc(_)));
         assert!(
             pdf.repair_diagnostics().entries().iter().any(|diagnostic| {
                 String::from_utf8_lossy(diagnostic.get_message_detail()).contains(warning)
@@ -253,7 +253,7 @@ fn remove_page_accepts_a_raw_generation_page_handle() {
     let pages = PageDocumentHelper::new(&mut pdf)
         .get_all_pages()
         .expect("qpdf page-list route retains raw identity");
-    assert_eq!(pages[0].get_obj_gen(), QpdfObjGen::new(17, 65_535));
+    assert_eq!(pages[0].get_obj_gen(), ObjGen::new(17, 65_535));
 
     PageDocumentHelper::new(&mut pdf)
         .remove_page(raw_page.clone())
@@ -383,7 +383,7 @@ fn page_tree_cycle_description_follows_the_last_parsed_kid_not_the_first() {
     let error = PageDocumentHelper::new(&mut pdf)
         .get_all_pages()
         .expect_err("a repeated /Pages node must raise qpdf_e_pages");
-    let Error::QpdfExc(exception) = error else {
+    let Error::Exc(exception) = error else {
         panic!("expected structured QPDFExc, got {error:?}");
     };
 
@@ -423,11 +423,11 @@ fn page_tree_cycle_raises_qpdf_pages_exception_with_last_object_description() {
     let error = PageDocumentHelper::new(&mut pdf)
         .get_all_pages()
         .expect_err("a repeated /Pages node must raise qpdf_e_pages");
-    let Error::QpdfExc(exception) = error else {
+    let Error::Exc(exception) = error else {
         panic!("expected structured QPDFExc, got {error:?}");
     };
 
-    assert_eq!(exception.get_error_code(), QpdfErrorCode::Pages);
+    assert_eq!(exception.get_error_code(), ErrorCode::Pages);
     assert_eq!(exception.get_filename(), b"pages-loop.pdf");
     assert_eq!(exception.get_object(), b"object 3 0");
     assert_eq!(exception.get_file_position(), 0);
@@ -485,7 +485,7 @@ fn raw_generation_page_tree_leaf_is_returned_as_a_qpdf_page_handle() {
         .expect("raw-generation page should remain in qpdf's page list");
     assert_eq!(pages.len(), 1);
     let raw_page = &pages[0];
-    assert_eq!(raw_page.get_obj_gen(), QpdfObjGen::new(17, 65_535));
+    assert_eq!(raw_page.get_obj_gen(), ObjGen::new(17, 65_535));
     assert!(raw_page.is_indirect());
     assert_eq!(raw_page.unparse().unwrap(), b"17 65535 R");
     assert_eq!(raw_page.object_ref(), None);
@@ -578,7 +578,7 @@ fn add_page_accepts_a_raw_generation_handle_and_duplicates_by_raw_identity() {
     }));
     assert!(
         first_insert.is_ok(),
-        "raw QpdfObjGen insertion must not panic at an ObjectRef projection boundary"
+        "raw ObjGen insertion must not panic at an ObjectRef projection boundary"
     );
     first_insert
         .expect("raw page insertion should not panic")
@@ -601,8 +601,8 @@ fn add_page_accepts_a_raw_generation_handle_and_duplicates_by_raw_identity() {
         .get_all_pages()
         .expect("read pages after duplicate insertion");
     assert_eq!(pages.len(), 2);
-    assert_eq!(pages[0].get_obj_gen(), QpdfObjGen::new(17, 65_535));
-    assert_ne!(pages[1].get_obj_gen(), QpdfObjGen::new(17, 65_535));
+    assert_eq!(pages[0].get_obj_gen(), ObjGen::new(17, 65_535));
+    assert_ne!(pages[1].get_obj_gen(), ObjGen::new(17, 65_535));
     let current_kids = pages_root
         .try_get_key(b"/Kids")
         .expect("read current /Kids");
@@ -645,7 +645,7 @@ fn add_page_at_accepts_a_raw_generation_reference_page_handle() {
     );
     assert!(
         result.is_ok(),
-        "addPageAt must find the reference page by raw QpdfObjGen"
+        "addPageAt must find the reference page by raw ObjGen"
     );
     result.expect("raw reference page insertion should succeed");
 
@@ -654,7 +654,7 @@ fn add_page_at_accepts_a_raw_generation_reference_page_handle() {
         .expect("read pages after insertion");
     assert_eq!(pages.len(), 2);
     assert_ne!(pages[0].get_obj_gen(), raw_page.get_obj_gen());
-    assert_eq!(pages[1].get_obj_gen(), QpdfObjGen::new(17, 65_535));
+    assert_eq!(pages[1].get_obj_gen(), ObjGen::new(17, 65_535));
 }
 
 #[test]
@@ -680,7 +680,7 @@ fn add_page_at_reports_qpdf_page_context_for_a_raw_nonmember_reference() {
         )
         .expect_err("a reference page outside /Pages must raise qpdf's page error");
 
-    assert!(matches!(error, Error::QpdfExc(_)));
+    assert!(matches!(error, Error::Exc(_)));
     assert_eq!(
         error.to_string(),
         "page_add_at_raw.pdf (page object: object 17 65535): page object not referenced in /Pages tree"

@@ -7,7 +7,7 @@
 //! `QUtil::binary_stdout` only when standard output becomes the save sink
 //! (`QPDFLogger.cc:197-208`; `QUtil.cc:759-767`).
 
-use crate::pipeline::{Discard, Pipeline, PipelineHandle, PipelineResult, PlOStream};
+use crate::pipeline::{Discard, OStream, Pipeline, PipelineHandle, PipelineResult};
 use crate::{Error, Result};
 use std::collections::HashMap;
 use std::fmt;
@@ -199,7 +199,8 @@ impl Drop for LoggerShared {
 
 /// Shared qpdf-compatible output router.
 #[derive(Clone)]
-pub struct QPDFLogger {
+#[doc(alias = "QPDFLogger")]
+pub struct Logger {
     shared: Arc<LoggerShared>,
 }
 
@@ -222,7 +223,7 @@ impl Drop for ErrorCaptureRestore {
     }
 }
 
-impl QPDFLogger {
+impl Logger {
     pub fn create() -> Self {
         Self::create_with_line_buffering(true)
     }
@@ -230,12 +231,12 @@ impl QPDFLogger {
     fn create_with_line_buffering(line_buffering: bool) -> Self {
         let stdout_text_mode = Arc::new(AtomicBool::new(cfg!(windows)));
         let real_stdout = if line_buffering {
-            PipelineHandle::new(PlOStream::new(
+            PipelineHandle::new(OStream::new(
                 "standard output",
                 standard_output_writer(std::io::stdout(), Arc::clone(&stdout_text_mode)),
             ))
         } else {
-            PipelineHandle::new(PlOStream::new(
+            PipelineHandle::new(OStream::new(
                 "standard output",
                 TextModeWriter::new(std::io::stdout(), Arc::clone(&stdout_text_mode)),
             ))
@@ -245,7 +246,7 @@ impl QPDFLogger {
             next: real_stdout,
             used: Arc::clone(&stdout_used),
         });
-        let stderr = PipelineHandle::new(PlOStream::new(
+        let stderr = PipelineHandle::new(OStream::new(
             "standard error",
             TextModeWriter::new(std::io::stderr(), Arc::new(AtomicBool::new(cfg!(windows)))),
         ));
@@ -270,7 +271,7 @@ impl QPDFLogger {
     }
 
     pub fn default_logger() -> Self {
-        static DEFAULT_LOGGER: OnceLock<QPDFLogger> = OnceLock::new();
+        static DEFAULT_LOGGER: OnceLock<Logger> = OnceLock::new();
         DEFAULT_LOGGER
             .get_or_init(|| Self::create_with_line_buffering(false))
             .clone()
@@ -291,7 +292,7 @@ impl QPDFLogger {
     /// Flush the process-owned standard output and error logger sinks.
     ///
     /// The CLI keeps its logger in a process-wide `OnceLock`, so the final
-    /// partial line cannot rely on `QPDFLogger::drop`. qpdf's C stdio flushes
+    /// partial line cannot rely on `Logger::drop`. qpdf's C stdio flushes
     /// that line during process termination; explicit command completion uses
     /// this equivalent boundary.
     pub fn flush(&self) -> Result<()> {
@@ -454,7 +455,7 @@ fn same_optional_pipeline(left: &Option<PipelineHandle>, right: &Option<Pipeline
     }
 }
 
-impl fmt::Debug for QPDFLogger {
+impl fmt::Debug for Logger {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("QPDFLogger")
@@ -463,13 +464,13 @@ impl fmt::Debug for QPDFLogger {
     }
 }
 
-impl PartialEq for QPDFLogger {
+impl PartialEq for Logger {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.shared, &other.shared)
     }
 }
 
-impl Eq for QPDFLogger {}
+impl Eq for Logger {}
 
 #[cfg(test)]
 mod tests {
@@ -586,7 +587,7 @@ mod tests {
 
     #[test]
     fn save_to_standard_output_switches_the_logger_to_binary_mode() {
-        let logger = super::QPDFLogger::create();
+        let logger = super::Logger::create();
         let text_mode = logger.shared.lock().stdout_text_mode.clone();
 
         assert_eq!(text_mode.load(Ordering::Relaxed), cfg!(windows));
@@ -596,7 +597,7 @@ mod tests {
 
     #[test]
     fn error_captures_are_independent_across_threads() {
-        let logger = super::QPDFLogger::create();
+        let logger = super::Logger::create();
         let first_bytes = Arc::new(Mutex::new(Vec::new()));
         let second_bytes = Arc::new(Mutex::new(Vec::new()));
         let (first_entered_tx, first_entered_rx) = mpsc::channel();
@@ -643,7 +644,7 @@ mod tests {
 
     #[test]
     fn error_capture_restores_nested_scope() {
-        let logger = super::QPDFLogger::create();
+        let logger = super::Logger::create();
         let outer_bytes = Arc::new(Mutex::new(Vec::new()));
         let inner_bytes = Arc::new(Mutex::new(Vec::new()));
 

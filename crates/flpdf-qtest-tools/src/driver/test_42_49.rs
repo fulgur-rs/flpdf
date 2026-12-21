@@ -825,7 +825,7 @@ fn write_nntree_error(
     _filename: &[u8],
     error: &Error,
 ) -> std::io::Result<()> {
-    if let Error::QpdfExc(warning) = error {
+    if let Error::Exc(warning) = error {
         stdout.write_all(warning.what_bytes())?;
         stdout.write_all(b"\n")?;
         return Ok(());

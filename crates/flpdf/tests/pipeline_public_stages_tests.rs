@@ -2,14 +2,12 @@
 //! `Pl_Buffer`, `Pl_Count`, `Pl_RunLength`, `Pl_QPDFTokenizer` and the
 //! decompressing `Pl_DCT`.
 
-use flpdf::pipeline::{
-    PlBuffer, PlCount, PlDCT, PlQPDFTokenizer, PlRunLength, PlString, RunLengthAction,
-};
+use flpdf::pipeline::{self, Buffer, Count, Dct, QpdfTokenizer, RunLength, RunLengthAction};
 use flpdf::{ContentToken, Pipeline, PipelineResult, TokenFilter, TokenFilterOutput};
 
 #[test]
 fn buffer_accumulates_until_finished() {
-    let mut buffer = PlBuffer::new("buffer", None);
+    let mut buffer = Buffer::new("buffer", None);
     buffer.write(b"ab").unwrap();
     // qpdf's getBuffer refuses an unfinished buffer.
     assert!(buffer.get_buffer().is_err());
@@ -21,8 +19,8 @@ fn buffer_accumulates_until_finished() {
 
 #[test]
 fn count_tracks_bytes_and_last_char() {
-    let mut sink = PlBuffer::new("sink", None);
-    let mut count = PlCount::new("count", &mut sink);
+    let mut sink = Buffer::new("sink", None);
+    let mut count = Count::new("count", &mut sink);
     assert_eq!((count.get_count(), count.get_last_char()), (0, 0));
     count.write(b"xyz").unwrap();
     count.finish().unwrap();
@@ -32,8 +30,8 @@ fn count_tracks_bytes_and_last_char() {
 }
 
 fn run_length(action: RunLengthAction, input: &[u8]) -> Vec<u8> {
-    let mut sink = PlBuffer::new("sink", None);
-    let mut stage = PlRunLength::new("rl", &mut sink, action);
+    let mut sink = Buffer::new("sink", None);
+    let mut stage = RunLength::new("rl", &mut sink, action);
     stage.write(input).unwrap();
     stage.finish().unwrap();
     drop(stage);
@@ -63,9 +61,9 @@ impl TokenFilter for Upcase {
 #[test]
 fn qpdf_tokenizer_runs_the_filter_on_finish() {
     let mut text = Vec::new();
-    let mut sink = PlString::new("sink", None, &mut text);
+    let mut sink = pipeline::String::new("sink", None, &mut text);
     let mut filter = Upcase;
-    let mut stage = PlQPDFTokenizer::new("tokens", &mut filter, Some(&mut sink));
+    let mut stage = QpdfTokenizer::new("tokens", &mut filter, Some(&mut sink));
     stage.write(b"q 1 0 0 1 0 0 cm Q").unwrap();
     stage.finish().unwrap();
     drop(stage);
@@ -75,8 +73,8 @@ fn qpdf_tokenizer_runs_the_filter_on_finish() {
 
 #[test]
 fn dct_rejects_data_that_is_not_jpeg() {
-    let mut sink = PlBuffer::new("sink", None);
-    let mut stage = PlDCT::new("dct", &mut sink);
+    let mut sink = Buffer::new("sink", None);
+    let mut stage = Dct::new("dct", &mut sink);
     stage.write(b"not a jpeg").unwrap();
     assert!(stage.finish().is_err());
 }

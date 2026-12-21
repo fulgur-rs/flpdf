@@ -70,7 +70,7 @@
 //! Obsolete intermediate `/Pages` nodes are intentionally left as orphan
 //! objects (unreachable from the page tree) for the unreferenced-resource
 //! pruning layer to remove, mirroring the precedent set by
-//! `QPDFJob::split_pages`. Their qpdf-inheritable keys are
+//! `Job::split_pages`. Their qpdf-inheritable keys are
 //! removed before they become orphaned, so preserved orphan objects still
 //! match qpdf's flattening-side cleanup.
 
@@ -82,7 +82,7 @@ use crate::pages::{
     },
     resolve_inherited_handle_with_max_depth,
 };
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::{Error, ObjectHandle, ObjectRef, Pdf, Result};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::{Read, Seek};
@@ -122,13 +122,13 @@ pub struct RebuildResult {
     /// reference. Membership is captured from the **original** tree before the
     /// rebuild reparents leaves, so it cannot be reconstructed afterwards.
     ///
-    /// Raw `QpdfObjGen` identity, not `ObjectRef`, because qpdf's own
+    /// Raw `ObjGen` identity, not `ObjectRef`, because qpdf's own
     /// `QPDFObjGen` has no "cannot represent this generation" failure mode
     /// (`include/qpdf/QPDFObjGen.hh`); a page with generation >= 65535
     /// (reachable only through the library API, never through parsing --
     /// qpdf's parser nulls such references, `QPDFParser.cc:159-176`) would
     /// otherwise be silently absent from this set.
-    pub(crate) removed_page_objgens: BTreeSet<QpdfObjGen>,
+    pub(crate) removed_page_objgens: BTreeSet<ObjGen>,
 }
 
 // ---------------------------------------------------------------------------
@@ -381,8 +381,8 @@ fn remove_inheritable_keys_from_page_tree<R: Read + Seek>(
                 if !inheritable_keys.contains(&key.as_slice())
                     && !structural_keys.contains(&key.as_slice())
                 {
-                    pdf.push_qpdf_warning(crate::QpdfExc::new(
-                        crate::QpdfErrorCode::DamagedPdf,
+                    pdf.push_qpdf_warning(crate::Exc::new(
+                        crate::ErrorCode::DamagedPdf,
                         pdf.input_description(),
                         pages_object.as_bytes(),
                         0,
@@ -548,7 +548,7 @@ fn rebuild_page_tree_canonical<R: Read + Seek>(
     // Capture qpdf's repaired leaf order before changing /Kids or /Parent.
     // Any original leaf absent from ref_map is a removed page.
     let original_pages = prepared.pages;
-    let original_page_objgens: Vec<QpdfObjGen> = original_pages
+    let original_page_objgens: Vec<ObjGen> = original_pages
         .iter()
         .filter_map(ObjectHandle::qpdf_obj_gen)
         .filter(|object_gen| object_gen.is_indirect())
@@ -680,11 +680,11 @@ fn rebuild_page_tree_canonical<R: Read + Seek>(
     // A removed page is an original leaf that no selection kept (absent from
     // `ref_map`). New refs minted for duplicate selections are fresh object
     // numbers, never original leaves, so they are correctly excluded.
-    let retained_page_objgens: BTreeSet<QpdfObjGen> = ref_map
+    let retained_page_objgens: BTreeSet<ObjGen> = ref_map
         .keys()
-        .filter_map(|object_ref| QpdfObjGen::try_from_object_ref(*object_ref).ok())
+        .filter_map(|object_ref| ObjGen::try_from_object_ref(*object_ref).ok())
         .collect();
-    let removed_page_objgens: BTreeSet<QpdfObjGen> = original_page_objgens
+    let removed_page_objgens: BTreeSet<ObjGen> = original_page_objgens
         .into_iter()
         .filter(|object_gen| !retained_page_objgens.contains(object_gen))
         .collect();
@@ -950,7 +950,7 @@ mod tests {
             .expect("rebuild with an unselected raw page");
         assert!(result
             .removed_page_objgens
-            .contains(&QpdfObjGen::new(11, 65_535)));
+            .contains(&ObjGen::new(11, 65_535)));
         crate::job::remap_outline_and_dests(&mut pdf, &result).expect("raw removed page null-out");
 
         assert!(
@@ -1046,11 +1046,7 @@ mod tests {
         assert!(result.new_kids.is_empty());
         assert_eq!(
             result.removed_page_objgens,
-            BTreeSet::from([
-                QpdfObjGen::new(4, 0),
-                QpdfObjGen::new(5, 0),
-                QpdfObjGen::new(6, 0),
-            ])
+            BTreeSet::from([ObjGen::new(4, 0), ObjGen::new(5, 0), ObjGen::new(6, 0),])
         );
 
         let pages = resolved_handle(&mut pdf, ObjectRef::new(2, 0));
@@ -1408,7 +1404,7 @@ mod tests {
             .replace_key(b"/UserUnit", ObjectHandle::integer(2))
             .unwrap();
 
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         logger.set_warn(Some(PipelineHandle::new(NthWriteFailure::new(1))));
         pdf.set_logger(logger);
 

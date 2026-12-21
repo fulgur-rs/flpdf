@@ -9,7 +9,7 @@
 //! Auxiliary raw-argv scans use [`is_named_segment_option`], derived from
 //! [`SegmentKind::from_option`], so all parser openers including page labels share one list.
 use clap::{ArgAction, Command};
-use flpdf::job::QPDFJob;
+use flpdf::job::Job;
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
@@ -663,7 +663,7 @@ impl ArgParser {
                 // terminator before resuming the main option table. Reuse
                 // the canonical Job Config parser here so an invalid spec
                 // wins over any later clap positional or option error.
-                let mut validation_job = QPDFJob::new();
+                let mut validation_job = Job::new();
                 validation_job
                     .config()
                     .set_page_labels(tokens.iter().map(|token| token.as_bytes()))?;

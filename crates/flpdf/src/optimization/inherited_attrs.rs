@@ -20,7 +20,7 @@ use std::io::{Read, Seek};
 
 use crate::object_handle::is_scalar;
 use crate::pages::repair::{PageTreeRoot, PreparedPages};
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::ObjectHandle;
 use crate::{Error, Pdf, Result};
 
@@ -99,7 +99,7 @@ fn push_direct_root<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     catalog: ObjectHandle,
     key_ancestors: &mut BTreeMap<&'static [u8], Vec<ObjectHandle>>,
-    visited: &mut BTreeSet<QpdfObjGen>,
+    visited: &mut BTreeSet<ObjGen>,
     allow_changes: bool,
     warn_skipped_keys: bool,
 ) -> Result<()> {
@@ -124,7 +124,7 @@ fn push_direct_node<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     dict: &ObjectHandle,
     key_ancestors: &mut BTreeMap<&'static [u8], Vec<ObjectHandle>>,
-    visited: &mut BTreeSet<QpdfObjGen>,
+    visited: &mut BTreeSet<ObjGen>,
     allow_changes: bool,
     warn_skipped_keys: bool,
 ) -> Result<()> {
@@ -225,7 +225,7 @@ fn warn_skipped_pages_keys<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     dict: &ObjectHandle,
     warn_skipped_keys: bool,
-    node_ref: Option<QpdfObjGen>,
+    node_ref: Option<ObjGen>,
 ) -> Result<()> {
     // cov:ignore-start: all production callers pass warn_skipped_keys=false
     if warn_skipped_keys && dict.try_has_key(b"/Parent")? {
@@ -239,8 +239,8 @@ fn warn_skipped_pages_keys<R: Read + Seek>(
             if !INHERITABLE_KEYS.contains(&key.as_slice())
                 && ![b"/Type".as_slice(), b"/Parent", b"/Kids", b"/Count"].contains(&key.as_slice())
             {
-                pdf.push_qpdf_warning(crate::QpdfExc::new(
-                    crate::QpdfErrorCode::DamagedPdf,
+                pdf.push_qpdf_warning(crate::Exc::new(
+                    crate::ErrorCode::DamagedPdf,
                     pdf.input_description(),
                     object.clone(),
                     0,
@@ -287,7 +287,7 @@ fn enter_indirect_frame<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     node: ObjectHandle,
     key_ancestors: &mut BTreeMap<&'static [u8], Vec<ObjectHandle>>,
-    visited: &mut BTreeSet<QpdfObjGen>,
+    visited: &mut BTreeSet<ObjGen>,
     allow_changes: bool,
     warn_skipped_keys: bool,
 ) -> Result<Option<InheritedFrame>> {
@@ -322,7 +322,7 @@ fn walk_inherited_frames<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     initial: Vec<InheritedFrame>,
     key_ancestors: &mut BTreeMap<&'static [u8], Vec<ObjectHandle>>,
-    visited: &mut BTreeSet<QpdfObjGen>,
+    visited: &mut BTreeSet<ObjGen>,
     allow_changes: bool,
     warn_skipped_keys: bool,
 ) -> Result<()> {
@@ -384,7 +384,7 @@ fn push_child_reference<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     kid: ObjectHandle,
     key_ancestors: &mut BTreeMap<&'static [u8], Vec<ObjectHandle>>,
-    visited: &mut BTreeSet<QpdfObjGen>,
+    visited: &mut BTreeSet<ObjGen>,
     allow_changes: bool,
     warn_skipped_keys: bool,
 ) -> Result<Option<InheritedFrame>> {
@@ -417,7 +417,7 @@ fn push_internal<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     node: ObjectHandle,
     key_ancestors: &mut BTreeMap<&'static [u8], Vec<ObjectHandle>>,
-    visited: &mut BTreeSet<QpdfObjGen>,
+    visited: &mut BTreeSet<ObjGen>,
     allow_changes: bool,
     warn_skipped_keys: bool,
 ) -> Result<()> {
@@ -447,7 +447,7 @@ fn is_pages_dictionary(handle: &ObjectHandle) -> Result<bool> {
 }
 
 fn handle_reference(handle: &ObjectHandle) -> bool {
-    handle.qpdf_obj_gen().is_some_and(QpdfObjGen::is_indirect)
+    handle.qpdf_obj_gen().is_some_and(ObjGen::is_indirect)
 }
 
 #[cfg(test)]
@@ -655,7 +655,7 @@ mod tests {
         let prepared = crate::pages::repair::prepare_for_optimization(&mut pdf)
             .unwrap()
             .unwrap();
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         logger.set_warn(Some(PipelineHandle::new(NthWriteFailure::new(1))));
         pdf.set_logger(logger);
 

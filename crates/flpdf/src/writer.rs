@@ -23,7 +23,7 @@ pub(crate) mod serialize;
 mod settings;
 #[path = "writer/write_object.rs"]
 pub(crate) mod write_object;
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 pub(crate) use object::{ObjectWriterEmission, StreamDictionaryOptions};
 pub use object_streams::ObjectStreamMode;
 use output::{OutputSink, OutputTarget};
@@ -52,7 +52,7 @@ use crate::encryption::{
 };
 use crate::linearization::writer::write_linearized_for_pdf_writer;
 use crate::pdf_version::{parse_qpdf_writer_version, PdfVersion, QpdfVersionParts};
-use crate::pipeline::{flate::Flate, Pipeline, PipelineError, PipelineResult};
+use crate::pipeline::{flate::FlateStage, Pipeline, PipelineError, PipelineResult};
 use crate::{Error, ObjectHandle, ObjectRef, Pdf, Result, XrefEntry};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -261,7 +261,7 @@ pub struct PdfWriter<'pdf, R: Read + Seek + 'static> {
 /// replayed on each fresh chunk writer instead of retaining only one setting
 /// such as deterministic IDs. This type contains writer settings only; output
 /// sinks and progress reporters remain owned by each [`PdfWriter`] and its
-/// [`crate::job::QPDFJob`].
+/// [`crate::job::Job`].
 #[derive(Debug, Clone, Default)]
 pub struct WriterConfiguration {
     settings: WriterSettings,
@@ -876,7 +876,7 @@ impl<'pdf, R: Read + Seek + 'static> PdfWriter<'pdf, R> {
         // this process-wide codec state as a side effect of a read-only query.
         if let Some(level) = options.compression_level {
             if level >= 0 {
-                Flate::set_compression_level(level)?;
+                FlateStage::set_compression_level(level)?;
             }
         }
         // QPDFWriter's constructor snapshots `pdf.getRoot().getObjGen()`
@@ -1857,12 +1857,12 @@ pub(crate) struct WriterOptions {
 /// tree again while it is preparing QDF markers and stream policy.
 #[derive(Debug, Default)]
 pub(crate) struct SpecialStreams {
-    pages: Vec<QpdfObjGen>,
-    page_seq: HashMap<QpdfObjGen, u32>,
-    contents_seq: HashMap<QpdfObjGen, u32>,
-    normalized_streams_raw: BTreeSet<QpdfObjGen>,
-    pub(crate) content_container_refs: BTreeSet<QpdfObjGen>,
-    content_container_seq: HashMap<QpdfObjGen, u32>,
+    pages: Vec<ObjGen>,
+    page_seq: HashMap<ObjGen, u32>,
+    contents_seq: HashMap<ObjGen, u32>,
+    normalized_streams_raw: BTreeSet<ObjGen>,
+    pub(crate) content_container_refs: BTreeSet<ObjGen>,
+    content_container_seq: HashMap<ObjGen, u32>,
 }
 
 /// Setup-time page/content-stream state the plain live QDF/normalize route
@@ -1876,13 +1876,13 @@ pub(crate) struct SpecialStreams {
 /// (`QPDFWriter.cc:1279`).
 #[derive(Debug, Default)]
 pub(crate) struct LiveContentStreamState {
-    pub(crate) page_sequences: BTreeMap<QpdfObjGen, usize>,
-    pub(crate) contents_sequences: BTreeMap<QpdfObjGen, usize>,
-    pub(crate) normalized_streams: BTreeSet<QpdfObjGen>,
+    pub(crate) page_sequences: BTreeMap<ObjGen, usize>,
+    pub(crate) contents_sequences: BTreeMap<ObjGen, usize>,
+    pub(crate) normalized_streams: BTreeSet<ObjGen>,
 }
 
 impl SpecialStreams {
-    pub(crate) fn normalized_streams_raw(&self) -> &BTreeSet<QpdfObjGen> {
+    pub(crate) fn normalized_streams_raw(&self) -> &BTreeSet<ObjGen> {
         &self.normalized_streams_raw
     }
 
@@ -1894,7 +1894,7 @@ impl SpecialStreams {
     /// repeat the page walk at emission time, so a page-tree mutation
     /// between setup and body emission cannot make the two disagree.
     pub(crate) fn live_content_stream_state(&self) -> LiveContentStreamState {
-        let to_btreemap = |map: &HashMap<QpdfObjGen, u32>| -> BTreeMap<QpdfObjGen, usize> {
+        let to_btreemap = |map: &HashMap<ObjGen, u32>| -> BTreeMap<ObjGen, usize> {
             map.iter()
                 .map(|(&object_gen, &sequence)| (object_gen, sequence as usize))
                 .collect()
@@ -3453,7 +3453,7 @@ fn pipe_writer_stream_payload(
             out,
             failure: &mut sink_failure,
         };
-        let mut count = crate::pipeline::count::PlCount::new("writer stream count", &mut sink);
+        let mut count = crate::pipeline::count::Count::new("writer stream count", &mut sink);
         if !encrypt_stream {
             run_writer_pipeline(&mut count, data)
         } else {
@@ -3675,7 +3675,7 @@ fn emit_canonical_pdf_inner<R: Read + Seek>(
 }
 fn collect_content_container_qpdf_obj_gens(
     page: &ObjectHandle,
-    containers: &mut BTreeSet<QpdfObjGen>,
+    containers: &mut BTreeSet<ObjGen>,
 ) -> Result<()> {
     let page_object_gen = page
         .qpdf_obj_gen()
@@ -3723,12 +3723,12 @@ fn collect_content_container_qpdf_obj_gens(
 /// Production reads this identity set through
 /// [`SpecialStreams::live_content_stream_state`], computed once at setup for
 /// both `contents_seq` and `normalized_streams_raw`, with both keyed by raw
-/// `QpdfObjGen` to match qpdf's `old_og`-keyed membership gate
+/// `ObjGen` to match qpdf's `old_og`-keyed membership gate
 /// (`QPDFWriter.cc:1279`). The `#[cfg(test)]`
 /// `writer::plain::body::qdf_page_context` helper calls this function
 /// directly to re-derive the same state independently for unit tests that
 /// call `emit_live` without going through `PdfWriter::write`'s setup.
-pub(crate) fn collect_content_stream_qpdf_obj_gens(page: &ObjectHandle) -> Result<Vec<QpdfObjGen>> {
+pub(crate) fn collect_content_stream_qpdf_obj_gens(page: &ObjectHandle) -> Result<Vec<ObjGen>> {
     let contents = page.try_get_key(b"/Contents")?;
     if contents.type_code()? == 10 {
         return Ok(contents
@@ -5068,7 +5068,7 @@ mod final_handle_writer_tests {
         let level_one = rewrite(1);
         let level_nine = rewrite(9);
         let _default_level = rewrite(-1);
-        crate::pipeline::flate::Flate::set_compression_level(-1).expect("reset level");
+        crate::pipeline::flate::FlateStage::set_compression_level(-1).expect("reset level");
         assert_ne!(
             level_one, level_nine,
             "PdfWriter compression level must affect recompressed output"
@@ -5081,7 +5081,7 @@ mod final_handle_writer_tests {
         struct CompressionLevelReset;
         impl Drop for CompressionLevelReset {
             fn drop(&mut self) {
-                let _ = crate::pipeline::flate::Flate::set_compression_level(-1);
+                let _ = crate::pipeline::flate::FlateStage::set_compression_level(-1);
             }
         }
         let _reset = CompressionLevelReset;
@@ -5135,7 +5135,7 @@ mod final_handle_writer_tests {
     #[test]
     fn get_final_version_does_not_leak_compression_level_into_a_later_writer() {
         let _guard = crate::pipeline::flate::lock_compression_level_for_tests();
-        crate::pipeline::flate::Flate::set_compression_level(-1).expect("reset level");
+        crate::pipeline::flate::FlateStage::set_compression_level(-1).expect("reset level");
 
         fn rewrite_at_default_level() -> Vec<u8> {
             let mut pdf = Pdf::open(Cursor::new(
@@ -5278,7 +5278,7 @@ mod final_handle_writer_tests {
 
         assert_eq!(
             containers,
-            [QpdfObjGen::from_valid_object_ref_for_test(page)]
+            [ObjGen::from_valid_object_ref_for_test(page)]
                 .into_iter()
                 .collect()
         );
@@ -5376,20 +5376,18 @@ mod final_handle_writer_tests {
             .expect("special-stream setup succeeds")
             .expect("qdf setup must create a snapshot");
 
-        let page = QpdfObjGen::new(3, 0);
+        let page = ObjGen::new(3, 0);
         assert_eq!(streams.pages, vec![page]);
         assert_eq!(streams.page_seq.get(&page), Some(&1));
-        assert_eq!(streams.contents_seq.get(&QpdfObjGen::new(6, 0)), Some(&1));
-        assert_eq!(streams.contents_seq.get(&QpdfObjGen::new(7, 0)), Some(&1));
+        assert_eq!(streams.contents_seq.get(&ObjGen::new(6, 0)), Some(&1));
+        assert_eq!(streams.contents_seq.get(&ObjGen::new(7, 0)), Some(&1));
         assert!(streams
             .normalized_streams_raw()
-            .contains(&QpdfObjGen::new(6, 0)));
+            .contains(&ObjGen::new(6, 0)));
         assert!(streams
             .normalized_streams_raw()
-            .contains(&QpdfObjGen::new(7, 0)));
-        assert!(streams
-            .content_container_refs
-            .contains(&QpdfObjGen::new(5, 0)));
+            .contains(&ObjGen::new(7, 0)));
+        assert!(streams.content_container_refs.contains(&ObjGen::new(5, 0)));
     }
 
     #[test]
@@ -5446,8 +5444,8 @@ mod final_handle_writer_tests {
         let streams = initialize_special_streams(&mut pdf, &options)
             .expect("writer setup must preserve raw identity")
             .expect("QDF creates the special-stream snapshot");
-        let page_gen = QpdfObjGen::new(5, 65_535);
-        let content_gen = QpdfObjGen::new(6, 65_535);
+        let page_gen = ObjGen::new(5, 65_535);
+        let content_gen = ObjGen::new(6, 65_535);
         assert_eq!(streams.pages, vec![page_gen]);
         assert_eq!(streams.page_seq.get(&page_gen), Some(&1));
         assert_eq!(streams.contents_seq.get(&content_gen), Some(&1));
@@ -5477,9 +5475,9 @@ mod final_handle_writer_tests {
             .expect("special-stream setup succeeds")
             .expect("qdf setup must create a snapshot");
 
-        let page = QpdfObjGen::new(3, 0);
-        let stream_member = QpdfObjGen::new(5, 0);
-        let non_stream_member = QpdfObjGen::new(4, 0);
+        let page = ObjGen::new(3, 0);
+        let stream_member = ObjGen::new(5, 0);
+        let non_stream_member = ObjGen::new(4, 0);
         assert_eq!(streams.pages, vec![page]);
         assert_eq!(streams.contents_seq.get(&stream_member), Some(&1));
         assert_eq!(
@@ -5511,14 +5509,14 @@ mod final_handle_writer_tests {
             .expect("decode-only setup succeeds")
             .expect("decode-only setup must repair and snapshot pages");
 
-        assert_eq!(streams.pages, vec![QpdfObjGen::new(3, 0)]);
-        assert_eq!(streams.page_seq.get(&QpdfObjGen::new(3, 0)), Some(&1));
+        assert_eq!(streams.pages, vec![ObjGen::new(3, 0)]);
+        assert_eq!(streams.page_seq.get(&ObjGen::new(3, 0)), Some(&1));
         assert!(streams
             .normalized_streams_raw()
-            .contains(&QpdfObjGen::new(6, 0)));
+            .contains(&ObjGen::new(6, 0)));
         assert!(streams
             .normalized_streams_raw()
-            .contains(&QpdfObjGen::new(7, 0)));
+            .contains(&ObjGen::new(7, 0)));
         assert!(streams.content_container_refs.is_empty());
     }
 

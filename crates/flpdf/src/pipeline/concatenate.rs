@@ -5,12 +5,14 @@
 
 use super::{Pipeline, PipelineResult};
 
-pub struct PlConcatenate<'a> {
+/// Pipeline stage that forwards several streams as one, finishing only on request.
+#[doc(alias = "Pl_Concatenate")]
+pub struct Concatenate<'a> {
     identifier: String,
     next: &'a mut dyn Pipeline,
 }
 
-impl<'a> PlConcatenate<'a> {
+impl<'a> Concatenate<'a> {
     pub fn new(identifier: impl Into<String>, next: &'a mut dyn Pipeline) -> Self {
         Self {
             identifier: identifier.into(),
@@ -23,7 +25,7 @@ impl<'a> PlConcatenate<'a> {
     }
 }
 
-impl Pipeline for PlConcatenate<'_> {
+impl Pipeline for Concatenate<'_> {
     fn identifier(&self) -> &str {
         &self.identifier
     }
@@ -39,7 +41,7 @@ impl Pipeline for PlConcatenate<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::PlConcatenate;
+    use super::Concatenate;
     use crate::pipeline::test_support::{shared_trace, FailureCategory, RecordingSink, TraceCall};
     use crate::pipeline::{Pipeline, PipelineError};
 
@@ -48,7 +50,7 @@ mod tests {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace.clone(), &[], &[]);
         {
-            let mut concatenate = PlConcatenate::new("cat", &mut sink);
+            let mut concatenate = Concatenate::new("cat", &mut sink);
             concatenate.write(b"one").unwrap();
             concatenate.finish().unwrap();
             concatenate.write(b"two").unwrap();
@@ -76,7 +78,7 @@ mod tests {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace.clone(), &[], &[]);
         {
-            let mut concatenate = PlConcatenate::new("cat", &mut sink);
+            let mut concatenate = Concatenate::new("cat", &mut sink);
             concatenate.write(b"").unwrap();
         }
         assert_eq!(
@@ -94,7 +96,7 @@ mod tests {
         let mut sink = RecordingSink::with_trace(trace.clone(), &[1], &[]);
         assert_eq!(sink.identifier(), "recording");
         let error = {
-            let mut concatenate = PlConcatenate::new("cat", &mut sink);
+            let mut concatenate = Concatenate::new("cat", &mut sink);
             concatenate.write(b"payload").unwrap_err()
         };
 
@@ -113,7 +115,7 @@ mod tests {
     fn pl_concatenate_ordinary_finish_ignores_a_failing_finish_sink() {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace.clone(), &[], &[1]);
-        let mut concatenate = PlConcatenate::new("cat", &mut sink);
+        let mut concatenate = Concatenate::new("cat", &mut sink);
 
         concatenate.finish().unwrap();
         assert!(trace.borrow().calls.is_empty());
@@ -125,7 +127,7 @@ mod tests {
         let mut sink = RecordingSink::with_trace(trace.clone(), &[], &[1])
             .with_failure_categories(FailureCategory::Runtime, FailureCategory::Logic);
         let error = {
-            let mut concatenate = PlConcatenate::new("cat", &mut sink);
+            let mut concatenate = Concatenate::new("cat", &mut sink);
             concatenate.manual_finish().unwrap_err()
         };
 
@@ -139,7 +141,7 @@ mod tests {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace.clone(), &[], &[]);
         {
-            let mut concatenate = PlConcatenate::new("cat", &mut sink);
+            let mut concatenate = Concatenate::new("cat", &mut sink);
             concatenate.finish().unwrap();
             concatenate.write(b"first").unwrap();
             concatenate.manual_finish().unwrap();
