@@ -5,7 +5,7 @@
 
 use crate::{
     pipeline::{
-        buffer::Buffer, qpdf_tokenizer::QpdfTokenizer, Pipeline, PipelineRef, PipelineResult,
+        buffer::PlBuffer, qpdf_tokenizer::PlQPDFTokenizer, Pipeline, PipelineRef, PipelineResult,
     },
     token_filter::{TokenFilter, TokenFilterOutput},
     tokenizer::{Token, TokenType},
@@ -130,7 +130,7 @@ impl Pipeline for ContentNormalizerPipeline<'_> {
         }
         self.finished = true;
         let input = std::mem::take(&mut self.data);
-        let mut tokenizer = QpdfTokenizer::new(
+        let mut tokenizer = PlQPDFTokenizer::new(
             self.identifier.clone(),
             &mut self.normalizer,
             Some(&mut self.next),
@@ -216,11 +216,11 @@ impl TokenFilter for ContentNormalizer {
 /// ```
 #[must_use]
 pub fn normalize_content_stream(input: &[u8]) -> ContentNormalization {
-    let mut output = Buffer::new("content normalizer output", None);
+    let mut output = PlBuffer::new("content normalizer output", None);
     let mut normalizer = ContentNormalizer::default();
     {
         let mut tokenizer =
-            QpdfTokenizer::new("content normalizer", &mut normalizer, Some(&mut output));
+            PlQPDFTokenizer::new("content normalizer", &mut normalizer, Some(&mut output));
         tokenizer
             .write(input)
             .expect("buffer-backed tokenizer write is infallible");
@@ -229,7 +229,7 @@ pub fn normalize_content_stream(input: &[u8]) -> ContentNormalization {
             .expect("allow-bad tokenizer finish is infallible");
     }
     let bytes = output
-        .take_buffer()
+        .get_buffer()
         .expect("finished output buffer is ready");
     normalizer.finish(bytes)
 }
@@ -237,8 +237,8 @@ pub fn normalize_content_stream(input: &[u8]) -> ContentNormalization {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pipeline::buffer::Buffer;
-    use crate::pipeline::qpdf_tokenizer::QpdfTokenizer;
+    use crate::pipeline::buffer::PlBuffer;
+    use crate::pipeline::qpdf_tokenizer::PlQPDFTokenizer;
     use crate::pipeline::Pipeline;
     use crate::tokenizer::TokenType;
     use std::fmt::Write as _;
@@ -428,10 +428,10 @@ mod tests {
 
     #[test]
     fn shared_pipeline_delivers_eof_token_before_handle_eof() {
-        let mut output = Buffer::new("normalized", None);
+        let mut output = PlBuffer::new("normalized", None);
         let mut filter = RecordingFilter::default();
         {
-            let mut tokenizer = QpdfTokenizer::new("normalizer", &mut filter, Some(&mut output));
+            let mut tokenizer = PlQPDFTokenizer::new("normalizer", &mut filter, Some(&mut output));
             tokenizer.write(b"q").unwrap();
             tokenizer.finish().unwrap();
         }
@@ -443,7 +443,7 @@ mod tests {
 
     #[test]
     fn owned_pipeline_reports_terminal_bad_tokens_and_finishes_only_once() {
-        let mut output = Buffer::new("normalized", None);
+        let mut output = PlBuffer::new("normalized", None);
         let warnings = Rc::new(RefCell::new(Vec::new()));
         let mut normalizer = ContentNormalizerPipeline::new("owned normalizer", &mut output);
         let warning_sink = Rc::clone(&warnings);
@@ -458,7 +458,7 @@ mod tests {
         normalizer.finish().unwrap();
         drop(normalizer);
 
-        assert_eq!(output.take_buffer().unwrap(), b"<0g");
+        assert_eq!(output.get_buffer().unwrap(), b"<0g");
         assert_eq!(warnings.borrow().len(), 3);
     }
 

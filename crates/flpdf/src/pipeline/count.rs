@@ -5,15 +5,19 @@
 
 use super::{Pipeline, PipelineError, PipelineResult};
 
-pub(crate) struct Count<'a> {
+/// Count the bytes passing through and remember the last one.
+///
+/// Mirrors qpdf's `Pl_Count`.
+pub struct PlCount<'a> {
     identifier: String,
     next: &'a mut dyn Pipeline,
     count: u64,
     last_byte: u8,
 }
 
-impl<'a> Count<'a> {
-    pub(crate) fn new(identifier: impl Into<String>, next: &'a mut dyn Pipeline) -> Self {
+impl<'a> PlCount<'a> {
+    /// Create a counting stage in front of `next`.
+    pub fn new(identifier: impl Into<String>, next: &'a mut dyn Pipeline) -> Self {
         Self {
             identifier: identifier.into(),
             next,
@@ -22,16 +26,19 @@ impl<'a> Count<'a> {
         }
     }
 
-    pub(crate) fn count(&self) -> u64 {
+    /// Return how many bytes have been written, qpdf's `getCount`.
+    pub fn get_count(&self) -> u64 {
         self.count
     }
 
-    pub(crate) fn last_byte(&self) -> u8 {
+    /// Return the last byte written, or 0 before any write, qpdf's
+    /// `getLastChar`.
+    pub fn get_last_char(&self) -> u8 {
         self.last_byte
     }
 }
 
-impl Pipeline for Count<'_> {
+impl Pipeline for PlCount<'_> {
     fn identifier(&self) -> &str {
         &self.identifier
     }
@@ -55,7 +62,7 @@ impl Pipeline for Count<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::Count;
+    use super::PlCount;
     use crate::pipeline::{Pipeline, PipelineError, PipelineResult};
 
     #[derive(Default)]
@@ -85,16 +92,16 @@ mod tests {
         let mut sink = RecordingSink::default();
         assert_eq!(sink.identifier(), "recording");
         {
-            let mut count = Count::new("count", &mut sink);
+            let mut count = PlCount::new("count", &mut sink);
             assert_eq!(count.identifier(), "count");
             count.write(b"abc").unwrap();
             count.write(b"").unwrap();
-            assert_eq!(count.count(), 3);
-            assert_eq!(count.last_byte(), b'c');
+            assert_eq!(count.get_count(), 3);
+            assert_eq!(count.get_last_char(), b'c');
             count.finish().unwrap();
             count.write(b"d").unwrap();
-            assert_eq!(count.count(), 4);
-            assert_eq!(count.last_byte(), b'd');
+            assert_eq!(count.get_count(), 4);
+            assert_eq!(count.get_last_char(), b'd');
         }
         assert_eq!(sink.chunks, vec![b"abc".to_vec(), b"d".to_vec()]);
         assert_eq!(sink.finishes, 1);
@@ -103,23 +110,23 @@ mod tests {
     #[test]
     fn empty_count_reports_qpdf_defaults() {
         let mut sink = RecordingSink::default();
-        let count = Count::new("count", &mut sink);
-        assert_eq!(count.count(), 0);
-        assert_eq!(count.last_byte(), 0);
+        let count = PlCount::new("count", &mut sink);
+        assert_eq!(count.get_count(), 0);
+        assert_eq!(count.get_last_char(), 0);
     }
 
     #[test]
     fn count_rejects_overflow_without_forwarding_the_chunk() {
         let mut sink = RecordingSink::default();
-        let mut count = Count::new("count", &mut sink);
+        let mut count = PlCount::new("count", &mut sink);
         count.count = u64::MAX;
 
         assert!(matches!(
             count.write(b"x").unwrap_err(),
             PipelineError::Runtime(_)
         ));
-        assert_eq!(count.count(), u64::MAX);
-        assert_eq!(count.last_byte(), 0);
+        assert_eq!(count.get_count(), u64::MAX);
+        assert_eq!(count.get_last_char(), 0);
         drop(count);
         assert!(sink.chunks.is_empty());
     }

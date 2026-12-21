@@ -804,18 +804,18 @@ fn fmt_f64(value: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pipeline::{buffer::Buffer, qpdf_tokenizer::QpdfTokenizer, Pipeline};
+    use crate::pipeline::{buffer::PlBuffer, qpdf_tokenizer::PlQPDFTokenizer, Pipeline};
     use std::io::Cursor;
 
     fn run_appearance_filter(source: &[u8], replacement: &[u8]) -> Vec<u8> {
         let mut filter = AppearanceTokenFilter::new(replacement);
-        let mut sink = Buffer::new("appearance filter test", None);
+        let mut sink = PlBuffer::new("appearance filter test", None);
         let mut tokenizer =
-            QpdfTokenizer::new("appearance filter test", &mut filter, Some(&mut sink));
+            PlQPDFTokenizer::new("appearance filter test", &mut filter, Some(&mut sink));
         tokenizer.write(source).expect("tokenizer write");
         tokenizer.finish().expect("tokenizer finish");
         drop(tokenizer);
-        sink.take_buffer().expect("appearance filter output")
+        sink.get_buffer().expect("appearance filter output")
     }
 
     fn pdf_with_objects(objects: &[String]) -> Vec<u8> {

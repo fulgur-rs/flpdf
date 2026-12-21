@@ -130,7 +130,7 @@ impl<'a> PlAesPdf<'a> {
         data: &[u8],
         key: &[u8],
     ) -> PipelineResult<Vec<u8>> {
-        let mut sink = super::buffer::Buffer::new("AES decryption buffer", None);
+        let mut sink = super::buffer::PlBuffer::new("AES decryption buffer", None);
         {
             // Spelled out rather than `Self::` so the stage borrows `sink` for
             // this block alone instead of the impl's lifetime parameter.
@@ -138,7 +138,7 @@ impl<'a> PlAesPdf<'a> {
             stage.write(data)?;
             stage.finish()?;
         }
-        sink.take_buffer()
+        sink.get_buffer()
     }
 
     /// Encrypt a complete buffer with a caller-supplied IV and qpdf's normal
@@ -151,14 +151,14 @@ impl<'a> PlAesPdf<'a> {
         key: &[u8],
         iv: &[u8; 16],
     ) -> PipelineResult<Vec<u8>> {
-        let mut sink = super::buffer::Buffer::new("AES encryption buffer", None);
+        let mut sink = super::buffer::PlBuffer::new("AES encryption buffer", None);
         {
             let mut stage = PlAesPdf::new_encrypt(identifier, &mut sink, key)?;
             stage.set_iv(iv)?;
             stage.write(data)?;
             stage.finish()?;
         }
-        sink.take_buffer()
+        sink.get_buffer()
     }
 
     /// Run qpdf's `process_with_aes` shape (`QPDF_encryption.cc:209-236`):
@@ -176,7 +176,7 @@ impl<'a> PlAesPdf<'a> {
         repetitions: usize,
         iv: Option<&[u8]>,
     ) -> PipelineResult<Vec<u8>> {
-        let mut sink = super::buffer::Buffer::new("AES process buffer", None);
+        let mut sink = super::buffer::PlBuffer::new("AES process buffer", None);
         {
             let mut stage = if encrypt {
                 PlAesPdf::new_encrypt(identifier, &mut sink, key)?
@@ -194,7 +194,7 @@ impl<'a> PlAesPdf<'a> {
             }
             stage.finish()?;
         }
-        sink.take_buffer()
+        sink.get_buffer()
     }
 
     /// An encrypting stage, mirroring `Pl_AES_PDF(identifier, next, true, key,
@@ -441,7 +441,7 @@ mod tests_support {
 #[cfg(test)]
 mod tests {
     use super::PlAesPdf;
-    use crate::pipeline::buffer::Buffer;
+    use crate::pipeline::buffer::PlBuffer;
     use crate::pipeline::Pipeline;
 
     // Independent vectors: produced by `openssl enc -aes-128-cbc` rather than by
@@ -485,14 +485,14 @@ mod tests {
     // caller does not split the IV off; the stage does.
     #[test]
     fn decrypting_consumes_the_leading_block_as_the_initialization_vector() {
-        let mut sink = Buffer::new("plaintext", None);
+        let mut sink = PlBuffer::new("plaintext", None);
         let mut stage = PlAesPdf::new_decrypt("AES stream decryption", &mut sink, &KEY128)
             .expect("AES-128 key is a supported length");
 
         stage.write(&iv_then_ciphertext()).expect("write");
         stage.finish().expect("finish");
 
-        assert_eq!(sink.take_buffer().expect("buffer"), PLAINTEXT);
+        assert_eq!(sink.get_buffer().expect("buffer"), PLAINTEXT);
     }
 
     // `Pl_AES_PDF::finish` pads as ISO 32000-1 section 7.6.2 describes
@@ -502,7 +502,7 @@ mod tests {
     // the result is directly comparable with openssl's ciphertext.
     #[test]
     fn encrypting_with_a_specified_vector_matches_an_independent_implementation() {
-        let mut sink = Buffer::new("ciphertext", None);
+        let mut sink = PlBuffer::new("ciphertext", None);
         let mut stage = PlAesPdf::new_encrypt("AES stream encryption", &mut sink, &KEY128)
             .expect("AES-128 key is a supported length");
         stage
@@ -512,14 +512,14 @@ mod tests {
         stage.write(PLAINTEXT).expect("write");
         stage.finish().expect("finish");
 
-        assert_eq!(sink.take_buffer().expect("buffer"), CIPHERTEXT);
+        assert_eq!(sink.get_buffer().expect("buffer"), CIPHERTEXT);
     }
 
     // The "entire block of padding if the input was a multiple of 16 bytes"
     // case qpdf's own comment calls out (`libqpdf/Pl_AES_PDF.cc:99-101`).
     #[test]
     fn encrypting_a_whole_number_of_blocks_appends_a_full_padding_block() {
-        let mut sink = Buffer::new("ciphertext", None);
+        let mut sink = PlBuffer::new("ciphertext", None);
         let mut stage = PlAesPdf::new_encrypt("AES stream encryption", &mut sink, &KEY128)
             .expect("AES-128 key is a supported length");
         stage
@@ -529,7 +529,7 @@ mod tests {
         stage.write(PLAINTEXT_32).expect("write");
         stage.finish().expect("finish");
 
-        let out = sink.take_buffer().expect("buffer");
+        let out = sink.get_buffer().expect("buffer");
         assert_eq!(out.len(), PLAINTEXT_32.len() + 16, "one full padding block");
         assert_eq!(out, CIPHERTEXT_32);
     }
@@ -545,13 +545,13 @@ mod tests {
         let _guard = super::tests_support::static_iv_guard();
         PlAesPdf::use_static_iv();
 
-        let mut sink = Buffer::new("ciphertext", None);
+        let mut sink = PlBuffer::new("ciphertext", None);
         let mut stage = PlAesPdf::new_encrypt("AES stream encryption", &mut sink, &KEY128)
             .expect("AES-128 key is a supported length");
         stage.write(PLAINTEXT).expect("write");
         stage.finish().expect("finish");
 
-        let out = sink.take_buffer().expect("buffer");
+        let out = sink.get_buffer().expect("buffer");
         let expected: Vec<u8> = (0..16u8).map(|i| 14u8.wrapping_mul(1 + i)).collect();
         assert_eq!(&out[..16], expected.as_slice());
         assert_eq!(
@@ -566,23 +566,23 @@ mod tests {
     // `:160-163`). AESV3 key wrapping needs exactly that.
     #[test]
     fn a_zero_vector_is_not_written_to_the_output() {
-        let mut sink = Buffer::new("ciphertext", None);
+        let mut sink = PlBuffer::new("ciphertext", None);
         let mut stage = PlAesPdf::new_encrypt("AES key wrap", &mut sink, &KEY128)
             .expect("AES-128 key is a supported length");
         stage.use_zero_iv();
         stage.write(PLAINTEXT).expect("write");
         stage.finish().expect("finish");
 
-        let out = sink.take_buffer().expect("buffer");
+        let out = sink.get_buffer().expect("buffer");
         assert_eq!(out.len(), 32, "no vector prefix, one padding block");
 
-        let mut back = Buffer::new("plaintext", None);
+        let mut back = PlBuffer::new("plaintext", None);
         let mut reverse = PlAesPdf::new_decrypt("AES key unwrap", &mut back, &KEY128)
             .expect("AES-128 key is a supported length");
         reverse.use_zero_iv();
         reverse.write(&out).expect("write");
         reverse.finish().expect("finish");
-        assert_eq!(back.take_buffer().expect("buffer"), PLAINTEXT);
+        assert_eq!(back.get_buffer().expect("buffer"), PLAINTEXT);
     }
 
     // `disablePadding` suppresses both the block qpdf would append when
@@ -591,7 +591,7 @@ mod tests {
     // the wrapped key is already a block multiple.
     #[test]
     fn padding_can_be_disabled_in_both_directions() {
-        let mut sink = Buffer::new("ciphertext", None);
+        let mut sink = PlBuffer::new("ciphertext", None);
         let mut stage = PlAesPdf::new_encrypt("AES key wrap", &mut sink, &KEY128)
             .expect("AES-128 key is a supported length");
         stage.use_zero_iv();
@@ -599,17 +599,17 @@ mod tests {
         stage.write(PLAINTEXT_32).expect("write");
         stage.finish().expect("finish");
 
-        let out = sink.take_buffer().expect("buffer");
+        let out = sink.get_buffer().expect("buffer");
         assert_eq!(out.len(), 32, "no padding block appended");
 
-        let mut back = Buffer::new("plaintext", None);
+        let mut back = PlBuffer::new("plaintext", None);
         let mut reverse = PlAesPdf::new_decrypt("AES key unwrap", &mut back, &KEY128)
             .expect("AES-128 key is a supported length");
         reverse.use_zero_iv();
         reverse.disable_padding();
         reverse.write(&out).expect("write");
         reverse.finish().expect("finish");
-        assert_eq!(back.take_buffer().expect("buffer"), PLAINTEXT_32);
+        assert_eq!(back.get_buffer().expect("buffer"), PLAINTEXT_32);
     }
 
     // AES-256 travels the same path; only the key length picks the cipher
@@ -617,20 +617,20 @@ mod tests {
     #[test]
     fn aes_256_round_trips_through_the_generated_vector() {
         let key = [0x5au8; 32];
-        let mut sink = Buffer::new("ciphertext", None);
+        let mut sink = PlBuffer::new("ciphertext", None);
         let mut stage = PlAesPdf::new_encrypt("AES-256 stream encryption", &mut sink, &key)
             .expect("AES-256 key is a supported length");
         stage.write(PLAINTEXT).expect("write");
         stage.finish().expect("finish");
-        let out = sink.take_buffer().expect("buffer");
+        let out = sink.get_buffer().expect("buffer");
         assert_eq!(out.len(), 16 + 32, "generated vector, then two blocks");
 
-        let mut back = Buffer::new("plaintext", None);
+        let mut back = PlBuffer::new("plaintext", None);
         let mut reverse = PlAesPdf::new_decrypt("AES-256 stream decryption", &mut back, &key)
             .expect("AES-256 key is a supported length");
         reverse.write(&out).expect("write");
         reverse.finish().expect("finish");
-        assert_eq!(back.take_buffer().expect("buffer"), PLAINTEXT);
+        assert_eq!(back.get_buffer().expect("buffer"), PLAINTEXT);
     }
 
     // qpdf's crypto providers select AES-192 for a 24-byte raw key
@@ -646,7 +646,7 @@ mod tests {
         let plaintext = from_hex("6bc1bee22e409f96e93d7e117393172a");
         let iv = from_hex("000102030405060708090a0b0c0d0e0f");
 
-        let mut sink = Buffer::new("ciphertext", None);
+        let mut sink = PlBuffer::new("ciphertext", None);
         let mut stage = PlAesPdf::new_encrypt("AES-192 stream encryption", &mut sink, &key)
             .expect("AES-192 key is a supported provider length");
         stage
@@ -657,7 +657,7 @@ mod tests {
         stage.finish().expect("finish");
 
         assert_eq!(
-            sink.take_buffer().expect("buffer"),
+            sink.get_buffer().expect("buffer"),
             from_hex("4f021db243bc633d7178183a9fa071e8")
         );
     }
@@ -671,12 +671,12 @@ mod tests {
         let _guard = super::tests_support::static_iv_guard();
 
         let encrypt_once = || {
-            let mut sink = Buffer::new("ciphertext", None);
+            let mut sink = PlBuffer::new("ciphertext", None);
             let mut stage = PlAesPdf::new_encrypt("AES stream encryption", &mut sink, &KEY128)
                 .expect("AES-128 key is a supported length");
             stage.write(PLAINTEXT).expect("write");
             stage.finish().expect("finish");
-            sink.take_buffer().expect("buffer")
+            sink.get_buffer().expect("buffer")
         };
 
         assert_ne!(encrypt_once()[..16], encrypt_once()[..16]);
@@ -685,7 +685,7 @@ mod tests {
     #[test]
     fn a_vector_generation_error_is_reported_when_the_os_csprng_fails() {
         let _guard = super::tests_support::static_iv_guard();
-        let mut sink = Buffer::new("ciphertext", None);
+        let mut sink = PlBuffer::new("ciphertext", None);
         let mut stage = PlAesPdf::new_encrypt("AES stream encryption", &mut sink, &KEY128)
             .expect("AES-128 key is a supported length");
 
@@ -709,7 +709,7 @@ mod tests {
     // "For testing only".
     #[test]
     fn disabling_cbc_leaves_identical_blocks_identical() {
-        let mut sink = Buffer::new("ciphertext", None);
+        let mut sink = PlBuffer::new("ciphertext", None);
         let mut stage = PlAesPdf::new_encrypt("AES ECB", &mut sink, &KEY128)
             .expect("AES-128 key is a supported length");
         stage.disable_cbc();
@@ -717,18 +717,18 @@ mod tests {
         stage.write(PLAINTEXT_32).expect("write");
         stage.finish().expect("finish");
 
-        let out = sink.take_buffer().expect("buffer");
+        let out = sink.get_buffer().expect("buffer");
         assert_eq!(out.len(), 32, "no vector prefix and no padding block");
         assert_eq!(out[..16], out[16..], "identical blocks encrypt identically");
 
-        let mut back = Buffer::new("plaintext", None);
+        let mut back = PlBuffer::new("plaintext", None);
         let mut reverse = PlAesPdf::new_decrypt("AES ECB", &mut back, &KEY128)
             .expect("AES-128 key is a supported length");
         reverse.disable_cbc();
         reverse.disable_padding();
         reverse.write(&out).expect("write");
         reverse.finish().expect("finish");
-        assert_eq!(back.take_buffer().expect("buffer"), PLAINTEXT_32);
+        assert_eq!(back.get_buffer().expect("buffer"), PLAINTEXT_32);
     }
 
     // qpdf's padding strip is deliberately not PKCS#7-strict
@@ -769,7 +769,7 @@ mod tests {
         let mut truncated = ciphertext.clone();
         truncated.extend_from_slice(b"12345");
 
-        let mut sink = Buffer::new("plaintext", None);
+        let mut sink = PlBuffer::new("plaintext", None);
         let mut stage = PlAesPdf::new_decrypt("AES stream decryption", &mut sink, &KEY128)
             .expect("AES-128 key is a supported length");
         stage.use_zero_iv();
@@ -778,59 +778,59 @@ mod tests {
             .finish()
             .expect("a short final block is tolerated, not rejected");
 
-        let out = sink.take_buffer().expect("buffer");
+        let out = sink.get_buffer().expect("buffer");
         assert_eq!(&out[..PLAINTEXT_32.len()], PLAINTEXT_32);
     }
 
     #[test]
     fn ecb_aes_256_round_trips() {
         let key = [0xa5u8; 32];
-        let mut sink = Buffer::new("ciphertext", None);
+        let mut sink = PlBuffer::new("ciphertext", None);
         let mut stage =
             PlAesPdf::new_encrypt("AES-256 ECB", &mut sink, &key).expect("supported key length");
         stage.disable_cbc();
         stage.disable_padding();
         stage.write(PLAINTEXT_32).expect("write");
         stage.finish().expect("finish");
-        let out = sink.take_buffer().expect("buffer");
+        let out = sink.get_buffer().expect("buffer");
         assert_eq!(out[..16], out[16..], "identical blocks encrypt identically");
 
-        let mut back = Buffer::new("plaintext", None);
+        let mut back = PlBuffer::new("plaintext", None);
         let mut reverse =
             PlAesPdf::new_decrypt("AES-256 ECB", &mut back, &key).expect("supported key length");
         reverse.disable_cbc();
         reverse.disable_padding();
         reverse.write(&out).expect("write");
         reverse.finish().expect("finish");
-        assert_eq!(back.take_buffer().expect("buffer"), PLAINTEXT_32);
+        assert_eq!(back.get_buffer().expect("buffer"), PLAINTEXT_32);
     }
 
     #[test]
     fn ecb_aes_192_round_trips() {
         let key = [0xa5u8; 24];
-        let mut sink = Buffer::new("ciphertext", None);
+        let mut sink = PlBuffer::new("ciphertext", None);
         let mut stage =
             PlAesPdf::new_encrypt("AES-192 ECB", &mut sink, &key).expect("supported key length");
         stage.disable_cbc();
         stage.disable_padding();
         stage.write(PLAINTEXT_32).expect("write");
         stage.finish().expect("finish");
-        let out = sink.take_buffer().expect("buffer");
+        let out = sink.get_buffer().expect("buffer");
         assert_eq!(out[..16], out[16..], "identical blocks encrypt identically");
 
-        let mut back = Buffer::new("plaintext", None);
+        let mut back = PlBuffer::new("plaintext", None);
         let mut reverse =
             PlAesPdf::new_decrypt("AES-192 ECB", &mut back, &key).expect("supported key length");
         reverse.disable_cbc();
         reverse.disable_padding();
         reverse.write(&out).expect("write");
         reverse.finish().expect("finish");
-        assert_eq!(back.take_buffer().expect("buffer"), PLAINTEXT_32);
+        assert_eq!(back.get_buffer().expect("buffer"), PLAINTEXT_32);
     }
 
     #[test]
     fn the_identifier_is_the_one_the_stage_was_built_with() {
-        let mut sink = Buffer::new("ciphertext", None);
+        let mut sink = PlBuffer::new("ciphertext", None);
         let stage = PlAesPdf::new_encrypt("AES stream encryption", &mut sink, &KEY128)
             .expect("AES-128 key is a supported length");
 
@@ -842,7 +842,7 @@ mod tests {
     // with a full buffer -- so it is exercised directly.
     #[test]
     fn flushing_a_partial_buffer_is_a_logic_error() {
-        let mut sink = Buffer::new("ciphertext", None);
+        let mut sink = PlBuffer::new("ciphertext", None);
         let mut stage = PlAesPdf::new_encrypt("AES stream encryption", &mut sink, &KEY128)
             .expect("AES-128 key is a supported length");
         stage.write(b"short").expect("write");
@@ -861,27 +861,27 @@ mod tests {
     /// Encrypt `plain` with a zero vector and no padding, so the ciphertext is
     /// exactly `plain.len()` bytes and carries no vector prefix.
     fn zero_iv_unpadded_ciphertext_of(plain: &[u8]) -> Vec<u8> {
-        let mut sink = Buffer::new("ciphertext", None);
+        let mut sink = PlBuffer::new("ciphertext", None);
         let mut stage = PlAesPdf::new_encrypt("AES stream encryption", &mut sink, &KEY128)
             .expect("AES-128 key is a supported length");
         stage.use_zero_iv();
         stage.disable_padding();
         stage.write(plain).expect("write");
         stage.finish().expect("finish");
-        sink.take_buffer().expect("buffer")
+        sink.get_buffer().expect("buffer")
     }
 
     /// Round-trip `plain` through an unpadded encrypt and a *padding-stripping*
     /// decrypt, which is what puts qpdf's strip rule under test.
     fn decrypt_unpadded_ciphertext_of(plain: &[u8]) -> Vec<u8> {
         let ciphertext = zero_iv_unpadded_ciphertext_of(plain);
-        let mut sink = Buffer::new("plaintext", None);
+        let mut sink = PlBuffer::new("plaintext", None);
         let mut stage = PlAesPdf::new_decrypt("AES stream decryption", &mut sink, &KEY128)
             .expect("AES-128 key is a supported length");
         stage.use_zero_iv();
         stage.write(&ciphertext).expect("write");
         stage.finish().expect("finish");
-        sink.take_buffer().expect("buffer")
+        sink.get_buffer().expect("buffer")
     }
 
     // A 24-byte key remains unsupported by the PDF-facing stage. Raw V=5 keys
@@ -895,7 +895,7 @@ mod tests {
         overlength.extend_from_slice(&[0xa5; 24]);
 
         let encrypt = |key: &[u8]| {
-            let mut sink = Buffer::new("ciphertext", None);
+            let mut sink = PlBuffer::new("ciphertext", None);
             let mut stage = PlAesPdf::new_encrypt("AES stream encryption", &mut sink, key)
                 .expect("qpdf provider accepts an overlength raw key");
             stage
@@ -904,7 +904,7 @@ mod tests {
             stage.disable_padding();
             stage.write(PLAINTEXT_32).expect("write");
             stage.finish().expect("finish");
-            sink.take_buffer().expect("buffer")
+            sink.get_buffer().expect("buffer")
         };
 
         assert_eq!(encrypt(&overlength), encrypt(&KEY128));
@@ -934,7 +934,7 @@ mod tests {
     // (`libqpdf/Pl_AES_PDF.cc:47-58`).
     #[test]
     fn a_specified_vector_of_the_wrong_size_is_rejected() {
-        let mut sink = Buffer::new("ciphertext", None);
+        let mut sink = PlBuffer::new("ciphertext", None);
         let mut stage = PlAesPdf::new_encrypt("AES stream encryption", &mut sink, &KEY128)
             .expect("AES-128 key is a supported length");
 
@@ -1066,13 +1066,13 @@ mod tests {
     fn decrypt_to_vec_accepts_an_aes192_key() {
         let key = [0xa5u8; 24];
         let mut encrypted = vec![0; 16];
-        let mut sink = Buffer::new("ciphertext", None);
+        let mut sink = PlBuffer::new("ciphertext", None);
         let mut stage = PlAesPdf::new_encrypt("AES-192 string encryption", &mut sink, &key)
             .expect("AES-192 key is a supported provider length");
         stage.use_zero_iv();
         stage.write(PLAINTEXT).expect("write");
         stage.finish().expect("finish");
-        encrypted.extend_from_slice(&sink.take_buffer().expect("buffer"));
+        encrypted.extend_from_slice(&sink.get_buffer().expect("buffer"));
 
         let plaintext = PlAesPdf::decrypt_to_vec("AES-192 string decryption", &encrypted, &key)
             .expect("AES-192 decryption should succeed");

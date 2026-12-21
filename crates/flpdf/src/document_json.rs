@@ -26,7 +26,7 @@ use crate::json_inspect::{
     StreamDataMode,
 };
 use crate::object_handle::{ObjectHandle, QpdfStreamJsonData};
-use crate::pipeline::buffer::Buffer;
+use crate::pipeline::buffer::PlBuffer;
 use crate::pipeline::stdio_file::StdioBuffer;
 use crate::pipeline::{Pipeline, PlStdioFile};
 use crate::qpdf_obj_gen::QpdfObjGen;
@@ -392,7 +392,7 @@ fn write_non_file_mode_object_entry(
         // stream value before it wrote the object key. Keep that established
         // failure prefix while routing the conversion itself through the
         // canonical ObjectHandle writer.
-        let mut stream_value = Buffer::new("stream JSON", None);
+        let mut stream_value = PlBuffer::new("stream JSON", None);
         handle.write_stream_json(
             SUPPORTED_JSON_VERSION,
             &mut stream_value,
@@ -404,7 +404,7 @@ fn write_non_file_mode_object_entry(
             4,
         )?;
         stream_value.finish()?;
-        let stream_value = stream_value.take_buffer()?;
+        let stream_value = stream_value.get_buffer()?;
 
         Json::write_qpdf_object_key(out, objects_first, object_gen, 3)?;
         let mut object_first = true;

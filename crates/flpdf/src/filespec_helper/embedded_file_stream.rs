@@ -6,7 +6,7 @@
 use super::shared::{ensure_indirect_handle_belongs_to_pdf, qpdf_style_open_error};
 use crate::object_handle::{canonical_dictionary_key, StreamDataProvider};
 use crate::pdf_string::utf8_value;
-use crate::pipeline::count::Count;
+use crate::pipeline::count::PlCount;
 use crate::pipeline::md5::PlMd5;
 use crate::pipeline::{Discard, Pipeline};
 use crate::writer::DecodeLevel;
@@ -89,7 +89,7 @@ impl<'a, R: Read + Seek> EmbeddedFileStream<'a, R> {
         let mut discard = Discard;
         let mut md5 = PlMd5::new("EF md5", &mut discard)?;
         let (success, size, checksum) = {
-            let mut count = Count::new("EF size", &mut md5);
+            let mut count = PlCount::new("EF size", &mut md5);
             let mut filtering_attempted = false;
             let success = stream.pipe_stream_data(
                 &mut count,
@@ -99,7 +99,7 @@ impl<'a, R: Read + Seek> EmbeddedFileStream<'a, R> {
                 false,
                 false,
             )?;
-            let size = count.count();
+            let size = count.get_count();
             drop(count);
             let checksum = if success {
                 Some(

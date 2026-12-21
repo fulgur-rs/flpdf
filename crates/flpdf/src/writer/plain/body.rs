@@ -2566,7 +2566,7 @@ fn canonical_stream_data_with_rewrite_policy(
             let mut attempt = 1_u8;
             let (data, filtering_attempted, _source_success) = loop {
                 let mut buffer =
-                    crate::pipeline::buffer::Buffer::new("canonical writer stream", None);
+                    crate::pipeline::buffer::PlBuffer::new("canonical writer stream", None);
                 let mut actual_filtering_attempted = false;
                 let (attempt_encode_flags, attempt_decode_level) = if attempt == 1 {
                     (encode_flags, decode_level)
@@ -2601,7 +2601,7 @@ fn canonical_stream_data_with_rewrite_policy(
                 // result; terminal provider/pipeline errors have already
                 // escaped as errors.
                 break (
-                    buffer.take_buffer()?,
+                    buffer.get_buffer()?,
                     actual_filtering_attempted,
                     source_success,
                 );
@@ -2637,7 +2637,7 @@ fn canonical_stream_data_with_rewrite_policy(
 /// because filtering is already disabled and does not enter the retry branch.
 /// Keep the source success bit out of this writer result for the same reason.
 fn canonical_stream_source_data(handle: &ObjectHandle) -> crate::Result<Vec<u8>> {
-    let mut buffer = crate::pipeline::buffer::Buffer::new("canonical writer stream", None);
+    let mut buffer = crate::pipeline::buffer::PlBuffer::new("canonical writer stream", None);
     let mut filtering_attempted = false;
     let _source_success = handle.pipe_stream_data(
         &mut buffer,
@@ -2647,7 +2647,7 @@ fn canonical_stream_source_data(handle: &ObjectHandle) -> crate::Result<Vec<u8>>
         false,
         true,
     )?; // cov:ignore: LLVM attributes this covered qpdf-shaped multiline call terminator without an executable counter
-    Ok(buffer.take_buffer()?)
+    Ok(buffer.get_buffer()?)
 }
 
 fn stream_data_error(handle: &ObjectHandle, error: crate::Error) -> crate::Error {

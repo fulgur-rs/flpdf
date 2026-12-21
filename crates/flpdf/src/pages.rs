@@ -21,7 +21,7 @@ pub(crate) mod repair;
 pub mod repair;
 pub mod tree_rebuild;
 
-use crate::pipeline::buffer::Buffer;
+use crate::pipeline::buffer::PlBuffer;
 use crate::{Error, ObjectHandle, ObjectRef, Pdf, Result};
 use std::fmt;
 use std::io::{Read, Seek};
@@ -275,14 +275,14 @@ pub fn page_content_bytes<R: Read + Seek>(
     }
 
     let normalized_contents = ObjectHandle::array(streams);
-    let mut buffer = Buffer::new("page content bytes", None);
+    let mut buffer = PlBuffer::new("page content bytes", None);
     let mut all_description = String::new();
     normalized_contents.pipe_content_streams(
         &mut buffer,
         &format!("page object {page_ref}"),
         &mut all_description,
     )?;
-    Ok(buffer.take_buffer()?)
+    Ok(buffer.get_buffer()?)
 }
 
 #[cfg(test)]

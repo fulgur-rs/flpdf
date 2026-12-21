@@ -1,19 +1,24 @@
 //! Buffered byte accumulation pipeline stage.
 //!
-//! qpdf correspondence: Pl_Buffer.cc accumulation, optional pass-through, finish readiness, and getBuffer reset ownership; Rust take_buffer returns the moved Vec directly.
+//! qpdf correspondence: Pl_Buffer.cc accumulation, optional pass-through, finish readiness, and getBuffer reset ownership; Rust get_buffer returns the moved Vec directly.
 //!
 
 use super::{Pipeline, PipelineError, PipelineResult};
 
-pub(crate) struct Buffer<'a> {
+/// Accumulate everything written, optionally passing it on to the next stage.
+///
+/// Mirrors qpdf's `Pl_Buffer`. [`PlBuffer::get_buffer`] hands over the bytes
+/// collected so far once the stage is finished.
+pub struct PlBuffer<'a> {
     identifier: String,
     next: Option<&'a mut dyn Pipeline>,
     data: Vec<u8>,
     ready: bool,
 }
 
-impl<'a> Buffer<'a> {
-    pub(crate) fn new(identifier: impl Into<String>, next: Option<&'a mut dyn Pipeline>) -> Self {
+impl<'a> PlBuffer<'a> {
+    /// Create a buffer stage that also forwards to `next` when given.
+    pub fn new(identifier: impl Into<String>, next: Option<&'a mut dyn Pipeline>) -> Self {
         Self {
             identifier: identifier.into(),
             next,
@@ -22,7 +27,13 @@ impl<'a> Buffer<'a> {
         }
     }
 
-    pub(crate) fn take_buffer(&mut self) -> PipelineResult<Vec<u8>> {
+    /// Take the accumulated bytes, leaving the buffer empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns a logic error when data has been written since the last
+    /// [`Pipeline::finish`], as qpdf's `Pl_Buffer::getBuffer` does.
+    pub fn get_buffer(&mut self) -> PipelineResult<Vec<u8>> {
         if !self.ready {
             return Err(PipelineError::logic(
                 "Pl_Buffer::getBuffer() called when not ready",
@@ -32,7 +43,7 @@ impl<'a> Buffer<'a> {
     }
 }
 
-impl Pipeline for Buffer<'_> {
+impl Pipeline for PlBuffer<'_> {
     fn identifier(&self) -> &str {
         &self.identifier
     }
@@ -57,7 +68,7 @@ impl Pipeline for Buffer<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::Buffer;
+    use super::PlBuffer;
     use crate::pipeline::{Pipeline, PipelineError, PipelineResult};
 
     #[derive(Default)]
@@ -103,15 +114,15 @@ mod tests {
 
     #[test]
     fn buffer_requires_finish_then_takes_and_resets() {
-        let mut buffer = Buffer::new("buffer", None);
+        let mut buffer = PlBuffer::new("buffer", None);
         buffer.write(b"ab").unwrap();
         assert_eq!(
-            buffer.take_buffer().unwrap_err().to_string(),
+            buffer.get_buffer().unwrap_err().to_string(),
             "Pl_Buffer::getBuffer() called when not ready"
         );
         buffer.finish().unwrap();
-        assert_eq!(buffer.take_buffer().unwrap(), b"ab");
-        assert_eq!(buffer.take_buffer().unwrap(), b"");
+        assert_eq!(buffer.get_buffer().unwrap(), b"ab");
+        assert_eq!(buffer.get_buffer().unwrap(), b"");
     }
 
     #[test]
@@ -120,13 +131,13 @@ mod tests {
         assert_eq!(sink.identifier(), "recording");
         let retained;
         {
-            let mut buffer = Buffer::new("tee", Some(&mut sink));
+            let mut buffer = PlBuffer::new("tee", Some(&mut sink));
             assert_eq!(buffer.identifier(), "tee");
             buffer.write(b"ab").unwrap();
             buffer.write(b"").unwrap();
             buffer.write(b"cd").unwrap();
             buffer.finish().unwrap();
-            retained = buffer.take_buffer().unwrap();
+            retained = buffer.get_buffer().unwrap();
         }
         assert_eq!(retained, b"abcd");
         assert_eq!(
@@ -139,13 +150,13 @@ mod tests {
     #[test]
     fn buffer_becomes_ready_before_downstream_finish_fails() {
         let mut sink = FailingFinishSink;
-        let mut buffer = Buffer::new("buffer", Some(&mut sink));
+        let mut buffer = PlBuffer::new("buffer", Some(&mut sink));
         buffer.write(b"ab").unwrap();
 
         assert!(matches!(
             buffer.finish().unwrap_err(),
             PipelineError::Logic(_)
         ));
-        assert_eq!(buffer.take_buffer().unwrap(), b"ab");
+        assert_eq!(buffer.get_buffer().unwrap(), b"ab");
     }
 }

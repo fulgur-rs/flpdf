@@ -13,7 +13,7 @@ pub(crate) mod aes;
 
 pub(crate) mod ascii_hex;
 
-pub(crate) mod buffer;
+pub mod buffer;
 
 pub mod base64;
 
@@ -23,9 +23,9 @@ mod discard;
 
 pub mod ostream;
 
-pub(crate) mod count;
+pub mod count;
 
-pub(crate) mod dct;
+pub mod dct;
 
 pub(crate) mod flate;
 
@@ -42,9 +42,9 @@ pub(crate) mod tiff_predictor;
 
 pub(crate) mod rc4;
 
-pub(crate) mod qpdf_tokenizer;
+pub mod qpdf_tokenizer;
 
-pub(crate) mod run_length;
+pub mod run_length;
 
 pub(crate) mod sha2;
 
@@ -57,7 +57,12 @@ pub mod stdio_file;
 pub(crate) mod test_support;
 
 pub use base64::{Base64Action, PlBase64};
+pub use buffer::PlBuffer;
+pub use count::PlCount;
+pub use dct::PlDCT;
 pub use flate::{FlateAction, PlFlate};
+pub use qpdf_tokenizer::PlQPDFTokenizer;
+pub use run_length::{PlRunLength, RunLengthAction};
 pub mod string;
 pub use concatenate::PlConcatenate;
 pub use discard::Discard;
@@ -321,7 +326,7 @@ impl Eq for PipelineHandle {}
 mod tests {
     use super::*;
 
-    use crate::pipeline::count::Count;
+    use crate::pipeline::count::PlCount;
     use crate::pipeline::test_support::{RecordingSink, TraceCall};
 
     struct FaultSink {
@@ -423,7 +428,7 @@ mod tests {
         let mut sink = RecordingSink::new(&[], &[]);
         let trace = sink.trace();
         {
-            let stage: Box<dyn Pipeline + '_> = Box::new(Count::new("count", &mut sink));
+            let stage: Box<dyn Pipeline + '_> = Box::new(PlCount::new("count", &mut sink));
             let mut next = PipelineRef::from(stage);
             assert_eq!(next.identifier(), "count");
             next.write(b"ab").unwrap();
@@ -447,7 +452,7 @@ mod tests {
         let mut sink = RecordingSink::new(&[], &[]);
         let trace = sink.trace();
         {
-            let stage: Box<dyn Pipeline + '_> = Box::new(Count::new("count", &mut sink));
+            let stage: Box<dyn Pipeline + '_> = Box::new(PlCount::new("count", &mut sink));
             let mut next = PipelineRef::from(stage);
             next.write_up_predictor_row(&[1, 2], Some(&[0, 1])).unwrap();
             next.finish().unwrap();

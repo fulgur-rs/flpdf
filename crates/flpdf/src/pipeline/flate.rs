@@ -730,7 +730,7 @@ mod tests {
     };
     #[cfg(not(feature = "qpdf-zlib-compat"))]
     use super::{FlateCodec, InflateCodec};
-    use crate::pipeline::buffer::Buffer;
+    use crate::pipeline::buffer::PlBuffer;
     use crate::pipeline::{Pipeline, PipelineError, PipelineResult};
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
@@ -739,7 +739,7 @@ mod tests {
     #[test]
     fn default_inflate_route_uses_the_direct_zlib_rs_codec() {
         let encoded = deflate_chunks(&[b"backend"], 64).expect("encode probe input");
-        let mut sink = Buffer::new("sink", None);
+        let mut sink = PlBuffer::new("sink", None);
         {
             let mut flate =
                 Flate::new("flate", &mut sink, FlateAction::Inflate, 64).expect("inflate stage");
@@ -751,16 +751,13 @@ mod tests {
             ));
             flate.finish().expect("finish inflate probe");
         }
-        assert_eq!(
-            sink.take_buffer().expect("decoded probe output"),
-            b"backend"
-        );
+        assert_eq!(sink.get_buffer().expect("decoded probe output"), b"backend");
     }
 
     fn deflate_chunks(chunks: &[&[u8]], out_buffer_size: usize) -> PipelineResult<Vec<u8>> {
         let _guard = lock_compression_level_for_tests();
         Flate::set_compression_level(-1)?;
-        let mut sink = Buffer::new("sink", None);
+        let mut sink = PlBuffer::new("sink", None);
         {
             let mut flate = Flate::new("flate", &mut sink, FlateAction::Deflate, out_buffer_size)?;
             for chunk in chunks {
@@ -768,14 +765,14 @@ mod tests {
             }
             flate.finish()?;
         }
-        sink.take_buffer()
+        sink.get_buffer()
     }
 
     fn inflate_chunks<'b>(
         chunks: impl IntoIterator<Item = &'b [u8]>,
         out_buffer_size: usize,
     ) -> PipelineResult<Vec<u8>> {
-        let mut sink = Buffer::new("sink", None);
+        let mut sink = PlBuffer::new("sink", None);
         {
             let mut flate = Flate::new("flate", &mut sink, FlateAction::Inflate, out_buffer_size)?;
             for chunk in chunks {
@@ -783,7 +780,7 @@ mod tests {
             }
             flate.finish()?;
         }
-        sink.take_buffer()
+        sink.get_buffer()
     }
 
     fn small_window_distance_vector() -> Vec<u8> {
@@ -815,14 +812,14 @@ mod tests {
         level_at_first_write: i32,
     ) -> Vec<u8> {
         Flate::set_compression_level(level_at_new).unwrap();
-        let mut sink = Buffer::new("sink", None);
+        let mut sink = PlBuffer::new("sink", None);
         {
             let mut flate = Flate::new("flate", &mut sink, FlateAction::Deflate, 17).unwrap();
             Flate::set_compression_level(level_at_first_write).unwrap();
             flate.write(input).unwrap();
             flate.finish().unwrap();
         }
-        sink.take_buffer().unwrap()
+        sink.get_buffer().unwrap()
     }
 
     #[test]
@@ -973,7 +970,7 @@ mod tests {
 
     #[test]
     fn write_after_finish_matches_qpdf_logic_error() {
-        let mut sink = Buffer::new("sink", None);
+        let mut sink = PlBuffer::new("sink", None);
         let mut flate = Flate::new("flate", &mut sink, FlateAction::Deflate, 8).unwrap();
         flate.finish().unwrap();
         let err = flate.write(b"x").unwrap_err();
@@ -1021,7 +1018,7 @@ mod tests {
     #[test]
     fn invalid_deflate_level_fails_at_first_nonempty_write_like_qpdf() {
         let _guard = lock_compression_level_for_tests();
-        let mut sink = Buffer::new("sink", None);
+        let mut sink = PlBuffer::new("sink", None);
         let mut flate = Flate::new_with_compression_level(
             "flate",
             &mut sink,
@@ -1037,7 +1034,7 @@ mod tests {
     #[test]
     fn invalid_deflate_level_is_not_initialized_for_empty_input() {
         let _guard = lock_compression_level_for_tests();
-        let mut sink = Buffer::new("sink", None);
+        let mut sink = PlBuffer::new("sink", None);
         let mut flate = Flate::new_with_compression_level(
             "flate",
             &mut sink,
@@ -1049,20 +1046,20 @@ mod tests {
         flate.write(b"").unwrap();
         flate.finish().unwrap();
         drop(flate);
-        assert!(sink.take_buffer().unwrap().is_empty());
+        assert!(sink.get_buffer().unwrap().is_empty());
     }
 
     #[test]
     fn public_pl_flate_boundary_delegates_to_the_canonical_stage() {
         let _guard = lock_compression_level_for_tests();
         PlFlate::set_compression_level(1).unwrap();
-        let mut sink = Buffer::new("sink", None);
+        let mut sink = PlBuffer::new("sink", None);
         let mut flate = PlFlate::new("public flate", &mut sink, FlateAction::Deflate).unwrap();
         assert_eq!(flate.identifier(), "public flate");
         flate.write(b"public boundary").unwrap();
         flate.finish().unwrap();
         drop(flate);
-        assert!(!sink.take_buffer().unwrap().is_empty());
+        assert!(!sink.get_buffer().unwrap().is_empty());
         Flate::set_compression_level(-1).unwrap();
     }
 
@@ -1374,7 +1371,7 @@ mod tests {
     fn split_header_and_trailer_are_consumed_incrementally() {
         let encoded = deflate_chunks(&[b"split framing"], 5).unwrap();
         let trailer_start = encoded.len() - 4;
-        let mut sink = Buffer::new("sink", None);
+        let mut sink = PlBuffer::new("sink", None);
         {
             let mut flate = Flate::new("inflate", &mut sink, FlateAction::Inflate, 3).unwrap();
             flate.write(&encoded[..1]).unwrap();
@@ -1382,7 +1379,7 @@ mod tests {
             flate.write(&encoded[trailer_start + 2..]).unwrap();
             flate.finish().unwrap();
         }
-        assert_eq!(sink.take_buffer().unwrap(), b"split framing");
+        assert_eq!(sink.get_buffer().unwrap(), b"split framing");
     }
 
     #[test]
@@ -1509,14 +1506,14 @@ mod tests {
     #[test]
     fn write_after_inflate_stream_end_is_not_write_after_finish() {
         let encoded = deflate_chunks(&[b"ended"], 8).unwrap();
-        let mut sink = Buffer::new("sink", None);
+        let mut sink = PlBuffer::new("sink", None);
         {
             let mut flate = Flate::new("inflate", &mut sink, FlateAction::Inflate, 2).unwrap();
             flate.write(&encoded).unwrap();
             flate.write(b"ignored").unwrap();
             flate.finish().unwrap();
         }
-        assert_eq!(sink.take_buffer().unwrap(), b"ended");
+        assert_eq!(sink.get_buffer().unwrap(), b"ended");
     }
 
     #[test]

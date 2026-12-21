@@ -3453,7 +3453,7 @@ fn pipe_writer_stream_payload(
             out,
             failure: &mut sink_failure,
         };
-        let mut count = crate::pipeline::count::Count::new("writer stream count", &mut sink);
+        let mut count = crate::pipeline::count::PlCount::new("writer stream count", &mut sink);
         if !encrypt_stream {
             run_writer_pipeline(&mut count, data)
         } else {

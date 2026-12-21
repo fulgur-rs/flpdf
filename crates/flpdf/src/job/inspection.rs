@@ -171,7 +171,7 @@ fn emit_show_object<R: Read + Seek>(
                     )));
                 }
                 if normalize_content {
-                    let mut output = crate::pipeline::buffer::Buffer::new("stream data", None);
+                    let mut output = crate::pipeline::buffer::PlBuffer::new("stream data", None);
                     let mut _filtering_attempted = false;
                     let _stream_data_succeeded = object.pipe_stream_data(
                         &mut output,
@@ -181,7 +181,7 @@ fn emit_show_object<R: Read + Seek>(
                         false,
                         false,
                     )?; // cov:ignore: multiline call terminator has no executable coverage region
-                    Ok(std::rc::Rc::new(output.take_buffer()?))
+                    Ok(std::rc::Rc::new(output.get_buffer()?))
                 } else {
                     object.get_stream_data(DecodeLevel::All)
                 }

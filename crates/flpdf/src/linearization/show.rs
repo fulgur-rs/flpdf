@@ -1210,20 +1210,20 @@ mod tests {
     use super::*;
     use crate::bit_writer::BitWriter;
     use crate::linearization::hint_stream::encode_hint_stream;
-    use crate::pipeline::buffer::Buffer;
+    use crate::pipeline::buffer::PlBuffer;
     use crate::pipeline::{Pipeline, PipelineResult};
 
     /// Build a show-specific synthetic hint fixture through the production
     /// bit-writer pipeline.
     fn bit_writer_bytes(write: impl FnOnce(&mut BitWriter<'_>) -> PipelineResult<()>) -> Vec<u8> {
-        let mut sink = Buffer::new("show test bit writer", None);
+        let mut sink = PlBuffer::new("show test bit writer", None);
         {
             let mut writer = BitWriter::new(&mut sink);
             write(&mut writer).expect("write test bitstream");
             writer.flush().expect("flush test bitstream");
         }
         sink.finish().expect("finish test bitstream");
-        sink.take_buffer().expect("take test bitstream")
+        sink.get_buffer().expect("take test bitstream")
     }
 
     // -----------------------------------------------------------------------
@@ -2094,7 +2094,7 @@ mod tests {
     /// Compress `data` with the same production Flate pipeline `encode_hint_stream`
     /// uses, for building a hand-rolled hint stream object's payload.
     fn deflate_compress(data: &[u8]) -> Vec<u8> {
-        let mut sink = Buffer::new("test overflow hint compress", None);
+        let mut sink = PlBuffer::new("test overflow hint compress", None);
         {
             let mut flate = crate::pipeline::flate::Flate::new(
                 "test overflow hint compress",
@@ -2106,7 +2106,7 @@ mod tests {
             flate.write(data).expect("flate write");
             flate.finish().expect("flate finish");
         }
-        sink.take_buffer().expect("compressed buffer")
+        sink.get_buffer().expect("compressed buffer")
     }
 
     /// Build a hand-rolled linearized PDF whose `/H` genuinely splits real

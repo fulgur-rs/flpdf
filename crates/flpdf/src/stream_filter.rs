@@ -10,12 +10,12 @@
 use crate::object_handle::ObjectHandle;
 use crate::pipeline::ascii85_decoder::Ascii85Decoder;
 use crate::pipeline::ascii_hex::AsciiHexDecoder;
-use crate::pipeline::buffer::Buffer;
-use crate::pipeline::dct::PlDct;
+use crate::pipeline::buffer::PlBuffer;
+use crate::pipeline::dct::PlDCT;
 use crate::pipeline::flate::{Flate, FlateAction, DEFAULT_OUT_BUFFER_SIZE};
 use crate::pipeline::lzw::LzwDecoder;
 use crate::pipeline::png_filter::{PngFilter, PngFilterAction};
-use crate::pipeline::run_length::{RunLength, RunLengthAction};
+use crate::pipeline::run_length::{PlRunLength, RunLengthAction};
 use crate::pipeline::tiff_predictor::{TiffPredictor, TiffPredictorAction};
 use crate::pipeline::{Pipeline, PipelineError, PipelineRef, PipelineResult};
 use crate::{Error, Result};
@@ -384,7 +384,7 @@ impl StreamFilter for RunLengthStreamFilter {
         &mut self,
         next: PipelineRef<'a>,
     ) -> Result<OwnedDecodePipeline<'a>> {
-        Ok(OwnedDecodePipeline::Stage(Box::new(RunLength::new(
+        Ok(OwnedDecodePipeline::Stage(Box::new(PlRunLength::new(
             "runlength decode",
             next,
             RunLengthAction::Decode,
@@ -405,7 +405,7 @@ impl StreamFilter for DctStreamFilter {
         &mut self,
         next: PipelineRef<'a>,
     ) -> Result<OwnedDecodePipeline<'a>> {
-        Ok(OwnedDecodePipeline::Stage(Box::new(PlDct::new(
+        Ok(OwnedDecodePipeline::Stage(Box::new(PlDCT::new(
             "DCT decode",
             next,
         ))))
@@ -701,7 +701,7 @@ pub(crate) fn stream_filter_for(
 }
 
 pub(crate) fn encode_flate(data: &[u8]) -> Result<Vec<u8>> {
-    let mut sink = Buffer::new("stream data buffer", None);
+    let mut sink = PlBuffer::new("stream data buffer", None);
     {
         let mut flate = Flate::new(
             "compress stream",
@@ -713,7 +713,7 @@ pub(crate) fn encode_flate(data: &[u8]) -> Result<Vec<u8>> {
         flate.write(data).map_err(map_pipeline_error)?;
         flate.finish().map_err(map_pipeline_error)?;
     }
-    sink.take_buffer().map_err(map_pipeline_error)
+    sink.get_buffer().map_err(map_pipeline_error)
 }
 
 /// Resolve the predictor geometry a writer must apply for `/DecodeParms`.
@@ -770,13 +770,13 @@ pub(crate) fn encode_predictor(
 
 #[cfg(test)]
 fn encode_predictor_stage(data: &[u8], geometry: PredictorGeometry) -> Result<Vec<u8>> {
-    let mut sink = Buffer::new("stream data buffer", None);
+    let mut sink = PlBuffer::new("stream data buffer", None);
     {
         let mut predictor = make_predictor_pipeline(geometry, &mut sink, PredictorAction::Encode)?;
         predictor.write(data).map_err(map_pipeline_error)?;
         predictor.finish().map_err(map_pipeline_error)?;
     }
-    sink.take_buffer().map_err(map_pipeline_error)
+    sink.get_buffer().map_err(map_pipeline_error)
 }
 
 #[cfg(test)]

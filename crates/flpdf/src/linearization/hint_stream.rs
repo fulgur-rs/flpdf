@@ -85,8 +85,8 @@
 use super::hint_page::PageOffsetHintTable;
 use super::hint_shared::SharedObjectHintTable;
 use crate::bit_writer::BitWriter;
-use crate::pipeline::buffer::Buffer;
-use crate::pipeline::count::Count;
+use crate::pipeline::buffer::PlBuffer;
+use crate::pipeline::count::PlCount;
 use crate::pipeline::flate::{Flate, FlateAction, DEFAULT_OUT_BUFFER_SIZE};
 use crate::pipeline::{Pipeline, PipelineResult};
 
@@ -499,7 +499,7 @@ fn encode_hint_sections_for_test(
     tables: &(PageOffsetHintTable, SharedObjectHintTable),
     mut terminal: impl Pipeline,
 ) -> crate::Result<()> {
-    let mut count = Count::new("count hint stream", &mut terminal);
+    let mut count = PlCount::new("count hint stream", &mut terminal);
     {
         let mut writer = BitWriter::new(&mut count);
         encode_page_section(&mut writer, &tables.0)?;
@@ -583,10 +583,10 @@ fn encode_hint_stream_selected_with_out_buffer_size(
     mode: HintStreamMode,
     out_buffer_size: usize,
 ) -> crate::Result<SelectedHintStream> {
-    let mut payload_sink = Buffer::new("selected hint stream", None);
+    let mut payload_sink = PlBuffer::new("selected hint stream", None);
     let (shared_section_offset, outline_section_offset) = match mode {
         HintStreamMode::Uncompressed => {
-            let mut count = Count::new("count hint stream", &mut payload_sink);
+            let mut count = PlCount::new("count hint stream", &mut payload_sink);
             let offsets =
                 encode_hint_sections_into(&mut count, page_offset, shared_object, outline)?;
             count.finish()?;
@@ -599,14 +599,14 @@ fn encode_hint_stream_selected_with_out_buffer_size(
                 FlateAction::Deflate,
                 out_buffer_size,
             )?;
-            let mut count = Count::new("count hint stream", &mut flate);
+            let mut count = PlCount::new("count hint stream", &mut flate);
             let offsets =
                 encode_hint_sections_into(&mut count, page_offset, shared_object, outline)?;
             count.finish()?;
             offsets
         }
     };
-    let payload = payload_sink.take_buffer()?;
+    let payload = payload_sink.get_buffer()?;
 
     Ok(SelectedHintStream {
         payload,
@@ -622,7 +622,7 @@ fn encode_hint_stream_with_out_buffer_size(
     outline: Option<&OutlineHintTable>,
     out_buffer_size: usize,
 ) -> crate::Result<HintStreamBytes> {
-    let mut compressed_sink = Buffer::new("compressed hint stream", None);
+    let mut compressed_sink = PlBuffer::new("compressed hint stream", None);
     let (uncompressed, shared_section_offset, outline_section_offset) = {
         let mut flate = Flate::new(
             "compress hint stream",
@@ -630,15 +630,15 @@ fn encode_hint_stream_with_out_buffer_size(
             FlateAction::Deflate,
             out_buffer_size,
         )?;
-        let mut raw = Buffer::new("raw hint stream", Some(&mut flate));
-        let mut count = Count::new("count hint stream", &mut raw);
+        let mut raw = PlBuffer::new("raw hint stream", Some(&mut flate));
+        let mut count = PlCount::new("count hint stream", &mut raw);
         let (shared_section_offset, outline_section_offset) =
             encode_hint_sections_into(&mut count, page_offset, shared_object, outline)?;
         count.finish()?;
-        let uncompressed = raw.take_buffer()?;
+        let uncompressed = raw.get_buffer()?;
         (uncompressed, shared_section_offset, outline_section_offset)
     };
-    let compressed = compressed_sink.take_buffer()?;
+    let compressed = compressed_sink.get_buffer()?;
 
     Ok(HintStreamBytes {
         uncompressed,
@@ -649,7 +649,7 @@ fn encode_hint_stream_with_out_buffer_size(
 }
 
 fn encode_hint_sections_into(
-    count: &mut Count<'_>,
+    count: &mut PlCount<'_>,
     page_offset: &PageOffsetHintTable,
     shared_object: &SharedObjectHintTable,
     outline: Option<&OutlineHintTable>,
@@ -659,14 +659,14 @@ fn encode_hint_sections_into(
         encode_page_section(&mut writer, page_offset)?;
         writer.flush()?;
     }
-    let shared_section_offset = checked_hint_offset(count.count(), "/S")?;
+    let shared_section_offset = checked_hint_offset(count.get_count(), "/S")?;
     {
         let mut writer = BitWriter::new(count);
         encode_shared_section(&mut writer, shared_object)?;
         writer.flush()?;
     }
     let outline_section_offset = if let Some(outline) = outline {
-        let offset = checked_hint_offset(count.count(), "/O")?;
+        let offset = checked_hint_offset(count.get_count(), "/O")?;
         let mut writer = BitWriter::new(count);
         encode_outline_section(&mut writer, outline)?;
         writer.flush()?;

@@ -151,10 +151,10 @@ use crate::{
     content_normalizer::ContentNormalizerPipeline,
     content_stream::{parse_content_stream_handles, ObjectHandleParserCallbacks},
     pipeline::{
-        buffer::Buffer,
-        count::Count,
+        buffer::PlBuffer,
+        count::PlCount,
         flate::{Flate, FlateAction, DEFAULT_OUT_BUFFER_SIZE},
-        qpdf_tokenizer::QpdfTokenizer,
+        qpdf_tokenizer::PlQPDFTokenizer,
         Discard, Pipeline, PipelineError, PipelineRef, PlString,
     },
     stream_filter::{
@@ -6347,14 +6347,14 @@ impl ObjectHandle {
         all_description.clear();
         all_description.push_str(&generated_description);
 
-        let mut buffer = Buffer::new("concatenated content stream buffer", None);
+        let mut buffer = PlBuffer::new("concatenated content stream buffer", None);
         let mut need_newline = false;
         for stream in streams {
             if need_newline {
                 buffer.write(b"\n")?;
             }
 
-            let mut last_char = Count::new("last character", &mut buffer);
+            let mut last_char = PlCount::new("last character", &mut buffer);
             let mut filtering_attempted = false;
             // qpdf's five-argument `pipeStreamData` overload
             // (`QPDFObjectHandle.cc:1313-1324`) discards the inner six-
@@ -6384,10 +6384,10 @@ impl ObjectHandle {
                 )));
             }
             last_char.finish()?;
-            need_newline = last_char.last_byte() != b'\n';
+            need_newline = last_char.get_last_char() != b'\n';
         }
 
-        let data = buffer.take_buffer()?;
+        let data = buffer.get_buffer()?;
         pipeline.write(&data)?;
         pipeline.finish()?;
         Ok(())
@@ -6456,10 +6456,10 @@ impl ObjectHandle {
         description: String,
         callbacks: &mut C,
     ) -> Result<()> {
-        let mut buffer = Buffer::new("concatenated content stream buffer", None);
+        let mut buffer = PlBuffer::new("concatenated content stream buffer", None);
         let mut all_description = String::new();
         contents.pipe_content_streams(&mut buffer, &description, &mut all_description)?;
-        let data = buffer.take_buffer()?;
+        let data = buffer.get_buffer()?;
         parse_content_stream_handles(
             &data,
             contents.context().or_else(|| self.context()),
@@ -6489,7 +6489,7 @@ impl ObjectHandle {
             "token filter for page object {}",
             object_generation_description(self)
         );
-        let mut token_pipeline = QpdfTokenizer::new(description, filter, next);
+        let mut token_pipeline = PlQPDFTokenizer::new(description, filter, next);
         self.pipe_page_contents(&mut token_pipeline)
     }
 
@@ -6515,7 +6515,7 @@ impl ObjectHandle {
             "token filter for object {}",
             object_generation_description(self)
         );
-        let mut token_pipeline = QpdfTokenizer::new(description, filter, next);
+        let mut token_pipeline = PlQPDFTokenizer::new(description, filter, next);
         let mut filtering_attempted = false;
         // qpdf's legacy pipeStreamData overload returns only whether
         // filtering was attempted; filterAsContents deliberately ignores the newer
@@ -7039,7 +7039,7 @@ impl ObjectHandle {
         // (`libqpdf/QPDFObjectHandle.cc:1288-1292`), so receiver resolution
         // and non-stream errors belong at this public boundary.
         let _stream_dict = self.try_get_stream_dict()?;
-        let mut buffer = crate::pipeline::buffer::Buffer::new("stream data", None);
+        let mut buffer = crate::pipeline::buffer::PlBuffer::new("stream data", None);
         let mut filtering_attempted = false;
         let stream_data_succeeded = self.pipe_stream_data(
             &mut buffer,
@@ -7063,7 +7063,7 @@ impl ObjectHandle {
             )));
         }
         let _ = stream_data_succeeded;
-        Ok(Rc::new(buffer.take_buffer()?))
+        Ok(Rc::new(buffer.get_buffer()?))
     }
 
     /// Probe whether qpdf can construct a filtering pipe for this stream.
@@ -7168,7 +7168,7 @@ impl ObjectHandle {
         let mut filtered = false;
         let mut filter = !matches!(decode_level, DecodeLevel::None);
         for attempt in 1..=2 {
-            let mut buffer = Buffer::new("stream data", None);
+            let mut buffer = PlBuffer::new("stream data", None);
             let mut discard = Discard;
             let data_pipeline: &mut dyn Pipeline =
                 if no_data_key && matches!(json_data, QpdfStreamJsonData::Inline) {
@@ -7196,7 +7196,7 @@ impl ObjectHandle {
             filtered = filter && filtering_attempted;
             if !no_data_key || !matches!(json_data, QpdfStreamJsonData::Inline) {
                 buffer.finish().map_err(ObjectJsonError::Pipeline)?;
-                payload = Some(buffer.take_buffer().map_err(ObjectJsonError::Pipeline)?);
+                payload = Some(buffer.get_buffer().map_err(ObjectJsonError::Pipeline)?);
             } else {
                 payload = Some(Vec::new());
             }
@@ -7273,7 +7273,7 @@ impl ObjectHandle {
     ) -> std::result::Result<Json, ObjectJsonError> {
         let data_filename = data_filename.as_ref();
         let no_data_key = matches!(json_data, QpdfStreamJsonData::Inline);
-        let mut output = Buffer::new("stream JSON", None);
+        let mut output = PlBuffer::new("stream JSON", None);
         let effective_decode_level = self.write_stream_json(
             json_version,
             &mut output,
@@ -7285,7 +7285,7 @@ impl ObjectHandle {
             0,
         )?; // cov:ignore: the validated canonical writer call has no independent LLVM terminator counter
         output.finish().map_err(ObjectJsonError::Pipeline)?;
-        let bytes = output.take_buffer().map_err(ObjectJsonError::Pipeline)?;
+        let bytes = output.get_buffer().map_err(ObjectJsonError::Pipeline)?;
         let result =
             Json::parse(&bytes).map_err(|error| ObjectJsonError::Json(error.to_string()))?;
         if matches!(json_data, QpdfStreamJsonData::Inline) {
@@ -7434,7 +7434,7 @@ impl ObjectHandle {
             .flat_map(|filters| filters.0)
             .rev()
         {
-            let tokenizer = QpdfTokenizer::new_shared("stream token filter", filter, Some(head));
+            let tokenizer = PlQPDFTokenizer::new_shared("stream token filter", filter, Some(head));
             head = PipelineRef::Owned(Box::new(tokenizer));
         }
 
@@ -7647,7 +7647,7 @@ impl ObjectHandle {
         // boundary (`libqpdf/QPDFObjectHandle.cc:1294-1297`) before the raw
         // source pipe performs its stream-data work.
         let _stream_dict = self.try_get_stream_dict()?;
-        let mut buffer = crate::pipeline::buffer::Buffer::new("stream data", None);
+        let mut buffer = crate::pipeline::buffer::PlBuffer::new("stream data", None);
         if !self.pipe_raw_stream_data(&mut buffer)? {
             return Err(Error::QpdfExc(QpdfExc::new(
                 QpdfErrorCode::Unsupported,
@@ -7659,7 +7659,7 @@ impl ObjectHandle {
                 b"error getting raw stream data",
             )));
         }
-        Ok(Rc::new(buffer.take_buffer()?))
+        Ok(Rc::new(buffer.get_buffer()?))
     }
 
     fn pipe_raw_stream_data(&self, pipeline: &mut dyn crate::pipeline::Pipeline) -> Result<bool> {
@@ -7722,7 +7722,7 @@ impl ObjectHandle {
                         "pipeStreamData called for provider-backed direct stream".to_owned(),
                     )
                 })?;
-            let mut count = Count::new("stream provider count", pipeline);
+            let mut count = PlCount::new("stream provider count", pipeline);
             let success = if provider.supports_retry() {
                 provider.provide_stream_data_with_retry_by_qpdf_obj_gen(
                     object_gen,
@@ -7738,7 +7738,7 @@ impl ObjectHandle {
                 return Ok(false);
             }
 
-            let actual_length = i64::try_from(count.count()).map_err(|_| {
+            let actual_length = i64::try_from(count.get_count()).map_err(|_| {
                 // cov:ignore-start: an in-memory provider cannot emit more than i64::MAX bytes in a test
                 Error::System("stream data provider length exceeds PDF integer range".to_owned())
                 // cov:ignore-end
@@ -13806,7 +13806,7 @@ mod mutation_tests {
     #[test]
     fn pipe_stream_data_rejects_a_non_stream_handle() {
         let scalar = ObjectHandle::integer(7);
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = false;
 
         let error = scalar
@@ -13838,7 +13838,7 @@ mod mutation_tests {
                 0x78, 0x9c, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00, 0x06, 0x2c, 0x02, 0x15,
             ]),
         );
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = false;
 
         let success = stream
@@ -13854,7 +13854,7 @@ mod mutation_tests {
 
         assert!(success);
         assert!(filtering_attempted);
-        assert_eq!(sink.take_buffer().unwrap(), b"hello");
+        assert_eq!(sink.get_buffer().unwrap(), b"hello");
     }
 
     #[test]
@@ -13880,7 +13880,7 @@ mod mutation_tests {
                 0x78, 0x9c, 0xe3, 0xe2, 0xe2, 0xe2, 0x02, 0x00, 0x00, 0x68, 0x00, 0x29,
             ]),
         );
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = false;
 
         assert!(stream
@@ -13895,7 +13895,7 @@ mod mutation_tests {
             .unwrap());
 
         assert!(filtering_attempted);
-        assert_eq!(sink.take_buffer().unwrap(), [10, 20, 30, 40]);
+        assert_eq!(sink.get_buffer().unwrap(), [10, 20, 30, 40]);
     }
 
     #[test]
@@ -13912,7 +13912,7 @@ mod mutation_tests {
         ]);
         let stream =
             ObjectHandle::direct_stream(dict, Rc::new(b"789ccb48cdc9c90700062c0215>".to_vec()));
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = false;
 
         assert!(stream
@@ -13927,7 +13927,7 @@ mod mutation_tests {
             .unwrap());
 
         assert!(filtering_attempted);
-        assert_eq!(sink.take_buffer().unwrap(), b"hello");
+        assert_eq!(sink.get_buffer().unwrap(), b"hello");
     }
 
     #[test]
@@ -13960,7 +13960,7 @@ mod mutation_tests {
             Rc::downgrade(&resolver_handle),
         );
         stream.set_parsed_offset_if_unset(9);
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = false;
 
         assert!(stream
@@ -13975,7 +13975,7 @@ mod mutation_tests {
             .unwrap());
 
         assert!(filtering_attempted);
-        assert_eq!(sink.take_buffer().unwrap(), b"hello");
+        assert_eq!(sink.get_buffer().unwrap(), b"hello");
         assert_eq!(resolver.calls.borrow().as_slice(), &[(false, false)]);
     }
 
@@ -14006,7 +14006,7 @@ mod mutation_tests {
             Rc::downgrade(&resolver_handle),
         );
         stream.set_parsed_offset_if_unset(9);
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = false;
 
         let error = stream
@@ -14117,7 +14117,7 @@ mod mutation_tests {
                 0x78, 0x9c, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00, 0x06, 0x2c, 0x02, 0x15,
             ]),
         );
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = false;
 
         assert!(stream
@@ -14132,7 +14132,7 @@ mod mutation_tests {
             .unwrap());
 
         assert!(filtering_attempted);
-        assert_eq!(sink.take_buffer().unwrap(), b"hello");
+        assert_eq!(sink.get_buffer().unwrap(), b"hello");
     }
 
     #[test]
@@ -14164,7 +14164,7 @@ mod mutation_tests {
         );
         stream.set_parsed_offset_if_unset(9);
 
-        let mut failed_sink = crate::pipeline::buffer::Buffer::new("failed", None);
+        let mut failed_sink = crate::pipeline::buffer::PlBuffer::new("failed", None);
         let mut filtering_attempted = false;
         assert!(!stream
             .pipe_stream_data(
@@ -14181,7 +14181,7 @@ mod mutation_tests {
         // uses the false result and flag to enter the raw retry path.
         assert!(!filtering_attempted);
 
-        let mut retry_sink = crate::pipeline::buffer::Buffer::new("retry", None);
+        let mut retry_sink = crate::pipeline::buffer::PlBuffer::new("retry", None);
         assert!(stream
             .pipe_stream_data(
                 &mut retry_sink,
@@ -14193,7 +14193,7 @@ mod mutation_tests {
             )
             .unwrap());
         assert!(!filtering_attempted);
-        assert_eq!(retry_sink.take_buffer().unwrap(), raw);
+        assert_eq!(retry_sink.get_buffer().unwrap(), raw);
         assert_eq!(
             resolver.calls.borrow().as_slice(),
             &[(false, false), (false, true)]
@@ -14209,7 +14209,7 @@ mod mutation_tests {
             )]),
             Rc::new(b"raw".to_vec()),
         );
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = true;
 
         assert!(stream
@@ -14224,7 +14224,7 @@ mod mutation_tests {
             .unwrap());
 
         assert!(!filtering_attempted);
-        assert_eq!(sink.take_buffer().unwrap(), b"raw");
+        assert_eq!(sink.get_buffer().unwrap(), b"raw");
     }
 
     #[test]
@@ -14260,7 +14260,7 @@ mod mutation_tests {
             Rc::downgrade(&resolver_handle),
         );
         stream.set_parsed_offset_if_unset(9);
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = true;
 
         assert!(stream
@@ -14275,7 +14275,7 @@ mod mutation_tests {
             .unwrap());
 
         assert!(!filtering_attempted);
-        assert_eq!(sink.take_buffer().unwrap(), raw);
+        assert_eq!(sink.get_buffer().unwrap(), raw);
         assert!(resolver.warnings.borrow().is_empty());
     }
 
@@ -14315,7 +14315,7 @@ mod mutation_tests {
             Rc::downgrade(&resolver_handle),
         );
         stream.set_parsed_offset_if_unset(9);
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = true;
 
         assert!(stream
@@ -14330,7 +14330,7 @@ mod mutation_tests {
             .unwrap());
 
         assert!(!filtering_attempted);
-        assert_eq!(sink.take_buffer().unwrap(), raw);
+        assert_eq!(sink.get_buffer().unwrap(), raw);
         assert_eq!(
             resolver.warnings.borrow().as_slice(),
             &["offset 9: stream /DecodeParms length is inconsistent with filters"]
@@ -14364,7 +14364,7 @@ mod mutation_tests {
             ),
         ]);
         let stream = ObjectHandle::direct_stream(dict, Rc::new(encoded));
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = false;
 
         assert!(stream
@@ -14379,7 +14379,7 @@ mod mutation_tests {
             .unwrap());
 
         assert!(filtering_attempted);
-        assert_eq!(sink.take_buffer().unwrap(), b"hello");
+        assert_eq!(sink.get_buffer().unwrap(), b"hello");
     }
 
     #[test]
@@ -14426,7 +14426,7 @@ mod mutation_tests {
             ]),
             Rc::new(b"already clear".to_vec()),
         );
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = false;
 
         assert!(stream
@@ -14441,7 +14441,7 @@ mod mutation_tests {
             .unwrap());
 
         assert!(filtering_attempted);
-        assert_eq!(sink.take_buffer().unwrap(), b"already clear");
+        assert_eq!(sink.get_buffer().unwrap(), b"already clear");
     }
 
     #[test]
@@ -14471,7 +14471,7 @@ mod mutation_tests {
             Rc::downgrade(&resolver_handle),
         );
         stream.set_parsed_offset_if_unset(9);
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = false;
 
         assert!(stream
@@ -14486,14 +14486,14 @@ mod mutation_tests {
             .unwrap());
 
         assert!(filtering_attempted);
-        assert!(sink.take_buffer().unwrap().is_empty());
+        assert!(sink.get_buffer().unwrap().is_empty());
         assert_eq!(
             resolver.warnings.borrow().as_slice(),
             &["offset 9: input stream is complete but output may still be valid"]
         );
 
         resolver.warnings.borrow_mut().clear();
-        let mut suppressed_sink = crate::pipeline::buffer::Buffer::new("suppressed", None);
+        let mut suppressed_sink = crate::pipeline::buffer::PlBuffer::new("suppressed", None);
         assert!(stream
             .pipe_stream_data(
                 &mut suppressed_sink,
@@ -14505,7 +14505,7 @@ mod mutation_tests {
             )
             .unwrap());
         assert!(filtering_attempted);
-        assert!(suppressed_sink.take_buffer().unwrap().is_empty());
+        assert!(suppressed_sink.get_buffer().unwrap().is_empty());
         assert!(resolver.warnings.borrow().is_empty());
     }
 
@@ -14533,7 +14533,7 @@ mod mutation_tests {
             Rc::downgrade(&resolver_handle),
         );
         stream.set_parsed_offset_if_unset(9);
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = false;
 
         assert!(stream
@@ -14548,7 +14548,7 @@ mod mutation_tests {
             .unwrap());
 
         assert!(filtering_attempted);
-        assert_eq!(sink.take_buffer().unwrap(), raw);
+        assert_eq!(sink.get_buffer().unwrap(), raw);
         assert_eq!(
             resolver.warnings.borrow().as_slice(),
             &[
@@ -14559,7 +14559,7 @@ mod mutation_tests {
         );
 
         resolver.warnings.borrow_mut().clear();
-        let mut suppressed_sink = crate::pipeline::buffer::Buffer::new("suppressed", None);
+        let mut suppressed_sink = crate::pipeline::buffer::PlBuffer::new("suppressed", None);
         assert!(stream
             .pipe_stream_data(
                 &mut suppressed_sink,
@@ -14571,7 +14571,7 @@ mod mutation_tests {
             )
             .unwrap());
         assert!(filtering_attempted);
-        assert_eq!(suppressed_sink.take_buffer().unwrap(), raw);
+        assert_eq!(suppressed_sink.get_buffer().unwrap(), raw);
         assert!(resolver.warnings.borrow().is_empty());
     }
 
@@ -14585,7 +14585,7 @@ mod mutation_tests {
         stream.set_parsed_offset_if_unset(9);
         pdf.set_suppress_warnings(true);
 
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = false;
         assert!(stream
             .pipe_stream_data(
@@ -14617,7 +14617,7 @@ mod mutation_tests {
         stream.reset_parsed_offset();
         pdf.set_suppress_warnings(true);
 
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = false;
         assert!(stream
             .pipe_stream_data(
@@ -14647,7 +14647,7 @@ mod mutation_tests {
             )]),
             Rc::new(b"jpeg bytes".to_vec()),
         );
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = true;
 
         assert!(stream
@@ -14662,7 +14662,7 @@ mod mutation_tests {
             .unwrap());
 
         assert!(!filtering_attempted);
-        assert_eq!(sink.take_buffer().unwrap(), b"jpeg bytes");
+        assert_eq!(sink.get_buffer().unwrap(), b"jpeg bytes");
     }
 
     #[test]
@@ -14674,7 +14674,7 @@ mod mutation_tests {
             )]),
             Rc::new(vec![0xff, b'A', 0x80]),
         );
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = true;
 
         assert!(stream
@@ -14689,7 +14689,7 @@ mod mutation_tests {
             .unwrap());
 
         assert!(!filtering_attempted);
-        assert_eq!(sink.take_buffer().unwrap(), vec![0xff, b'A', 0x80]);
+        assert_eq!(sink.get_buffer().unwrap(), vec![0xff, b'A', 0x80]);
     }
 
     #[test]
@@ -14710,7 +14710,7 @@ mod mutation_tests {
             ObjectHandle::dictionary(vec![(b"Filter".to_vec(), ObjectHandle::array(filters))]),
             Rc::new(encoded),
         );
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = false;
 
         assert!(stream
@@ -14725,7 +14725,7 @@ mod mutation_tests {
             .unwrap());
 
         assert!(filtering_attempted);
-        assert_eq!(sink.take_buffer().unwrap(), b"A");
+        assert_eq!(sink.get_buffer().unwrap(), b"A");
     }
 
     #[test]
@@ -14755,7 +14755,7 @@ mod mutation_tests {
             Rc::downgrade(&resolver_handle),
         );
         stream.set_parsed_offset_if_unset(9);
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = true;
 
         assert!(stream
@@ -14770,7 +14770,7 @@ mod mutation_tests {
             .unwrap());
 
         assert!(!filtering_attempted);
-        assert_eq!(sink.take_buffer().unwrap(), raw);
+        assert_eq!(sink.get_buffer().unwrap(), raw);
         assert_eq!(
             resolver.warnings.borrow().as_slice(),
             &["offset 9: stream filter type is not name or array"]
@@ -14807,7 +14807,7 @@ mod mutation_tests {
             Rc::downgrade(&resolver_handle),
         );
         stream.set_parsed_offset_if_unset(9);
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = true;
 
         assert!(stream
@@ -14822,7 +14822,7 @@ mod mutation_tests {
             .unwrap());
 
         assert!(!filtering_attempted);
-        assert_eq!(sink.take_buffer().unwrap(), raw);
+        assert_eq!(sink.get_buffer().unwrap(), raw);
         assert_eq!(
             resolver.warnings.borrow().as_slice(),
             &["offset 9: stream filter type is not name or array"]
@@ -14847,7 +14847,7 @@ mod mutation_tests {
             ]),
             Rc::new(b"raw jpeg".to_vec()),
         );
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = true;
 
         assert!(stream
@@ -14862,7 +14862,7 @@ mod mutation_tests {
             .unwrap());
 
         assert!(!filtering_attempted);
-        assert_eq!(sink.take_buffer().unwrap(), b"raw jpeg");
+        assert_eq!(sink.get_buffer().unwrap(), b"raw jpeg");
     }
 
     #[test]
@@ -14871,7 +14871,7 @@ mod mutation_tests {
             ObjectHandle::dictionary(vec![]),
             Rc::new(b"q\rQ".to_vec()),
         );
-        let mut sink = crate::pipeline::buffer::Buffer::new("sink", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("sink", None);
         let mut filtering_attempted = false;
 
         assert!(stream
@@ -14885,7 +14885,7 @@ mod mutation_tests {
             )
             .unwrap());
 
-        let compressed = sink.take_buffer().unwrap();
+        let compressed = sink.get_buffer().unwrap();
         let mut decoded = Vec::new();
         std::io::Read::read_to_end(
             &mut flate2::read::ZlibDecoder::new(compressed.as_slice()),
@@ -17643,7 +17643,7 @@ mod stream_provider_contract_tests {
             .replace_stream_data_provider(provider.clone(), None, None)
             .expect("provider replacement");
 
-        let mut sink = crate::pipeline::buffer::Buffer::new("provider", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("provider", None);
         let mut filtering_attempted = false;
         let success = stream
             .pipe_stream_data(
@@ -17658,7 +17658,7 @@ mod stream_provider_contract_tests {
 
         assert!(!success);
         assert!(!filtering_attempted);
-        assert_eq!(sink.take_buffer().expect("provider output"), *bytes);
+        assert_eq!(sink.get_buffer().expect("provider output"), *bytes);
         assert_eq!(*provider.flags.borrow(), vec![(true, true)]);
         assert!(!stream
             .as_stream_dict()
@@ -17736,7 +17736,7 @@ mod stream_provider_contract_tests {
     fn supports_retry_does_not_fallback_between_callback_families() {
         let pdf = crate::Pdf::empty().expect("empty PDF");
 
-        let mut retry_only_pipeline = crate::pipeline::buffer::Buffer::new("retry-only", None);
+        let mut retry_only_pipeline = crate::pipeline::buffer::PlBuffer::new("retry-only", None);
         RetryOnlyProvider
             .provide_stream_data_with_retry_by_id(47, 0, &mut retry_only_pipeline, false, false)
             .expect("retry-only override");
@@ -17754,7 +17754,7 @@ mod stream_provider_contract_tests {
                 if message == STREAM_DATA_PROVIDER_DEFAULT_ERROR
         ));
 
-        let mut legacy_only_pipeline = crate::pipeline::buffer::Buffer::new("legacy-only", None);
+        let mut legacy_only_pipeline = crate::pipeline::buffer::PlBuffer::new("legacy-only", None);
         LegacyOnlyProviderWithRetryFlag
             .provide_stream_data_by_id(47, 0, &mut legacy_only_pipeline)
             .expect("legacy-only override");
@@ -17896,7 +17896,7 @@ mod stream_provider_contract_tests {
                 .as_slice(),
             b"retry callback bytes"
         );
-        let mut sink = crate::pipeline::buffer::Buffer::new("retry callback", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("retry callback", None);
         let mut filtering_attempted = false;
         assert!(stream
             .pipe_stream_data(
@@ -17909,7 +17909,7 @@ mod stream_provider_contract_tests {
             )
             .expect("explicit retry callback pipe"));
         assert_eq!(
-            sink.take_buffer().expect("retry callback output"),
+            sink.get_buffer().expect("retry callback output"),
             b"retry callback bytes"
         );
         assert_eq!(*flags.borrow(), vec![(false, false), (true, true)]);
@@ -17994,7 +17994,7 @@ mod stream_provider_contract_tests {
     #[test]
     fn legacy_qpdf_obj_gen_overload_preserves_signed_numeric_identity() {
         let provider = LegacyProvider::default();
-        let mut sink = crate::pipeline::buffer::Buffer::new("provider", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("provider", None);
 
         provider
             .provide_stream_data_by_id(17, 4, &mut sink)
@@ -18022,7 +18022,7 @@ mod stream_provider_contract_tests {
     #[test]
     fn retry_qpdf_obj_gen_overload_preserves_identity_and_flags() {
         let provider = RetryProvider::default();
-        let mut sink = crate::pipeline::buffer::Buffer::new("provider", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("provider", None);
 
         assert!(provider
             .provide_stream_data_with_retry_by_id(23, 2, &mut sink, true, false)
@@ -18069,7 +18069,7 @@ mod stream_provider_contract_tests {
     #[test]
     fn default_provider_methods_return_qpdf_contract_error() {
         let provider = EmptyProvider;
-        let mut sink = crate::pipeline::buffer::Buffer::new("provider", None);
+        let mut sink = crate::pipeline::buffer::PlBuffer::new("provider", None);
 
         assert!(!provider.supports_retry());
 
@@ -18203,7 +18203,7 @@ mod stream_provider_contract_tests {
 
     #[test]
     fn callback_adapters_forward_pipeline_data_and_retry_flags() {
-        let mut void_sink = crate::pipeline::buffer::Buffer::new("void callback", None);
+        let mut void_sink = crate::pipeline::buffer::PlBuffer::new("void callback", None);
         let void_provider = CallbackProvider {
             callback: |pipeline: &mut dyn Pipeline| {
                 pipeline
@@ -18216,11 +18216,11 @@ mod stream_provider_contract_tests {
             .provide_stream_data_by_id(41, 2, &mut void_sink)
             .expect("void callback provider");
         assert_eq!(
-            void_sink.take_buffer().expect("void callback output"),
+            void_sink.get_buffer().expect("void callback output"),
             b"void callback bytes"
         );
 
-        let mut retry_sink = crate::pipeline::buffer::Buffer::new("retry callback", None);
+        let mut retry_sink = crate::pipeline::buffer::PlBuffer::new("retry callback", None);
         let retry_provider = RetryCallbackProvider {
             callback: |pipeline: &mut dyn Pipeline, suppress_warnings: bool, will_retry: bool| {
                 assert!(suppress_warnings);
@@ -18237,7 +18237,7 @@ mod stream_provider_contract_tests {
             .provide_stream_data_with_retry_by_id(43, 1, &mut retry_sink, true, false)
             .expect("retry callback provider"));
         assert_eq!(
-            retry_sink.take_buffer().expect("retry callback output"),
+            retry_sink.get_buffer().expect("retry callback output"),
             b"retry callback bytes"
         );
     }
@@ -18259,7 +18259,7 @@ mod stream_provider_contract_tests {
             )
             .expect("void callback replacement");
         assert_eq!(void_calls.get(), 0, "callback registration must be lazy");
-        let mut void_sink = crate::pipeline::buffer::Buffer::new("void callback", None);
+        let mut void_sink = crate::pipeline::buffer::PlBuffer::new("void callback", None);
         stream
             .with_value(registered_provider)
             .provide_stream_data_by_id(41, 2, &mut void_sink)
@@ -18283,7 +18283,7 @@ mod stream_provider_contract_tests {
             0,
             "retry callback registration must be lazy"
         );
-        let mut retry_sink = crate::pipeline::buffer::Buffer::new("retry callback", None);
+        let mut retry_sink = crate::pipeline::buffer::PlBuffer::new("retry callback", None);
         assert!(stream
             .with_value(registered_provider)
             .provide_stream_data_with_retry_by_id(43, 1, &mut retry_sink, true, false)

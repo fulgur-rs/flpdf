@@ -119,7 +119,7 @@
 | `crates/flpdf/src/pipeline/ascii85_decoder.rs` | correspondence | Pl_ASCII85Decoder.cc incremental decode state, output, error, and finish semantics |
 | `crates/flpdf/src/pipeline/ascii_hex.rs` | correspondence | Pl_ASCIIHexDecoder.cc incremental decode state, output, error, and finish semantics |
 | `crates/flpdf/src/pipeline/base64.rs` | correspondence | Pl_Base64.cc streaming encode/decode, aliases, padding, and lifecycle |
-| `crates/flpdf/src/pipeline/buffer.rs` | correspondence | Pl_Buffer.cc accumulation, optional pass-through, finish readiness, and getBuffer reset ownership; Rust take_buffer returns the moved Vec directly |
+| `crates/flpdf/src/pipeline/buffer.rs` | correspondence | Pl_Buffer.cc accumulation, optional pass-through, finish readiness, and getBuffer reset ownership; Rust get_buffer returns the moved Vec directly |
 | `crates/flpdf/src/pipeline/concatenate.rs` | correspondence | Pl_Concatenate.cc forwards writes while suppressing ordinary finish calls |
 | `crates/flpdf/src/pipeline/count.rs` | correspondence | Pl_Count.cc byte-count, last-byte, forwarding, and finish responsibilities |
 | `crates/flpdf/src/pipeline/dct.rs` | correspondence | \`Pl_DCT\` buffers compressed input and decodes it on \`finish\`, emitting one decoded scanline at a time to the next pipeline |
