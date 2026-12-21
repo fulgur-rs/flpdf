@@ -150,7 +150,7 @@ fn check_linearization_rejects_out_of_bounds_shared_hint_offset_directly() {
         .expect_err("the standalone checker must validate /S without show prechecking");
     assert!(matches!(
         error,
-        LinearizationCheckError::QpdfExc(warning)
+        LinearizationCheckError::Exc(warning)
             if warning.get_filename().is_empty()
                 && warning.get_object() == b"linearization hint table"
                 && warning.get_file_position() == 660

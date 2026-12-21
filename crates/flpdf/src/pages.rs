@@ -341,7 +341,7 @@ mod tests {
         let error = page_refs(&mut pdf).expect_err("qpdf rejects direct null /Pages");
 
         assert!(
-            matches!(&error, Error::QpdfExc(_)),
+            matches!(&error, Error::Exc(_)),
             "expected qpdf type error, got {error:?}"
         );
         assert_eq!(
@@ -491,11 +491,11 @@ mod tests {
         );
         assert_eq!(
             warnings.entries()[media_warning].get_error_code(),
-            crate::QpdfErrorCode::DamagedPdf
+            crate::ErrorCode::DamagedPdf
         );
         assert_eq!(
             warnings.entries()[type_warning].get_error_code(),
-            crate::QpdfErrorCode::DamagedPdf
+            crate::ErrorCode::DamagedPdf
         );
     }
 
@@ -548,7 +548,7 @@ mod tests {
                     == b"kid 1 (from 0) appears more than once in the pages tree; creating a new page object as a copy"
             })
             .expect("qpdf duplicate-page warning");
-        assert_eq!(warning.get_error_code(), crate::QpdfErrorCode::DamagedPdf);
+        assert_eq!(warning.get_error_code(), crate::ErrorCode::DamagedPdf);
     }
 
     #[test]

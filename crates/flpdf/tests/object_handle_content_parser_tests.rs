@@ -1,7 +1,7 @@
 use flpdf::{
-    parse_content_operations, pipeline::PlString, ContentToken, ContentTokenType, ObjectHandle,
+    parse_content_operations, pipeline, ContentToken, ContentTokenType, Exc, ObjectHandle,
     ObjectHandleParserCallbacks, ObjectRef, PageObjectHelper, ParseControl, Pdf, PipelineResult,
-    QpdfExc, TokenFilter, TokenFilterOutput,
+    TokenFilter, TokenFilterOutput,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -11,7 +11,7 @@ fn stream(data: &[u8]) -> ObjectHandle {
     common::qpdf_owned_stream(data)
 }
 
-fn detail(diagnostic: &QpdfExc) -> String {
+fn detail(diagnostic: &Exc) -> String {
     String::from_utf8_lossy(diagnostic.get_message_detail()).into_owned()
 }
 
@@ -523,7 +523,7 @@ fn filter_page_contents_uses_the_canonical_pipeline_and_eof_lifecycle() {
         ..RecordingFilter::default()
     };
     let mut output = Vec::new();
-    let mut sink = PlString::new("filtered page content", None, &mut output);
+    let mut sink = pipeline::String::new("filtered page content", None, &mut output);
 
     page.filter_page_contents_with_pipeline(&mut filter, Some(&mut sink))
         .unwrap();
@@ -571,7 +571,7 @@ fn filter_as_contents_can_discard_tokens_and_add_content_filter_is_lazy() {
         ..RecordingFilter::default()
     };
     let mut output = Vec::new();
-    let mut sink = PlString::new("filtered form content", None, &mut output);
+    let mut sink = pipeline::String::new("filtered form content", None, &mut output);
     form.filter_as_contents_with_pipeline(&mut filter, Some(&mut sink))
         .unwrap();
     assert_eq!(output, b" 1 ");

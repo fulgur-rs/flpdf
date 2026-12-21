@@ -3,7 +3,7 @@ use common::PdfCanonicalTestExt;
 
 use flpdf::document_json::write_json;
 use flpdf::json_inspect::{DecodeLevel, StreamDataMode};
-use flpdf::pipeline::PlString;
+use flpdf::pipeline;
 use flpdf::{Error, ObjectRef, Pdf};
 use std::fs;
 use std::io::{self, BufReader, Cursor, Read, Seek, SeekFrom};
@@ -64,7 +64,7 @@ where
 {
     let mut bytes = Vec::new();
     {
-        let mut output = PlString::new("json output", None, &mut bytes);
+        let mut output = pipeline::String::new("json output", None, &mut bytes);
         write_json(
             &mut pdf,
             2,

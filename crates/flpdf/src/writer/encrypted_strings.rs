@@ -6,7 +6,7 @@
 use crate::encryption::standard::{encrypt_cipher_bytes, ObjectKeyAlg, StringEncryptCipher};
 use crate::object_handle::ObjectHandle;
 use crate::pdf_syntax::{write_hex_string, write_name_escaped, write_string_value};
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::writer::encryption_state::WriterEncryptionState;
 use crate::writer::output::OutputSink;
 use crate::writer::{
@@ -86,8 +86,8 @@ impl EncryptedStringEmitter {
         emitted_ref: ObjectRef,
         object_stream_index: Option<u32>,
         object: &ObjectHandle,
-        map: &dyn Fn(QpdfObjGen) -> crate::Result<ObjectRef>,
-        removed_refs: &std::collections::BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> crate::Result<ObjectRef>,
+        removed_refs: &std::collections::BTreeSet<ObjGen>,
     ) -> crate::Result<()> {
         self.write_handle_object_with_qpdf_obj_gen_map_and_mode(
             out,
@@ -112,8 +112,8 @@ impl EncryptedStringEmitter {
         object_stream_index: Option<u32>,
         object: &ObjectHandle,
         qdf: bool,
-        map: &dyn Fn(QpdfObjGen) -> crate::Result<ObjectRef>,
-        removed_refs: &std::collections::BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> crate::Result<ObjectRef>,
+        removed_refs: &std::collections::BTreeSet<ObjGen>,
     ) -> crate::Result<()> {
         if emitted_ref == self.encrypt_ref {
             return write_encryption_dictionary_handle(out, object); // cov:ignore: the canonical body emits /Encrypt through its dedicated unencrypted dictionary path
@@ -255,8 +255,8 @@ impl EncryptedStringEmitter {
         object_stream_index: Option<u32>,
         object: &ObjectHandle,
         options: &WriterOptions,
-        map: &dyn Fn(QpdfObjGen) -> crate::Result<ObjectRef>,
-        removed_refs: &std::collections::BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> crate::Result<ObjectRef>,
+        removed_refs: &std::collections::BTreeSet<ObjGen>,
     ) -> crate::Result<()> {
         if emitted_ref == self.encrypt_ref {
             return write_encryption_dictionary_handle(out, object); // cov:ignore: the pre-scanned page-content container cannot be the /Encrypt object
@@ -297,8 +297,8 @@ impl EncryptedStringEmitter {
         object_stream_index: Option<u32>,
         dict: &ObjectHandle,
         options: StreamDictOptions,
-        map: &dyn Fn(QpdfObjGen) -> crate::Result<ObjectRef>,
-        removed_refs: &std::collections::BTreeSet<QpdfObjGen>,
+        map: &dyn Fn(ObjGen) -> crate::Result<ObjectRef>,
+        removed_refs: &std::collections::BTreeSet<ObjGen>,
         length_ref: Option<ObjectRef>,
     ) -> crate::Result<()> {
         if options.qdf && !options.encrypt_strings {

@@ -26,7 +26,7 @@ use crate::page_label_document_helper::{
 use crate::pages::tree_rebuild::RebuildResult;
 #[cfg(test)]
 use crate::pdf::WriterObjectOrderKey;
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 #[cfg(test)]
 use crate::Matrix;
 #[cfg(test)]
@@ -220,7 +220,7 @@ pub fn copy_duplicate_page_annotations<R: Read + Seek>(
 }
 
 /// Execute the qpdf-shaped in-place page-tree portion for one source.
-fn prefixed_info_line(job: &super::QPDFJob, body: &[u8]) -> Vec<u8> {
+fn prefixed_info_line(job: &super::Job, body: &[u8]) -> Vec<u8> {
     let mut message = job.message_prefix_bytes().to_vec();
     message.extend_from_slice(b": ");
     message.extend_from_slice(body);
@@ -236,7 +236,7 @@ fn prefixed_info_line(job: &super::QPDFJob, body: &[u8]) -> Vec<u8> {
 /// lines follow specification order. Return the decisions by source index so
 /// the merge primitive does not scan the same document a second time.
 fn report_page_spec_diagnostics<R: Read + Seek>(
-    job: &super::QPDFJob,
+    job: &super::Job,
     sources: &mut [Pdf<R>],
     specs: &[PageSpecInput],
     resource_mode: RemoveUnreferencedResources,
@@ -317,7 +317,7 @@ fn report_page_spec_diagnostics<R: Read + Seek>(
 }
 
 fn handle_single_source_page_specs<R: Read + Seek>(
-    job: &mut super::QPDFJob,
+    job: &mut super::Job,
     source: &mut Pdf<R>,
     specs: &[PageSpecInput],
     collate: Option<&[usize]>,
@@ -380,7 +380,7 @@ fn handle_single_source_page_specs<R: Read + Seek>(
 /// the JSON `getAllObjects` consumer then sees the same document qpdf sees.
 #[allow(clippy::too_many_arguments)]
 fn handle_multi_source_page_specs_in_place<R: Read + Seek + 'static>(
-    job: &mut super::QPDFJob,
+    job: &mut super::Job,
     sources: &mut [Pdf<R>],
     specs: &[PageSpecInput],
     collate: Option<&[usize]>,
@@ -616,7 +616,7 @@ fn handle_multi_source_page_specs_in_place<R: Read + Seek + 'static>(
     let removed_page_objgens = original_primary_pages
         .iter()
         .filter(|page| !retained_primary.contains(page))
-        .filter_map(|page| QpdfObjGen::try_from_object_ref(*page).ok())
+        .filter_map(|page| ObjGen::try_from_object_ref(*page).ok())
         .collect();
     let result = RebuildResult {
         new_kids: final_refs,
@@ -824,7 +824,7 @@ fn collect_primary_fields<T: Read + Seek>(
     merged: &mut Pdf<T>,
     pages: &[ObjectRef],
 ) -> Result<Vec<ObjectHandle>> {
-    let mut field_identities = BTreeSet::<QpdfObjGen>::new();
+    let mut field_identities = BTreeSet::<ObjGen>::new();
     let mut candidate_fields = Vec::new();
     let page_handles = pages
         .iter()
@@ -836,7 +836,7 @@ fn collect_primary_fields<T: Read + Seek>(
             let widgets = acroform.get_widget_annotations_for_page(page_handle)?;
             for widget in widgets {
                 let field = acroform.get_field_for_annotation_handle(widget)?;
-                if field.qpdf_obj_gen().is_some_and(QpdfObjGen::is_indirect) {
+                if field.qpdf_obj_gen().is_some_and(ObjGen::is_indirect) {
                     candidate_fields.push(field);
                 } // cov:ignore: structural brace has no LLVM executable counter
             }
@@ -1092,7 +1092,7 @@ fn rebuild_acroform_in_final_page_order<R: Read + Seek + 'static, T: Read + Seek
         let source_id = sources[source_index].unique_id();
         let mut object_map = merged.take_foreign_object_map(source_id);
         for (&source, &target) in mappings {
-            object_map.insert(QpdfObjGen::try_from_object_ref(source)?, target);
+            object_map.insert(ObjGen::try_from_object_ref(source)?, target);
         }
         merged.set_foreign_object_map(source_id, object_map);
     }
@@ -1172,13 +1172,13 @@ fn merge_job_label_ranges(ranges: Vec<JobLabelEntry>) -> Vec<JobLabelEntry> {
     out
 }
 
-/// Crate-internal implementation of [`super::QPDFJob::handle_page_specs`];
+/// Crate-internal implementation of [`super::Job::handle_page_specs`];
 /// see that method for the parameter contract. Kept as a free function,
 /// rather than inlined into the method, so tests can drive it directly
 /// without spinning up a whole `QPDFJob`.
 #[cfg(test)]
 fn handle_page_specs<R: Read + Seek + 'static>(
-    job: &mut super::QPDFJob,
+    job: &mut super::Job,
     sources: &mut [Pdf<R>],
     specs: &[PageSpecInput],
     collate: Option<&[usize]>,
@@ -1205,7 +1205,7 @@ fn handle_page_specs<R: Read + Seek + 'static>(
 #[allow(clippy::too_many_arguments)]
 #[cfg(test)]
 fn handle_page_specs_into<R: Read + Seek + 'static, T: Read + Seek + 'static>(
-    job: &mut super::QPDFJob,
+    job: &mut super::Job,
     sources: &mut [Pdf<R>],
     specs: &[PageSpecInput],
     collate: Option<&[usize]>,
@@ -1480,7 +1480,7 @@ fn handle_page_specs_into<R: Read + Seek + 'static, T: Read + Seek + 'static>(
     Ok(merged)
 }
 
-impl super::QPDFJob {
+impl super::Job {
     /// Complete qpdf's page-subset cleanup after the page tree and navigation
     /// references have been updated.
     ///
@@ -1600,10 +1600,10 @@ impl super::QPDFJob {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::job::QPDFJob;
+    use crate::job::Job;
     use crate::page_label_document_helper::LabelStyle;
     use crate::pipeline::{Pipeline, PipelineHandle, PipelineResult};
-    use crate::{ObjectHandle, ObjectStreamMode, PdfWriter, QPDFLogger};
+    use crate::{Logger, ObjectHandle, ObjectStreamMode, PdfWriter};
     use std::io::Cursor;
     use std::sync::{Arc, Mutex};
 
@@ -1626,15 +1626,15 @@ mod tests {
         }
     }
 
-    fn verbose_job() -> (QPDFJob, Arc<Mutex<Vec<u8>>>) {
+    fn verbose_job() -> (Job, Arc<Mutex<Vec<u8>>>) {
         let bytes = Arc::new(Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_info(Some(PipelineHandle::new(RecordingInfoSink {
             bytes: Arc::clone(&bytes),
         })));
         logger.set_warn(Some(logger.discard()));
         logger.set_error(Some(logger.discard()));
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.set_message_prefix("qpdf");
         job.set_verbose(true);
@@ -1766,7 +1766,7 @@ mod tests {
 
     #[test]
     fn empty_primary_keeps_qpdf_map_key_separate_from_display_name() {
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         let empty = job.create_empty_document().expect("empty primary");
         let description = empty.input_source_description();
 
@@ -1786,7 +1786,7 @@ mod tests {
             PageSpecInput::new(1, range),
         ];
         let mut sources = [primary, secondary];
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
 
         let (_result, _prune_mode) = job
             .handle_page_specs(
@@ -1810,7 +1810,7 @@ mod tests {
             PageSpecInput::new(1, range),
         ];
         let mut sources = [primary, secondary];
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
 
         let mut merged = handle_page_specs_into(
             &mut job,
@@ -1836,7 +1836,7 @@ mod tests {
             PageSpecInput::new(1, range),
         ];
         let mut sources = [primary, secondary];
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
 
         let mut merged = handle_page_specs_into(
             &mut job,
@@ -2112,7 +2112,7 @@ mod tests {
         )];
 
         let mut merged = handle_page_specs(
-            &mut QPDFJob::new(),
+            &mut Job::new(),
             &mut sources,
             &specs,
             None,
@@ -2140,7 +2140,7 @@ mod tests {
     /// `fixCopiedAnnotations` within the same loop iteration). Pin that
     /// interleaved allocation order rather than only checking that the final
     /// annotation content is correct. Uses the real in-place single-source
-    /// dispatch (`QPDFJob::handle_page_specs`), not the test-only
+    /// dispatch (`Job::handle_page_specs`), not the test-only
     /// `handle_page_specs` free function above, which always merges into a
     /// fresh empty target and so never reaches
     /// `handle_single_source_page_specs`.
@@ -2151,7 +2151,7 @@ mod tests {
             0,
             PageRange::parse_numrange("1,1,1").unwrap(),
         )];
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
 
         let (_result, _prune_mode) = job
             .handle_page_specs(
@@ -2203,7 +2203,7 @@ mod tests {
         assert!(
             raw_orphans
                 .iter()
-                .any(|handle| { handle.qpdf_obj_gen() == Some(QpdfObjGen::new(5, 65_536)) }),
+                .any(|handle| { handle.qpdf_obj_gen() == Some(ObjGen::new(5, 65_536)) }),
             "canonical live handles must retain raw-generation source objects"
         );
         let mut allocated_raw = three_page_pdf();
@@ -2215,7 +2215,7 @@ mod tests {
                 .canonical_live_object_handles()
                 .expect("enumerate allocated raw object")
                 .iter()
-                .any(|handle| { handle.qpdf_obj_gen() == Some(QpdfObjGen::new(9, 65_535)) }),
+                .any(|handle| { handle.qpdf_obj_gen() == Some(ObjGen::new(9, 65_535)) }),
             "canonical live handles must retain allocated raw identities"
         );
         let specs = [
@@ -2223,7 +2223,7 @@ mod tests {
             PageSpecInput::new(1, PageRange::parse_numrange("1").unwrap()),
         ];
         let mut merged = handle_page_specs(
-            &mut QPDFJob::new(),
+            &mut Job::new(),
             &mut sources,
             &specs,
             None,
@@ -2258,7 +2258,7 @@ mod tests {
         )];
 
         let mut merged = handle_page_specs(
-            &mut QPDFJob::new(),
+            &mut Job::new(),
             &mut sources,
             &specs,
             None,
@@ -2277,7 +2277,7 @@ mod tests {
             0,
             PageRange::parse_numrange("2").unwrap(),
         )];
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
 
         let (result, _prune_mode) = job
             .handle_page_specs(
@@ -2304,7 +2304,7 @@ mod tests {
             PageSpecInput::new(0, PageRange::parse_numrange("1").unwrap()),
             PageSpecInput::new(0, PageRange::parse_numrange("1").unwrap()),
         ];
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
 
         let (result, _prune_mode) = job
             .handle_page_specs(
@@ -2418,7 +2418,7 @@ mod tests {
         ];
 
         let mut merged = handle_page_specs(
-            &mut QPDFJob::new(),
+            &mut Job::new(),
             &mut sources,
             &specs,
             None,
@@ -2449,7 +2449,7 @@ mod tests {
         ];
 
         let mut merged = handle_page_specs(
-            &mut QPDFJob::new(),
+            &mut Job::new(),
             &mut sources,
             &specs,
             None,
@@ -2474,8 +2474,7 @@ mod tests {
         let result = crate::pages::tree_rebuild::rebuild_page_tree(&mut pdf, &[original_pages[0]])
             .expect("rebuild the selected page");
 
-        QPDFJob::prune_acroform_after_subset(&mut pdf, &result)
-            .expect("job-owned AcroForm pruning");
+        Job::prune_acroform_after_subset(&mut pdf, &result).expect("job-owned AcroForm pruning");
 
         let root_ref = pdf.root_ref().expect("root");
         assert!(
@@ -2505,7 +2504,7 @@ mod tests {
             PageRange::parse_numrange("1").unwrap(),
         )];
         assert!(handle_page_specs(
-            &mut QPDFJob::new(),
+            &mut Job::new(),
             &mut no_sources,
             &spec,
             None,
@@ -2516,7 +2515,7 @@ mod tests {
 
         let mut sources = vec![three_page_pdf()];
         assert!(handle_page_specs(
-            &mut QPDFJob::new(),
+            &mut Job::new(),
             &mut sources,
             &[],
             None,
@@ -2531,7 +2530,7 @@ mod tests {
             PageRange::parse_numrange("1").unwrap(),
         )];
         assert!(handle_page_specs(
-            &mut QPDFJob::new(),
+            &mut Job::new(),
             &mut sources,
             &missing,
             None,
@@ -2546,7 +2545,7 @@ mod tests {
             PageRange::parse_numrange("99").unwrap(),
         )];
         assert!(handle_page_specs(
-            &mut QPDFJob::new(),
+            &mut Job::new(),
             &mut sources,
             &out_of_range,
             None,
@@ -2560,7 +2559,7 @@ mod tests {
     fn multi_source_handler_rejects_missing_sources_empty_specs_and_bad_source_indices() {
         let mut no_sources: Vec<Pdf<Cursor<Vec<u8>>>> = Vec::new();
         assert!(handle_multi_source_page_specs_in_place(
-            &mut QPDFJob::new(),
+            &mut Job::new(),
             &mut no_sources,
             &[],
             None,
@@ -2570,7 +2569,7 @@ mod tests {
 
         let mut sources = vec![three_page_pdf()];
         assert!(handle_multi_source_page_specs_in_place(
-            &mut QPDFJob::new(),
+            &mut Job::new(),
             &mut sources,
             &[],
             None,
@@ -2583,7 +2582,7 @@ mod tests {
             PageRange::parse_numrange("1").expect("page range"),
         )];
         assert!(handle_multi_source_page_specs_in_place(
-            &mut QPDFJob::new(),
+            &mut Job::new(),
             &mut sources,
             &invalid_source,
             None,
@@ -2614,7 +2613,7 @@ mod tests {
         let mut sources = vec![three_page_pdf()];
         let empty = [PageSpecInput::new(0, PageRange::empty())];
         let mut merged = handle_page_specs(
-            &mut QPDFJob::new(),
+            &mut Job::new(),
             &mut sources,
             &empty,
             None,
@@ -2634,7 +2633,7 @@ mod tests {
             PageSpecInput::new(0, PageRange::parse_numrange("1").unwrap()),
         ];
         let mut reversed_output = handle_page_specs(
-            &mut QPDFJob::new(),
+            &mut Job::new(),
             &mut sources,
             &reversed,
             None,
@@ -2650,7 +2649,7 @@ mod tests {
             PageSpecInput::new(1, PageRange::parse_numrange("1-2").unwrap()),
         ];
         let mut collated_output = handle_page_specs(
-            &mut QPDFJob::new(),
+            &mut Job::new(),
             &mut sources,
             &collated,
             Some(&[1]),
@@ -2670,7 +2669,7 @@ mod tests {
 
         let mut sources = vec![three_page_pdf(), three_page_pdf()];
         let mut per_spec = handle_page_specs(
-            &mut QPDFJob::new(),
+            &mut Job::new(),
             &mut sources,
             &specs,
             Some(&[2, 3]),
@@ -2682,7 +2681,7 @@ mod tests {
 
         let mut sources = vec![three_page_pdf(), three_page_pdf()];
         let mut second_only = handle_page_specs(
-            &mut QPDFJob::new(),
+            &mut Job::new(),
             &mut sources,
             &specs,
             Some(&[0, 1]),
@@ -2694,7 +2693,7 @@ mod tests {
 
         let mut sources = vec![three_page_pdf(), three_page_pdf()];
         let mut empty = handle_page_specs(
-            &mut QPDFJob::new(),
+            &mut Job::new(),
             &mut sources,
             &specs,
             Some(&[0]),
@@ -2713,7 +2712,7 @@ mod tests {
             PageRange::parse_numrange("1-2").unwrap(),
         )];
         let mut output = handle_page_specs(
-            &mut QPDFJob::new(),
+            &mut Job::new(),
             &mut sources,
             &specs,
             None,

@@ -28,7 +28,7 @@ use std::rc::Rc;
 use super::{Json, Reactor};
 use crate::filespec_helper::qpdf_style_open_error;
 use crate::object_handle::{DocumentResolver, ObjectValue, StreamDataProvider, StreamValue};
-use crate::pipeline::{Base64Action, Pipeline, PlBase64};
+use crate::pipeline::{Base64, Base64Action, Pipeline};
 use crate::qutil::{qpdf_string_to_int_checked, QpdfIntParse};
 use crate::{Error, ObjectHandle, ObjectRef, Pdf, Result};
 
@@ -166,7 +166,7 @@ impl<R: Read + Seek + 'static> StreamDataProvider for InlineStreamDataProvider<R
         _generation: i32,
         pipeline: &mut dyn Pipeline,
     ) -> Result<()> {
-        let mut decode = PlBase64::new("base64-decode", pipeline, Base64Action::Decode);
+        let mut decode = Base64::new("base64-decode", pipeline, Base64Action::Decode);
         let mut source = self.source.borrow_mut();
         source.seek(SeekFrom::Start(self.start))?;
         let mut remaining = self.length;
@@ -551,8 +551,8 @@ where
             object.extend_from_slice(b" from ");
             object.extend_from_slice(&self.input_name);
         }
-        let result = self.pdf.resolver.push_json_warning(crate::QpdfExc::new(
-            crate::QpdfErrorCode::Json,
+        let result = self.pdf.resolver.push_json_warning(crate::Exc::new(
+            crate::ErrorCode::Json,
             self.pdf.resolver.input_description(),
             object,
             offset,

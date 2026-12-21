@@ -1,5 +1,5 @@
 use flpdf::pipeline::{Pipeline, PipelineError, PipelineHandle, PipelineResult};
-use flpdf::{Error, Pdf, PdfWriter, QPDFLogger};
+use flpdf::{Error, Logger, Pdf, PdfWriter};
 use std::collections::BTreeMap;
 use std::io::Cursor;
 
@@ -76,7 +76,7 @@ fn malformed_extensions_pdf() -> Vec<u8> {
 fn full_rewrite_propagates_extension_preflight_logger_failure() {
     let mut pdf = Pdf::open(Cursor::new(malformed_extensions_pdf()))
         .expect("malformed extension fixture should open lazily");
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     logger.set_warn(Some(PipelineHandle::new(FailOnceSink { failed: false })));
     pdf.set_logger(logger);
 
@@ -85,7 +85,7 @@ fn full_rewrite_propagates_extension_preflight_logger_failure() {
     let result = writer.write();
 
     assert!(
-        matches!(&result, Err(Error::QpdfExc(warning)) if warning.get_message_detail() == b"unable to find /Root dictionary")
+        matches!(&result, Err(Error::Exc(warning)) if warning.get_message_detail() == b"unable to find /Root dictionary")
     );
 }
 
@@ -93,7 +93,7 @@ fn full_rewrite_propagates_extension_preflight_logger_failure() {
 fn linearized_rewrite_propagates_extension_preflight_logger_failure() {
     let mut pdf = Pdf::open(Cursor::new(malformed_extensions_pdf()))
         .expect("malformed extension fixture should open lazily");
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     logger.set_warn(Some(PipelineHandle::new(FailOnceSink { failed: false })));
     pdf.set_logger(logger);
 
@@ -103,6 +103,6 @@ fn linearized_rewrite_propagates_extension_preflight_logger_failure() {
     let result = writer.write();
 
     assert!(
-        matches!(&result, Err(Error::QpdfExc(warning)) if warning.get_message_detail() == b"unable to find /Root dictionary")
+        matches!(&result, Err(Error::Exc(warning)) if warning.get_message_detail() == b"unable to find /Root dictionary")
     );
 }

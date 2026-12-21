@@ -1,6 +1,6 @@
 //! The page-subset resource pass belongs to the qpdf job boundary.
 
-use flpdf::{job::QPDFJob, ObjectRef, Pdf, RemoveUnreferencedResources};
+use flpdf::{job::Job, ObjectRef, Pdf, RemoveUnreferencedResources};
 
 #[test]
 fn page_subset_pruning_is_exposed_through_qpdf_job() {
@@ -9,7 +9,7 @@ fn page_subset_pruning_is_exposed_through_qpdf_job() {
     )
     .expect("fixture should parse");
 
-    QPDFJob::prune_after_subset(&mut pdf, RemoveUnreferencedResources::Yes)
+    Job::prune_after_subset(&mut pdf, RemoveUnreferencedResources::Yes)
         .expect("job page-subset pruning should succeed");
 
     let page_ref = ObjectRef::new(4, 0);

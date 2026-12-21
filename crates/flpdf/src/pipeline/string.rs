@@ -5,15 +5,17 @@
 
 use super::{Pipeline, PipelineResult};
 
-pub struct PlString<'a> {
-    identifier: String,
+/// Pipeline stage that appends every byte it receives to a caller-owned buffer.
+#[doc(alias = "Pl_String")]
+pub struct String<'a> {
+    identifier: std::string::String,
     next: Option<&'a mut dyn Pipeline>,
     destination: &'a mut Vec<u8>,
 }
 
-impl<'a> PlString<'a> {
+impl<'a> String<'a> {
     pub fn new(
-        identifier: impl Into<String>,
+        identifier: impl Into<std::string::String>,
         next: Option<&'a mut dyn Pipeline>,
         destination: &'a mut Vec<u8>,
     ) -> Self {
@@ -25,7 +27,7 @@ impl<'a> PlString<'a> {
     }
 }
 
-impl Pipeline for PlString<'_> {
+impl Pipeline for String<'_> {
     fn identifier(&self) -> &str {
         &self.identifier
     }
@@ -48,14 +50,14 @@ impl Pipeline for PlString<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::PlString;
+    use super::String;
     use crate::pipeline::test_support::{shared_trace, RecordingSink, TraceCall};
     use crate::pipeline::Pipeline;
 
     #[test]
     fn pl_string_appends_without_next_and_needs_no_finish() {
         let mut destination = Vec::new();
-        let mut stage = PlString::new("capture", None, &mut destination);
+        let mut stage = String::new("capture", None, &mut destination);
 
         assert_eq!(stage.identifier(), "capture");
         stage.write(b"payload").unwrap();
@@ -70,7 +72,7 @@ mod tests {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace.clone(), &[1], &[]);
         let error = {
-            let mut stage = PlString::new("capture", Some(&mut sink), &mut destination);
+            let mut stage = String::new("capture", Some(&mut sink), &mut destination);
             stage.write(b"prefix").unwrap_err()
         };
 
@@ -91,7 +93,7 @@ mod tests {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace.clone(), &[], &[]);
         {
-            let mut stage = PlString::new("capture", Some(&mut sink), &mut destination);
+            let mut stage = String::new("capture", Some(&mut sink), &mut destination);
             stage.write(b"first").unwrap();
             stage.write(b"").unwrap();
             stage.write(b"second").unwrap();
@@ -126,7 +128,7 @@ mod tests {
         let trace = shared_trace();
         let mut sink = RecordingSink::with_trace(trace.clone(), &[], &[1]);
         let error = {
-            let mut stage = PlString::new("capture", Some(&mut sink), &mut destination);
+            let mut stage = String::new("capture", Some(&mut sink), &mut destination);
             stage.finish().unwrap_err()
         };
 
@@ -138,11 +140,11 @@ mod tests {
     fn pl_string_reuse_appends_to_existing_destination() {
         let mut destination = b"before".to_vec();
         {
-            let mut first = PlString::new("first", None, &mut destination);
+            let mut first = String::new("first", None, &mut destination);
             first.write(b"-first").unwrap();
         }
         {
-            let mut second = PlString::new("second", None, &mut destination);
+            let mut second = String::new("second", None, &mut destination);
             second.write(b"-second").unwrap();
         }
 

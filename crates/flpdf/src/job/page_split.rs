@@ -40,7 +40,7 @@ use super::resource_pruning::{
     shared_resource_finding_message, should_remove_unreferenced_resources_with_report,
     RemoveUnreferencedResources,
 };
-use super::QPDFJob;
+use super::Job;
 use crate::page_label_document_helper::{copy_raw_page_label_entries, RawPageLabelEntry};
 use crate::{
     Error, PageDocumentHelper, PageInput, PageObjectHelper, Pdf, PdfWriter, Result,
@@ -48,7 +48,7 @@ use crate::{
 };
 use std::path::{Path, PathBuf};
 
-/// Configuration for [`QPDFJob::split_pages`].
+/// Configuration for [`Job::split_pages`].
 #[derive(Clone, Debug)]
 pub(crate) struct SplitPageOptions {
     /// Number of source pages per output chunk.
@@ -146,7 +146,7 @@ fn qpdf_split_page_size(value: i32) -> Result<usize> {
     })
 }
 
-impl QPDFJob {
+impl Job {
     /// Execute qpdf's fresh-document split-pages job.
     ///
     /// `source`'s suppress-warnings setting is only overridden for the
@@ -626,7 +626,7 @@ mod tests {
     use crate::pages::page_refs;
     use crate::pipeline::{Pipeline, PipelineHandle, PipelineResult};
     use crate::{
-        EncryptMethod, EncryptParams, ObjectHandle, PasswordMode, Pdf, PdfOpenOptions, QPDFLogger,
+        EncryptMethod, EncryptParams, Logger, ObjectHandle, PasswordMode, Pdf, PdfOpenOptions,
     };
     use std::io::Cursor;
     use std::sync::{Arc, Mutex};
@@ -942,7 +942,7 @@ mod tests {
             let temp = tempfile::tempdir().expect("temporary directory");
             let options = SplitPageOptions::new(1, temp.path().join("out-%d.pdf"))
                 .with_remove_unreferenced_resources(mode);
-            let written = QPDFJob::new()
+            let written = Job::new()
                 .split_pages(&mut source, options)
                 .expect("explicit resource policy should split");
             assert_eq!(written.len(), 3);
@@ -954,7 +954,7 @@ mod tests {
         let mut source = open_fixture("inherited-resources-one-page.pdf");
         let temp = tempfile::tempdir().expect("temporary directory");
         let options = SplitPageOptions::new(1, temp.path().join("out-%d.pdf"));
-        let written = QPDFJob::new()
+        let written = Job::new()
             .split_pages(&mut source, options)
             .expect("Auto resource finding should split");
         assert_eq!(written.len(), 1);
@@ -1001,7 +1001,7 @@ mod tests {
         // value and never warned, silently diverging from qpdf's clamp.
         let mut source = open_extension_level_overflow_fixture();
         let temp = tempfile::tempdir().expect("tempdir");
-        let written = QPDFJob::new()
+        let written = Job::new()
             .split_pages(
                 &mut source,
                 SplitPageOptions::new(1, temp.path().join("out.pdf")),
@@ -1029,7 +1029,7 @@ mod tests {
         let run = || {
             let mut source = open_fixture("three-page.pdf");
             let temp = tempfile::tempdir().expect("tempdir");
-            let mut job = QPDFJob::new();
+            let mut job = Job::new();
             let mut configuration = WriterConfiguration::default();
             configuration.set_static_id(true);
             let options = SplitPageOptions::new(1, temp.path().join("chunk-%d.pdf"))
@@ -1049,7 +1049,7 @@ mod tests {
     fn split_pages_records_an_orphan_widget_warning_once() {
         let mut source = open_fixture("acroform-sig-orphan-widget.pdf");
         let temp = tempfile::tempdir().expect("tempdir");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         let written = job
             .split_pages(
                 &mut source,
@@ -1077,7 +1077,7 @@ mod tests {
     struct RecordingWarningSink(Arc<Mutex<Vec<u8>>>);
 
     impl Pipeline for RecordingWarningSink {
-        // cov:ignore-start: QPDFLogger::warn only ever calls
+        // cov:ignore-start: Logger::warn only ever calls
         // PipelineHandle::write, never identifier (used only for a
         // misconfigured-pipeline error context this test never triggers).
         fn identifier(&self) -> &str {
@@ -1090,7 +1090,7 @@ mod tests {
             Ok(())
         }
 
-        // cov:ignore-start: QPDFLogger::warn only ever calls
+        // cov:ignore-start: Logger::warn only ever calls
         // PipelineHandle::write, never finish.
         fn finish(&mut self) -> PipelineResult<()> {
             Ok(())
@@ -1122,12 +1122,12 @@ mod tests {
         .expect("fixture should parse");
 
         let recorded = Arc::new(Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_warn(Some(PipelineHandle::new(RecordingWarningSink(Arc::clone(
             &recorded,
         )))));
         let temp = tempfile::tempdir().expect("tempdir");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.split_pages(
             &mut source,
@@ -1156,12 +1156,12 @@ mod tests {
         let mut source = Pdf::open_mem_owned(bytes).expect("fixture should parse");
 
         let recorded = Arc::new(Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_warn(Some(PipelineHandle::new(RecordingWarningSink(Arc::clone(
             &recorded,
         )))));
         let temp = tempfile::tempdir().expect("tempdir");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.split_pages(
             &mut source,
@@ -1189,13 +1189,13 @@ mod tests {
         let mut source = Pdf::open_mem_owned(src).expect("fixture should parse");
 
         let recorded = Arc::new(Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_error(Some(PipelineHandle::new(RecordingWarningSink(Arc::clone(
             &recorded,
         )))));
         let temp = tempfile::tempdir().expect("tempdir");
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.set_password_mode(PasswordMode::Auto);
         job.set_allow_weak_crypto(true);
@@ -1230,7 +1230,7 @@ mod tests {
         let mut source = open_fixture("direct-outlines.pdf");
         let temp = tempfile::tempdir().expect("temporary directory");
         let options = SplitPageOptions::new(1, temp.path().join("out.pdf"));
-        let mut job = super::super::QPDFJob::new();
+        let mut job = super::super::Job::new();
 
         let written = job
             .split_pages(&mut source, options)
@@ -1265,7 +1265,7 @@ mod tests {
         let mut source = Pdf::empty().expect("empty PDF should parse");
         let temp = tempfile::tempdir().expect("temporary directory");
         let options = SplitPageOptions::new(1, temp.path().join("out.pdf"));
-        let mut job = super::super::QPDFJob::new();
+        let mut job = super::super::Job::new();
 
         let written = job
             .split_pages(&mut source, options)
@@ -1314,7 +1314,7 @@ mod tests {
         let mut source = open_fixture("objstm-lin-acroform-widget-page1-page2.pdf");
         let temp = tempfile::tempdir().expect("temporary directory");
         let options = SplitPageOptions::new(1, temp.path().join("out.pdf"));
-        let mut job = super::super::QPDFJob::new();
+        let mut job = super::super::Job::new();
 
         let written = job
             .split_pages(&mut source, options)
@@ -1338,7 +1338,7 @@ mod tests {
         assert_eq!(source.version(), "1.5");
         let temp = tempfile::tempdir().expect("temporary directory");
         let options = SplitPageOptions::new(1, temp.path().join("out.pdf"));
-        let mut job = super::super::QPDFJob::new();
+        let mut job = super::super::Job::new();
 
         let written = job
             .split_pages(&mut source, options)
@@ -1361,7 +1361,7 @@ mod tests {
         .expect("input should be created");
         let mut source = Pdf::open_mem_owned(std::fs::read(&input).unwrap()).unwrap();
         let options = SplitPageOptions::new(1, temp.path().join("out.pdf")).with_input_path(&input);
-        let mut job = super::super::QPDFJob::new();
+        let mut job = super::super::Job::new();
 
         let error = job
             .split_pages(&mut source, options)
@@ -1374,7 +1374,7 @@ mod tests {
         let mut source = open_fixture("three-page.pdf");
         let temp = tempfile::tempdir().expect("temporary directory");
         let options = SplitPageOptions::new(2, temp.path().join("literal-%d-tail-%d.pdf"));
-        let mut job = super::super::QPDFJob::new();
+        let mut job = super::super::Job::new();
 
         let written = job
             .split_pages(&mut source, options)
@@ -1400,7 +1400,7 @@ mod tests {
         deterministic_id: bool,
     ) -> Result<Vec<PathBuf>> {
         let mut pdf = Pdf::open_mem_owned(src)?;
-        super::super::QPDFJob::new().split_pages(
+        super::super::Job::new().split_pages(
             &mut pdf,
             SplitPageOptions::new(chunk_size, output_template)
                 .with_deterministic_id(deterministic_id),
@@ -1594,7 +1594,7 @@ mod tests {
 
         let temp = tempfile::tempdir().expect("temporary directory");
         let template = temp.path().join("raw.pdf");
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         let output_paths = job
             .split_pages(
                 &mut source,
@@ -1734,7 +1734,7 @@ mod tests {
         let mut source = open_fixture("acroform-sig-orphan-widget.pdf");
         let temp = tempfile::tempdir().expect("tempdir");
 
-        let mut suppressing_job = QPDFJob::new();
+        let mut suppressing_job = Job::new();
         suppressing_job.set_suppress_warnings(true);
         let error = suppressing_job
             .split_pages(
@@ -1745,11 +1745,11 @@ mod tests {
         assert!(matches!(error, Error::Unsupported(_)));
 
         let recorded = Arc::new(Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_warn(Some(PipelineHandle::new(RecordingWarningSink(Arc::clone(
             &recorded,
         )))));
-        let mut plain_job = QPDFJob::new();
+        let mut plain_job = Job::new();
         plain_job.set_logger(logger);
         plain_job
             .split_pages(

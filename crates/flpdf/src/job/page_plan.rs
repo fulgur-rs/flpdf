@@ -12,7 +12,7 @@
 //!
 //! The plan is consumed by the internal Job page-selection, split, and
 //! page-tree-rebuild routes. Public callers should use the corresponding
-//! `QPDFJobConfig` page-spec methods or higher-level page operations.
+//! `job::Config` page-spec methods or higher-level page operations.
 
 use crate::pages::page_refs;
 use crate::{Error, ObjectRef, PageRange, Pdf, Result};

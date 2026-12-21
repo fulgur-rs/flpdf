@@ -12,9 +12,7 @@ use super::{Json, Reactor};
 use crate::json::parse_reader;
 use crate::pipeline::test_support::NthWriteFailure;
 use crate::pipeline::PipelineHandle;
-use crate::{
-    Error, ObjectHandle, ObjectRef, Pdf, PdfOpenOptions, QPDFLogger, QpdfErrorCode, QpdfExc,
-};
+use crate::{Error, ErrorCode, Exc, Logger, ObjectHandle, ObjectRef, Pdf, PdfOpenOptions};
 use std::cell::{Cell, RefCell};
 use std::fs;
 use std::io::{Cursor, Read, Seek, SeekFrom};
@@ -1261,7 +1259,7 @@ fn json_reactor_captures_callback_failures_and_uninitialized_callbacks() {
 
 #[test]
 fn json_reactor_propagates_warning_logger_failures() {
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     logger.set_warn(Some(PipelineHandle::new(
         crate::pipeline::test_support::NthWriteFailure::new(1),
     )));
@@ -1279,19 +1277,19 @@ fn json_reactor_propagates_warning_logger_failures() {
 
 #[test]
 fn json_warning_route_preserves_qpdf_context_and_suppression() {
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     logger.set_warn(Some(PipelineHandle::new(NthWriteFailure::new(usize::MAX))));
     let mut pdf = Pdf::empty().expect("empty PDF");
     pdf.set_logger(logger);
     pdf.resolver
-        .push_qpdf_warning(QpdfExc::new(QpdfErrorCode::Json, b"", b"", 5, b"positive"))
+        .push_qpdf_warning(Exc::new(ErrorCode::Json, b"", b"", 5, b"positive"))
         .expect("warning delivery");
     pdf.resolver
-        .push_qpdf_warning(QpdfExc::new(QpdfErrorCode::Json, b"", b"", 0, b"zero"))
+        .push_qpdf_warning(Exc::new(ErrorCode::Json, b"", b"", 0, b"zero"))
         .expect("warning delivery");
     pdf.resolver
-        .push_qpdf_warning(QpdfExc::new(
-            QpdfErrorCode::Json,
+        .push_qpdf_warning(Exc::new(
+            ErrorCode::Json,
             b"",
             b"obj:1 0 R",
             -1,
@@ -1299,23 +1297,11 @@ fn json_warning_route_preserves_qpdf_context_and_suppression() {
         ))
         .expect("warning delivery");
     pdf.resolver
-        .push_qpdf_warning(QpdfExc::new(
-            QpdfErrorCode::Json,
-            b"",
-            b"obj:1 0 R",
-            5,
-            b"object",
-        ))
+        .push_qpdf_warning(Exc::new(ErrorCode::Json, b"", b"obj:1 0 R", 5, b"object"))
         .expect("warning delivery");
     pdf.set_suppress_warnings(true);
     pdf.resolver
-        .push_qpdf_warning(QpdfExc::new(
-            QpdfErrorCode::Json,
-            b"",
-            b"",
-            0,
-            b"suppressed",
-        ))
+        .push_qpdf_warning(Exc::new(ErrorCode::Json, b"", b"", 0, b"suppressed"))
         .expect("suppressed warning collection");
     assert!(pdf
         .repair_diagnostics()
@@ -1323,7 +1309,7 @@ fn json_warning_route_preserves_qpdf_context_and_suppression() {
         .iter()
         .any(|diagnostic| diagnostic.message_string() == "suppressed"));
 
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     logger.set_warn(Some(PipelineHandle::new(NthWriteFailure::new(usize::MAX))));
     let options = PdfOpenOptions {
         logger: Some(logger),
@@ -1333,8 +1319,8 @@ fn json_warning_route_preserves_qpdf_context_and_suppression() {
     let pdf_bytes = include_bytes!("../../../../tests/fixtures/minimal.pdf").to_vec();
     let pdf = Pdf::open_with_options(Cursor::new(pdf_bytes), options).expect("minimal PDF");
     pdf.resolver
-        .push_qpdf_warning(QpdfExc::new(
-            QpdfErrorCode::Json,
+        .push_qpdf_warning(Exc::new(
+            ErrorCode::Json,
             b"document.pdf",
             b"",
             5,
@@ -1342,8 +1328,8 @@ fn json_warning_route_preserves_qpdf_context_and_suppression() {
         ))
         .expect("warning delivery");
     pdf.resolver
-        .push_qpdf_warning(QpdfExc::new(
-            QpdfErrorCode::Json,
+        .push_qpdf_warning(Exc::new(
+            ErrorCode::Json,
             b"document.pdf",
             b"",
             0,
@@ -1351,8 +1337,8 @@ fn json_warning_route_preserves_qpdf_context_and_suppression() {
         ))
         .expect("warning delivery");
     pdf.resolver
-        .push_qpdf_warning(QpdfExc::new(
-            QpdfErrorCode::Json,
+        .push_qpdf_warning(Exc::new(
+            ErrorCode::Json,
             b"document.pdf",
             b"obj:1 0 R",
             5,

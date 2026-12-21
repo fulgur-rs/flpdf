@@ -10,7 +10,7 @@ mod common;
 use std::fs::File;
 use std::io::{BufReader, Read, Seek};
 
-use flpdf::job::QPDFJob;
+use flpdf::job::Job;
 use flpdf::{extract_attachment, insert_embedded_file, FileSpecBuilder, Pdf, PdfWriter};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -37,7 +37,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     .collect();
 
     // Re-open and pull each attachment back out, asserting the round-trip.
-    let mut job = QPDFJob::new();
+    let mut job = Job::new();
     let mut pdf = job.open(
         BufReader::new(File::open(&with_files)?),
         "attach-src.pdf",
@@ -73,7 +73,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// `FileSpecBuilder::build` only creates the `/Filespec` + `/EmbeddedFile`
 /// objects; the caller must register the returned ref in the document's
 /// `/Names /EmbeddedFiles` name tree (via `insert_embedded_file`) so that the
-/// canonical `QPDFJob::list_attachments` route finds it after a rewrite + re-open.
+/// canonical `Job::list_attachments` route finds it after a rewrite + re-open.
 fn attach<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     name: &str,

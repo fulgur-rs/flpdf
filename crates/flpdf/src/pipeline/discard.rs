@@ -5,6 +5,7 @@
 
 use super::{Pipeline, PipelineResult};
 
+#[doc(alias = "Pl_Discard")]
 pub struct Discard;
 
 impl Pipeline for Discard {

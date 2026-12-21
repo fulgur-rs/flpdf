@@ -2,8 +2,8 @@ use std::io::{Read, Seek, Write};
 use std::sync::{Arc, Mutex};
 
 use flpdf::{
-    DecodeLevel, Error, ObjectHandle, ObjectRef, Pdf, Pipeline, PipelineError, PipelineHandle,
-    PipelineResult, QPDFLogger,
+    DecodeLevel, Error, Logger, ObjectHandle, ObjectRef, Pdf, Pipeline, PipelineError,
+    PipelineHandle, PipelineResult,
 };
 
 use super::emit_new_diagnostics;
@@ -200,7 +200,7 @@ fn pipe_stream_data_with_ordered_diagnostics<R: Read + Seek>(
     diagnostics_written: &mut usize,
 ) -> flpdf::Result<bool> {
     let events = Arc::new(Mutex::new(Vec::new()));
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     logger.set_warn(Some(PipelineHandle::new(OrderedStreamWarning {
         events: Arc::clone(&events),
     })));

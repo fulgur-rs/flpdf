@@ -6,7 +6,7 @@
 //! tree so that only selected pages remain reachable from `/Root`, this module
 //! enumerates those pages as raw handles, asks the AcroForm helper for each
 //! page's top-level Widget fields, and filters `/AcroForm /Fields` by raw
-//! `QpdfObjGen`. Stale or dangling `/P` page back-pointers are removed, but
+//! `ObjGen`. Stale or dangling `/P` page back-pointers are removed, but
 //! the current `/Annots` owner is never used to synthesize a new `/P`.
 //!
 //! # qpdf 11.9.0 observed behaviour (truth source `/usr/bin/qpdf`)
@@ -65,7 +65,7 @@
 
 use crate::object_handle::{ObjectHandle, ObjectHandleIdentity};
 use crate::pages::tree_rebuild::RebuildResult;
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::{AcroFormDocumentHelper, Pdf, Result};
 use std::collections::{BTreeSet, HashMap};
 use std::io::{Read, Seek};
@@ -122,7 +122,7 @@ pub(crate) fn prune_acroform_after_subset_with_max_depth<R: Read + Seek>(
     // ── Step 1: collect raw pages, fields, and Widgets in qpdf order ───────
     // QPDFJob asks QPDFAcroFormDocumentHelper for the top-level fields on
     // each selected QPDFPageObjectHelper (`QPDFJob.cc:2599-2608`). Keep page
-    // and field identity in qpdf's raw QpdfObjGen domain; a page or field
+    // and field identity in qpdf's raw ObjGen domain; a page or field
     // need not have a valid ObjectRef projection.
     let page_handles = crate::PageDocumentHelper::new(pdf).get_all_pages()?;
     let mut widget_to_page = WidgetPageMap::new();
@@ -278,7 +278,7 @@ pub(crate) fn prune_acroform_after_subset_with_max_depth<R: Read + Seek>(
 fn field_has_retained_widget_with_depth_limit(
     field: ObjectHandle,
     widget_to_page: &WidgetPageMap,
-    visited: &mut BTreeSet<QpdfObjGen>,
+    visited: &mut BTreeSet<ObjGen>,
     depth: usize,
     max_depth: usize,
 ) -> Result<bool> {
@@ -333,8 +333,8 @@ fn field_has_retained_widget_with_depth_limit(
 /// removal set are preserved without inferring ownership from `/Type`.
 fn remove_stale_widget_page_ref(
     widget: &ObjectHandle,
-    retained_page_objgens: &BTreeSet<QpdfObjGen>,
-    removed_pages: &BTreeSet<QpdfObjGen>,
+    retained_page_objgens: &BTreeSet<ObjGen>,
+    removed_pages: &BTreeSet<ObjGen>,
 ) -> Result<()> {
     if !widget.try_is_dictionary()? || !widget.try_has_key(b"/P")? {
         return Ok(());
@@ -366,7 +366,7 @@ fn remove_stale_widget_page_ref(
 fn strip_dropped_widget_p_refs(
     field: ObjectHandle,
     widget_to_page: &WidgetPageMap,
-    visited: &mut BTreeSet<QpdfObjGen>,
+    visited: &mut BTreeSet<ObjGen>,
     depth: usize,
     max_depth: usize,
 ) -> Result<()> {
@@ -646,7 +646,7 @@ mod tests {
     fn non_dictionary_widget_handle_is_ignored() {
         let widget = ObjectHandle::integer(1);
 
-        let retained = BTreeSet::from([QpdfObjGen::new(3, 0)]);
+        let retained = BTreeSet::from([ObjGen::new(3, 0)]);
         remove_stale_widget_page_ref(&widget, &retained, &BTreeSet::new()).unwrap();
     }
 
@@ -672,7 +672,7 @@ mod tests {
     fn retained_indirect_widget_keeps_existing_page_reference() {
         let mut pdf = open(build_acroform_pdf());
         let widget = pdf.get_object_handle(ObjectRef::new(7, 0));
-        let retained = BTreeSet::from([QpdfObjGen::new(3, 0)]);
+        let retained = BTreeSet::from([ObjGen::new(3, 0)]);
 
         remove_stale_widget_page_ref(&widget, &retained, &BTreeSet::new()).unwrap();
 
@@ -696,8 +696,8 @@ mod tests {
         let mut pdf = open(build_acroform_pdf());
         let widget = pdf.get_object_handle(ObjectRef::new(11, 0));
         widget.try_is_scalar().unwrap();
-        let retained = BTreeSet::from([QpdfObjGen::new(3, 0), QpdfObjGen::new(4, 0)]);
-        let removed_pages = BTreeSet::from([QpdfObjGen::new(5, 0)]);
+        let retained = BTreeSet::from([ObjGen::new(3, 0), ObjGen::new(4, 0)]);
+        let removed_pages = BTreeSet::from([ObjGen::new(5, 0)]);
 
         remove_stale_widget_page_ref(&widget, &retained, &removed_pages).unwrap();
 
@@ -873,7 +873,7 @@ mod tests {
                 .iter()
                 .map(ObjectHandle::get_obj_gen)
                 .collect::<Vec<_>>(),
-            vec![QpdfObjGen::new(21, 0)],
+            vec![ObjGen::new(21, 0)],
             "a field with a Widget on the retained raw page must remain in /Fields"
         );
         assert_eq!(
@@ -881,7 +881,7 @@ mod tests {
                 .try_get_key(b"/P")
                 .expect("read Widget page")
                 .get_obj_gen(),
-            QpdfObjGen::new(17, 65_535),
+            ObjGen::new(17, 65_535),
             "the existing /P keeps the raw identity of its retained page"
         );
     }

@@ -21,7 +21,7 @@ use crate::parser::{parse_live_content_stream_object, ContentHandleResolver, Sli
 use crate::tokenizer::{TokenType, Tokenizer, TokenizerStateError};
 use crate::{
     object_handle::{DocumentResolver, ObjectHandle},
-    Error, QpdfErrorCode, QpdfExc, Result,
+    Error, ErrorCode, Exc, Result,
 };
 use std::{cell::RefCell, rc::Rc};
 
@@ -69,8 +69,8 @@ fn deliver_diagnostic(
     offset: usize,
     message: &[u8],
 ) -> Result<()> {
-    let warning = QpdfExc::new(
-        QpdfErrorCode::DamagedPdf,
+    let warning = Exc::new(
+        ErrorCode::DamagedPdf,
         source_description.as_bytes(),
         object_description.as_bytes(),
         i64::try_from(offset).unwrap_or(i64::MAX),
@@ -80,7 +80,7 @@ fn deliver_diagnostic(
         context.warn(warning)?;
         Ok(())
     } else {
-        Err(Error::QpdfExc(warning))
+        Err(Error::Exc(warning))
     }
 }
 
@@ -249,7 +249,7 @@ fn parse_content_stream_handles_internal<C: ObjectHandleParserCallbacks>(
 
 #[derive(Default)]
 struct RecoverableWarningResolver {
-    warnings: RefCell<Vec<QpdfExc>>,
+    warnings: RefCell<Vec<Exc>>,
 }
 
 impl DocumentResolver for RecoverableWarningResolver {
@@ -263,7 +263,7 @@ impl DocumentResolver for RecoverableWarningResolver {
         ))
     }
 
-    fn warn(&self, warning: QpdfExc) -> Result<()> {
+    fn warn(&self, warning: Exc) -> Result<()> {
         self.warnings.borrow_mut().push(warning);
         Ok(())
     }
@@ -361,7 +361,7 @@ mod tests {
             Err(Error::Internal("unexpected indirect resolution".to_owned()))
         }
 
-        fn warn(&self, warning: QpdfExc) -> Result<()> {
+        fn warn(&self, warning: Exc) -> Result<()> {
             self.warnings
                 .borrow_mut()
                 .push(warning.what_bytes().to_vec());

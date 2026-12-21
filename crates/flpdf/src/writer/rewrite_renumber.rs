@@ -36,7 +36,7 @@ use std::io::{Read, Seek};
 
 use crate::object_ref::ObjectRef;
 #[cfg(test)]
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 #[cfg(test)]
 use crate::writer::object_streams::sort_source_backed_members_qpdf_order;
 #[cfg(test)]
@@ -114,7 +114,7 @@ fn qpdf_source_objstm_containers<R: Read + Seek>(pdf: &Pdf<R>) -> BTreeSet<Objec
 /// Return a stable writer-local key for a raw qpdf object identity that cannot
 /// be represented by `ObjectRef`. It is never registered in the source Pdf.
 #[cfg(test)]
-fn writer_local_raw_ref(raw: QpdfObjGen) -> Option<ObjectRef> {
+fn writer_local_raw_ref(raw: ObjGen) -> Option<ObjectRef> {
     let object = u32::try_from(raw.get_obj()).ok()?;
     if object == 0 {
         return None;
@@ -134,7 +134,7 @@ pub(crate) struct CanonicalCatalogFirstRenumber {
     old_to_new: HashMap<ObjectRef, ObjectRef>,
     order: Vec<ObjectRef>,
     #[cfg(test)]
-    raw_sources: HashMap<ObjectRef, QpdfObjGen>,
+    raw_sources: HashMap<ObjectRef, ObjGen>,
 }
 
 #[cfg(test)]
@@ -159,7 +159,7 @@ impl CanonicalCatalogFirstRenumber {
     }
 
     #[cfg(test)]
-    pub(crate) fn raw_source_for(&self, source: ObjectRef) -> Option<QpdfObjGen> {
+    pub(crate) fn raw_source_for(&self, source: ObjectRef) -> Option<ObjGen> {
         self.raw_sources.get(&source).copied()
     }
 
@@ -423,7 +423,7 @@ pub(crate) fn ensure_canonical_owner<R: Read + Seek>(
 pub(crate) fn reachable_object_set_with_stream_parameters<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     skip_length: bool,
-    skipped_stream_parameter_streams: &BTreeSet<crate::qpdf_obj_gen::QpdfObjGen>,
+    skipped_stream_parameter_streams: &BTreeSet<crate::qpdf_obj_gen::ObjGen>,
 ) -> crate::Result<BTreeSet<ObjectRef>> {
     #[cfg(test)]
     test_support::record_fallback_reachability_walk();
@@ -708,7 +708,7 @@ fn walk_resurrectable_handle_level(
 pub(crate) struct ObjectStreamRenumber {
     old_to_new: HashMap<ObjectRef, ObjectRef>,
     #[cfg(test)]
-    raw_sources: HashMap<ObjectRef, QpdfObjGen>,
+    raw_sources: HashMap<ObjectRef, ObjGen>,
     /// New object number assigned to each input group's container, in group
     /// order. `container_new[i]` is `None` only if group `i` was never reached.
     container_new: Vec<Option<u32>>,
@@ -725,7 +725,7 @@ impl ObjectStreamRenumber {
     }
 
     #[cfg(test)]
-    pub(crate) fn raw_source_for(&self, source: ObjectRef) -> Option<QpdfObjGen> {
+    pub(crate) fn raw_source_for(&self, source: ObjectRef) -> Option<ObjGen> {
         self.raw_sources.get(&source).copied()
     }
 
@@ -1079,7 +1079,7 @@ mod tests {
         writer_local_raw_ref, NewNumberLookup, ObjectStreamRenumber, ResurrectableWalkState,
     };
     use crate::parser::MAX_PARSE_DEPTH;
-    use crate::qpdf_obj_gen::QpdfObjGen;
+    use crate::qpdf_obj_gen::ObjGen;
     use crate::writer::object_streams::ObjectStreamGroup;
     use crate::{Error, ObjectHandle, ObjectRef, Pdf};
     use std::collections::{BTreeMap, BTreeSet};
@@ -1122,7 +1122,7 @@ mod tests {
 
     #[test]
     fn writer_local_raw_ref_rejects_qpdf_object_zero() {
-        assert_eq!(writer_local_raw_ref(QpdfObjGen::new(0, 65_536)), None);
+        assert_eq!(writer_local_raw_ref(ObjGen::new(0, 65_536)), None);
     }
 
     #[test]
@@ -1132,7 +1132,7 @@ mod tests {
             .get_all_objects()
             .unwrap()
             .into_iter()
-            .find(|handle| handle.qpdf_obj_gen() == Some(QpdfObjGen::new(5, 65_536)))
+            .find(|handle| handle.qpdf_obj_gen() == Some(ObjGen::new(5, 65_536)))
             .expect("raw stream cache entry");
         let raw = handle.qpdf_obj_gen().expect("raw identity");
         assert_eq!(
@@ -1145,14 +1145,14 @@ mod tests {
     #[test]
     fn preserve_walk_reuses_raw_qpdf_identity_for_an_ordinary_seed() {
         let mut pdf = Pdf::open(Cursor::new(raw_stream_pdf())).expect("open raw stream PDF");
-        let local_ref = writer_local_raw_ref(QpdfObjGen::new(5, 65_536)).unwrap();
+        let local_ref = writer_local_raw_ref(ObjGen::new(5, 65_536)).unwrap();
 
         let renumber = ObjectStreamRenumber::build(&mut pdf, &[], false, &BTreeSet::new(), true)
             .expect("preserve walk should resolve raw source seeds");
 
         assert_eq!(
             renumber.raw_source_for(local_ref),
-            Some(QpdfObjGen::new(5, 65_536))
+            Some(ObjGen::new(5, 65_536))
         );
     }
 

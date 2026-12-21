@@ -781,8 +781,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn captured_warning_description_accepts_and_emits_non_utf8_bytes() {
-        let diagnostic = flpdf::QpdfExc::new(
-            flpdf::QpdfErrorCode::DamagedPdf,
+        let diagnostic = flpdf::Exc::new(
+            flpdf::ErrorCode::DamagedPdf,
             b"secondary-\xff.pdf",
             b"",
             17,

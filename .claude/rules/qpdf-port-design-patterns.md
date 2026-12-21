@@ -222,6 +222,17 @@ qpdf の識別子に寄せるかで両者が対立するとき、このクレー
 
 ### ルール
 
+- **公開型名は qpdf の接頭辞を落とし、分類はモジュールで表す**（2026-12-21 決定）。
+  `QPDF`/`Qpdf`（ブランド名）と `Pl_`（パイプライン段の印）は型名に残さない:
+  `QPDFObjectHandle`→`ObjectHandle`、`QPDFJob`→`job::Job`、
+  `QPDFJob::Config`→`job::Config`、`QPDFLogger`→`Logger`、`QPDFObjGen`→`ObjGen`、
+  `QPDFExc`→`Exc`、`qpdf_error_code_e`→`ErrorCode`、`Pl_Flate`→`pipeline::Flate`、
+  `Pl_String`→`pipeline::String`、`Pl_Buffer`→`pipeline::Buffer`。
+  grep 可能性は名前ではなく `#[doc(alias = "<qpdf の識別子>")]` で担保し、
+  公開型には必ず付ける（docs.rs の検索で qpdf 名から引ける）。std と同名に
+  なる型（`pipeline::String`）は crate ルートへ再輸出せず、モジュール修飾で使う
+  （`std::io::Result` と同じ流儀）。同じ qpdf 型に対応する flpdf 型を 2 つ作らない
+  （`qpdf_json_stream_data_e` → `JsonStreamData` 1 つ）。
 - **qpdf の `getX()`/`isX()`/`hasX()` のうち、実際に計算・解決・qpdf の
   既定値/フォールバック処理を伴うものは prefix を落とさず
   `get_x`/`is_x`/`has_x` に写す**。`page_object_helper.rs`
@@ -373,7 +384,7 @@ docs に書いた」という同一の失敗パターン。`crates/flpdf/src/job
 `pub(crate)` に留める。ただしこれは無条件の invariant ではなく、
 後述の根拠 2（private な qpdf 対応物を `QPDFJob` public メソッド経由で
 公開する）・根拠 3（qpdf に対応物が無い flpdf 独自のライブラリ機能）という
-明示的な例外つきの既定値である——例えば `QPDFJob::check` は qpdf 側の
+明示的な例外つきの既定値である——例えば `Job::check` は qpdf 側の
 `doCheck` が private でも根拠 2 により `pub` でよい。
 
 qpdf 自身の CLI 実行ファイル（`qpdf/qpdf.cc`、わずか 62 行）は
@@ -461,7 +472,7 @@ crate ルート re-export と突き合わせたところ、5 群に分かれた
 `prune_acroform_after_subset`/`prune_acroform_after_subset_with_max_depth`/
 `DEFAULT_MAX_ACROFORM_DEPTH`/`write_json`（`job/json.rs:257`）。
 flpdf-cli の `main.rs:4753` は
-`QPDFJob::prune_acroform_after_subset`（`job/page_specs.rs:546-551` で
+`Job::prune_acroform_after_subset`（`job/page_specs.rs:546-551` で
 free 関数へ委譲する `QPDFJob` メソッド）を呼んでおり、これは根拠 2 を
 満たす——**ただし根拠 2 が正当化するのはこの `QPDFJob` メソッドの
 pub-nessであって、free 関数自身の pub-ness ではない**。free 関数
@@ -475,7 +486,7 @@ pub-nessであって、free 関数自身の pub-ness ではない**。free 関�
 （`merge_documents`/`extract_pages` は `lib.rs:63-72` に明記されている
 のと対照的）。`write_json` も同型（PR #1015 Codex 再レビューで追加、
 監査対象から漏れていた）: 唯一の呼び出し元は `job/lifecycle.rs:269`の
-`QPDFJob::write_json`メソッドのみで、しかも `lib.rs` からの
+`Job::write_json`メソッドのみで、しかも `lib.rs` からの
 crate ルート再輸出すら無い（根拠3の一部さえ満たさない、
 `prune_acroform_after_subset`よりさらに弱いケース）。3 根拠のいずれも
 厳密には満たさない **未検証の debt** として`flpdf-xsq1` で追跡し、
@@ -519,7 +530,7 @@ flpdf-cli からは (B) と同様 `job.write_json()` 経由でしか呼ばれな
 明言している以上、この API 自体を最終的に消す方針が既に決まっており、
 module 再編で永続化する意味が無い）。狭めるには `json_inspect.rs` の
 compatibility re-export 自体を撤去し、`document_json_tests.rs` を
-`QPDFJob::write_json()` 経由の書き方へ書き換える、という
+`Job::write_json()` 経由の書き方へ書き換える、という
 staged-migration の完了そのものが要る。これは可視性の issue ではなく
 API 移行の issue なので、`flpdf-7bkv`（旧 `flpdf-wy3k` は前提の誤りにより
 close 済み）として追跡する。

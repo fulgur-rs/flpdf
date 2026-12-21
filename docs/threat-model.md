@@ -203,7 +203,7 @@ Entry points through which untrusted bytes reach flpdf:
 | Lazy object loading | `Pdf::get_object_handle` plus `ObjectHandle::try_*` accessors (xref offsets, object syntax, object streams) |
 | Stream decoding | filter pipeline in `filters.rs`: Flate, LZW, ASCII85, ASCIIHex, RunLength (+ pass-through DCT/JBIG2/JPX/CCITT) |
 | Decryption | standard security handler (`encryption/`): RC4-40/128, AES-128 (V4/R4), AES-256 (V5/R5 deprecated, V5/R6); qpdf-compatible UTF-8 validation/raw password bytes and the reader-side V5 prefix boundary (qpdf does not apply SASLprep) |
-| Validation | `job::QPDFJob::check` and the CLI `--check` route |
+| Validation | `job::Job::check` and the CLI `--check` route |
 | Writing (reads everything it writes) | `PdfWriter`, QDF repair, linearization |
 | Signature inspection | `signatures.rs` (`/ByteRange`, signature dictionaries, certificates) |
 | CLI (drives all of the above on argv-named files) | `flpdf-cli`: `check`, `rewrite`, `qdf`, `qdf-fix`, `linearize`, `pages`/`--pages`, `--split-pages`, attachment options, encryption options, JSON output |

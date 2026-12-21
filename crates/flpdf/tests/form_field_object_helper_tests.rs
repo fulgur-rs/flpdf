@@ -2,7 +2,7 @@
 
 use flpdf::form_field_object_helper::FormFieldObjectHelper;
 use flpdf::pipeline::{Pipeline, PipelineError, PipelineHandle, PipelineResult};
-use flpdf::{AcroFormDocumentHelper, DecodeLevel, Error, ObjectHandle, ObjectRef, Pdf, QPDFLogger};
+use flpdf::{AcroFormDocumentHelper, DecodeLevel, Error, Logger, ObjectHandle, ObjectRef, Pdf};
 use std::io::Cursor;
 
 mod common;
@@ -1053,7 +1053,7 @@ fn set_need_appearances_replaces_true_and_removes_false_for_dictionary() {
 #[test]
 fn set_need_appearances_propagates_catalog_warning_sink_failure() {
     let mut pdf = open(doc(vec![]));
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     logger.set_warn(Some(PipelineHandle::new(FailingWarningSink)));
     pdf.set_logger(logger);
 

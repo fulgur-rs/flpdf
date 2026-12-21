@@ -1,7 +1,7 @@
 //! qpdf 11.9.0 password-recovery parity tests.
 
 use flpdf::pipeline::{Pipeline, PipelineHandle, PipelineResult};
-use flpdf::{EncryptMethod, EncryptParams, Pdf, PdfOpenOptions, PdfWriter, QPDFLogger};
+use flpdf::{EncryptMethod, EncryptParams, Logger, Pdf, PdfOpenOptions, PdfWriter};
 use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 
@@ -122,7 +122,7 @@ fn reader_recovery_accepts_rc4_without_write_opt_in() {
 fn reader_recovery_emits_an_empty_message_prefix_verbatim() {
     let encrypted = v4_encrypted_with_raw_password(b"caf\xe9");
     let bytes = Arc::new(Mutex::new(Vec::new()));
-    let logger = QPDFLogger::create();
+    let logger = Logger::create();
     logger.set_info(Some(PipelineHandle::new(RecordingSink {
         bytes: Arc::clone(&bytes),
     })));

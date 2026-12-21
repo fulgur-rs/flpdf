@@ -189,7 +189,7 @@ fn linearization_plan_page_preflight_uses_raw_page_handles() {
         !preflight.contains("pages::page_refs"),
         "linearization plan page preflight must not project qpdf pages to ObjectRef"
     );
-    assert!(source.contains("first_page_gen: QpdfObjGen"));
+    assert!(source.contains("first_page_gen: ObjGen"));
 }
 
 #[test]

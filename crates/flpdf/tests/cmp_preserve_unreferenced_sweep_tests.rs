@@ -8,7 +8,7 @@
 
 #![cfg(feature = "qpdf-zlib-compat")]
 
-use flpdf::job::{JobExitCode, QPDFJob};
+use flpdf::job::{Job, JobExitCode};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -78,7 +78,7 @@ fn single_source_pages_preserve_unreferenced_objects_with_resource_pruning() {
         "pages": [{"file": ".", "range": "1"}]
     })
     .to_string();
-    let mut job = QPDFJob::new();
+    let mut job = Job::new();
     job.initialize_from_json(&json)
         .expect("initialize the qpdf-shaped page job");
     assert_eq!(

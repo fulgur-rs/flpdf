@@ -10,13 +10,13 @@
 //! | `doJSONAcroform` | [`crate::job::json_sections::build_acroform_section_with_version`] |
 //! | `doJSON` fixed order and key selection | this module |
 //! | `doJSON` `testJsonSchema` mismatch diagnostics | this module via the job error logger |
-//! | `writeJSON` output destination and side-file prefix | [`crate::job::QPDFJob::write_json`] |
+//! | `writeJSON` output destination and side-file prefix | [`crate::job::Job::write_json`] |
 
 use crate::json::Json;
 use crate::json_inspect::{DecodeLevel, JsonKey, JsonOutput, JsonOutputError, StreamDataMode};
 use crate::pipeline::stdio_file::StdioBuffer;
-use crate::pipeline::{Pipeline, PipelineHandle, PlOStream, PlStdioFile};
-use crate::{Pdf, QPDFLogger, UsageError};
+use crate::pipeline::{OStream, Pipeline, PipelineHandle, StdioFile};
+use crate::{Logger, Pdf, UsageError};
 use std::io::{Read, Seek, Write};
 use std::path::Path;
 
@@ -198,11 +198,11 @@ pub fn write_qpdf_json_selected_objects_to_output_with_options<R: Read + Seek>(
 ) -> Result<(), JsonOutputError> {
     match output {
         JsonOutput::Stdout(writer) => {
-            let mut terminal = PlOStream::new("json output", writer);
+            let mut terminal = OStream::new("json output", writer);
             if test_json_schema {
                 let mut captured = Vec::new();
                 {
-                    let mut capture = crate::pipeline::PlString::new(
+                    let mut capture = crate::pipeline::String::new(
                         "capture json",
                         Some(&mut terminal),
                         &mut captured,
@@ -239,11 +239,11 @@ pub fn write_qpdf_json_selected_objects_to_output_with_options<R: Read + Seek>(
         JsonOutput::File(writer) => {
             let mut buffered = StdioBuffer::new(writer);
             {
-                let mut terminal = PlStdioFile::new("json output", &mut buffered);
+                let mut terminal = StdioFile::new("json output", &mut buffered);
                 if test_json_schema {
                     let mut captured = Vec::new();
                     {
-                        let mut capture = crate::pipeline::PlString::new(
+                        let mut capture = crate::pipeline::String::new(
                             "capture json",
                             Some(&mut terminal),
                             &mut captured,
@@ -540,24 +540,14 @@ fn validate_json_schema(
     Ok(())
 }
 
-/// Selects how PDF stream payloads appear in JSON output.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum JsonStreamData {
-    /// Omit stream payloads and emit only stream dictionaries.
-    #[default]
-    None,
-    /// Embed stream payloads as base64 data in the JSON document.
-    Inline,
-    /// Write stream payloads to side files and refer to their paths from JSON.
-    File,
-}
+pub use crate::object_handle::JsonStreamData;
 
 /// Unresolved JSON output options accepted at the command boundary.
 ///
-/// [`crate::job::QPDFJob::write_json`] resolves [`JsonStreamData::File`] without an explicit
+/// [`crate::job::Job::write_json`] resolves [`JsonStreamData::File`] without an explicit
 /// non-empty [`stream_prefix`](Self::stream_prefix) from a file output name
 /// when one is available. An empty prefix is treated as absent.
-// `pub(crate)`: a support type for `QPDFJob::write_json`/`write_json_with_version`
+// `pub(crate)`: a support type for `Job::write_json`/`write_json_with_version`
 // (both `pub(crate)`; see their doc comments in `job/lifecycle.rs`), which has
 // no independent rule-8 ground of its own.
 pub(crate) struct JsonJobOptions<'a> {
@@ -627,7 +617,7 @@ pub(crate) fn write_json_with_version_with_logger<R: Read + Seek>(
     show_encryption_key: bool,
     options: JsonJobOptions<'_>,
     output: JsonJobOutput<'_>,
-    logger: &QPDFLogger,
+    logger: &Logger,
 ) -> Result<(), JsonJobError> {
     let stream_prefix = options.stream_prefix.filter(|prefix| !prefix.is_empty());
     let stream_mode = match (options.stream_data, stream_prefix, &output) {
@@ -686,7 +676,7 @@ fn path_bytes(path: &Path) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::json_inspect::QPDF_JSON_VERSION;
-    use crate::pipeline::PlString;
+    use crate::pipeline;
     use crate::pipeline::{PipelineHandle, PipelineResult};
     use std::fs::File;
     use std::io::BufReader;
@@ -718,7 +708,7 @@ mod tests {
     fn job_json_writer_keeps_qpdf_fixed_section_order() {
         let mut pdf = Pdf::open(BufReader::new(File::open(fixture()).unwrap())).unwrap();
         let mut bytes = Vec::new();
-        let mut output = PlString::new("job json order", None, &mut bytes);
+        let mut output = pipeline::String::new("job json order", None, &mut bytes);
         let stream_mode = StreamDataMode::None;
 
         write_qpdf_json_selected_objects_with_options(
@@ -804,7 +794,7 @@ mod tests {
         let mut pdf = Pdf::open(BufReader::new(File::open(fixture()).unwrap())).unwrap();
         let mut bytes = Vec::new();
         let keys = [JsonKey::Objects, JsonKey::Objectinfo];
-        let mut output = PlString::new("job json v1", None, &mut bytes);
+        let mut output = pipeline::String::new("job json v1", None, &mut bytes);
 
         write_qpdf_json_selected_objects_with_options(
             &mut pdf,
@@ -840,7 +830,7 @@ mod tests {
             false,
             stream_options(JsonStreamData::None, None),
             JsonJobOutput::Stdout(&mut output),
-            &QPDFLogger::create(),
+            &Logger::create(),
         )
         .expect("json v1 object maps should be written with warnings");
 
@@ -857,7 +847,7 @@ mod tests {
         let mut bytes = Vec::new();
         let keys = [JsonKey::Objects, JsonKey::Objectinfo];
         let selectors = ["1,0".to_owned(), "trailer".to_owned()];
-        let mut output = PlString::new("job json v1 selected", None, &mut bytes);
+        let mut output = pipeline::String::new("job json v1 selected", None, &mut bytes);
 
         write_qpdf_json_selected_objects_with_options(
             &mut pdf,
@@ -881,7 +871,7 @@ mod tests {
     fn job_json_schema_validation_covers_stdout_and_file_boundaries() {
         let keys = [JsonKey::Qpdf];
         let stream_mode = StreamDataMode::None;
-        let error_output = QPDFLogger::default_logger().get_error().unwrap();
+        let error_output = Logger::default_logger().get_error().unwrap();
         let mut stdout = Vec::new();
         let mut pdf = Pdf::open(BufReader::new(File::open(fixture()).unwrap())).unwrap();
         write_qpdf_json_selected_objects_to_output_with_options(
@@ -922,7 +912,7 @@ mod tests {
     #[test]
     fn job_json_schema_reports_parse_and_shape_failures() {
         let errors = Arc::new(Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         let mut sink = RecordingErrorSink(Arc::clone(&errors));
         assert_eq!(sink.identifier(), "json schema error");
         sink.finish().unwrap();
@@ -962,11 +952,11 @@ top-level object: key \"version\" is present in schema but missing in object\n"
 
     // `write_json_with_version_with_logger` is the layer that actually owns
     // stream-prefix selection and qpdf-key selection; the tests below moved
-    // in-crate alongside `QPDFJob::write_json`/`write_json_with_version`
+    // in-crate alongside `Job::write_json`/`write_json_with_version`
     // narrowing to `pub(crate)` (`flpdf-3yn9.48.182`), since neither the
     // stream-prefix usage-error behavior nor the key-selection oracle
     // comparison need the enclosing job's warning/completion/exit-code
-    // lifecycle that `QPDFJob::write_json` adds.
+    // lifecycle that `Job::write_json` adds.
 
     fn write_json_default<R: Read + Seek>(
         pdf: &mut Pdf<R>,
@@ -981,7 +971,7 @@ top-level object: key \"version\" is present in schema but missing in object\n"
             false,
             options,
             output,
-            &QPDFLogger::create(),
+            &Logger::create(),
         )
     }
 
@@ -1152,7 +1142,7 @@ top-level object: key \"version\" is present in schema but missing in object\n"
     /// This is the in-progress-dictionary `"qpdf"`-key-only form that the job
     /// selects via `JsonKey::Qpdf`, exercised through
     /// `write_json_with_version_with_logger` -- the same serializer
-    /// `QPDFJob::write_json` delegates to -- rather than through
+    /// `Job::write_json` delegates to -- rather than through
     /// `document_json::write_json_key`'s single-key overload, which is a
     /// separate `QPDF::writeJSON` overload with its own oracle test.
     #[test]

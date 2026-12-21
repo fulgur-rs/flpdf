@@ -16,7 +16,7 @@ use crate::pipeline::count::Count;
 use crate::pipeline::dct::PlDct;
 use crate::pipeline::{Discard, Pipeline};
 use crate::writer::DecodeLevel;
-use crate::{PageDocumentHelper, PageObjectHelper, Pdf, QPDFLogger, Result, StreamDataProvider};
+use crate::{Logger, PageDocumentHelper, PageObjectHelper, Pdf, Result, StreamDataProvider};
 use std::io::{Read, Seek};
 use std::rc::Rc;
 
@@ -61,7 +61,7 @@ impl Default for ImageOptimizationOptions {
 /// provider-backed stream, matching qpdf's `replaceStreamData` provider path.
 pub fn optimize_images<R: Read + Seek + 'static>(
     pdf: &mut Pdf<R>,
-    logger: &QPDFLogger,
+    logger: &Logger,
     message_prefix: &[u8],
     verbose: bool,
     options: ImageOptimizationOptions,
@@ -152,7 +152,7 @@ pub fn optimize_images<R: Read + Seek + 'static>(
 }
 
 fn log_skip(
-    logger: &QPDFLogger,
+    logger: &Logger,
     message_prefix: &[u8],
     verbose: bool,
     description: &str,
@@ -168,7 +168,7 @@ fn log_skip(
 }
 
 fn log_verbose(
-    logger: &QPDFLogger,
+    logger: &Logger,
     message_prefix: &[u8],
     verbose: bool,
     description: &str,
@@ -378,7 +378,7 @@ fn qpdf_dimension(value: &ObjectHandle) -> Result<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pipeline::PlString;
+    use crate::pipeline;
     use std::rc::Rc;
 
     fn image_dictionary(width: ObjectHandle, height: ObjectHandle) -> ObjectHandle {
@@ -508,7 +508,7 @@ mod tests {
         ));
 
         let mut output = Vec::new();
-        let mut sink = PlString::new("sink", None, &mut output);
+        let mut sink = pipeline::String::new("sink", None, &mut output);
         optimizer
             .provide_stream_data_by_id(0, 0, &mut sink)
             .expect("provider emits the same deterministic JPEG");

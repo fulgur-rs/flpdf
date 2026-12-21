@@ -8,10 +8,10 @@ use std::ffi::OsStr;
 use std::io::{Read, Seek, Write};
 
 use flpdf::json_inspect::{DecodeLevel, StreamDataMode};
-use flpdf::pipeline::PlString;
+use flpdf::pipeline;
 use flpdf::{
-    document_json, Error, ObjectHandle, ObjectRef, PageObjectHelper, Pdf, Pipeline, PipelineError,
-    PipelineResult, QpdfStreamJsonData,
+    document_json, Error, JsonStreamData, ObjectHandle, ObjectRef, PageObjectHelper, Pdf, Pipeline,
+    PipelineError, PipelineResult,
 };
 
 use super::{
@@ -754,14 +754,14 @@ pub(crate) fn run_test_98<R: Read + Seek>(
 
         let mut written = Vec::new();
         {
-            let mut out = PlString::new("write", None, &mut written);
+            let mut out = pipeline::String::new("write", None, &mut written);
             oh.write_json_with_options(JSON_LATEST, &mut out, true, 7)
                 .map_err(|error| Error::System(error.to_string()))?;
         }
 
         let mut fetched = Vec::new();
         {
-            let mut out = PlString::new("get", None, &mut fetched);
+            let mut out = pipeline::String::new("get", None, &mut fetched);
             oh.get_json_with_options(JSON_LATEST, true)
                 .map_err(|error| Error::System(error.to_string()))?
                 .write_with_depth(&mut out, 7)
@@ -782,7 +782,7 @@ pub(crate) fn run_test_98<R: Read + Seek>(
     let json = stream
         .get_stream_json(
             JSON_LATEST,
-            QpdfStreamJsonData::Inline,
+            JsonStreamData::Inline,
             flpdf::writer::DecodeLevel::Generalized,
             None,
             "",
@@ -1080,8 +1080,8 @@ mod tests {
 
         assert!(matches!(
             error,
-            Error::QpdfExc(warning)
-                if warning.get_error_code() == flpdf::QpdfErrorCode::DamagedPdf
+            Error::Exc(warning)
+                if warning.get_error_code() == flpdf::ErrorCode::DamagedPdf
                     && warning.get_filename() == b"bad-root.pdf"
                     && warning.get_object().is_empty()
                     && warning.get_file_position() == 0

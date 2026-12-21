@@ -12,7 +12,7 @@ use crate::form_field_object_helper::FormFieldObjectHelper;
 use crate::object_handle::{ObjectHandle, ObjectHandleIdentity, ResourceConflicts};
 use crate::page_object_helper::PageObjectHelper;
 use crate::pdf_string::utf8_value;
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::resource_finder::ResourceFinder;
 use crate::resource_replacer::{filter_resource_names_from_stream, ResourceRenames};
 use crate::{Error, Matrix, ObjectRef, Pdf, Rectangle, Result, DEFAULT_MAX_ACROFORM_DEPTH};
@@ -88,8 +88,8 @@ fn is_indirect_handle(handle: &ObjectHandle) -> bool {
 /// (`libqpdf/QPDFObjectHandle.cc:2564-2566`).
 /// Use that same key at removal boundaries, where qpdf's `std::set<QPDFObjGen>`
 /// can contain the direct-object bucket as well as raw indirect identities.
-fn qpdf_obj_gen_for_removal(handle: &ObjectHandle) -> QpdfObjGen {
-    handle.qpdf_obj_gen().unwrap_or(QpdfObjGen::new(0, 0))
+fn qpdf_obj_gen_for_removal(handle: &ObjectHandle) -> ObjGen {
+    handle.qpdf_obj_gen().unwrap_or(ObjGen::new(0, 0))
 }
 
 fn direct_parent_cycle_error() -> Error {
@@ -238,7 +238,7 @@ pub struct AnnotationTransformResult {
     /// AcroForm field tree.
     pub new_fields: Vec<ObjectHandle>,
     /// Source top-level field identities in qpdf's raw `QPDFObjGen` domain.
-    pub(crate) old_field_objgens: BTreeSet<QpdfObjGen>,
+    pub(crate) old_field_objgens: BTreeSet<ObjGen>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -268,7 +268,7 @@ struct ForeignResourcePlan {
 ///
 /// Construct with [`AcroFormDocumentHelper::new`] or [`Pdf::acroform`]. The
 /// helper eagerly analyzes once per source `Pdf`, matching qpdf's
-/// `QPDFJob::get_afdh_for_qpdf` memoization (`QPDFJob.cc:1847-1856`), and
+/// `Job::get_afdh_for_qpdf` memoization (`QPDFJob.cc:1847-1856`), and
 /// lazily reuses that association cache on later facades. The cache retains
 /// live [`ObjectHandle`] identities, so association consumers do not fall
 /// back to stale materialized objects. Call [`Self::invalidate_cache`] after
@@ -567,7 +567,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         widgets: &[ObjectHandle],
     ) -> Result<Vec<ObjectHandle>> {
         self.analyze()?;
-        let mut seen = BTreeSet::<QpdfObjGen>::new();
+        let mut seen = BTreeSet::<ObjGen>::new();
         let mut fields = Vec::new();
 
         for widget in widgets {
@@ -720,7 +720,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
 
         let fields = acroform.try_get_key(b"/Fields")?;
         if let Some(fields) = fields.try_as_array()? {
-            let mut visited = BTreeSet::<QpdfObjGen>::new();
+            let mut visited = BTreeSet::<ObjGen>::new();
             for field in fields {
                 self.traverse_field_handles(field, None, 0, &mut visited, &mut cache)?;
             }
@@ -736,7 +736,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         Ok(Some(cache))
     }
 
-    fn form_field_handles_raw(&mut self) -> Result<BTreeMap<QpdfObjGen, ObjectHandle>> {
+    fn form_field_handles_raw(&mut self) -> Result<BTreeMap<ObjGen, ObjectHandle>> {
         self.analyze()?;
         let cache = self.cache.borrow();
         let cache = cache
@@ -868,7 +868,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         Ok(())
     }
 
-    fn remove_cached_fields(&mut self, to_remove: &BTreeSet<QpdfObjGen>) {
+    fn remove_cached_fields(&mut self, to_remove: &BTreeSet<ObjGen>) {
         let mut cache_store = self.cache.borrow_mut();
         let Some(cache) = cache_store.as_mut() else {
             return;
@@ -929,7 +929,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
     /// only to propagate live-handle errors. The array handle is mutated in
     /// place. This preserves an indirect `/Fields` holder and keeps a direct
     /// array nested in an indirect `/AcroForm` object live.
-    pub fn remove_form_fields(&mut self, to_remove: &BTreeSet<QpdfObjGen>) -> Result<()> {
+    pub fn remove_form_fields(&mut self, to_remove: &BTreeSet<ObjGen>) -> Result<()> {
         let Some(acroform) = self.canonical_acroform()? else {
             return Ok(());
         };
@@ -1199,7 +1199,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         &mut self,
         to_page: ObjectHandle,
         from_page: ObjectHandle,
-        new_fields: &mut BTreeSet<QpdfObjGen>,
+        new_fields: &mut BTreeSet<ObjGen>,
     ) -> Result<()> {
         self.fix_copied_annotations_with_options(
             to_page,
@@ -1239,7 +1239,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         to_page: ObjectHandle,
         from_page: ObjectHandle,
         source: &mut Pdf<RS>,
-        new_fields: &mut BTreeSet<QpdfObjGen>,
+        new_fields: &mut BTreeSet<ObjGen>,
     ) -> Result<()> {
         self.fix_copied_annotations_from_with_options(
             to_page,
@@ -1295,7 +1295,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         to_page: ObjectHandle,
         from_page: ObjectHandle,
         reserved_names: &BTreeSet<Vec<u8>>,
-        new_fields: Option<&mut BTreeSet<QpdfObjGen>>,
+        new_fields: Option<&mut BTreeSet<ObjGen>>,
     ) -> Result<()> {
         let Some(old_annots) = Self::nonempty_copied_annotations(&from_page)? else {
             return Ok(());
@@ -1311,7 +1311,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         from_page: ObjectHandle,
         source: &mut Pdf<RS>,
         reserved_names: &BTreeSet<Vec<u8>>,
-        new_fields: Option<&mut BTreeSet<QpdfObjGen>>,
+        new_fields: Option<&mut BTreeSet<ObjGen>>,
     ) -> Result<()> {
         let Some(old_annots) = Self::nonempty_copied_annotations(&from_page)? else {
             return Ok(());
@@ -1326,7 +1326,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         to_page: ObjectHandle,
         transformed: AnnotationTransformResult,
         reserved_names: &BTreeSet<Vec<u8>>,
-        new_fields: Option<&mut BTreeSet<QpdfObjGen>>,
+        new_fields: Option<&mut BTreeSet<ObjGen>>,
     ) -> Result<()> {
         let AnnotationTransformResult {
             new_annotations,
@@ -1880,7 +1880,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         let Some(mut cache) = self.cache.borrow_mut().take() else {
             return Ok(());
         };
-        let mut visited = BTreeSet::<QpdfObjGen>::new();
+        let mut visited = BTreeSet::<ObjGen>::new();
         let result = self.traverse_field_handles(field, None, 0, &mut visited, &mut cache);
         *self.cache.borrow_mut() = Some(cache);
         result
@@ -1981,7 +1981,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         key: &[u8],
     ) -> Result<ObjectHandle> {
         match receiver.try_get_key(key) {
-            Err(Error::QpdfExc(warning)) if !receiver.try_is_dictionary()? => {
+            Err(Error::Exc(warning)) if !receiver.try_is_dictionary()? => {
                 // qpdf's getKey returns a null handle after issuing
                 // typeWarning. A direct child handle may have no warning
                 // context of its own, so deliver that warning through the
@@ -2101,7 +2101,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         field: ObjectHandle,
         parent: Option<ObjectHandle>,
         depth: usize,
-        visited: &mut BTreeSet<QpdfObjGen>,
+        visited: &mut BTreeSet<ObjGen>,
         cache: &mut AcroFormCache,
     ) -> Result<()> {
         if depth > DEFAULT_MAX_ACROFORM_DEPTH {
@@ -2902,7 +2902,7 @@ mod final_handle_tests {
     use super::{AcroFormDocumentHelper, ForeignResourcePlan, InheritedFieldOverrides};
     use crate::object_handle::ObjectValue;
     use crate::pipeline::{Pipeline, PipelineError, PipelineResult};
-    use crate::{Error, ObjectHandle, ObjectRef, Pdf, QPDFLogger};
+    use crate::{Error, Logger, ObjectHandle, ObjectRef, Pdf};
     use std::collections::{BTreeSet, HashMap};
     use std::io::Cursor;
     use std::sync::{Arc, Mutex};
@@ -3156,10 +3156,10 @@ mod final_handle_tests {
                 .map(ObjectHandle::get_obj_gen)
                 .collect::<Vec<_>>(),
             vec![
-                crate::QpdfObjGen::new(23, 65_535),
-                crate::QpdfObjGen::new(21, 65_535),
+                crate::ObjGen::new(23, 65_535),
+                crate::ObjGen::new(21, 65_535),
             ],
-            "top-level fields follow first Widget order and deduplicate by raw QpdfObjGen"
+            "top-level fields follow first Widget order and deduplicate by raw ObjGen"
         );
     }
 
@@ -3712,7 +3712,7 @@ mod final_handle_tests {
                 ObjectHandle::string(b"/F1 12 Tf <0g>".to_vec()),
             )]))
             .expect("field handle");
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_warn(Some(crate::PipelineHandle::new(FailingWarningSink)));
         pdf.set_logger(logger);
 
@@ -3747,7 +3747,7 @@ mod final_handle_tests {
             )]))
             .expect("field handle");
         let warnings = Arc::new(Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_warn(Some(crate::PipelineHandle::new(RecordingWarningSink(
             Arc::clone(&warnings),
         ))));
@@ -3789,7 +3789,7 @@ mod final_handle_tests {
             )]))
             .expect("field handle");
         let warnings = Arc::new(Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_warn(Some(crate::PipelineHandle::new(RecordingWarningSink(
             Arc::clone(&warnings),
         ))));

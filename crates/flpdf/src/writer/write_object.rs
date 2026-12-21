@@ -9,7 +9,7 @@
 //! access with borrowed Rust state without changing the emission sequence.
 
 use super::encryption_state::WriterEncryptionState;
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 #[cfg(test)]
 use crate::ObjectRef;
 use crate::{ObjectHandle, Result};
@@ -23,7 +23,7 @@ pub(crate) struct QdfObjectInfo {
     /// Source ObjGen to display in the QDF provenance comment. A fresh merge
     /// target may have a different local reference from qpdf's in-place
     /// primary document; `None` falls back to the current object identity.
-    pub(crate) original_object_id: Option<QpdfObjGen>,
+    pub(crate) original_object_id: Option<ObjGen>,
 }
 
 /// Current stream fields used when `direct_stream_lengths` is false.
@@ -75,14 +75,14 @@ fn decimal_u64_bytes(value: u64) -> ([u8; 20], usize) {
 pub(crate) trait WriteObject {
     type ObjectStreamContainer;
 
-    fn object_stream_container(&self, object: QpdfObjGen) -> Option<Self::ObjectStreamContainer>;
+    fn object_stream_container(&self, object: ObjGen) -> Option<Self::ObjectStreamContainer>;
     fn write_object_stream(
         &mut self,
         object: &ObjectHandle,
         container: Self::ObjectStreamContainer,
     ) -> Result<()>;
     fn indicate_progress(&mut self) -> Result<()>;
-    fn output_number(&self, object: QpdfObjGen) -> Result<u32>;
+    fn output_number(&self, object: ObjGen) -> Result<u32>;
     fn write_bytes(&mut self, bytes: &[u8]) -> Result<()>;
     /// Store the qpdf xref entry created by openObject in the consumer owner.
     fn record_object_offset(&mut self, object: u32, offset: usize);
@@ -106,7 +106,7 @@ pub(crate) trait WriteObject {
 
     /// `None` represents qpdf's default `qdf_mode == false`.
     // cov:ignore-start: the live writer supplies QDF metadata; this default is retained only for non-QDF test-only WriteObject implementations.
-    fn qdf_object_info(&self, _object: QpdfObjGen) -> Option<QdfObjectInfo> {
+    fn qdf_object_info(&self, _object: ObjGen) -> Option<QdfObjectInfo> {
         None
     }
     // cov:ignore-end
@@ -146,7 +146,7 @@ pub(crate) trait WriteObject {
         // qpdf getObjGen returns (0, 0) for a direct object. Normal queue and
         // ObjStm callers supply indirect objects; preserve the accessor's
         // actual value rather than inventing an identity for a direct value.
-        let old_og = object.qpdf_obj_gen().unwrap_or(QpdfObjGen::new(0, 0));
+        let old_og = object.qpdf_obj_gen().unwrap_or(ObjGen::new(0, 0));
         if object_stream_index.is_none() && old_og.get_gen() == 0 {
             if let Some(container) = self.object_stream_container(old_og) {
                 return self.write_object_stream(object, container);
@@ -252,7 +252,7 @@ mod tests {
     impl WriteObject for MemoryWriter {
         type ObjectStreamContainer = ();
 
-        fn object_stream_container(&self, _object: QpdfObjGen) -> Option<()> {
+        fn object_stream_container(&self, _object: ObjGen) -> Option<()> {
             self.container.then_some(())
         }
 
@@ -269,7 +269,7 @@ mod tests {
             Ok(())
         }
 
-        fn output_number(&self, _object: QpdfObjGen) -> Result<u32> {
+        fn output_number(&self, _object: ObjGen) -> Result<u32> {
             Ok(1)
         }
 
@@ -299,7 +299,7 @@ mod tests {
         fn encryption_state(&mut self) -> &mut WriterEncryptionState {
             &mut self.encryption
         }
-        fn qdf_object_info(&self, _object: QpdfObjGen) -> Option<QdfObjectInfo> {
+        fn qdf_object_info(&self, _object: ObjGen) -> Option<QdfObjectInfo> {
             self.qdf
         }
         fn indirect_stream_length(&self) -> Option<IndirectStreamLength> {

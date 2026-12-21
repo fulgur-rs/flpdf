@@ -5,7 +5,7 @@
 //! qpdf stores warnings as a single ordered `std::vector<QPDFExc>` and copies
 //! each exception into that vector before optional logger delivery
 //! (`include/qpdf/QPDF.hh:261-273`, `libqpdf/QPDF.cc:487-504`). The collection
-//! therefore stores [`crate::QpdfExc`] directly. Fatal operation results belong
+//! therefore stores [`crate::Exc`] directly. Fatal operation results belong
 //! to [`crate::Error`] or a job-specific error, not to this warning collection.
 
 /// The document-owned, ordered qpdf warning collection.
@@ -14,21 +14,21 @@
 /// description, signed file position, and detail bytes. `push` appends in
 /// warning order and `drain` transfers the current batch, matching qpdf's
 /// `getWarnings` lifecycle. Callers that need the logger-visible
-/// representation must use [`crate::QpdfExc::what_bytes`]; it intentionally
+/// representation must use [`crate::Exc::what_bytes`]; it intentionally
 /// stops at the first NUL just like C++ `what()` consumers.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Diagnostics {
-    entries: Vec<crate::QpdfExc>,
+    entries: Vec<crate::Exc>,
 }
 
 impl Diagnostics {
     /// Append a warning while preserving qpdf's emission order.
-    pub fn push(&mut self, warning: crate::QpdfExc) {
+    pub fn push(&mut self, warning: crate::Exc) {
         self.entries.push(warning);
     }
 
     /// Return all warnings in insertion order.
-    pub fn entries(&self) -> &[crate::QpdfExc] {
+    pub fn entries(&self) -> &[crate::Exc] {
         &self.entries
     }
 
@@ -55,12 +55,12 @@ impl Diagnostics {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::{QpdfErrorCode, QpdfExc};
+    use crate::error::{ErrorCode, Exc};
 
     #[test]
     fn qpdf_warning_collection_preserves_structured_exception() {
-        let warning = QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        let warning = Exc::new(
+            ErrorCode::DamagedPdf,
             b"file-\xff.pdf",
             b"object 4 0",
             -1,
@@ -85,15 +85,9 @@ mod tests {
     #[test]
     fn qpdf_warning_collection_clone_preserves_order_and_raw_what() {
         let mut diags = Diagnostics::default();
-        diags.push(QpdfExc::new(
-            QpdfErrorCode::Object,
-            b"",
-            b"object 1 0",
-            0,
-            b"first",
-        ));
-        diags.push(QpdfExc::new(
-            QpdfErrorCode::System,
+        diags.push(Exc::new(ErrorCode::Object, b"", b"object 1 0", 0, b"first"));
+        diags.push(Exc::new(
+            ErrorCode::System,
             b"source-\xff",
             b"",
             7,
@@ -118,15 +112,15 @@ mod tests {
         let mut diagnostics = Diagnostics::default();
         assert!(diagnostics.is_empty());
         assert_eq!(diagnostics.len(), 0);
-        diagnostics.push(QpdfExc::new(QpdfErrorCode::Object, b"", b"", 0, b"warning"));
+        diagnostics.push(Exc::new(ErrorCode::Object, b"", b"", 0, b"warning"));
         assert!(!diagnostics.is_empty());
         assert_eq!(diagnostics.len(), 1);
     }
 
     #[test]
     fn warning_collection_drain_returns_only_warnings_since_the_previous_drain() {
-        let first = QpdfExc::new(QpdfErrorCode::Object, b"", b"", 0, b"first");
-        let second = QpdfExc::new(QpdfErrorCode::System, b"", b"", 0, b"second");
+        let first = Exc::new(ErrorCode::Object, b"", b"", 0, b"first");
+        let second = Exc::new(ErrorCode::System, b"", b"", 0, b"second");
         let mut diagnostics = Diagnostics::default();
         diagnostics.push(first.clone());
 

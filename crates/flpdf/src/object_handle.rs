@@ -145,17 +145,18 @@
 
 use crate::matrix::Rectangle;
 use crate::pdf_string::{decode_pdf_text_string, lossy_utf16_to_utf8, utf8_value};
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::token_filter::TokenFilter;
 use crate::{
     content_normalizer::ContentNormalizerPipeline,
     content_stream::{parse_content_stream_handles, ObjectHandleParserCallbacks},
     pipeline::{
+        self,
         buffer::Buffer,
         count::Count,
-        flate::{Flate, FlateAction, DEFAULT_OUT_BUFFER_SIZE},
+        flate::{FlateAction, FlateStage, DEFAULT_OUT_BUFFER_SIZE},
         qpdf_tokenizer::QpdfTokenizer,
-        Discard, Pipeline, PipelineError, PipelineRef, PlString,
+        Discard, Pipeline, PipelineError, PipelineRef,
     },
     stream_filter::{
         normalize_filter_name, stream_filter_for, OwnedDecodePipeline, RegisteredStreamFilter,
@@ -163,7 +164,7 @@ use crate::{
     },
     writer::DecodeLevel,
 };
-use crate::{json::Json, Error, ObjectRef, QpdfErrorCode, QpdfExc, Result};
+use crate::{json::Json, Error, ErrorCode, Exc, ObjectRef, Result};
 #[cfg(test)]
 use std::cell::Cell;
 use std::cell::RefCell;
@@ -246,7 +247,7 @@ const FOREIGN_OBJECT_OWNERSHIP_ERROR: &str =
 /// linearized write.
 ///
 /// Rust uses distinct method names for qpdf's overloaded forms. The
-/// `QpdfObjGen` methods delegate directly to the signed `i32` identity
+/// `ObjGen` methods delegate directly to the signed `i32` identity
 /// callbacks, matching qpdf's overload delegation without narrowing the raw
 /// object/generation pair. A provider that supports the retry-aware form must
 /// return `true` from [`Self::supports_retry`].
@@ -272,7 +273,7 @@ pub trait StreamDataProvider {
     /// callback like `StreamDataProvider::provideStreamData(QPDFObjGen, ...)`.
     fn provide_stream_data_by_qpdf_obj_gen(
         &self,
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
         pipeline: &mut dyn Pipeline,
     ) -> Result<()> {
         self.provide_stream_data_by_id(object_gen.get_obj(), object_gen.get_gen(), pipeline)
@@ -296,7 +297,7 @@ pub trait StreamDataProvider {
     /// retry-aware numeric callback without changing identity or flags.
     fn provide_stream_data_with_retry_by_qpdf_obj_gen(
         &self,
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
         pipeline: &mut dyn Pipeline,
         suppress_warnings: bool,
         will_retry: bool,
@@ -473,19 +474,19 @@ pub(crate) trait DocumentResolver {
     /// xref-chain cleanup has no remaining indirect identity when it resolves
     /// to null (`QPDF.cc:710-718,1996-2005`); foreign-copy replacement must
     /// therefore emit a direct null rather than reserve that stale identity.
-    fn has_newer_cached_generation(&self, _object_gen: QpdfObjGen) -> bool {
+    fn has_newer_cached_generation(&self, _object_gen: ObjGen) -> bool {
         false
     }
 
     /// Return qpdf's source extent pair from the document-owned object cache.
     /// Direct/contextless values and resolvers without a cache have no extent.
-    fn source_extents(&self, _object_gen: QpdfObjGen) -> SourceExtents {
+    fn source_extents(&self, _object_gen: ObjGen) -> SourceExtents {
         SourceExtents::UNSET
     }
 
     /// Update qpdf's source extent pair on the document-owned object cache.
     /// The default is a no-op for context-only test resolvers.
-    fn set_source_extents(&self, _object_gen: QpdfObjGen, _extents: SourceExtents) {}
+    fn set_source_extents(&self, _object_gen: ObjGen, _extents: SourceExtents) {}
 
     /// Resolve the raw qpdf object identity carried by a canonical handle.
     ///
@@ -493,7 +494,7 @@ pub(crate) trait DocumentResolver {
     /// `ObjectRef` route. The document resolver overrides this boundary so a
     /// parsed object header whose generation is outside the `N G R` parser
     /// range still reaches qpdf's `QPDFObjGen`-keyed cache.
-    fn resolve_qpdf_obj_gen(&self, object_gen: QpdfObjGen, handle: &ObjectHandle) -> Result<()> {
+    fn resolve_qpdf_obj_gen(&self, object_gen: ObjGen, handle: &ObjectHandle) -> Result<()> {
         let Some(object_ref) = object_gen.to_object_ref() else {
             // No `ObjectRef` projection means qpdf's null fallback, not an
             // error: an identity absent from the xref resolves to null
@@ -574,7 +575,7 @@ pub(crate) trait DocumentResolver {
     /// `libqpdf/QPDF_encryption.cc:1122-1128`). `description_override` carries
     /// that captured source description when set; `self`'s own description is
     /// used only for the ordinary (non-foreign) caller, which passes `None`.
-    fn warn_stream_data(&self, warning: QpdfExc) -> Result<()> {
+    fn warn_stream_data(&self, warning: Exc) -> Result<()> {
         let _ = warning;
         Err(Error::Internal(
             "stream data warning requested from a resolver without a document".to_owned(),
@@ -604,7 +605,7 @@ pub(crate) trait DocumentResolver {
     /// it; qpdf has no resolver that cannot warn, so reaching this default is
     /// the same condition as qpdf's null context, which `QPDFObjectHandle::warn`
     /// also turns into a thrown exception.
-    fn warn(&self, warning: QpdfExc) -> Result<()> {
+    fn warn(&self, warning: Exc) -> Result<()> {
         Err(Error::Internal(format!(
             "warning raised through a resolver with no document warning sink: {warning}"
         )))
@@ -640,7 +641,7 @@ pub(crate) trait DocumentResolver {
     #[allow(clippy::too_many_arguments)]
     fn pipe_stream_data_qpdf_obj_gen(
         &self,
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
         offset: i64,
         length: usize,
         stream_dict: &ObjectHandle,
@@ -732,7 +733,7 @@ mod parse_tests {
 
         assert!(matches!(
             error,
-            crate::Error::QpdfExc(warning)
+            crate::Error::Exc(warning)
                 if warning.get_object() == b"parsed object,  at offset 14"
                     && warning.get_message_detail() == b"contextless explicit parse"
         ));
@@ -755,7 +756,7 @@ mod parse_tests {
             .expect_err("an explicit parse must remain contextless");
         assert!(matches!(
             error,
-            crate::Error::QpdfExc(warning)
+            crate::Error::Exc(warning)
                 if warning.get_object() == b"parsed object,  at offset 10"
                     && warning.get_message_detail() == b"contextless explicit parse"
         ));
@@ -767,7 +768,7 @@ mod parse_tests {
 
         assert!(matches!(
             error,
-            crate::Error::QpdfExc(warning)
+            crate::Error::Exc(warning)
                 if warning.get_filename() == b"parsed object"
                     && warning.get_object().is_empty()
                     && warning.get_file_position() == 0
@@ -786,7 +787,7 @@ mod parse_tests {
 
         assert!(matches!(
             error,
-            crate::Error::QpdfExc(warning)
+            crate::Error::Exc(warning)
                 if warning.get_filename() == b"parsed object"
                     && warning.get_object().is_empty()
                     && warning.get_message_detail()
@@ -804,7 +805,7 @@ mod parse_tests {
 
         assert!(matches!(
             error,
-            crate::Error::QpdfExc(warning)
+            crate::Error::Exc(warning)
                 if warning.get_filename() == b"parsed object"
                     && warning.get_object().is_empty()
                     && warning.get_file_position() == 2
@@ -835,7 +836,7 @@ mod parse_tests {
             let error = ObjectHandle::parse(input).expect_err("qpdf warning must fail parse");
             assert!(matches!(
                 error,
-                crate::Error::QpdfExc(warning)
+                crate::Error::Exc(warning)
                     if warning.get_filename() == b"parsed object"
                         && warning.get_object().is_empty()
                         && warning.get_message_detail() == expected.as_bytes()
@@ -993,7 +994,7 @@ mod parse_tests {
 
         assert!(matches!(
             error,
-            crate::Error::QpdfExc(warning)
+            crate::Error::Exc(warning)
                 if warning.get_filename() == b"parsed object"
                     && warning.get_object() == b"raw dictionary key"
                     && warning.get_file_position() == 2
@@ -1010,7 +1011,7 @@ mod parse_tests {
         let mut sink = FailingWarningSink;
         assert_eq!(sink.identifier(), "failing parse warning sink");
         sink.finish().expect("the test sink finish is infallible");
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         logger.set_warn(Some(PipelineHandle::new(sink)));
         pdf.set_logger(logger);
         pdf.set_suppress_warnings(false);
@@ -1191,8 +1192,8 @@ mod reverse_containment_layout_tests {
 
     #[test]
     fn raw_identity_width_does_not_widen_shared_value_metadata() {
-        assert_eq!(std::mem::size_of::<QpdfObjGen>(), 8);
-        assert_eq!(std::mem::size_of::<Option<QpdfObjGen>>(), 12);
+        assert_eq!(std::mem::size_of::<ObjGen>(), 8);
+        assert_eq!(std::mem::size_of::<Option<ObjGen>>(), 12);
         assert!(std::mem::size_of::<ValueIdentity>() <= 40);
     }
 }
@@ -1211,7 +1212,7 @@ fn replace_first(bytes: &mut Vec<u8>, needle: &[u8], replacement: &[u8]) {
 
 fn expand_description_template(
     template: &[u8],
-    object_gen: Option<QpdfObjGen>,
+    object_gen: Option<ObjGen>,
     state: &ObjectValue,
     parsed_offset: i64,
 ) -> Vec<u8> {
@@ -1254,12 +1255,12 @@ struct SharedValueState {
 }
 
 impl SharedValueState {
-    fn qpdf_obj_gen(&self) -> Option<QpdfObjGen> {
+    fn qpdf_obj_gen(&self) -> Option<ObjGen> {
         self.identity.qpdf_obj_gen
     }
 
     fn object_ref(&self) -> Option<ObjectRef> {
-        self.qpdf_obj_gen().and_then(QpdfObjGen::to_object_ref)
+        self.qpdf_obj_gen().and_then(ObjGen::to_object_ref)
     }
 
     fn get_description(&self) -> Vec<u8> {
@@ -1387,7 +1388,7 @@ fn registered_test_slots() -> Vec<ObjectHandle> {
 /// back-pointer is represented by its unique id and weak resolver.
 #[derive(Clone, Default)]
 struct ValueIdentity {
-    qpdf_obj_gen: Option<QpdfObjGen>,
+    qpdf_obj_gen: Option<ObjGen>,
     /// qpdf's nullable/default document identity (`QPDFValue.hh:149-152` and
     /// `QPDF.hh:1454`) represented with the zero niche.
     active_pdf_unique_id: Option<NonZeroU64>,
@@ -1395,7 +1396,7 @@ struct ValueIdentity {
 }
 
 impl ObjectSlot {
-    fn qpdf_obj_gen(&self) -> Option<QpdfObjGen> {
+    fn qpdf_obj_gen(&self) -> Option<ObjGen> {
         self.shared.borrow().qpdf_obj_gen()
     }
 
@@ -1408,7 +1409,7 @@ impl ObjectSlot {
         shared
             .identity
             .qpdf_obj_gen
-            .is_some_and(QpdfObjGen::is_indirect)
+            .is_some_and(ObjGen::is_indirect)
     }
 
     fn active_pdf_unique_id(&self) -> Option<u64> {
@@ -1890,14 +1891,14 @@ impl ObjectHandle {
     /// uninitialized handles return `(0, 0)`, while indirect handles retain
     /// their signed raw identity even when it cannot be represented as an
     /// `N G R` [`ObjectRef`].
-    pub fn get_obj_gen(&self) -> QpdfObjGen {
+    pub fn get_obj_gen(&self) -> ObjGen {
         self.qpdf_obj_gen().unwrap_or_default()
     }
 
     /// The qpdf raw object identity carried by this handle, if it has one.
     /// Unlike [`Self::object_ref`], this preserves generations that
     /// qpdf accepts in an object header but rejects in an `N G R` reference.
-    pub(crate) fn qpdf_obj_gen(&self) -> Option<QpdfObjGen> {
+    pub(crate) fn qpdf_obj_gen(&self) -> Option<ObjGen> {
         self.0.borrow().qpdf_obj_gen()
     }
 
@@ -1999,7 +2000,7 @@ impl ObjectHandle {
     /// Construct a canonical unresolved slot from qpdf's raw object identity.
     /// The valid `ObjectRef` view is only a projection of this identity.
     pub(crate) fn new_indirect_for_qpdf_obj_gen_with_resolver(
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
         offset: i64,
         pdf_unique_id: u64,
         resolver: Weak<dyn DocumentResolver>,
@@ -2020,7 +2021,7 @@ impl ObjectHandle {
         pdf_unique_id: u64,
         resolver: Weak<dyn DocumentResolver>,
     ) -> Self {
-        let Some(qpdf_obj_gen) = QpdfObjGen::try_from_object_ref(object_ref).ok() else {
+        let Some(qpdf_obj_gen) = ObjGen::try_from_object_ref(object_ref).ok() else {
             return Self::uninitialized();
         };
         let handle = Self(Rc::new(RefCell::new(ObjectSlot {
@@ -2096,7 +2097,7 @@ impl ObjectHandle {
         pdf_unique_id: Option<u64>,
         resolver: Option<Weak<dyn DocumentResolver>>,
     ) -> Self {
-        let Some(qpdf_obj_gen) = QpdfObjGen::try_from_object_ref(object_ref).ok() else {
+        let Some(qpdf_obj_gen) = ObjGen::try_from_object_ref(object_ref).ok() else {
             return Self::uninitialized();
         };
         Self::new_indirect_unresolved_qpdf_obj_gen_with_identity(
@@ -2108,7 +2109,7 @@ impl ObjectHandle {
     }
 
     fn new_indirect_unresolved_qpdf_obj_gen_with_identity(
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
         offset: i64,
         pdf_unique_id: Option<u64>,
         resolver: Option<Weak<dyn DocumentResolver>>,
@@ -2367,7 +2368,7 @@ impl ObjectHandle {
         pdf_unique_id: u64,
         resolver: Weak<dyn DocumentResolver>,
     ) -> Self {
-        let Some(qpdf_obj_gen) = QpdfObjGen::try_from_object_ref(object_ref).ok() else {
+        let Some(qpdf_obj_gen) = ObjGen::try_from_object_ref(object_ref).ok() else {
             return Self::uninitialized();
         };
         #[cfg(test)]
@@ -2387,7 +2388,7 @@ impl ObjectHandle {
     /// indirect and resolvable through the raw cache key.
     pub(crate) fn promote_to_indirect_qpdf_obj_gen(
         &self,
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
         pdf_unique_id: u64,
         resolver: Weak<dyn DocumentResolver>,
     ) -> Self {
@@ -2945,10 +2946,10 @@ impl ObjectHandle {
     /// object description and renders a bare message only when that
     /// description is empty; this port forms the same prefix before the
     /// contextless error is returned.
-    fn warn_through_context(&self, warning: QpdfExc) -> Result<()> {
+    fn warn_through_context(&self, warning: Exc) -> Result<()> {
         match self.context() {
             Some(context) => context.warn(warning),
-            None => Err(Error::QpdfExc(warning)),
+            None => Err(Error::Exc(warning)),
         }
     }
 
@@ -3085,8 +3086,8 @@ impl ObjectHandle {
         self.try_dereference()?;
         let desc = self.description();
         let type_name = self.type_name()?;
-        self.warn_through_context(QpdfExc::new(
-            QpdfErrorCode::Object,
+        self.warn_through_context(Exc::new(
+            ErrorCode::Object,
             b"",
             desc,
             0,
@@ -3122,15 +3123,15 @@ impl ObjectHandle {
         if let Some(context) = self.context() {
             self.try_dereference()?;
             let desc = self.description();
-            context.warn(QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            context.warn(Exc::new(
+                ErrorCode::DamagedPdf,
                 b"",
                 desc,
                 0,
                 warning.as_bytes(),
             ))
         } else {
-            crate::QPDFLogger::default_logger().error(format!("{warning}\n"))
+            crate::Logger::default_logger().error(format!("{warning}\n"))
         }
     }
 
@@ -3148,8 +3149,8 @@ impl ObjectHandle {
     /// mirroring the exception qpdf throws instead of warning.
     pub(crate) fn object_warning(&self, warning: &str) -> Result<()> {
         let desc = self.description();
-        self.warn_through_context(QpdfExc::new(
-            QpdfErrorCode::Object,
+        self.warn_through_context(Exc::new(
+            ErrorCode::Object,
             b"",
             desc,
             0,
@@ -4443,7 +4444,7 @@ impl ObjectHandle {
         }
     }
 
-    fn source_extent_route(&self) -> Option<(QpdfObjGen, Rc<dyn DocumentResolver>)> {
+    fn source_extent_route(&self) -> Option<(ObjGen, Rc<dyn DocumentResolver>)> {
         let (object_gen, resolver) = {
             let slot = self.0.borrow();
             let shared = slot.shared.borrow();
@@ -5459,7 +5460,7 @@ impl ObjectHandle {
     /// # Errors
     ///
     /// Propagates resolution and warning-delivery failures. A type mismatch
-    /// without an owning document returns [`Error::QpdfExc`], matching qpdf's
+    /// without an owning document returns [`Error::Exc`], matching qpdf's
     /// exception instead of silently ignoring the operation.
     pub fn remove_key(&self, key: &[u8]) -> Result<()> {
         if self.prepare_dictionary_mutation("ignoring key removal request")? {
@@ -5612,7 +5613,7 @@ impl ObjectHandle {
 
     fn make_direct_copy(
         &self,
-        visited: &mut std::collections::BTreeSet<QpdfObjGen>,
+        visited: &mut std::collections::BTreeSet<ObjGen>,
         allow_streams: bool,
     ) -> Result<Self> {
         let object_gen = self
@@ -5634,7 +5635,7 @@ impl ObjectHandle {
 
     fn make_direct_copy_value(
         &self,
-        visited: &mut std::collections::BTreeSet<QpdfObjGen>,
+        visited: &mut std::collections::BTreeSet<ObjGen>,
         allow_streams: bool,
     ) -> Result<Self> {
         // Snapshot the value before descending. Resolving a child may re-enter
@@ -6245,8 +6246,8 @@ impl ObjectHandle {
                 false,
             )?;
             if !filtering_attempted {
-                return Err(Error::QpdfExc(QpdfExc::new(
-                    QpdfErrorCode::DamagedPdf,
+                return Err(Error::Exc(Exc::new(
+                    ErrorCode::DamagedPdf,
                     b"content stream",
                     format!(
                         "content stream object {}",
@@ -6406,8 +6407,8 @@ impl ObjectHandle {
                 if item.type_code()? == 10 {
                     result.push(item);
                 } else {
-                    item.warn_through_context(QpdfExc::new(
-                        QpdfErrorCode::DamagedPdf,
+                    item.warn_through_context(Exc::new(
+                        ErrorCode::DamagedPdf,
                         b"",
                         format!("{description}: item index {index} (from 0)"),
                         0,
@@ -6418,8 +6419,8 @@ impl ObjectHandle {
         } else if self.type_code()? == 10 {
             result.push(self.clone());
         } else if !self.peek_is_null() {
-            self.warn_through_context(QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            self.warn_through_context(Exc::new(
+                ErrorCode::DamagedPdf,
                 b"",
                 description,
                 0,
@@ -6510,7 +6511,7 @@ impl ObjectHandle {
     /// mutation path. A non-stream handle returns qpdf's `asStreamWithAssert`
     /// runtime classification as [`Error::System`]. Provider registration is
     /// restricted to indirect streams so the provider callback receives the
-    /// stream's raw [`QpdfObjGen`] identity; a direct stream is rejected here
+    /// stream's raw [`ObjGen`] identity; a direct stream is rejected here
     /// at registration time rather than being accepted and failing later at
     /// the pipe boundary.
     ///
@@ -6888,8 +6889,8 @@ impl ObjectHandle {
                 .context()
                 .map(|context| context.input_description())
                 .unwrap_or_default();
-            return Err(Error::QpdfExc(QpdfExc::new(
-                QpdfErrorCode::Unsupported,
+            return Err(Error::Exc(Exc::new(
+                ErrorCode::Unsupported,
                 filename,
                 b"",
                 self.get_parsed_offset(),
@@ -6946,7 +6947,7 @@ impl ObjectHandle {
         &self,
         json_version: i32,
         out: &mut dyn Pipeline,
-        json_data: QpdfStreamJsonData,
+        json_data: JsonStreamData,
         mut decode_level: DecodeLevel,
         pipeline: Option<&mut dyn Pipeline>,
         data_filename: impl AsRef<[u8]>,
@@ -6959,19 +6960,19 @@ impl ObjectHandle {
         }
 
         match json_data {
-            QpdfStreamJsonData::None | QpdfStreamJsonData::Inline if pipeline.is_some() => {
+            JsonStreamData::None | JsonStreamData::Inline if pipeline.is_some() => {
                 return Err(ObjectJsonError::Pdf(
                     "QPDF_Stream::writeStreamJSON: pipeline should only be supplied when json_data is file"
                         .to_owned(),
                 ));
             }
-            QpdfStreamJsonData::File if pipeline.is_none() => {
+            JsonStreamData::File if pipeline.is_none() => {
                 return Err(ObjectJsonError::Pdf(
                     "QPDF_Stream::writeStreamJSON: pipeline must be supplied when json_data is file"
                         .to_owned(),
                 ));
             }
-            QpdfStreamJsonData::File if data_filename.is_empty() => {
+            JsonStreamData::File if data_filename.is_empty() => {
                 return Err(ObjectJsonError::Pdf(
                     "QPDF_Stream::writeStreamJSON: data_filename must be supplied when json_data is file"
                         .to_owned(),
@@ -6991,7 +6992,7 @@ impl ObjectHandle {
         let mut stream_first = true;
         Json::write_dictionary_open(out, &mut stream_first, depth)?;
 
-        if matches!(json_data, QpdfStreamJsonData::None) {
+        if matches!(json_data, JsonStreamData::None) {
             Json::write_dictionary_key(out, &mut stream_first, b"dict", depth + 1)?;
             stream_dict.write_json_with_options(json_version, out, false, depth + 1)?;
             Json::write_dictionary_close(out, stream_first, depth)?;
@@ -7005,7 +7006,7 @@ impl ObjectHandle {
             let mut buffer = Buffer::new("stream data", None);
             let mut discard = Discard;
             let data_pipeline: &mut dyn Pipeline =
-                if no_data_key && matches!(json_data, QpdfStreamJsonData::Inline) {
+                if no_data_key && matches!(json_data, JsonStreamData::Inline) {
                     &mut discard
                 } else {
                     &mut buffer
@@ -7028,7 +7029,7 @@ impl ObjectHandle {
             }
 
             filtered = filter && filtering_attempted;
-            if !no_data_key || !matches!(json_data, QpdfStreamJsonData::Inline) {
+            if !no_data_key || !matches!(json_data, JsonStreamData::Inline) {
                 buffer.finish().map_err(ObjectJsonError::Pipeline)?;
                 payload = Some(buffer.take_buffer().map_err(ObjectJsonError::Pipeline)?);
             } else {
@@ -7054,7 +7055,7 @@ impl ObjectHandle {
         }
 
         match json_data {
-            QpdfStreamJsonData::Inline if !no_data_key => {
+            JsonStreamData::Inline if !no_data_key => {
                 Json::write_dictionary_item(
                     out,
                     &mut stream_first,
@@ -7063,8 +7064,8 @@ impl ObjectHandle {
                     depth + 1,
                 )?;
             }
-            QpdfStreamJsonData::Inline => {}
-            QpdfStreamJsonData::File => {
+            JsonStreamData::Inline => {}
+            JsonStreamData::File => {
                 Json::write_dictionary_item(
                     out,
                     &mut stream_first,
@@ -7076,7 +7077,7 @@ impl ObjectHandle {
                     .expect("file mode pipeline was validated above")
                     .write(&payload)?;
             }
-            QpdfStreamJsonData::None => {
+            JsonStreamData::None => {
                 unreachable!("none mode returned before payload piping") // cov:ignore: none mode returns before payload piping
             }
         }
@@ -7100,13 +7101,13 @@ impl ObjectHandle {
     pub fn get_stream_json(
         &self,
         json_version: i32,
-        json_data: QpdfStreamJsonData,
+        json_data: JsonStreamData,
         decode_level: DecodeLevel,
         pipeline: Option<&mut dyn Pipeline>,
         data_filename: impl AsRef<[u8]>,
     ) -> std::result::Result<Json, ObjectJsonError> {
         let data_filename = data_filename.as_ref();
-        let no_data_key = matches!(json_data, QpdfStreamJsonData::Inline);
+        let no_data_key = matches!(json_data, JsonStreamData::Inline);
         let mut output = Buffer::new("stream JSON", None);
         let effective_decode_level = self.write_stream_json(
             json_version,
@@ -7122,7 +7123,7 @@ impl ObjectHandle {
         let bytes = output.take_buffer().map_err(ObjectJsonError::Pipeline)?;
         let result =
             Json::parse(&bytes).map_err(|error| ObjectJsonError::Json(error.to_string()))?;
-        if matches!(json_data, QpdfStreamJsonData::Inline) {
+        if matches!(json_data, JsonStreamData::Inline) {
             let stream = self.clone();
             let blob = Json::make_blob(move |sink| {
                 let mut filtering_attempted = false;
@@ -7238,12 +7239,12 @@ impl ObjectHandle {
                 None
             };
         if encode_flags & STREAM_ENCODE_COMPRESS != 0 {
-            let compress = Flate::new(
+            let compress = FlateStage::new(
                 "compress stream",
                 head,
                 FlateAction::Deflate,
                 DEFAULT_OUT_BUFFER_SIZE,
-            )?; // cov:ignore: fixed nonzero output buffer makes Flate::new's failure branch untestable here
+            )?; // cov:ignore: fixed nonzero output buffer makes FlateStage::new's failure branch untestable here
             head = PipelineRef::Owned(Box::new(compress));
         }
         if encode_flags & STREAM_ENCODE_NORMALIZE != 0 {
@@ -7343,8 +7344,8 @@ impl ObjectHandle {
         let offset = self.get_parsed_offset();
         if offset >= 0 {
             if let Some(context) = self.context() {
-                return context.warn_stream_data(QpdfExc::new(
-                    QpdfErrorCode::DamagedPdf,
+                return context.warn_stream_data(Exc::new(
+                    ErrorCode::DamagedPdf,
                     context.input_description(),
                     b"",
                     offset,
@@ -7483,8 +7484,8 @@ impl ObjectHandle {
         let _stream_dict = self.try_get_stream_dict()?;
         let mut buffer = crate::pipeline::buffer::Buffer::new("stream data", None);
         if !self.pipe_raw_stream_data(&mut buffer)? {
-            return Err(Error::QpdfExc(QpdfExc::new(
-                QpdfErrorCode::Unsupported,
+            return Err(Error::Exc(Exc::new(
+                ErrorCode::Unsupported,
                 self.context()
                     .map(|context| context.input_description())
                     .unwrap_or_default(),
@@ -7766,7 +7767,7 @@ impl ObjectHandle {
     /// (`include/qpdf/QPDFObjectHandle.hh:1198`). Use
     /// [`Self::get_json_with_options`] to request qpdf's explicit
     /// indirect-dereference option.
-    /// `PlString` is the flpdf equivalent of qpdf's `Pl_Buffer` at this
+    /// `pipeline::String` is the flpdf equivalent of qpdf's `Pl_Buffer` at this
     /// boundary: `get_json` writes through the same canonical handle writer
     /// used by [`Self::write_json`] and only parses the completed bytes
     /// after that writer returns, rather than exposing a second serializer
@@ -7791,7 +7792,7 @@ impl ObjectHandle {
     ) -> std::result::Result<crate::json::Json, ObjectJsonError> {
         let mut bytes = Vec::new();
         {
-            let mut out = PlString::new("object json", None, &mut bytes);
+            let mut out = pipeline::String::new("object json", None, &mut bytes);
             self.write_json_with_options(json_version, &mut out, dereference_indirect, 0)?;
         }
         crate::json::Json::parse(&bytes).map_err(|error| ObjectJsonError::Json(error.to_string()))
@@ -8056,9 +8057,14 @@ fn reserved_clone_error() -> Error {
     )
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum QpdfStreamJsonData {
+/// Selects how stream payloads appear in qpdf JSON output.
+///
+/// Corresponds to qpdf's `qpdf_json_stream_data_e`.
+#[doc(alias = "qpdf_json_stream_data_e")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum JsonStreamData {
     /// qpdf's `qpdf_sj_none`: emit only the stream dictionary.
+    #[default]
     None,
     /// qpdf's `qpdf_sj_inline`: emit payload as a base64 JSON string unless
     /// the caller is using the `getStreamJSON` no-data-key path.
@@ -8115,7 +8121,7 @@ enum ObjectJsonContainer {
 
 struct JsonDispatchState {
     initialized: bool,
-    object_gen: Option<QpdfObjGen>,
+    object_gen: Option<ObjGen>,
     unresolved: bool,
     reserved: bool,
     resolver_present: bool,
@@ -8566,7 +8572,7 @@ impl<'a> ObjectJsonWriter<'a> {
 
     fn write_qpdf_obj_gen_reference(
         &mut self,
-        object_gen: QpdfObjGen,
+        object_gen: ObjGen,
     ) -> std::result::Result<(), ObjectJsonError> {
         let mut encoded = [0u8; 24];
         let mut length = 0;
@@ -8726,8 +8732,8 @@ fn json_encode_string(value: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod object_json_writer_tests {
     use super::*;
+    use crate::pipeline;
     use crate::pipeline::PipelineResult;
-    use crate::pipeline::PlString;
     use serde_json::Value as JsonValue;
     use std::rc::Rc;
 
@@ -8817,7 +8823,7 @@ mod object_json_writer_tests {
             (true, b"null".as_slice()),
         ] {
             let mut bytes = Vec::new();
-            let mut output = PlString::new("promoted-json", None, &mut bytes);
+            let mut output = pipeline::String::new("promoted-json", None, &mut bytes);
             promoted
                 .write_json_with_options(2, &mut output, dereference, 0)
                 .unwrap();
@@ -8831,12 +8837,12 @@ mod object_json_writer_tests {
     fn json_writer_emits_a_raw_generation_without_an_object_ref_projection() {
         let (handle, resolver) = identity_tests::resolver_bearing_handle(ObjectValue::Integer(5));
         let raw = handle.promote_to_indirect_qpdf_obj_gen(
-            QpdfObjGen::new(9, 65_535),
+            ObjGen::new(9, 65_535),
             20,
             Rc::downgrade(&resolver),
         );
         let mut bytes = Vec::new();
-        let mut output = PlString::new("raw-generation-json", None, &mut bytes);
+        let mut output = pipeline::String::new("raw-generation-json", None, &mut bytes);
 
         raw.write_json(2, &mut output)
             .expect("raw qpdf identity is sufficient for a JSON reference");
@@ -8848,7 +8854,7 @@ mod object_json_writer_tests {
     fn writer_rejects_a_direct_reserved_handle_before_type_dispatch() {
         let handle = ObjectHandle::new_reserved_direct();
         let mut bytes = Vec::new();
-        let mut output = PlString::new("object-handle-json", None, &mut bytes);
+        let mut output = pipeline::String::new("object-handle-json", None, &mut bytes);
 
         let error = handle
             .write_json(2, &mut output)
@@ -8865,7 +8871,7 @@ mod object_json_writer_tests {
             ObjectHandle::new_reserved_direct(),
         )]);
         let mut bytes = Vec::new();
-        let mut output = PlString::new("object-handle-json", None, &mut bytes);
+        let mut output = pipeline::String::new("object-handle-json", None, &mut bytes);
 
         let error = handle
             .write_json(2, &mut output)
@@ -8878,7 +8884,7 @@ mod object_json_writer_tests {
     #[test]
     fn writer_key_adds_qpdf_name_slash_for_a_raw_consumer_key() {
         let mut bytes = Vec::new();
-        let mut output = PlString::new("object-handle-json", None, &mut bytes);
+        let mut output = pipeline::String::new("object-handle-json", None, &mut bytes);
         let mut writer = ObjectJsonWriter::new(&mut output, 0);
 
         writer
@@ -8891,7 +8897,7 @@ mod object_json_writer_tests {
     #[test]
     fn writer_key_uses_qpdf_name_normalization_for_json_v1() {
         let mut bytes = Vec::new();
-        let mut output = PlString::new("object-handle-json", None, &mut bytes);
+        let mut output = pipeline::String::new("object-handle-json", None, &mut bytes);
         let mut writer = ObjectJsonWriter::new(&mut output, 0);
 
         writer
@@ -8934,7 +8940,7 @@ mod object_json_writer_tests {
 
     fn write_stream(
         stream: &ObjectHandle,
-        mode: QpdfStreamJsonData,
+        mode: JsonStreamData,
         decode_level: DecodeLevel,
         no_data_key: bool,
         pipeline: Option<&mut dyn Pipeline>,
@@ -8942,7 +8948,7 @@ mod object_json_writer_tests {
     ) -> (Vec<u8>, DecodeLevel) {
         let mut bytes = Vec::new();
         let level = {
-            let mut output = PlString::new("stream-json", None, &mut bytes);
+            let mut output = pipeline::String::new("stream-json", None, &mut bytes);
             stream
                 .write_stream_json(
                     2,
@@ -8964,7 +8970,7 @@ mod object_json_writer_tests {
         let stream = flate_stream();
         let (bytes, level) = write_stream(
             &stream,
-            QpdfStreamJsonData::None,
+            JsonStreamData::None,
             DecodeLevel::Generalized,
             false,
             None,
@@ -8983,7 +8989,7 @@ mod object_json_writer_tests {
         let stream = flate_stream();
         let (bytes, level) = write_stream(
             &stream,
-            QpdfStreamJsonData::Inline,
+            JsonStreamData::Inline,
             DecodeLevel::Generalized,
             false,
             None,
@@ -9001,7 +9007,7 @@ mod object_json_writer_tests {
         let stream = flate_stream();
         let (bytes, level) = write_stream(
             &stream,
-            QpdfStreamJsonData::Inline,
+            JsonStreamData::Inline,
             DecodeLevel::Generalized,
             true,
             None,
@@ -9019,10 +9025,10 @@ mod object_json_writer_tests {
         let stream = flate_stream();
         let mut side_bytes = Vec::new();
         let (bytes, level) = {
-            let mut side = PlString::new("side-file", None, &mut side_bytes);
+            let mut side = pipeline::String::new("side-file", None, &mut side_bytes);
             write_stream(
                 &stream,
-                QpdfStreamJsonData::File,
+                JsonStreamData::File,
                 DecodeLevel::Generalized,
                 false,
                 Some(&mut side),
@@ -9051,7 +9057,7 @@ mod object_json_writer_tests {
         );
         let (bytes, level) = write_stream(
             &stream,
-            QpdfStreamJsonData::Inline,
+            JsonStreamData::Inline,
             DecodeLevel::Generalized,
             false,
             None,
@@ -9069,15 +9075,15 @@ mod object_json_writer_tests {
     fn stream_json_validates_pipeline_and_filename_combinations_before_output() {
         let stream = flate_stream();
         let mut side_bytes = Vec::new();
-        let mut side = PlString::new("side-file", None, &mut side_bytes);
+        let mut side = pipeline::String::new("side-file", None, &mut side_bytes);
         let mut output_bytes = Vec::new();
-        let mut output = PlString::new("stream-json", None, &mut output_bytes);
+        let mut output = pipeline::String::new("stream-json", None, &mut output_bytes);
 
         let error = stream
             .write_stream_json(
                 3,
                 &mut output,
-                QpdfStreamJsonData::None,
+                JsonStreamData::None,
                 DecodeLevel::None,
                 None,
                 "",
@@ -9089,13 +9095,13 @@ mod object_json_writer_tests {
         drop(output);
         assert!(output_bytes.is_empty());
 
-        let mut output = PlString::new("stream-json", None, &mut output_bytes);
+        let mut output = pipeline::String::new("stream-json", None, &mut output_bytes);
 
         let error = stream
             .write_stream_json(
                 2,
                 &mut output,
-                QpdfStreamJsonData::None,
+                JsonStreamData::None,
                 DecodeLevel::None,
                 Some(&mut side),
                 "",
@@ -9111,7 +9117,7 @@ mod object_json_writer_tests {
             .write_stream_json(
                 2,
                 &mut output,
-                QpdfStreamJsonData::File,
+                JsonStreamData::File,
                 DecodeLevel::None,
                 None,
                 "side-file-7",
@@ -9127,7 +9133,7 @@ mod object_json_writer_tests {
             .write_stream_json(
                 2,
                 &mut output,
-                QpdfStreamJsonData::File,
+                JsonStreamData::File,
                 DecodeLevel::None,
                 Some(&mut side),
                 "",
@@ -9146,13 +9152,13 @@ mod object_json_writer_tests {
     fn stream_json_rejects_a_non_stream_handle() {
         let scalar = ObjectHandle::integer(7);
         let mut bytes = Vec::new();
-        let mut output = PlString::new("stream-json", None, &mut bytes);
+        let mut output = pipeline::String::new("stream-json", None, &mut bytes);
 
         let error = scalar
             .write_stream_json(
                 2,
                 &mut output,
-                QpdfStreamJsonData::None,
+                JsonStreamData::None,
                 DecodeLevel::None,
                 None,
                 "",
@@ -9178,13 +9184,13 @@ mod object_json_writer_tests {
             Rc::downgrade(&resolver_handle),
         );
         let mut bytes = Vec::new();
-        let mut output = PlString::new("stream-json", None, &mut bytes);
+        let mut output = pipeline::String::new("stream-json", None, &mut bytes);
 
         let error = stream
             .write_stream_json(
                 2,
                 &mut output,
-                QpdfStreamJsonData::Inline,
+                JsonStreamData::Inline,
                 DecodeLevel::Generalized,
                 None,
                 "",
@@ -9213,7 +9219,7 @@ mod object_json_writer_tests {
             .write_stream_json(
                 2,
                 &mut output,
-                QpdfStreamJsonData::Inline,
+                JsonStreamData::Inline,
                 DecodeLevel::Generalized,
                 None,
                 "",
@@ -9239,7 +9245,7 @@ mod object_json_writer_tests {
         ] {
             let handle = ObjectHandle::from_value(value);
             let mut bytes = Vec::new();
-            let mut output = PlString::new("object-handle-json", None, &mut bytes);
+            let mut output = pipeline::String::new("object-handle-json", None, &mut bytes);
             let error = handle
                 .write_json(2, &mut output)
                 .expect_err("internal qpdf states are not JSON values");
@@ -9259,7 +9265,7 @@ mod object_json_writer_tests {
             ),
         ] {
             let mut bytes = Vec::new();
-            let mut output = PlString::new("object-handle-json", None, &mut bytes);
+            let mut output = pipeline::String::new("object-handle-json", None, &mut bytes);
             handle
                 .write_json(2, &mut output)
                 .expect("finite real literals serialize as JSON numbers");
@@ -9271,7 +9277,7 @@ mod object_json_writer_tests {
             (ObjectHandle::real_from_string(b".4"), b"0.4".as_slice()),
         ] {
             let mut bytes = Vec::new();
-            let mut output = PlString::new("object-handle-json", None, &mut bytes);
+            let mut output = pipeline::String::new("object-handle-json", None, &mut bytes);
             handle
                 .write_json(2, &mut output)
                 .expect("leading-dot real literals serialize as JSON numbers");
@@ -9285,7 +9291,7 @@ mod object_json_writer_tests {
         ] {
             let handle = ObjectHandle::string(bytes_value);
             let mut bytes = Vec::new();
-            let mut output = PlString::new("object-handle-json", None, &mut bytes);
+            let mut output = pipeline::String::new("object-handle-json", None, &mut bytes);
             handle
                 .write_json(2, &mut output)
                 .expect("JSON string variant should serialize");
@@ -9293,13 +9299,13 @@ mod object_json_writer_tests {
         }
 
         let raw = ObjectHandle::new_indirect_unresolved_qpdf_obj_gen_with_identity(
-            QpdfObjGen::new(-1, -2),
+            ObjGen::new(-1, -2),
             NO_PARSED_OFFSET,
             None,
             None,
         );
         let mut bytes = Vec::new();
-        let mut output = PlString::new("object-handle-json", None, &mut bytes);
+        let mut output = pipeline::String::new("object-handle-json", None, &mut bytes);
         raw.write_json(2, &mut output)
             .expect("raw qpdf identity should serialize");
         assert_eq!(bytes, b"\"-1 -2 R\"");
@@ -9307,7 +9313,7 @@ mod object_json_writer_tests {
         let unresolved = ObjectHandle::new_indirect_unresolved(ObjectRef::new(11, 0), -1);
         let mut unresolved_bytes = Vec::new();
         let mut unresolved_output =
-            PlString::new("object-handle-json", None, &mut unresolved_bytes);
+            pipeline::String::new("object-handle-json", None, &mut unresolved_bytes);
         let error = unresolved
             .write_json_with_options(2, &mut unresolved_output, true, 0)
             .expect_err("an indirect value without a resolver is uninitialized");
@@ -9319,14 +9325,15 @@ mod object_json_writer_tests {
         )]);
         let mut child_error_bytes = Vec::new();
         let mut child_error_output =
-            PlString::new("object-handle-json", None, &mut child_error_bytes);
+            pipeline::String::new("object-handle-json", None, &mut child_error_bytes);
         let error = dictionary_with_unresolved_child
             .write_json(2, &mut child_error_output)
             .expect_err("a resolver-less unresolved dictionary child is uninitialized");
         assert!(matches!(error, ObjectJsonError::Uninitialized));
 
         let mut key_output_bytes = Vec::new();
-        let mut key_output = PlString::new("object-handle-json", None, &mut key_output_bytes);
+        let mut key_output =
+            pipeline::String::new("object-handle-json", None, &mut key_output_bytes);
         let mut key_writer = ObjectJsonWriter::new(&mut key_output, 0);
         key_writer
             .write_key(b"/\xff", 2)
@@ -9437,7 +9444,7 @@ fn merge_resource_subdict(
     rtype: &[u8],
     mut conflicts: Option<&mut ResourceConflicts>,
 ) -> Result<()> {
-    let mut og_to_name: Option<std::collections::HashMap<QpdfObjGen, Vec<u8>>> = None;
+    let mut og_to_name: Option<std::collections::HashMap<ObjGen, Vec<u8>>> = None;
     let mut rnames: std::collections::BTreeSet<Vec<u8>> = std::collections::BTreeSet::new();
     let mut min_suffix: usize = 1;
     let Some(other_sub_entries) = other_val.peek_as_dictionary() else {
@@ -9539,7 +9546,7 @@ pub(crate) fn is_scalar(handle: &ObjectHandle) -> Result<bool> {
 // Mirrors `mergeResources`'s local `make_og_to_name` lambda
 // (`libqpdf/QPDFObjectHandle.cc:1071-1078`): every currently-indirect
 // entry in `dict`, keyed by object identity.
-fn build_og_to_name(dict: &ObjectHandle) -> std::collections::HashMap<QpdfObjGen, Vec<u8>> {
+fn build_og_to_name(dict: &ObjectHandle) -> std::collections::HashMap<ObjGen, Vec<u8>> {
     let mut map = std::collections::HashMap::new();
     if let Some(entries) = dict.peek_as_dictionary() {
         for (key, value) in entries {
@@ -9723,7 +9730,7 @@ pub(crate) mod identity_tests {
         assert!(!ObjectHandle::integer(1).has_newer_cached_generation());
 
         let resolver: Rc<dyn DocumentResolver> = Rc::new(RecordingResolver::default());
-        assert!(!resolver.has_newer_cached_generation(QpdfObjGen::new(1, 0)));
+        assert!(!resolver.has_newer_cached_generation(ObjGen::new(1, 0)));
         let handle = ObjectHandle::new_indirect_with_resolver(
             ObjectRef::new(1, 0),
             Rc::downgrade(&resolver),
@@ -9884,8 +9891,8 @@ pub(crate) mod identity_tests {
                 if message == "original stream data provider requested from a resolver without a document"
         ));
         assert!(matches!(
-            resolver.warn_stream_data(QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            resolver.warn_stream_data(Exc::new(
+                ErrorCode::DamagedPdf,
                 b"",
                 b"",
                 17,
@@ -10634,7 +10641,7 @@ pub(crate) mod identity_tests {
         let scalar = ObjectHandle::integer(1);
         assert!(matches!(
             scalar.try_has_key(b"/A"),
-            Err(Error::QpdfExc(error))
+            Err(Error::Exc(error))
                 if error.get_message_detail() == b"operation for dictionary attempted on object of type integer: returning false for a key containment request"
         ));
     }
@@ -11217,7 +11224,7 @@ pub(crate) mod identity_tests {
 
         let resolver: Rc<dyn DocumentResolver> = Rc::new(ValidProjectionOnlyResolver);
         let handle = ObjectHandle::new_indirect_for_qpdf_obj_gen_with_resolver(
-            QpdfObjGen::new(5, 65_536),
+            ObjGen::new(5, 65_536),
             NO_PARSED_OFFSET,
             1,
             Rc::downgrade(&resolver),
@@ -13240,7 +13247,7 @@ mod type_code_tests {
     fn unparse_resolved_writes_a_raw_generation_without_an_object_ref_projection() {
         let (handle, resolver) = identity_tests::resolver_bearing_handle(ObjectValue::Integer(5));
         let raw = handle.promote_to_indirect_qpdf_obj_gen(
-            QpdfObjGen::new(9, 65_535),
+            ObjGen::new(9, 65_535),
             20,
             Rc::downgrade(&resolver),
         );
@@ -13409,7 +13416,7 @@ mod unparse_handle_identity_tests {
     #[test]
     fn unparse_resolved_emits_a_raw_qpdf_object_reference() {
         let handle = ObjectHandle::new_indirect_unresolved_qpdf_obj_gen_with_identity(
-            QpdfObjGen::new(5, 65_536),
+            ObjGen::new(5, 65_536),
             NO_PARSED_OFFSET,
             None,
             None,
@@ -13429,7 +13436,7 @@ mod unparse_handle_identity_tests {
     #[test]
     fn unparse_emits_a_raw_qpdf_object_reference_for_unprojectable_generation() {
         let handle = ObjectHandle::new_indirect_unresolved_qpdf_obj_gen_with_identity(
-            QpdfObjGen::new(5, 65_536),
+            ObjGen::new(5, 65_536),
             NO_PARSED_OFFSET,
             None,
             None,
@@ -13586,14 +13593,16 @@ mod mutation_tests {
     }
 
     impl DocumentResolver for SourcePipeResolver {
-        fn warn(&self, warning: QpdfExc) -> crate::Result<()> {
+        // cov:ignore-start: test resolver callback; the source-pipe tests never emit a warning through it.
+        fn warn(&self, warning: Exc) -> crate::Result<()> {
             self.warnings
                 .borrow_mut()
                 .push(String::from_utf8_lossy(warning.what_bytes()).into_owned());
             Ok(())
         }
+        // cov:ignore-end
 
-        fn warn_stream_data(&self, warning: QpdfExc) -> crate::Result<()> {
+        fn warn_stream_data(&self, warning: Exc) -> crate::Result<()> {
             self.warnings
                 .borrow_mut()
                 .push(String::from_utf8_lossy(warning.what_bytes()).into_owned());
@@ -13892,8 +13901,8 @@ mod mutation_tests {
             .expect_err("a failed filtered source must not be reported as decoded data");
         assert!(matches!(
             error,
-            Error::QpdfExc(error)
-                if error.get_error_code() == QpdfErrorCode::Unsupported
+            Error::Exc(error)
+                if error.get_error_code() == ErrorCode::Unsupported
                     && error.get_file_position() == 9
                     && error.get_object().is_empty()
                     && error.get_message_detail() == b"getStreamData called on unfilterable stream"
@@ -13921,8 +13930,8 @@ mod mutation_tests {
 
             assert!(matches!(
                 error,
-                Error::QpdfExc(error)
-                    if error.get_error_code() == QpdfErrorCode::Unsupported
+                Error::Exc(error)
+                    if error.get_error_code() == ErrorCode::Unsupported
                         && error.get_message_detail() == b"getStreamData called on unfilterable stream"
             ));
         }
@@ -14791,7 +14800,7 @@ mod mutation_tests {
         let scalar = ObjectHandle::integer(5);
         assert!(matches!(
             scalar.try_get_key(b"/A"),
-            Err(crate::Error::QpdfExc(error))
+            Err(crate::Error::Exc(error))
                 if error.get_message_detail() == b"operation for dictionary attempted on object of type integer: returning null for attempted key retrieval"
         ));
     }
@@ -14860,7 +14869,7 @@ mod mutation_tests {
 
         assert!(matches!(
             error,
-            Error::QpdfExc(error)
+            Error::Exc(error)
                 if error.get_message_detail() == b"operation for dictionary attempted on object of type integer: ignoring key replacement request"
         ));
         assert_eq!(scalar.peek_as_integer(), Some(1));
@@ -14905,7 +14914,7 @@ mod mutation_tests {
 
         assert!(matches!(
             error,
-            Error::QpdfExc(error)
+            Error::Exc(error)
                 if error.get_message_detail() == b"operation for dictionary attempted on object of type integer: ignoring key replacement request"
         ));
         assert_eq!(scalar.peek_as_integer(), Some(1));
@@ -15025,12 +15034,12 @@ mod mutation_tests {
             .set_array_items(vec![ObjectHandle::integer(1)])
             .unwrap();
         let error = array.set_array_item(usize::MAX, array.clone()).unwrap_err();
-        assert!(matches!(error, Error::QpdfExc(warning)
+        assert!(matches!(error, Error::Exc(warning)
             if warning.get_message_detail() == b"ignoring attempt to set out of bounds array item"));
         let error = array
             .insert_array_item(usize::MAX, array.clone())
             .unwrap_err();
-        assert!(matches!(error, Error::QpdfExc(warning)
+        assert!(matches!(error, Error::Exc(warning)
             if warning.get_message_detail() == b"ignoring attempt to insert out of bounds array item"));
         assert_eq!(array.try_get_array_n_items().unwrap(), 1);
         assert_eq!(
@@ -15488,7 +15497,7 @@ mod mutation_tests {
         let error = scalar
             .remove_key(b"/A")
             .expect_err("no document to receive the warning");
-        assert!(matches!(error, Error::QpdfExc(error)
+        assert!(matches!(error, Error::Exc(error)
             if error.get_message_detail() == b"operation for dictionary attempted on object of type integer: ignoring key removal request"));
         assert_eq!(scalar.peek_as_integer(), Some(1));
     }
@@ -15872,7 +15881,7 @@ mod mutation_tests {
             .expect_err("missing-key null should retain its dictionary context");
         assert!(matches!(
             error,
-            crate::Error::QpdfExc(ref error)
+            crate::Error::Exc(ref error)
                 if error.get_object() == b" -> dictionary key /Missing"
                     && error.get_message_detail()
                         == b"operation for dictionary attempted on object of type null: treating as empty"
@@ -15884,7 +15893,7 @@ mod mutation_tests {
         let scalar = ObjectHandle::integer(1);
         assert!(matches!(
             scalar.try_has_key(b"/A"),
-            Err(crate::Error::QpdfExc(error))
+            Err(crate::Error::Exc(error))
                 if error.get_message_detail() == b"operation for dictionary attempted on object of type integer: returning false for a key containment request"
         ));
     }
@@ -17835,13 +17844,13 @@ mod stream_provider_contract_tests {
         assert_eq!(*provider.identities.borrow(), vec![(17, 4)]);
 
         provider
-            .provide_stream_data_by_qpdf_obj_gen(QpdfObjGen::new(17, 4), &mut sink)
+            .provide_stream_data_by_qpdf_obj_gen(ObjGen::new(17, 4), &mut sink)
             .expect("projectable raw provider");
         provider
-            .provide_stream_data_by_qpdf_obj_gen(QpdfObjGen::new(17, 65_535), &mut sink)
+            .provide_stream_data_by_qpdf_obj_gen(ObjGen::new(17, 65_535), &mut sink)
             .expect("raw provider preserves the parser generation boundary");
         provider
-            .provide_stream_data_by_qpdf_obj_gen(QpdfObjGen::new(17, 65_536), &mut sink)
+            .provide_stream_data_by_qpdf_obj_gen(ObjGen::new(17, 65_536), &mut sink)
             .expect("unprojectable raw provider fallback");
         assert_eq!(provider.calls.get(), 4);
         assert_eq!(
@@ -17864,7 +17873,7 @@ mod stream_provider_contract_tests {
 
         assert!(provider
             .provide_stream_data_with_retry_by_qpdf_obj_gen(
-                QpdfObjGen::new(23, 2),
+                ObjGen::new(23, 2),
                 &mut sink,
                 true,
                 false
@@ -17872,7 +17881,7 @@ mod stream_provider_contract_tests {
             .expect("projectable raw retry provider"));
         assert!(provider
             .provide_stream_data_with_retry_by_qpdf_obj_gen(
-                QpdfObjGen::new(23, 65_535),
+                ObjGen::new(23, 65_535),
                 &mut sink,
                 false,
                 true
@@ -17880,7 +17889,7 @@ mod stream_provider_contract_tests {
             .expect("raw retry provider preserves the parser generation boundary"));
         assert!(provider
             .provide_stream_data_with_retry_by_qpdf_obj_gen(
-                QpdfObjGen::new(23, 65_536),
+                ObjGen::new(23, 65_536),
                 &mut sink,
                 false,
                 true
@@ -17914,8 +17923,8 @@ mod stream_provider_contract_tests {
         ));
 
         let error = provider
-            .provide_stream_data_by_qpdf_obj_gen(QpdfObjGen::new(1, 65_536), &mut sink)
-            .expect_err("QpdfObjGen overload delegates to the default numeric error");
+            .provide_stream_data_by_qpdf_obj_gen(ObjGen::new(1, 65_536), &mut sink)
+            .expect_err("ObjGen overload delegates to the default numeric error");
         assert!(matches!(
             error,
             Error::Internal(message)
@@ -17933,12 +17942,12 @@ mod stream_provider_contract_tests {
 
         let error = provider
             .provide_stream_data_with_retry_by_qpdf_obj_gen(
-                QpdfObjGen::new(1, 65_536),
+                ObjGen::new(1, 65_536),
                 &mut sink,
                 false,
                 true,
             )
-            .expect_err("retry QpdfObjGen overload delegates to the default numeric error");
+            .expect_err("retry ObjGen overload delegates to the default numeric error");
         assert!(matches!(
             error,
             Error::Internal(message)
@@ -17969,7 +17978,7 @@ mod stream_provider_contract_tests {
     fn raw_resolver_default_rejects_an_unprojectable_stream_identity() {
         let resolver: Rc<dyn DocumentResolver> = Rc::new(RawDefaultResolver);
         let stream = ObjectHandle::new_indirect_for_qpdf_obj_gen_with_resolver(
-            QpdfObjGen::new(5, 65_536),
+            ObjGen::new(5, 65_536),
             -1,
             0,
             Rc::downgrade(&resolver),
@@ -18157,7 +18166,7 @@ pub(crate) mod warning_emission_tests {
             Ok(())
         }
 
-        fn warn(&self, warning: QpdfExc) -> crate::Result<()> {
+        fn warn(&self, warning: Exc) -> crate::Result<()> {
             self.warnings
                 .borrow_mut()
                 .push(String::from_utf8_lossy(warning.what_bytes()).into_owned());
@@ -18269,7 +18278,7 @@ pub(crate) mod warning_emission_tests {
 
         assert!(matches!(
             error,
-            crate::Error::QpdfExc(ref error)
+            crate::Error::Exc(ref error)
                 if error.get_message_detail()
                     == b"operation for dictionary attempted on object of type integer: \
                         treating as empty"
@@ -18385,7 +18394,7 @@ pub(crate) mod warning_emission_tests {
         ));
 
         let mut bytes = Vec::new();
-        let mut output = crate::pipeline::PlString::new("uninitialized", None, &mut bytes);
+        let mut output = crate::pipeline::String::new("uninitialized", None, &mut bytes);
         let error = handle
             .write_json_with_options(2, &mut output, true, 0)
             .expect_err("JSON dereference must reject an uninitialized handle");
@@ -19022,7 +19031,7 @@ pub(crate) mod warning_emission_tests {
 
     /// Serializes the tests that redirect the process-global default logger.
     ///
-    /// `QPDFLogger::default_logger` is one shared instance, so two tests
+    /// `Logger::default_logger` is one shared instance, so two tests
     /// swapping its error sink concurrently restore each other's sink and one
     /// of them captures nothing.
     static DEFAULT_LOGGER_ERROR_SINK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -19034,7 +19043,7 @@ pub(crate) mod warning_emission_tests {
         let guard = DEFAULT_LOGGER_ERROR_SINK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let logger = crate::QPDFLogger::default_logger();
+        let logger = crate::Logger::default_logger();
         let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let restore = logger.get_error().unwrap();
         logger.set_error(Some(crate::pipeline::PipelineHandle::new(
@@ -19420,7 +19429,7 @@ pub(crate) mod warning_emission_tests {
 
         assert!(matches!(
             error,
-            crate::Error::QpdfExc(ref error) if error.get_message_detail() == b"unresolved name object"
+            crate::Error::Exc(ref error) if error.get_message_detail() == b"unresolved name object"
         ));
     }
 
@@ -19505,7 +19514,7 @@ pub(crate) mod warning_emission_tests {
         handle.set_description("object $OG at offset $PO", 100);
         let resolver: Rc<dyn DocumentResolver> = Rc::new(SinklessResolver);
         handle.promote_to_indirect_qpdf_obj_gen(
-            QpdfObjGen::new(5, 65_536),
+            ObjGen::new(5, 65_536),
             1,
             Rc::downgrade(&resolver),
         );
@@ -19732,7 +19741,7 @@ pub(crate) mod warning_emission_tests {
             .expect_err("qpdf does not lend a containment parent to a direct value");
         assert!(matches!(
             error,
-            crate::Error::QpdfExc(error)
+            crate::Error::Exc(error)
                 if error.get_message_detail() == b"operation for dictionary attempted on object of type integer: treating as empty"
         ));
         assert!(warnings(&recorder).is_empty());
@@ -19746,7 +19755,7 @@ pub(crate) mod warning_emission_tests {
                 .expect_err("qpdf newNull has no owning document context");
             assert!(matches!(
                 error,
-                crate::Error::QpdfExc(ref error)
+                crate::Error::Exc(ref error)
                     if error.get_message_detail()
                         == b"operation for dictionary attempted on object of type null: treating as empty"
             ));
@@ -19777,7 +19786,7 @@ pub(crate) mod warning_emission_tests {
             .expect_err("qpdf missing-key null has no context without a document");
         assert!(matches!(
             error,
-            crate::Error::QpdfExc(ref error)
+            crate::Error::Exc(ref error)
                 if error.get_message_detail()
                     == b"operation for dictionary attempted on object of type null: treating as empty"
         ));
@@ -19814,7 +19823,7 @@ pub(crate) mod warning_emission_tests {
             .expect_err("a programmatic direct child must remain contextless");
         assert!(matches!(
             error,
-            crate::Error::QpdfExc(error)
+            crate::Error::Exc(error)
                 if error.get_message_detail() == b"operation for dictionary attempted on object of type integer: treating as empty"
         ));
         assert!(non_null_child.context().is_none());
@@ -19831,7 +19840,7 @@ pub(crate) mod warning_emission_tests {
             .expect_err("qpdf typeWarning must stay on the contextless route");
         assert!(matches!(
             error,
-            crate::Error::QpdfExc(error)
+            crate::Error::Exc(error)
                 if error.get_message_detail() == b"operation for dictionary attempted on object of type integer: treating as empty"
         ));
         assert!(warnings(&recorder).is_empty());

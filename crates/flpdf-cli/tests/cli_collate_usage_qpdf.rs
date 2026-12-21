@@ -61,7 +61,7 @@ fn collate_count_mismatch_takes_qpdf_usage_exit() {
     assert_eq!(dumped.code(), Some(0), "qpdf must dump the JSON input");
     let json_arg = json_input.to_string_lossy().into_owned();
 
-    // One case per branch of `QPDFJob::create_qpdf`'s document creation.
+    // One case per branch of `Job::create_qpdf`'s document creation.
     let cases: [(&str, Vec<String>); 3] = [
         (
             "ordinary file",

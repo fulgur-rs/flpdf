@@ -10,11 +10,11 @@
 //! carries that axis as variants instead: `Internal` projects
 //! `std::logic_error`; `System` and its byte-preserving counterpart
 //! [`Error::SystemBytes`] project `std::runtime_error`; and
-//! [`Error::QpdfExc`] carries a `QPDFExc`.
+//! [`Error::Exc`] carries a `QPDFExc`.
 //!
 //! This substitutes the container, not the classification. qpdf's second axis,
 //! `qpdf_error_code_e` (`include/qpdf/Constants.h:84-95`), is preserved rather
-//! than folded: [`QpdfExc`] stores it and [`QpdfExc::get_error_code`] returns
+//! than folded: [`Exc`] stores it and [`Exc::get_error_code`] returns
 //! it. Error values are never written into a PDF -- they are returned to a
 //! caller or rendered as diagnostic text -- so the substitution carries no
 //! output-byte risk of its own; whether each call site is assigned the
@@ -66,9 +66,9 @@ fn usage_what(message: &[u8]) -> String {
     .into_owned()
 }
 
-/// The status a [`QpdfExc`] carries, readable without parsing its message.
+/// The status a [`Exc`] carries, readable without parsing its message.
 ///
-/// [`QpdfErrorCode::Success`] is part of the set, so a code does not by itself
+/// [`ErrorCode::Success`] is part of the set, so a code does not by itself
 /// mean a failure.
 ///
 /// These values mirror `qpdf_error_code_e` in `include/qpdf/Constants.h:84-95`.
@@ -76,7 +76,8 @@ fn usage_what(message: &[u8]) -> String {
 /// both, and callers must not parse `what()` to recover the classification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
-pub enum QpdfErrorCode {
+#[doc(alias = "qpdf_error_code_e")]
+pub enum ErrorCode {
     /// No error.
     Success = 0,
     /// Logic or programming error (`qpdf_e_internal`).
@@ -113,8 +114,9 @@ pub enum QpdfErrorCode {
 /// is only a lossy UTF-8 projection of those observable bytes and must not be
 /// used as a replacement for byte-oriented qpdf logging.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct QpdfExc {
-    error_code: QpdfErrorCode,
+#[doc(alias = "QPDFExc")]
+pub struct Exc {
+    error_code: ErrorCode,
     filename: Vec<u8>,
     object: Vec<u8>,
     offset: i64,
@@ -122,10 +124,10 @@ pub struct QpdfExc {
     what: Vec<u8>,
 }
 
-impl QpdfExc {
+impl Exc {
     /// Construct a qpdf-shaped exception from its independent raw fields.
     pub fn new(
-        error_code: QpdfErrorCode,
+        error_code: ErrorCode,
         filename: impl AsRef<[u8]>,
         object: impl AsRef<[u8]>,
         offset: i64,
@@ -146,7 +148,7 @@ impl QpdfExc {
     }
 
     /// Return qpdf's independent error code.
-    pub fn get_error_code(&self) -> QpdfErrorCode {
+    pub fn get_error_code(&self) -> ErrorCode {
         self.error_code
     }
 
@@ -220,13 +222,13 @@ impl QpdfExc {
     }
 }
 
-impl std::fmt::Display for QpdfExc {
+impl std::fmt::Display for Exc {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&String::from_utf8_lossy(self.what_bytes()))
     }
 }
 
-impl std::error::Error for QpdfExc {}
+impl std::error::Error for Exc {}
 
 /// Errors produced by the public APIs of `flpdf`.
 ///
@@ -255,13 +257,13 @@ impl std::error::Error for QpdfExc {}
 /// This enum flattens qpdf's C++ exception *class* axis — `QPDFExc` versus a
 /// bare `std::logic_error`/`std::runtime_error`/`std::range_error` — into one
 /// Rust variant set instead of mirroring the class hierarchy. The
-/// `qpdf_error_code_e` axis is **not** folded away: [`Error::QpdfExc`] wraps
-/// [`QpdfExc`], which stores that code and exposes it through
-/// [`QpdfExc::get_error_code`], so callers can still dispatch on it exactly as
-/// qpdf's own callers do. Only the legacy variants that predate `QpdfExc`
+/// `qpdf_error_code_e` axis is **not** folded away: [`Error::Exc`] wraps
+/// [`Exc`], which stores that code and exposes it through
+/// [`Exc::get_error_code`], so callers can still dispatch on it exactly as
+/// qpdf's own callers do. Only the legacy variants that predate `Exc`
 /// carry their classification in the variant alone.
 ///
-/// The code takes no part in rendering: `QpdfExc::new` passes only filename,
+/// The code takes no part in rendering: `Exc::new` passes only filename,
 /// object, offset, and message to `create_what`, matching
 /// `QPDFExc::createWhat` (`libqpdf/QPDFExc.cc:26-49`), so two otherwise
 /// identical exceptions with different codes render identically — as they do
@@ -293,7 +295,7 @@ pub enum Error {
     /// A qpdf exception whose code, source context, signed offset, and raw
     /// detail remain independently available to warning/recovery owners.
     #[error("{0}")]
-    QpdfExc(#[from] QpdfExc),
+    Exc(#[from] Exc),
 
     #[error("unsupported PDF feature: {0}")]
     Unsupported(String),
@@ -417,7 +419,7 @@ impl Error {
     /// while leaving ordinary string errors unchanged.
     pub fn raw_message(&self) -> Option<&[u8]> {
         match self {
-            Self::QpdfExc(error) => Some(error.what_bytes()),
+            Self::Exc(error) => Some(error.what_bytes()),
             Self::SystemBytes(message) => Some(message),
             Self::Usage(error) => Some(error.what_bytes()),
             Self::OpenFailure { source, .. } => source.raw_message(),
@@ -549,19 +551,19 @@ mod tests {
     #[test]
     fn qpdf_exc_exposes_all_error_codes_and_preserves_raw_fields() {
         let codes = [
-            QpdfErrorCode::Success,
-            QpdfErrorCode::Internal,
-            QpdfErrorCode::System,
-            QpdfErrorCode::Unsupported,
-            QpdfErrorCode::Password,
-            QpdfErrorCode::DamagedPdf,
-            QpdfErrorCode::Pages,
-            QpdfErrorCode::Object,
-            QpdfErrorCode::Json,
-            QpdfErrorCode::Linearization,
+            ErrorCode::Success,
+            ErrorCode::Internal,
+            ErrorCode::System,
+            ErrorCode::Unsupported,
+            ErrorCode::Password,
+            ErrorCode::DamagedPdf,
+            ErrorCode::Pages,
+            ErrorCode::Object,
+            ErrorCode::Json,
+            ErrorCode::Linearization,
         ];
         for (expected, code) in codes.into_iter().enumerate() {
-            let error = QpdfExc::new(
+            let error = Exc::new(
                 code,
                 b"file-\xff\0tail",
                 b"object-\0\xfe",
@@ -601,7 +603,7 @@ mod tests {
             ),
         ];
         for &(label, filename, object, offset, expected) in cases {
-            let error = QpdfExc::new(QpdfErrorCode::DamagedPdf, filename, object, offset, b"m");
+            let error = Exc::new(ErrorCode::DamagedPdf, filename, object, offset, b"m");
             assert_eq!(error.what_bytes(), expected, "{label}");
             assert_eq!(
                 error.to_string(),
@@ -610,18 +612,18 @@ mod tests {
             );
         }
 
-        let nul_filename = QpdfExc::new(QpdfErrorCode::DamagedPdf, b"f\0x", b"o", 7, b"m");
+        let nul_filename = Exc::new(ErrorCode::DamagedPdf, b"f\0x", b"o", 7, b"m");
         assert_eq!(nul_filename.what_bytes(), b"f");
         assert_eq!(nul_filename.to_string(), "f");
 
-        let nul_object = QpdfExc::new(QpdfErrorCode::DamagedPdf, b"f", b"o\0y", 7, b"m");
+        let nul_object = Exc::new(ErrorCode::DamagedPdf, b"f", b"o\0y", 7, b"m");
         assert_eq!(nul_object.what_bytes(), b"f (o");
 
-        let nul_message = QpdfExc::new(QpdfErrorCode::DamagedPdf, b"f", b"o", 7, b"m\0z");
+        let nul_message = Exc::new(ErrorCode::DamagedPdf, b"f", b"o", 7, b"m\0z");
         assert_eq!(nul_message.what_bytes(), b"f (o, offset 7): m");
     }
     use crate::encryption::primitives::PrimitiveError;
-    use crate::QpdfExc;
+    use crate::Exc;
     use std::error::Error as _;
 
     #[test]
@@ -652,8 +654,8 @@ mod tests {
     fn open_failure_delegates_display_and_error_source() {
         let source = Error::parse(7, "terminal repair failure");
         let mut diagnostics = crate::Diagnostics::default();
-        diagnostics.push(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        diagnostics.push(Exc::new(
+            ErrorCode::DamagedPdf,
             b"",
             b"",
             0,
@@ -734,8 +736,8 @@ mod tests {
         assert_eq!(error.to_string(), "raw-error-�");
 
         let mut diagnostics = crate::Diagnostics::default();
-        diagnostics.push(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        diagnostics.push(Exc::new(
+            ErrorCode::DamagedPdf,
             b"",
             b"",
             0,

@@ -58,7 +58,7 @@
 
 use crate::object_handle::ObjectHandle;
 use crate::pages::tree_rebuild::RebuildResult;
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::{ObjectRef, Pdf, Result};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
@@ -86,7 +86,7 @@ fn raw_child(parent: &ObjectHandle, key: &[u8]) -> Result<Option<ObjectHandle>> 
 /// Each target is resolved through its canonical handle and deduplicated by its
 /// object reference. When the target is a dictionary whose `/P` is a reference to a removed page, the `/P` key is
 /// dropped so the page is garbage-collected by the subsequent subset sweep
-/// ([`crate::job::QPDFJob::prune_after_subset`]); when `/P` points at a
+/// ([`crate::job::Job::prune_after_subset`]); when `/P` points at a
 /// surviving page it is remapped to the page's new ref. A `/P` pointing at a
 /// non-page object or a page-like object outside the original page tree is left
 /// unchanged. A target with no `/P`, or a `/P` that is not a reference, is also
@@ -139,7 +139,7 @@ fn remap_or_drop_annot_p<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     annot: &ObjectHandle,
     surviving: &BTreeMap<ObjectRef, ObjectRef>,
-    removed_pages: &BTreeSet<QpdfObjGen>,
+    removed_pages: &BTreeSet<ObjGen>,
 ) -> Result<bool> {
     let Some(p) = raw_child(annot, b"/P")? else {
         return Ok(false);
@@ -234,7 +234,7 @@ mod tests {
         RebuildResult {
             new_kids: vec![ObjectRef::new(3, 0), ObjectRef::new(5, 0)],
             ref_map,
-            removed_page_objgens: [QpdfObjGen::new(4, 0)].into_iter().collect(),
+            removed_page_objgens: [ObjGen::new(4, 0)].into_iter().collect(),
         }
     }
 

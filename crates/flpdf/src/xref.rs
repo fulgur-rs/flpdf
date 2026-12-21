@@ -40,7 +40,7 @@ use crate::parser::{
     parse_live_file_object, parse_qpdf_file_object_handle_with_diagnostics, HandleResolver,
     LiveInput, LiveTokenSource, ParserDiagnostic,
 };
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::qutil::{
     qpdf_i64_to_int_checked, qpdf_string_to_int_checked, qpdf_string_to_ll_checked,
     qpdf_u64_to_offset_checked, QpdfIntParse, QpdfLongLongParse,
@@ -48,9 +48,7 @@ use crate::qutil::{
 use crate::reader::resolver::ResolverHandle;
 use crate::tokenizer::{Token, TokenType, Tokenizer};
 use crate::writer::DecodeLevel;
-use crate::{
-    Diagnostics, Error, ObjectHandle, ObjectRef, QpdfErrorCode, QpdfExc, Result, XrefEntry,
-};
+use crate::{Diagnostics, Error, ErrorCode, Exc, ObjectHandle, ObjectRef, Result, XrefEntry};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::{Read, Seek};
@@ -79,10 +77,10 @@ pub(crate) trait CanonicalTrailerOwner {
     fn current_trailer(&self) -> Option<ObjectHandle>;
     fn set_trailer_if_uninitialized(&self, trailer: ObjectHandle) -> bool;
     fn install_xref_entries(&self, entries: BTreeMap<ObjectRef, XrefEntry>);
-    fn install_raw_xref_entries(&self, entries: BTreeMap<QpdfObjGen, XrefEntry>);
+    fn install_raw_xref_entries(&self, entries: BTreeMap<ObjGen, XrefEntry>);
     fn begin_reconstructed_xref_table_updates(&self);
     fn end_reconstructed_xref_table_updates(&self);
-    fn discard_cached_generations(&self, object_gens: &[QpdfObjGen]);
+    fn discard_cached_generations(&self, object_gens: &[ObjGen]);
     fn set_header_offset(&self, offset: usize);
     fn source_last_offset(&self) -> u64;
     fn set_source_last_offset(&self, offset: u64);
@@ -138,7 +136,7 @@ pub(crate) trait CanonicalTrailerOwner {
         offset: u64,
         description: Option<Vec<u8>>,
     ) -> Result<(ObjectHandle, Option<u64>)>;
-    fn push_warning(&self, warning: QpdfExc) -> Result<()>;
+    fn push_warning(&self, warning: Exc) -> Result<()>;
     fn repair_diagnostics(&self) -> Diagnostics;
 }
 
@@ -221,7 +219,7 @@ impl<R: Read + Seek + 'static> CanonicalTrailerOwner for ResolverHandle<R> {
         self.install_source_xref_entries(entries);
     }
 
-    fn install_raw_xref_entries(&self, entries: BTreeMap<QpdfObjGen, XrefEntry>) {
+    fn install_raw_xref_entries(&self, entries: BTreeMap<ObjGen, XrefEntry>) {
         ResolverHandle::install_raw_xref_entries(self, entries);
     }
 
@@ -233,7 +231,7 @@ impl<R: Read + Seek + 'static> CanonicalTrailerOwner for ResolverHandle<R> {
         ResolverHandle::end_reconstructed_xref_table_updates(self);
     }
 
-    fn discard_cached_generations(&self, object_gens: &[QpdfObjGen]) {
+    fn discard_cached_generations(&self, object_gens: &[ObjGen]) {
         ResolverHandle::discard_cached_generations(self, object_gens);
     }
 
@@ -278,7 +276,7 @@ impl<R: Read + Seek + 'static> CanonicalTrailerOwner for ResolverHandle<R> {
         ResolverHandle::repair_diagnostics(self)
     }
 
-    fn push_warning(&self, warning: QpdfExc) -> Result<()> {
+    fn push_warning(&self, warning: Exc) -> Result<()> {
         self.push_qpdf_warning(warning)
     }
 }
@@ -317,7 +315,7 @@ pub(crate) struct LoadedXrefState {
     /// qpdf's raw `m->xref_table`, retained separately from the valid
     /// `ObjectRef` view so inspection can preserve signed object/generation
     /// identity (`QPDF.cc:1149-1184`).
-    pub(crate) raw_entries: BTreeMap<QpdfObjGen, XrefEntry>,
+    pub(crate) raw_entries: BTreeMap<ObjGen, XrefEntry>,
     /// qpdf's `m->first_xref_item_offset`, populated while reading the xref
     /// section and consumed later by `checkLinearizationInternal`.
     pub(crate) first_xref_item_offset: u64,
@@ -346,7 +344,7 @@ pub enum XrefForm {
 #[derive(Debug, Clone, Copy)]
 enum ParsedXrefEntry {
     Live,
-    Free { object_ref: QpdfObjGen },
+    Free { object_ref: ObjGen },
 }
 
 /// A cloneable handle to the single xref registration stored on `ResolverCore`.
@@ -361,7 +359,7 @@ struct XrefRegistrationState {
     /// qpdf's raw `m->xref_table`, retained through registration so an invalid
     /// generation still participates in exact-key/free-row precedence before
     /// the valid indirect-reference boundary is applied.
-    raw_entries: BTreeMap<QpdfObjGen, XrefEntry>,
+    raw_entries: BTreeMap<ObjGen, XrefEntry>,
     /// Effective live rows after the qpdf raw identity has crossed the parsed
     /// indirect-reference boundary. Existing resolver consumers intentionally
     /// remain on this valid `ObjectRef` view.
@@ -395,7 +393,7 @@ impl XrefRegistration {
     /// qpdf `insertXrefEntry`: a deleted object number suppresses every later
     /// live registration, while an exact object-generation collision is
     /// first-wins because sections are read newest to oldest.
-    pub(crate) fn insert_xref_entry(&self, key: QpdfObjGen, entry: XrefEntry) {
+    pub(crate) fn insert_xref_entry(&self, key: ObjGen, entry: XrefEntry) {
         let Some(object_number) = u32::try_from(key.get_obj()).ok() else {
             return;
         };
@@ -417,7 +415,7 @@ impl XrefRegistration {
 
     /// qpdf `insertFreeXrefEntry`: free rows are represented only by the
     /// object-number tombstone, and a matching exact live generation wins.
-    pub(crate) fn insert_free_xref_entry(&self, key: QpdfObjGen) {
+    pub(crate) fn insert_free_xref_entry(&self, key: ObjGen) {
         let Some(object_number) = u32::try_from(key.get_obj()).ok() else {
             return;
         };
@@ -428,7 +426,7 @@ impl XrefRegistration {
     }
 
     pub(crate) fn insert_reconstructed_xref_entry(&self, object_ref: ObjectRef, offset: u64) {
-        let Ok(object_gen) = QpdfObjGen::try_from_object_ref(object_ref) else {
+        let Ok(object_gen) = ObjGen::try_from_object_ref(object_ref) else {
             return;
         };
         let mut state = self.state.borrow_mut();
@@ -451,7 +449,7 @@ impl XrefRegistration {
             .unwrap_or(0)
     }
 
-    pub(crate) fn contains_raw_key(&self, key: QpdfObjGen) -> bool {
+    pub(crate) fn contains_raw_key(&self, key: ObjGen) -> bool {
         self.state.borrow().raw_entries.contains_key(&key)
     }
 
@@ -462,7 +460,7 @@ impl XrefRegistration {
     ) -> Result<()> {
         let raw_entries = entries
             .iter()
-            .map(|(object_ref, entry)| Ok((QpdfObjGen::try_from_object_ref(*object_ref)?, *entry)))
+            .map(|(object_ref, entry)| Ok((ObjGen::try_from_object_ref(*object_ref)?, *entry)))
             .collect::<Result<BTreeMap<_, _>>>()?;
         let mut state = self.state.borrow_mut();
         state.raw_entries = raw_entries;
@@ -474,7 +472,7 @@ impl XrefRegistration {
         let mut raw_entries = BTreeMap::new();
         let mut effective_entries = BTreeMap::new();
         for (object_ref, entry) in entries {
-            if let Ok(object_gen) = QpdfObjGen::try_from_object_ref(object_ref) {
+            if let Ok(object_gen) = ObjGen::try_from_object_ref(object_ref) {
                 raw_entries.insert(object_gen, entry);
                 effective_entries.insert(object_ref, entry);
             }
@@ -484,7 +482,7 @@ impl XrefRegistration {
         state.entries = effective_entries;
     }
 
-    pub(crate) fn replace_raw_entries(&self, raw_entries: BTreeMap<QpdfObjGen, XrefEntry>) {
+    pub(crate) fn replace_raw_entries(&self, raw_entries: BTreeMap<ObjGen, XrefEntry>) {
         let entries = raw_entries
             .iter()
             .filter_map(|(object_gen, entry)| {
@@ -498,7 +496,7 @@ impl XrefRegistration {
         state.entries = entries;
     }
 
-    pub(crate) fn insert_overwriting(&self, key: QpdfObjGen, entry: XrefEntry) {
+    pub(crate) fn insert_overwriting(&self, key: ObjGen, entry: XrefEntry) {
         let mut state = self.state.borrow_mut();
         state.raw_entries.insert(key, entry);
         if let Some(object_ref) = key.to_object_ref() {
@@ -510,13 +508,13 @@ impl XrefRegistration {
         self.state.borrow().entries.clone()
     }
 
-    pub(crate) fn raw_snapshot(&self) -> BTreeMap<QpdfObjGen, XrefEntry> {
+    pub(crate) fn raw_snapshot(&self) -> BTreeMap<ObjGen, XrefEntry> {
         self.state.borrow().raw_entries.clone()
     }
 
     pub(crate) fn with_raw_entries<T>(
         &self,
-        f: impl FnOnce(&BTreeMap<QpdfObjGen, XrefEntry>) -> T,
+        f: impl FnOnce(&BTreeMap<ObjGen, XrefEntry>) -> T,
     ) -> T {
         let state = self.state.borrow();
         f(&state.raw_entries)
@@ -534,7 +532,7 @@ impl XrefRegistration {
         self.state.borrow().deleted_objects.contains(&object_number)
     }
 
-    pub(crate) fn remove_raw_entry(&self, key: QpdfObjGen) {
+    pub(crate) fn remove_raw_entry(&self, key: ObjGen) {
         let mut state = self.state.borrow_mut();
         state.raw_entries.remove(&key);
         if let Some(object_ref) = key.to_object_ref() {
@@ -565,7 +563,7 @@ impl XrefRegistration {
         state.entries.clear();
     }
 
-    pub(crate) fn raw_entry(&self, key: QpdfObjGen) -> Option<XrefEntry> {
+    pub(crate) fn raw_entry(&self, key: ObjGen) -> Option<XrefEntry> {
         self.state.borrow().raw_entries.get(&key).copied()
     }
 }
@@ -574,7 +572,7 @@ impl XrefRegistration {
 fn seed_candidate_reentry_registration(
     registration: XrefRegistration,
     line_scan_entries: &BTreeMap<ObjectRef, XrefEntry>,
-    preexisting_raw_entries: Option<&BTreeMap<QpdfObjGen, XrefEntry>>,
+    preexisting_raw_entries: Option<&BTreeMap<ObjGen, XrefEntry>>,
 ) -> Result<XrefRegistration> {
     registration.replace_effective_entries(line_scan_entries.clone())?;
     if let Some(raw_entries) = preexisting_raw_entries {
@@ -602,11 +600,11 @@ fn seed_candidate_reentry_registration(
 /// leaving a discarded xref-stream object there would let it resurface as a
 /// live handle even though its xref row is gone.
 fn discard_lower_generations(
-    raw_entries: &mut BTreeMap<QpdfObjGen, XrefEntry>,
+    raw_entries: &mut BTreeMap<ObjGen, XrefEntry>,
     entries: &mut BTreeMap<ObjectRef, XrefEntry>,
     parsed_xref_streams: &mut BTreeMap<ObjectRef, ObjectHandle>,
-) -> Vec<QpdfObjGen> {
-    let mut previous: Option<QpdfObjGen> = None;
+) -> Vec<ObjGen> {
+    let mut previous: Option<ObjGen> = None;
     let mut lower_generations = Vec::new();
     for &object_ref in raw_entries.keys() {
         if let Some(previous_ref) = previous {
@@ -631,10 +629,10 @@ fn discard_lower_generations(
 /// remain visible in the cache, matching `QPDFParser`'s ordinary behavior.
 fn discard_trailer_references(
     trailer_references: &mut BTreeSet<ObjectRef>,
-    discarded_generations: &[QpdfObjGen],
+    discarded_generations: &[ObjGen],
 ) {
     trailer_references.retain(|object_ref| {
-        QpdfObjGen::try_from_object_ref(*object_ref).map_or(true, |object_gen| {
+        ObjGen::try_from_object_ref(*object_ref).map_or(true, |object_gen| {
             !discarded_generations.contains(&object_gen)
         })
     });
@@ -662,9 +660,9 @@ fn damaged_warning(
     object: impl AsRef<[u8]>,
     message: impl AsRef<[u8]>,
     offset: Option<u64>,
-) -> QpdfExc {
-    QpdfExc::new(
-        QpdfErrorCode::DamagedPdf,
+) -> Exc {
+    Exc::new(
+        ErrorCode::DamagedPdf,
         filename,
         object,
         offset
@@ -739,7 +737,7 @@ trait XrefObjectContext {
     fn append_diagnostics_to(&mut self, diagnostics: &mut Diagnostics);
     fn source_last_offset(&self) -> u64;
     fn take_reconstruction_trigger(&mut self) -> Option<Error>;
-    fn push_diagnostic(&mut self, diagnostic: QpdfExc);
+    fn push_diagnostic(&mut self, diagnostic: Exc);
     fn description(&self) -> &[u8];
 }
 
@@ -843,7 +841,7 @@ impl XrefObjectContext for CanonicalXrefContext<'_> {
         None
     }
 
-    fn push_diagnostic(&mut self, diagnostic: QpdfExc) {
+    fn push_diagnostic(&mut self, diagnostic: Exc) {
         self.diagnostics.push(diagnostic);
     }
 
@@ -1025,7 +1023,7 @@ pub(crate) fn load_xref_state_through_canonical_owner<R: Read + Seek + 'static>(
     reader: R,
     allow_repair: bool,
     options: XrefLoadOptions,
-    logger: crate::QPDFLogger,
+    logger: crate::Logger,
     suppress_warnings: bool,
     pdf_unique_id: u64,
 ) -> (Rc<ResolverHandle<R>>, Result<LoadedXrefState>) {
@@ -1672,8 +1670,8 @@ fn parse_xref_from_start_with_owner_and_build_diagnostics(
             for diagnostic in &trailer_diags {
                 canonical_trailer_owner.push_warning(diagnostic.clone())?;
             }
-            return Err(Error::QpdfExc(QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            return Err(Error::Exc(Exc::new(
+                ErrorCode::DamagedPdf,
                 &options.description,
                 b"",
                 i64::try_from(trailer_start).unwrap_or(i64::MAX),
@@ -2243,7 +2241,7 @@ pub(crate) enum XrefReconstructionRequest<'source> {
         trigger_warning: Option<Error>,
         fallback_trailer: Option<ObjectHandle>,
         preexisting_entries: Option<BTreeMap<ObjectRef, XrefEntry>>,
-        preexisting_raw_entries: Option<BTreeMap<QpdfObjGen, XrefEntry>>,
+        preexisting_raw_entries: Option<BTreeMap<ObjGen, XrefEntry>>,
         deleted_objects: BTreeSet<u32>,
         options: XrefLoadOptions,
         repair_diagnostics: Diagnostics,
@@ -2278,7 +2276,7 @@ struct PreparedXrefReconstruction<'source> {
     trigger_warning: Option<Error>,
     fallback_trailer: Option<ObjectHandle>,
     preexisting_entries: Option<BTreeMap<ObjectRef, XrefEntry>>,
-    preexisting_raw_entries: Option<BTreeMap<QpdfObjGen, XrefEntry>>,
+    preexisting_raw_entries: Option<BTreeMap<ObjGen, XrefEntry>>,
     deleted_objects: BTreeSet<u32>,
     options: XrefLoadOptions,
     repair_diagnostics: Diagnostics,
@@ -2544,7 +2542,7 @@ pub(crate) fn reconstruct_xref_on_owner(
 
     let mut raw_entries = entries
         .iter()
-        .map(|(object_ref, entry)| Ok((QpdfObjGen::try_from_object_ref(*object_ref)?, *entry)))
+        .map(|(object_ref, entry)| Ok((ObjGen::try_from_object_ref(*object_ref)?, *entry)))
         .collect::<Result<BTreeMap<_, _>>>()?;
     // qpdf keeps non-type-1 raw rows that were inserted before a failed xref
     // stream entry decode (notably the object-0 type-0 placeholder) while
@@ -2668,7 +2666,7 @@ fn merge_recovered_qpdf_state(
 pub(crate) struct RecoveredXref {
     pub(crate) entries: BTreeMap<ObjectRef, XrefEntry>,
     pub(crate) trailer: Option<ObjectHandle>,
-    pub(crate) trailer_diagnostics: Vec<QpdfExc>,
+    pub(crate) trailer_diagnostics: Vec<Exc>,
 }
 
 /// qpdf's `QPDF::insertReconstructedXrefEntry` overwrite step
@@ -2956,7 +2954,7 @@ fn recover_trailer_from_xref_stream_candidate(
         None,
         // Matches the `first_xref_item_offset_sink: None` immediately above:
         // a failed re-entry here is a terminal reconstruction failure
-        // (`Error::QpdfExc` below), not one with a fallback path that could
+        // (`Error::Exc` below), not one with a fallback path that could
         // use a partially-observed flag.
         None,
         false,
@@ -2976,8 +2974,8 @@ fn recover_trailer_from_xref_stream_candidate(
             // qpdf's message is exactly this, with no nested detail appended
             // (`libqpdf/QPDF.cc:604`); the inner failure is what led here, not
             // part of the public text.
-            return Err(Error::QpdfExc(QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            return Err(Error::Exc(Exc::new(
+                ErrorCode::DamagedPdf,
                 &options.description,
                 b"",
                 0,
@@ -3026,8 +3024,8 @@ fn recover_trailer_from_xref_stream_candidate(
         }
         deliver_canonical_diagnostics(canonical_trailer_owner, repair_diagnostics)?; // cov:ignore: this is the defensive logger-failure edge on a failed candidate /Prev merge; normal candidate delivery is covered by qpdf differential tests
                                                                                      // cov:ignore-start: qtest candidate-recovery failures exercise this terminal qpdf exception through the external corpus
-        return Err(Error::QpdfExc(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        return Err(Error::Exc(Exc::new(
+            ErrorCode::DamagedPdf,
             &options.description,
             b"",
             0,
@@ -3199,7 +3197,7 @@ fn is_xref_stream_dict(context: &mut dyn XrefObjectContext, dict: &ObjectHandle)
 /// offset when available (falling back to the `startxref` offset for the open
 /// route); the surrounding warnings carry no offset, matching qpdf, which
 /// reports them at offset 0 and suppresses the display. The delayed-resolution
-/// route supplies a qpdf-shaped `QpdfExc` directly, including its object and
+/// route supplies a qpdf-shaped `Exc` directly, including its object and
 /// offset context.
 fn push_repair_diagnostics(
     diagnostics: &mut Diagnostics,
@@ -3207,17 +3205,17 @@ fn push_repair_diagnostics(
     startxref: Option<u64>,
     filename: &[u8],
 ) {
-    diagnostics.push(QpdfExc::new(
-        QpdfErrorCode::DamagedPdf,
+    diagnostics.push(Exc::new(
+        ErrorCode::DamagedPdf,
         filename,
         b"",
         0,
         b"file is damaged",
     ));
-    if let Error::QpdfExc(warning) = trigger_error {
+    if let Error::Exc(warning) = trigger_error {
         diagnostics.push(warning.clone());
-        diagnostics.push(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        diagnostics.push(Exc::new(
+            ErrorCode::DamagedPdf,
             filename,
             b"",
             0,
@@ -3282,15 +3280,15 @@ fn push_repair_diagnostics(
         ),
         // cov:ignore-end
     };
-    diagnostics.push(QpdfExc::new(
-        QpdfErrorCode::DamagedPdf,
+    diagnostics.push(Exc::new(
+        ErrorCode::DamagedPdf,
         filename,
         object,
         offset,
         message,
     ));
-    diagnostics.push(QpdfExc::new(
-        QpdfErrorCode::DamagedPdf,
+    diagnostics.push(Exc::new(
+        ErrorCode::DamagedPdf,
         filename,
         b"",
         0,
@@ -3324,7 +3322,7 @@ fn read_trailer(
     base: usize,
     filename: &[u8],
     resolver: &mut dyn HandleResolver,
-) -> Result<(ObjectHandle, Vec<QpdfExc>)> {
+) -> Result<(ObjectHandle, Vec<Exc>)> {
     let local_start = start.checked_sub(base).unwrap_or(input.len());
     let slice = input
         .get(local_start..)
@@ -3383,7 +3381,7 @@ fn read_trailer_from_live_source(
     start: u64,
     filename: &[u8],
     resolver: &mut dyn HandleResolver,
-) -> Result<(ObjectHandle, Vec<QpdfExc>)> {
+) -> Result<(ObjectHandle, Vec<Exc>)> {
     let mut input = owner.source_live_input();
     input.seek(start)?;
     let parsed = match parse_live_file_object(&mut input, resolver) {
@@ -3463,7 +3461,7 @@ fn trailer_diagnostics(
     diagnostics: Vec<ParserDiagnostic>,
     filename: &[u8],
     source: Option<&[u8]>,
-) -> Vec<QpdfExc> {
+) -> Vec<Exc> {
     fn invalid_hex_byte(source: &[u8], offset: usize) -> Option<u8> {
         let mut position = offset;
         if source.get(position) == Some(&b'<') {
@@ -3505,8 +3503,8 @@ fn trailer_diagnostics(
             } else {
                 diagnostic.message
             };
-            QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            Exc::new(
+                ErrorCode::DamagedPdf,
                 filename,
                 b"trailer",
                 i64::try_from(offset).unwrap_or(i64::MAX),
@@ -3516,9 +3514,9 @@ fn trailer_diagnostics(
         .collect()
 }
 
-fn trailer_warning(filename: &[u8], message: impl Into<String>, offset: Option<u64>) -> QpdfExc {
-    QpdfExc::new(
-        QpdfErrorCode::DamagedPdf,
+fn trailer_warning(filename: &[u8], message: impl Into<String>, offset: Option<u64>) -> Exc {
+    Exc::new(
+        ErrorCode::DamagedPdf,
         filename,
         b"trailer",
         offset
@@ -3788,7 +3786,7 @@ fn scan_object_header_after_first_token(
 /// failures produced by the classic table parser.
 fn qpdf_read_xref_runtime_error(filename: &[u8], error: Error) -> Error {
     let detail = match error {
-        Error::QpdfExc(error) => return Error::QpdfExc(error),
+        Error::Exc(error) => return Error::Exc(error),
         Error::SystemBytes(message) => message,
         Error::System(message) | Error::Internal(message) => message.into_bytes(),
         Error::Io(error) => crate::qutil::strerror_text(&error).into_bytes(),
@@ -3797,13 +3795,7 @@ fn qpdf_read_xref_runtime_error(filename: &[u8], error: Error) -> Error {
     let detail = detail.split(|byte| *byte == 0).next().unwrap_or_default();
     let mut message = b"error reading xref: ".to_vec();
     message.extend_from_slice(detail);
-    Error::QpdfExc(QpdfExc::new(
-        QpdfErrorCode::DamagedPdf,
-        filename,
-        b"",
-        0,
-        message,
-    ))
+    Error::Exc(Exc::new(ErrorCode::DamagedPdf, filename, b"", 0, message))
 }
 
 fn qpdf_read_xref_conversion_error(filename: &[u8], detail: &str) -> Error {
@@ -3831,8 +3823,8 @@ fn parse_xref_table(
         let header = cursor.read_bytes(50);
         let (first, count, header_bytes) = parse_xref_first_line_with_bytes(&header, filename)?
             .ok_or_else(|| {
-                Error::QpdfExc(QpdfExc::new(
-                    QpdfErrorCode::DamagedPdf,
+                Error::Exc(Exc::new(
+                    ErrorCode::DamagedPdf,
                     filename,
                     b"xref table",
                     i64::try_from(header_start).unwrap_or(i64::MAX),
@@ -3855,8 +3847,8 @@ fn parse_xref_table(
             let line = cursor.read_line(30);
             let object_number = i64::from(first) + i64::from(index);
             let parsed = parse_xref_entry_line(&line).ok_or_else(|| {
-                Error::QpdfExc(QpdfExc::new(
-                    QpdfErrorCode::DamagedPdf,
+                Error::Exc(Exc::new(
+                    ErrorCode::DamagedPdf,
                     filename,
                     b"xref table",
                     i64::try_from(entry_offset).unwrap_or(i64::MAX),
@@ -3891,7 +3883,7 @@ fn parse_xref_table(
             };
             let object_number = qpdf_i64_to_int_checked(object_number)
                 .map_err(|message| qpdf_read_xref_conversion_error(filename, &message))?;
-            let object_ref = QpdfObjGen::new(object_number, generation);
+            let object_ref = ObjGen::new(object_number, generation);
             match parsed.in_use {
                 b'f' => {
                     let _next = offset;
@@ -3907,8 +3899,8 @@ fn parse_xref_table(
                 // cov:ignore-start: parse_xref_entry_line accepts only the
                 // two in-use markers handled above.
                 _ => {
-                    return Err(Error::QpdfExc(QpdfExc::new(
-                        QpdfErrorCode::DamagedPdf,
+                    return Err(Error::Exc(Exc::new(
+                        ErrorCode::DamagedPdf,
                         filename,
                         b"xref table",
                         i64::try_from(entry_offset).unwrap_or(i64::MAX),
@@ -4184,8 +4176,8 @@ fn build_xref_stream(
         .and_then(|size| size.checked_add(widths.2))
         .ok_or_else(|| Error::parse(xref_pos, "xref stream entry size overflow"))?;
     if entry_size == 0 {
-        return Err(Error::QpdfExc(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        return Err(Error::Exc(Exc::new(
+            ErrorCode::DamagedPdf,
             context.description(),
             b"xref stream",
             i64::try_from(xref_pos).unwrap_or(i64::MAX),
@@ -4242,8 +4234,8 @@ fn build_xref_stream(
         // qpdf calls warn() as soon as the decoded payload size is known,
         // before parsing the entries (`QPDF.cc:1051-1065`), so a later
         // entry-decoding error must not discard this diagnostic.
-        context.push_diagnostic(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        context.push_diagnostic(Exc::new(
+            ErrorCode::DamagedPdf,
             context.description(),
             b"xref stream",
             i64::try_from(xref_pos).unwrap_or(i64::MAX),
@@ -4536,7 +4528,7 @@ fn parse_xref_entries(
             }
 
             let object_number = (start + index) as u32;
-            let object_ref = QpdfObjGen::new(
+            let object_ref = ObjGen::new(
                 i32::try_from(object_number)
                     .map_err(|_| Error::parse(0, "object number does not fit i32"))?,
                 match object_type {
@@ -4905,12 +4897,12 @@ mod final_handle_tests {
 
     #[test]
     fn read_xref_runtime_exceptions_follow_qpdf_parse_catch_boundary() {
-        let original = QpdfExc::new(QpdfErrorCode::Object, b"input.pdf", b"", 4, b"qpdf");
+        let original = Exc::new(ErrorCode::Object, b"input.pdf", b"", 4, b"qpdf");
         let passed_through =
-            qpdf_read_xref_runtime_error(b"outer.pdf", Error::QpdfExc(original.clone()));
+            qpdf_read_xref_runtime_error(b"outer.pdf", Error::Exc(original.clone()));
         assert!(matches!(
             passed_through,
-            Error::QpdfExc(error)
+            Error::Exc(error)
                 if error.get_error_code() == original.get_error_code()
                     && error.what_bytes() == original.what_bytes()
         ));
@@ -4942,8 +4934,8 @@ mod final_handle_tests {
         ] {
             assert!(matches!(
                 qpdf_read_xref_runtime_error(b"input.pdf", source),
-                Error::QpdfExc(wrapped)
-                    if wrapped.get_error_code() == QpdfErrorCode::DamagedPdf
+                Error::Exc(wrapped)
+                    if wrapped.get_error_code() == ErrorCode::DamagedPdf
                         && wrapped.get_filename() == b"input.pdf"
                         && wrapped.get_object() == b""
                         && wrapped.get_file_position() == 0
@@ -4970,7 +4962,7 @@ mod final_handle_tests {
             reader,
             allow_repair,
             XrefLoadOptions::default(),
-            crate::QPDFLogger::create(),
+            crate::Logger::create(),
             true,
             unique_id,
         );
@@ -5004,7 +4996,7 @@ mod final_handle_tests {
                 description: b"stream-trailer.pdf".to_vec(),
                 ..XrefLoadOptions::default()
             },
-            crate::QPDFLogger::create(),
+            crate::Logger::create(),
             true,
             8,
         );
@@ -5044,7 +5036,7 @@ mod final_handle_tests {
             std::io::Cursor::new(bytes),
             false,
             XrefLoadOptions::default(),
-            crate::QPDFLogger::create(),
+            crate::Logger::create(),
             true,
             803,
         );
@@ -5053,7 +5045,7 @@ mod final_handle_tests {
             "the malformed /Prev target should fail when recovery is disabled"
         );
 
-        let invalid_generation = QpdfObjGen::new(2, 65_536);
+        let invalid_generation = ObjGen::new(2, 65_536);
         assert_eq!(
             owner.raw_xref_entries().get(&invalid_generation),
             Some(&XrefEntry::Uncompressed {
@@ -5080,7 +5072,7 @@ mod final_handle_tests {
             std::io::Cursor::new(bytes),
             false,
             XrefLoadOptions::default(),
-            crate::QPDFLogger::create(),
+            crate::Logger::create(),
             true,
             807,
         );
@@ -5090,7 +5082,7 @@ mod final_handle_tests {
         );
 
         assert_eq!(
-            owner.raw_xref_entries().get(&QpdfObjGen::new(1, 0)),
+            owner.raw_xref_entries().get(&ObjGen::new(1, 0)),
             Some(&XrefEntry::Uncompressed { offset: 9 }),
             "qpdf inserts an earlier live xref row before a later row fails"
         );
@@ -5341,7 +5333,7 @@ mod final_handle_tests {
             }),
             false,
             XrefLoadOptions::default(),
-            crate::QPDFLogger::create(),
+            crate::Logger::create(),
             true,
             40,
         );
@@ -5389,7 +5381,7 @@ mod final_handle_tests {
         .expect_err("a non-dictionary trailer is terminal");
         assert!(matches!(
             error,
-            Error::QpdfExc(exception)
+            Error::Exc(exception)
                 if exception.get_message_detail() == b"expected trailer dictionary"
         ));
         assert!(resolver
@@ -5423,7 +5415,7 @@ mod final_handle_tests {
             std::io::Cursor::new(bytes),
             true,
             XrefLoadOptions::default(),
-            crate::QPDFLogger::create(),
+            crate::Logger::create(),
             true,
             41,
         );
@@ -5475,7 +5467,7 @@ mod final_handle_tests {
                 std::io::Cursor::new(bytes),
                 false,
                 XrefLoadOptions::default(),
-                crate::QPDFLogger::create(),
+                crate::Logger::create(),
                 true,
                 42,
             );
@@ -5503,7 +5495,7 @@ mod final_handle_tests {
             std::io::Cursor::new(bytes),
             false,
             XrefLoadOptions::default(),
-            crate::QPDFLogger::create(),
+            crate::Logger::create(),
             true,
             43,
         );
@@ -5548,7 +5540,7 @@ mod final_handle_tests {
         .expect_err("qpdf reaches the first missing xref row after the split header");
         assert!(matches!(
             error,
-            Error::QpdfExc(warning)
+            Error::Exc(warning)
                 if warning.get_object() == b"xref table"
                     && warning.get_message_detail() == b"invalid xref entry (obj=6)"
         ));
@@ -5571,7 +5563,7 @@ mod final_handle_tests {
         assert!(!uncompressed_after_compressed);
         assert!(matches!(entries.as_slice(), [ParsedXrefEntry::Live]));
         assert_eq!(
-            registration.raw_entry(QpdfObjGen::new(35, 0)),
+            registration.raw_entry(ObjGen::new(35, 0)),
             Some(XrefEntry::Uncompressed { offset: 0 })
         );
     }
@@ -5669,7 +5661,7 @@ mod final_handle_tests {
                 description: b"bad5.pdf".to_vec(),
                 ..XrefLoadOptions::default()
             },
-            crate::QPDFLogger::create(),
+            crate::Logger::create(),
             true,
             9,
         );
@@ -5678,7 +5670,7 @@ mod final_handle_tests {
 
         assert!(matches!(
             error,
-            Error::QpdfExc(exception)
+            Error::Exc(exception)
                 if exception.get_filename() == b"bad5.pdf"
                     && exception.get_object() == b"xref table"
                     && exception.get_file_position() == invalid_entry as i64
@@ -5730,7 +5722,7 @@ mod final_handle_tests {
 
         assert!(matches!(
             error,
-            Error::QpdfExc(exception)
+            Error::Exc(exception)
                 if exception.get_message_detail() == b"xref syntax invalid"
         ));
         assert!(
@@ -5763,7 +5755,7 @@ mod final_handle_tests {
             }),
             false,
             XrefLoadOptions::default(),
-            crate::QPDFLogger::create(),
+            crate::Logger::create(),
             true,
             44,
         );
@@ -5803,7 +5795,7 @@ mod final_handle_tests {
         .expect_err("the canonical owner must retain the same diagnostics");
         assert!(matches!(
             error,
-            Error::QpdfExc(exception)
+            Error::Exc(exception)
                 if exception.get_message_detail() == b"xref syntax invalid"
         ));
         assert!(resolver
@@ -6124,7 +6116,7 @@ mod final_handle_tests {
             .open_failure()
             .expect("permissive candidate failure carries repair diagnostics");
         // cov:ignore-start: the preceding qpdf candidate assertion makes this defensive arm unreachable
-        let Error::QpdfExc(source_warning) = source else {
+        let Error::Exc(source_warning) = source else {
             panic!("candidate recovery must preserve qpdf's structured terminal error");
         };
         // cov:ignore-end
@@ -6255,7 +6247,7 @@ mod final_handle_tests {
             std::io::Cursor::new(bytes),
             true,
             XrefLoadOptions::default(),
-            crate::QPDFLogger::create(),
+            crate::Logger::create(),
             true,
             62,
         );
@@ -6597,7 +6589,7 @@ mod final_handle_tests {
             false,
             Diagnostics::default(),
             crate::reader::resolver::ResolverWarningOptions::new(
-                crate::QPDFLogger::create(),
+                crate::Logger::create(),
                 true,
                 Vec::new(),
             ),
@@ -6659,7 +6651,7 @@ mod final_handle_tests {
             false,
             Diagnostics::default(),
             crate::reader::resolver::ResolverWarningOptions::new(
-                crate::QPDFLogger::create(),
+                crate::Logger::create(),
                 true,
                 b"fault.pdf".to_vec(),
             ),
@@ -6668,10 +6660,10 @@ mod final_handle_tests {
     }
 
     fn assert_trailer_source_read_error(error: Error) {
-        let Error::QpdfExc(error) = error else {
+        let Error::Exc(error) = error else {
             panic!("resolver source read must retain its qpdf exception shape: {error:?}");
         };
-        assert_eq!(error.get_error_code(), QpdfErrorCode::System);
+        assert_eq!(error.get_error_code(), ErrorCode::System);
         assert_eq!(error.get_filename(), b"fault.pdf");
         assert_eq!(error.get_message_detail(), b"read 128 bytes");
     }
@@ -6721,13 +6713,13 @@ mod final_handle_tests {
 
         fn install_xref_entries(&self, _entries: BTreeMap<ObjectRef, XrefEntry>) {}
 
-        fn install_raw_xref_entries(&self, _entries: BTreeMap<QpdfObjGen, XrefEntry>) {}
+        fn install_raw_xref_entries(&self, _entries: BTreeMap<ObjGen, XrefEntry>) {}
 
         fn begin_reconstructed_xref_table_updates(&self) {}
 
         fn end_reconstructed_xref_table_updates(&self) {}
 
-        fn discard_cached_generations(&self, _object_gens: &[QpdfObjGen]) {} // cov:ignore: failure-injection owner has no canonical cache to purge
+        fn discard_cached_generations(&self, _object_gens: &[ObjGen]) {} // cov:ignore: failure-injection owner has no canonical cache to purge
 
         fn set_header_offset(&self, _offset: usize) {}
 
@@ -6819,7 +6811,7 @@ mod final_handle_tests {
             }
         }
 
-        fn push_warning(&self, warning: QpdfExc) -> Result<()> {
+        fn push_warning(&self, warning: Exc) -> Result<()> {
             if self
                 .accept_warnings
                 .is_some_and(|limit| self.diagnostics.borrow().len() >= limit)
@@ -7099,7 +7091,7 @@ mod final_handle_tests {
         .expect_err("qpdf rejects a zero-sized xref-stream entry");
 
         // cov:ignore-start: the preceding qpdf xref assertion makes this defensive arm unreachable
-        let Error::QpdfExc(warning) = error else {
+        let Error::Exc(warning) = error else {
             panic!("qpdf xref-stream damage must remain a structured warning");
         };
         // cov:ignore-end
@@ -7370,7 +7362,7 @@ mod final_handle_tests {
         let object_two_offset = b"1 0 obj\n<< >>\nendobj\n".len() as u64;
         let resolver = canonical_test_resolver(bytes, BTreeMap::new(), true, 79);
         let registration = resolver.xref_registration();
-        registration.insert_free_xref_entry(QpdfObjGen::new(1, 0));
+        registration.insert_free_xref_entry(ObjGen::new(1, 0));
         let deleted_objects = registration.deleted_objects_snapshot();
         let recovered = recover_xref_entries_from_source(
             resolver.as_ref(),
@@ -7385,7 +7377,7 @@ mod final_handle_tests {
         );
         assert!(recovered.entries.contains_key(&ObjectRef::new(2, 0)));
         assert_eq!(
-            resolver.raw_xref_entries().get(&QpdfObjGen::new(2, 0)),
+            resolver.raw_xref_entries().get(&ObjGen::new(2, 0)),
             Some(&XrefEntry::Uncompressed {
                 offset: object_two_offset,
             }),
@@ -7442,7 +7434,7 @@ mod final_handle_tests {
             std::io::Cursor::new(b"%PDF-1.4\n%%EOF\n".to_vec()),
             false,
             XrefLoadOptions::default(),
-            crate::QPDFLogger::create(),
+            crate::Logger::create(),
             true,
             49,
         );
@@ -7513,7 +7505,7 @@ mod final_handle_tests {
             std::io::Cursor::new(bytes),
             false,
             XrefLoadOptions::default(),
-            crate::QPDFLogger::create(),
+            crate::Logger::create(),
             true,
             45,
         );
@@ -7537,7 +7529,7 @@ mod final_handle_tests {
             false,
             Diagnostics::default(),
             crate::reader::resolver::ResolverWarningOptions::new(
-                crate::QPDFLogger::create(),
+                crate::Logger::create(),
                 true,
                 Vec::new(),
             ),
@@ -7606,7 +7598,7 @@ mod final_handle_tests {
             false,
             Diagnostics::default(),
             crate::reader::resolver::ResolverWarningOptions::new(
-                crate::QPDFLogger::create(),
+                crate::Logger::create(),
                 true,
                 Vec::new(),
             ),
@@ -7666,12 +7658,9 @@ mod final_handle_tests {
             XrefEntry::Uncompressed { offset: 100 },
         )]);
         let preexisting_raw = BTreeMap::from([
+            (ObjGen::new(5, 0), XrefEntry::Uncompressed { offset: 200 }),
             (
-                QpdfObjGen::new(5, 0),
-                XrefEntry::Uncompressed { offset: 200 },
-            ),
-            (
-                QpdfObjGen::new(6, 0),
+                ObjGen::new(6, 0),
                 XrefEntry::Compressed {
                     stream: 9,
                     index: 0,
@@ -7687,11 +7676,11 @@ mod final_handle_tests {
         .expect("qpdf-sized object references fit the raw identity");
 
         assert_eq!(
-            registration.raw_snapshot().get(&QpdfObjGen::new(5, 0)),
+            registration.raw_snapshot().get(&ObjGen::new(5, 0)),
             Some(&XrefEntry::Uncompressed { offset: 100 })
         );
         assert_eq!(
-            registration.raw_snapshot().get(&QpdfObjGen::new(6, 0)),
+            registration.raw_snapshot().get(&ObjGen::new(6, 0)),
             Some(&XrefEntry::Compressed {
                 stream: 9,
                 index: 0,
@@ -7704,7 +7693,7 @@ mod final_handle_tests {
         let mut recovered = loaded_state_with_trailer(ObjectHandle::dictionary(Vec::new()));
         let mut accumulated = loaded_state_with_trailer(ObjectHandle::dictionary(Vec::new()));
         accumulated.raw_entries.insert(
-            QpdfObjGen::new(6, 0),
+            ObjGen::new(6, 0),
             XrefEntry::Compressed {
                 stream: 9,
                 index: 0,
@@ -7714,7 +7703,7 @@ mod final_handle_tests {
         recovered = merge_recovered_qpdf_state(recovered, accumulated);
 
         assert_eq!(
-            recovered.raw_entries.get(&QpdfObjGen::new(6, 0)),
+            recovered.raw_entries.get(&ObjGen::new(6, 0)),
             Some(&XrefEntry::Compressed {
                 stream: 9,
                 index: 0,
@@ -7761,7 +7750,7 @@ mod final_handle_tests {
             std::io::Cursor::new(bytes),
             true,
             XrefLoadOptions::default(),
-            crate::QPDFLogger::create(),
+            crate::Logger::create(),
             true,
             46,
         );
@@ -7777,7 +7766,7 @@ mod final_handle_tests {
             .repair_diagnostics()
             .entries()
             .iter()
-            .map(QpdfExc::message_string)
+            .map(Exc::message_string)
             .collect();
         assert_eq!(
             messages,
@@ -7793,7 +7782,7 @@ mod final_handle_tests {
     #[test]
     fn repair_diagnostics_preserve_each_qpdf_trigger_error_shape() {
         let errors = vec![
-            Error::QpdfExc(damaged_warning(b"input.pdf", b"", "qpdf trigger", Some(4))),
+            Error::Exc(damaged_warning(b"input.pdf", b"", "qpdf trigger", Some(4))),
             Error::parse(8, "xref not found"),
             Error::parse(9, "can't find startxref"),
             Error::parse(10, "loop detected following xref tables"),
@@ -7839,8 +7828,8 @@ mod final_handle_tests {
 
     #[test]
     fn repair_diagnostics_preserve_the_trigger_qpdf_error_code() {
-        let trigger = QpdfExc::new(
-            QpdfErrorCode::Object,
+        let trigger = Exc::new(
+            ErrorCode::Object,
             b"input.pdf",
             b"object 4 0",
             4,
@@ -7850,7 +7839,7 @@ mod final_handle_tests {
 
         push_repair_diagnostics(
             &mut diagnostics,
-            &Error::QpdfExc(trigger.clone()),
+            &Error::Exc(trigger.clone()),
             Some(99),
             b"input.pdf",
         );
@@ -7858,12 +7847,12 @@ mod final_handle_tests {
         assert_eq!(diagnostics.entries().len(), 3);
         assert_eq!(
             diagnostics.entries()[0].get_error_code(),
-            QpdfErrorCode::DamagedPdf
+            ErrorCode::DamagedPdf
         );
         assert_eq!(diagnostics.entries()[1], trigger);
         assert_eq!(
             diagnostics.entries()[2].get_error_code(),
-            QpdfErrorCode::DamagedPdf
+            ErrorCode::DamagedPdf
         );
     }
 
@@ -7953,7 +7942,7 @@ mod final_handle_tests {
         .expect_err("classic trailer must be a dictionary");
         assert!(matches!(
             error,
-            Error::QpdfExc(exception)
+            Error::Exc(exception)
                 if exception.get_message_detail() == b"expected trailer dictionary"
         ));
 
@@ -7993,7 +7982,7 @@ mod final_handle_tests {
     #[test]
     fn xref_registration_ignores_negative_raw_object_numbers() {
         let registration = XrefRegistration::default();
-        let key = QpdfObjGen::new(-1, 0);
+        let key = ObjGen::new(-1, 0);
 
         registration.insert_xref_entry(key, XrefEntry::Uncompressed { offset: 1 });
         registration.insert_free_xref_entry(key);
@@ -8065,7 +8054,7 @@ mod final_handle_tests {
             std::io::Cursor::new(bytes),
             false,
             XrefLoadOptions::default(),
-            crate::QPDFLogger::create(),
+            crate::Logger::create(),
             true,
             70,
         );
@@ -8136,7 +8125,7 @@ mod final_handle_tests {
             std::io::Cursor::new(bytes),
             false,
             XrefLoadOptions::default(),
-            crate::QPDFLogger::create(),
+            crate::Logger::create(),
             true,
             71,
         );
@@ -8188,7 +8177,7 @@ mod final_handle_tests {
             std::io::Cursor::new(bytes),
             true,
             XrefLoadOptions::default(),
-            crate::QPDFLogger::create(),
+            crate::Logger::create(),
             true,
             72,
         );

@@ -1085,7 +1085,7 @@ mod tests {
             .get_all_pages()
             .expect("read the flattened raw page");
         assert_eq!(pages.len(), 1);
-        assert_eq!(pages[0].get_obj_gen(), crate::QpdfObjGen::new(17, 65_535));
+        assert_eq!(pages[0].get_obj_gen(), crate::ObjGen::new(17, 65_535));
         assert_eq!(pages[0].object_ref(), None);
         assert!(
             pages[0]
@@ -1161,7 +1161,7 @@ mod tests {
         root.replace_key(b"/AcroForm", pdf.get_object_handle(acroform_ref))
             .unwrap();
 
-        let logger = crate::QPDFLogger::create();
+        let logger = crate::Logger::create();
         logger.set_warn(Some(PipelineHandle::new(
             crate::pipeline::test_support::NthWriteFailure::new(1),
         )));
@@ -3924,7 +3924,7 @@ mod tests {
         assert!(
             matches!(
                 error,
-                crate::Error::QpdfExc(ref exc)
+                crate::Error::Exc(ref exc)
                     if exc.get_message_detail() == b"unable to find /Root dictionary"
             ),
             "unexpected error: {error:?}"

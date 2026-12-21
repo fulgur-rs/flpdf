@@ -5,8 +5,8 @@ use cbc::Encryptor;
 use flate2::write::ZlibEncoder;
 use flate2::Compression;
 use flpdf::{
-    DecodeLevel, EncryptMethod, EncryptParams, EncryptedError, Error, ObjectHandle, ObjectRef, Pdf,
-    PdfOpenOptions, PdfWriter, QpdfErrorCode, XrefEntry,
+    DecodeLevel, EncryptMethod, EncryptParams, EncryptedError, Error, ErrorCode, ObjectHandle,
+    ObjectRef, Pdf, PdfOpenOptions, PdfWriter, XrefEntry,
 };
 use md5::{Digest, Md5};
 use std::fs::File;
@@ -360,13 +360,13 @@ fn replace_pdf_encrypt_object_dictionary_with_integer(mut bytes: Vec<u8>) -> Vec
 
 fn assert_qpdf_encryption_error(
     error: &Error,
-    code: QpdfErrorCode,
+    code: ErrorCode,
     filename: &[u8],
     object: &[u8],
     message: &[u8],
 ) -> i64 {
     let terminal = error.open_failure().map_or(error, |(source, _)| source);
-    let Error::QpdfExc(exception) = terminal else {
+    let Error::Exc(exception) = terminal else {
         panic!("expected qpdf-shaped exception, got {error:?}");
     };
     assert_eq!(exception.get_error_code(), code);
@@ -787,7 +787,7 @@ fn v5_short_perms_is_nul_padded_before_content_validation() {
         let warnings = pdf.repair_diagnostics();
         assert_eq!(warnings.entries().len(), 1);
         let warning = &warnings.entries()[0];
-        assert_eq!(warning.get_error_code(), QpdfErrorCode::DamagedPdf);
+        assert_eq!(warning.get_error_code(), ErrorCode::DamagedPdf);
         assert_eq!(warning.get_filename(), description.as_bytes());
         assert_eq!(warning.get_object(), b"encryption dictionary");
         assert_eq!(
@@ -1903,10 +1903,10 @@ fn an_encrypt_dictionary_without_v_is_rejected_on_every_path() {
             .err()
             .unwrap_or_else(|| panic!("qpdf rejects this document (hex key path: {hex_key})"));
         let terminal = err.open_failure().map_or(&err, |(source, _)| source);
-        let Error::QpdfExc(exception) = terminal else {
+        let Error::Exc(exception) = terminal else {
             panic!("expected qpdf damaged-PDF exception, got {err:?}");
         };
-        assert_eq!(exception.get_error_code(), QpdfErrorCode::DamagedPdf);
+        assert_eq!(exception.get_error_code(), ErrorCode::DamagedPdf);
         assert_eq!(exception.get_filename(), b"no-v.pdf");
         assert_eq!(exception.get_object(), b"encryption dictionary");
         assert!(exception.get_file_position() > 0);
@@ -1940,7 +1940,7 @@ fn unsupported_v3_r3_is_a_qpdf_exception_before_password_authentication() {
 
     assert_qpdf_encryption_error(
         &error,
-        QpdfErrorCode::Unsupported,
+        ErrorCode::Unsupported,
         b"v3-r3.pdf",
         b"encryption dictionary",
         b"Unsupported /R or /V in encryption dictionary; R = 3 (max 6), V = 3 (max 5)",
@@ -1971,7 +1971,7 @@ fn unsupported_filter_precedes_missing_version_and_uses_qpdf_exception() {
 
     assert_qpdf_encryption_error(
         &error,
-        QpdfErrorCode::Unsupported,
+        ErrorCode::Unsupported,
         b"bad-filter.pdf",
         b"encryption dictionary",
         b"unsupported encryption filter",
@@ -2002,7 +2002,7 @@ fn missing_filter_precedes_missing_version_and_uses_qpdf_exception() {
 
     assert_qpdf_encryption_error(
         &error,
-        QpdfErrorCode::Unsupported,
+        ErrorCode::Unsupported,
         b"missing-filter.pdf",
         b"encryption dictionary",
         b"unsupported encryption filter",
@@ -2032,7 +2032,7 @@ fn required_parameter_type_error_precedes_unsupported_v_r() {
 
     assert_qpdf_encryption_error(
         &error,
-        QpdfErrorCode::DamagedPdf,
+        ErrorCode::DamagedPdf,
         b"bad-owner-entry.pdf",
         b"encryption dictionary",
         b"some encryption dictionary parameters are missing or the wrong type",
@@ -2072,7 +2072,7 @@ fn required_r_u_and_p_types_are_checked_before_authentication() {
 
         assert_qpdf_encryption_error(
             &error,
-            QpdfErrorCode::DamagedPdf,
+            ErrorCode::DamagedPdf,
             filename.as_bytes(),
             b"encryption dictionary",
             b"some encryption dictionary parameters are missing or the wrong type",
@@ -2101,7 +2101,7 @@ fn overlength_v_lt_5_owner_and_user_entries_use_qpdf_damaged_pdf_error() {
 
         assert_qpdf_encryption_error(
             &error,
-            QpdfErrorCode::DamagedPdf,
+            ErrorCode::DamagedPdf,
             filename,
             b"encryption dictionary",
             b"incorrect length for /O and/or /U in encryption dictionary",
@@ -2125,7 +2125,7 @@ fn v5_perms_wrong_type_is_rejected_during_initialization() {
 
     assert_qpdf_encryption_error(
         &error,
-        QpdfErrorCode::DamagedPdf,
+        ErrorCode::DamagedPdf,
         b"bad-perms-type.pdf",
         b"encryption dictionary",
         b"some V=5 encryption dictionary parameters are missing or the wrong type",
@@ -2150,7 +2150,7 @@ fn non_dictionary_encrypt_value_uses_qpdf_damaged_pdf_exception() {
 
     assert_qpdf_encryption_error(
         &error,
-        QpdfErrorCode::DamagedPdf,
+        ErrorCode::DamagedPdf,
         b"non-dictionary-encrypt.pdf",
         b"",
         b"/Encrypt in trailer dictionary is not a dictionary",
@@ -2175,7 +2175,7 @@ fn indirect_non_dictionary_encrypt_uses_last_object_description() {
 
     assert_qpdf_encryption_error(
         &error,
-        QpdfErrorCode::DamagedPdf,
+        ErrorCode::DamagedPdf,
         b"indirect-encrypt.pdf",
         b"object 3 0",
         b"/Encrypt in trailer dictionary is not a dictionary",
@@ -2209,7 +2209,7 @@ fn subfilter_warning_precedes_qpdf_unsupported_v_r_exception() {
     assert_eq!(diagnostics.entries().len(), 1);
     assert_eq!(
         diagnostics.entries()[0].get_error_code(),
-        QpdfErrorCode::Unsupported
+        ErrorCode::Unsupported
     );
     assert_eq!(
         diagnostics.entries()[0].get_message_detail(),
@@ -2217,12 +2217,12 @@ fn subfilter_warning_precedes_qpdf_unsupported_v_r_exception() {
     );
     assert_qpdf_encryption_error(
         &error,
-        QpdfErrorCode::Unsupported,
+        ErrorCode::Unsupported,
         b"subfilter-v3.pdf",
         b"encryption dictionary",
         b"Unsupported /R or /V in encryption dictionary; R = 3 (max 6), V = 3 (max 5)",
     );
-    assert!(matches!(terminal, Error::QpdfExc(_)));
+    assert!(matches!(terminal, Error::Exc(_)));
 }
 
 /// A `/V 4` document whose one crypt filter names a `/CFM` qpdf does not
@@ -3085,7 +3085,7 @@ fn malformed_objstm_header_pair_matches_qpdf_token_read_order_and_offset() {
                 warning.get_message_detail() == b"expected integer in object stream header"
             })
             .expect("ObjStm header warning should be retained");
-        assert_eq!(warning.get_error_code(), QpdfErrorCode::DamagedPdf);
+        assert_eq!(warning.get_error_code(), ErrorCode::DamagedPdf);
         assert_eq!(warning.get_object(), b"object 3 0");
         assert_eq!(warning.get_file_position(), 7);
     }

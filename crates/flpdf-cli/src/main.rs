@@ -5,10 +5,9 @@ mod arg_parser;
 use clap::{Args as ClapArgs, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use flpdf::fix_qdf;
 use flpdf::job::{
-    FlattenAnnotationsMode, ImageOptimizationOptions, JobExitCode, QPDFJob,
-    RemoveUnreferencedResources,
+    FlattenAnnotationsMode, ImageOptimizationOptions, Job, JobExitCode, RemoveUnreferencedResources,
 };
-use flpdf::pipeline::{FlateAction, Pipeline, PipelineHandle, PlFlate, PlStdioFile};
+use flpdf::pipeline::{Flate, FlateAction, Pipeline, PipelineHandle, StdioFile};
 use flpdf::qutil::parse_numrange;
 use flpdf::qutil::same_file as qpdf_same_file;
 use flpdf::writer::DecodeLevel as StreamDecodeLevel;
@@ -17,9 +16,9 @@ use flpdf::PageRange;
 use flpdf::PasswordWriteNotice;
 use flpdf::{
     json_inspect::DecodeLevel, CompressStreams, CopyEncryptionSource, EncryptMethod, EncryptParams,
-    Error, NewlineBeforeEndstream, ObjectKeyAlg, ObjectStreamMode, PasswordMode, Pdf,
-    PdfOpenOptions, PdfVersion, PermissionsConfig, PrintPermission, QPDFLogger,
-    R2PermissionsConfig, StreamDataMode, UsageError, WriterConfiguration,
+    Error, Logger, NewlineBeforeEndstream, ObjectKeyAlg, ObjectStreamMode, PasswordMode, Pdf,
+    PdfOpenOptions, PdfVersion, PermissionsConfig, PrintPermission, R2PermissionsConfig,
+    StreamDataMode, UsageError, WriterConfiguration,
 };
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
@@ -297,10 +296,10 @@ fn image_optimization_options(
 
 /// Configure the create-stage transformations that qpdf applies before a
 /// top-level inspection. Keeping this separate from the application step lets
-/// the full `QPDFJob::create_qpdf` lifecycle own page-selection inspections as
+/// the full `Job::create_qpdf` lifecycle own page-selection inspections as
 /// well as already-open standalone documents.
 fn configure_top_level_inspection_transformations(
-    job: &mut QPDFJob,
+    job: &mut Job,
     options: InspectionTransformOptions<'_>,
     verbose: bool,
     remove_restrictions: bool,
@@ -346,7 +345,7 @@ fn configure_top_level_inspection_transformations(
 /// weak-crypto refusal that follows it in `QPDFJob::setEncryptionOptions`,
 /// `QPDFJob.cc:2655-2723,2748-2761`).
 ///
-/// Callers that pass the result to [`QPDFJob::write_qpdf`] must use this
+/// Callers that pass the result to [`Job::write_qpdf`] must use this
 /// instead of [`writer_configuration`]: `write_qpdf`'s own write stage
 /// already performs qpdf's write-time password normalization, notice
 /// emission, and weak-crypto refusal in that order (mirroring
@@ -428,7 +427,7 @@ fn writer_configuration_unnormalized(
 /// injected so the direct CLI boundary remains fallible under custom sinks.
 #[cfg(test)]
 fn emit_password_write_notices(
-    logger: &QPDFLogger,
+    logger: &Logger,
     prefix: &str,
     notices: impl IntoIterator<Item = PasswordWriteNotice>,
     verbose: bool,
@@ -1372,7 +1371,7 @@ struct PageOpArgs {
     /// the token after it is the OUTPUT positional.
     ///
     /// Distinct source files are opened and copied through the qpdf-shaped
-    /// `QPDFJob::handle_page_specs` boundary; JSON-created primaries retain
+    /// `Job::handle_page_specs` boundary; JSON-created primaries retain
     /// their separate single-document restriction until their source heap is
     /// implemented.
     #[arg(
@@ -2656,7 +2655,7 @@ fn is_native_subcommand_invocation(raw_args: &[OsString]) -> bool {
             .any(|command| command.get_name() == first)
 }
 
-/// qpdf's `qpdf/qpdf.cc` `realmain`: initialize one [`QPDFJob`] from argv,
+/// qpdf's `qpdf/qpdf.cc` `realmain`: initialize one [`Job`] from argv,
 /// run it, and exit with its exit code.
 ///
 /// `QPDFUsage` goes through qpdf's `usageExit` block, and any other failure
@@ -2673,7 +2672,7 @@ fn run_qpdf_job(raw_args: Vec<OsString>) -> ! {
         argv[0] = arg_parser::os_bytes(&name);
     }
     let whoami = flpdf::qutil::get_whoami(&argv[0]).to_vec();
-    let mut job = QPDFJob::new();
+    let mut job = Job::new();
     let result = job.initialize_from_raw_argv(&argv).and_then(|()| job.run());
     match result {
         Ok(_) => std::process::exit(job.get_exit_code().as_i32()),
@@ -2911,8 +2910,8 @@ fn reject_empty_inspection_output(input: Option<&Path>) -> CliResult<()> {
     Ok(())
 }
 
-fn new_cli_job(suppress_warnings: bool) -> QPDFJob {
-    let mut job = QPDFJob::new();
+fn new_cli_job(suppress_warnings: bool) -> Job {
+    let mut job = Job::new();
     job.set_logger(cli_logger());
     job.set_message_prefix(progname());
     job.set_suppress_warnings(suppress_warnings);
@@ -2939,7 +2938,7 @@ fn qpdf_argv_usage_error(error: Box<dyn std::error::Error>) -> Box<dyn std::erro
 /// `QUtil::string_to_uint` stops at the first non-digit byte.
 fn parse_qpdf_unsigned_option(value: &[u8]) -> CliResult<usize> {
     let value = String::from_utf8_lossy(value);
-    QPDFJob::parse_keep_files_open_threshold(&value)
+    Job::parse_keep_files_open_threshold(&value)
         .map_err(|error| qpdf_argv_usage_error(Box::new(error)))
 }
 
@@ -3462,7 +3461,7 @@ fn build_copy_encryption_source(
     donor_password.set_password_bytes(password.map(ToOwned::to_owned));
     donor_password.password_file = None;
     let opts = pdf_open_options(true, &donor_password)?;
-    let mut job = QPDFJob::new();
+    let mut job = Job::new();
     job.set_logger(cli_logger());
     job.set_message_prefix(progname());
     job.set_suppress_warnings(suppress_warnings);
@@ -4241,7 +4240,7 @@ fn run_rewrite(
 
 /// Configure the page-selection controls shared by both CLI surfaces.
 fn configure_page_selection_job(
-    job: &mut QPDFJob,
+    job: &mut Job,
     page_ops: &PageOpArgs,
     remove_unref: CliRemoveUnreferencedResources,
 ) -> CliResult<()> {
@@ -4276,7 +4275,7 @@ fn configure_page_selection_job(
 /// Complete top-level page operations through the configured QPDFJob used to
 /// open sources, select pages, rotate and collate, split output, and report warnings.
 fn run_page_operation_job(
-    mut job: QPDFJob,
+    mut job: Job,
     page_ops: &PageOpArgs,
     remove_unref: CliRemoveUnreferencedResources,
 ) -> CliResult<()> {
@@ -4394,7 +4393,7 @@ fn configure_rewrite_job(
     verbose: bool,
     no_warn: bool,
     options: &WriterOptions,
-) -> CliResult<QPDFJob> {
+) -> CliResult<Job> {
     let mut job = new_cli_job(no_warn);
     let input_name = input.map_or_else(|| PathBuf::from("empty PDF"), Path::to_path_buf);
     job.set_input_name_bytes(path_description(&input_name));
@@ -4734,7 +4733,7 @@ fn resolve_page_specs(specs: &[PageSegmentSpec], primary_input: &std::path::Path
         };
         // The range itself is validated here (for the same CLI-boundary usage
         // errors the former route reported) but not retained: page-spec
-        // ranges now travel to `QPDFJob::add_page_spec` as the original
+        // ranges now travel to `Job::add_page_spec` as the original
         // string, matching qpdf's `handlePageSpecs`. The per-segment
         // password likewise no longer needs to be carried here.
         if !s.range.is_empty() {
@@ -5224,7 +5223,7 @@ fn build_overlay_specs_with_suppression(
         }));
         source_password.password_file = None;
         let options = pdf_open_options(repair, &source_password)?;
-        let mut source_job = QPDFJob::new();
+        let mut source_job = Job::new();
         source_job.set_logger(cli_logger());
         source_job.set_message_prefix(progname());
         source_job.set_suppress_warnings(suppress_warnings);
@@ -5285,7 +5284,7 @@ fn parse_collate_values(raw_values: &[String]) -> CliResult<Option<Vec<usize>>> 
     }
     let mut values = Vec::new();
     for raw in raw_values {
-        values.extend(QPDFJob::parse_collate(raw)?);
+        values.extend(Job::parse_collate(raw)?);
     }
     Ok(Some(values))
 }
@@ -5301,12 +5300,12 @@ fn validate_collate_values(raw_values: &[String]) {
 }
 
 /// Apply the page-job-owned keep-open configuration from the CLI surface.
-fn configure_keep_files_open(job: &mut QPDFJob, page_ops: &PageOpArgs) -> CliResult<()> {
+fn configure_keep_files_open(job: &mut Job, page_ops: &PageOpArgs) -> CliResult<()> {
     if let Some(value) = page_ops.keep_files_open {
         job.set_keep_files_open(matches!(value, CliYesNo::Yes));
     }
     if let Some(threshold) = page_ops.keep_files_open_threshold.as_deref() {
-        job.set_keep_files_open_threshold(QPDFJob::parse_keep_files_open_threshold(threshold)?);
+        job.set_keep_files_open_threshold(Job::parse_keep_files_open_threshold(threshold)?);
     }
     Ok(())
 }
@@ -5316,7 +5315,7 @@ fn configure_keep_files_open(job: &mut QPDFJob, page_ops: &PageOpArgs) -> CliRes
 /// must not be silently ignored by an ordinary rewrite route.
 fn validate_keep_files_open_threshold(page_ops: &PageOpArgs) -> CliResult<()> {
     if let Some(value) = page_ops.keep_files_open_threshold.as_deref() {
-        QPDFJob::parse_keep_files_open_threshold(value)?;
+        Job::parse_keep_files_open_threshold(value)?;
     }
     Ok(())
 }
@@ -5705,10 +5704,10 @@ fn run_zlib_flate(args: &[OsString], whoami: &str, usage_name: &str) -> CliResul
     let mut input = input.lock();
     let output = std::io::stdout();
     let mut output = output.lock();
-    let mut sink = PlStdioFile::new("stdout", &mut output);
+    let mut sink = StdioFile::new("stdout", &mut output);
     let flate_result = match compression_level {
-        Some(level) => PlFlate::new_with_compression_level("flate", &mut sink, action, level),
-        None => PlFlate::new("flate", &mut sink, action),
+        Some(level) => Flate::new_with_compression_level("flate", &mut sink, action, level),
+        None => Flate::new("flate", &mut sink, action),
     };
     let mut flate = match flate_result {
         Ok(flate) => flate,
@@ -5927,13 +5926,13 @@ fn is_bad_password_error(error: &flpdf::Error) -> bool {
     matches!(
         source,
         flpdf::Error::Encrypted(flpdf::EncryptedError::BadPassword)
-    ) || matches!(source, flpdf::Error::QpdfExc(error)
-            if error.get_error_code() == flpdf::QpdfErrorCode::Password)
+    ) || matches!(source, flpdf::Error::Exc(error)
+            if error.get_error_code() == flpdf::ErrorCode::Password)
 }
 
 /// Run qpdf's `QPDFJob::createQPDF` → encryption-status early-return route.
 ///
-/// `QPDFJob::run` owns this dispatch in qpdf (`QPDFJob.cc:428-456,535-557`):
+/// `Job::run` owns this dispatch in qpdf (`QPDFJob.cc:428-456,535-557`):
 /// it opens the primary with job recovery/password policy, records the raw
 /// encryption status, and returns qpdf's status code without entering the
 /// ordinary writer path.
@@ -6108,7 +6107,7 @@ fn open_pdf_file_impl(
     if suppress_warnings {
         options.suppress_warnings = true;
     }
-    let mut job = QPDFJob::new();
+    let mut job = Job::new();
     job.set_logger(cli_logger());
     job.set_message_prefix(progname());
     job.set_suppress_warnings(suppress_warnings);
@@ -6220,9 +6219,9 @@ fn pdf_open_options_with_password_bytes(
     }
 }
 
-fn cli_logger() -> QPDFLogger {
-    static LOGGER: OnceLock<QPDFLogger> = OnceLock::new();
-    LOGGER.get_or_init(QPDFLogger::create).clone()
+fn cli_logger() -> Logger {
+    static LOGGER: OnceLock<Logger> = OnceLock::new();
+    LOGGER.get_or_init(Logger::create).clone()
 }
 
 /// The qpdf CLI creates one QPDFJob for an invocation, but flpdf's top-level
@@ -6256,7 +6255,7 @@ fn standard_save_writer() -> CliResult<PipelineWriter> {
     standard_save_writer_for(&cli_logger())
 }
 
-fn standard_save_writer_for(logger: &QPDFLogger) -> CliResult<PipelineWriter> {
+fn standard_save_writer_for(logger: &Logger) -> CliResult<PipelineWriter> {
     logger.save_to_standard_output(true)?;
     Ok(PipelineWriter::new(logger.get_save()?))
 }
@@ -6358,10 +6357,10 @@ fn finish_job_exit_status(status: JobExitCode) -> CliResult<()> {
 /// A report-only consumer never writes a PDF, so qpdf's `createsOutput()`
 /// (`libqpdf/QPDFJob.cc:528-531`) is false for every route that reaches here
 /// and the summary always takes the bare spelling. Routes that do create
-/// output complete through `QPDFJob::write_qpdf` instead, which queries the
+/// output complete through `Job::write_qpdf` instead, which queries the
 /// job that performed the write.
 fn finish_warning_state(has_warnings: bool, no_warn: bool) -> CliResult<()> {
-    let mut job = QPDFJob::new();
+    let mut job = Job::new();
     job.set_warnings_exit_zero(cli_warning_exit_zero());
     // This route builds its job directly rather than through `new_cli_job`,
     // so it needs the same carry (`QPDFJob.cc:505-509` prints from whichever
@@ -6546,7 +6545,7 @@ mod tests {
 
     #[test]
     fn direct_password_notice_logging_propagates_info_sink_failure() {
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_info(Some(PipelineHandle::new(FailingPasswordNoticeSink)));
 
         let error =
@@ -6557,7 +6556,7 @@ mod tests {
 
     #[test]
     fn direct_password_notice_logging_propagates_warning_sink_failure() {
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_error(Some(PipelineHandle::new(FailingPasswordNoticeSink)));
 
         let error =
@@ -6569,7 +6568,7 @@ mod tests {
     #[test]
     fn direct_password_notice_logging_routes_warning_to_error_sink() {
         let chunks = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_error(Some(PipelineHandle::new(ChunkRecordingSink {
             chunks: Arc::clone(&chunks),
         })));
@@ -6747,7 +6746,7 @@ mod tests {
 
     #[test]
     fn standard_save_writer_rejects_stdout_after_info_use() {
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.info([]).unwrap();
 
         let error = standard_save_writer_for(&logger).err().unwrap();
@@ -6839,7 +6838,7 @@ mod tests {
     #[test]
     fn show_pages_writes_each_logical_line_incrementally() {
         let chunks = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         let mut sink = ChunkRecordingSink {
             chunks: Arc::clone(&chunks),
         };
@@ -6851,7 +6850,7 @@ mod tests {
         )
         .unwrap();
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         assert_eq!(job.show_pages(&mut pdf).unwrap(), JobExitCode::Success);
 

@@ -12,7 +12,7 @@
 //! (`libqpdf/QPDFSystemError.cc:13-29`) by retaining the platform CRT text.
 
 use flpdf::{
-    Diagnostics, EncryptedError, Error, ObjectHandle, ObjectRef, Pdf, PdfOpenOptions, QpdfExc,
+    Diagnostics, EncryptedError, Error, Exc, ObjectHandle, ObjectRef, Pdf, PdfOpenOptions,
     XrefEntry,
 };
 use std::collections::BTreeMap;
@@ -125,7 +125,7 @@ fn display_flpdf_error(
             for diagnostic in diagnostics.entries() {
                 write_diagnostic(message, path, diagnostic);
             }
-            if let Error::QpdfExc(warning) = source.as_ref() {
+            if let Error::Exc(warning) = source.as_ref() {
                 message.extend_from_slice(warning.what_bytes());
             } else {
                 append_error_with_path(message, path, source);
@@ -145,7 +145,7 @@ fn display_flpdf_error(
             append_path(message, path);
             message.extend_from_slice(b": read 1024 bytes");
         }
-        Error::QpdfExc(warning) => message.extend_from_slice(warning.what_bytes()),
+        Error::Exc(warning) => message.extend_from_slice(warning.what_bytes()),
         other => message.extend_from_slice(other.to_string().as_bytes()),
     }
 }
@@ -162,7 +162,7 @@ fn append_path(output: &mut Vec<u8>, path: &Path) {
 }
 
 fn append_error_with_path(output: &mut Vec<u8>, path: &Path, error: &Error) {
-    if let Error::QpdfExc(warning) = error {
+    if let Error::Exc(warning) = error {
         output.extend_from_slice(warning.what_bytes());
         return;
     }
@@ -182,7 +182,7 @@ fn append_error_without_path(output: &mut Vec<u8>, error: &Error) {
         Error::Parse { message, .. } => output.extend_from_slice(message.as_bytes()),
         Error::Encrypted(encrypted) => append_encrypted_detail(output, encrypted),
         Error::OpenFailure { source, .. } => append_error_without_path(output, source),
-        Error::QpdfExc(warning) => output.extend_from_slice(warning.what_bytes()),
+        Error::Exc(warning) => output.extend_from_slice(warning.what_bytes()),
         other => output.extend_from_slice(other.to_string().as_bytes()),
     }
 }
@@ -195,7 +195,7 @@ fn append_encrypted_detail(output: &mut Vec<u8>, error: &EncryptedError) {
     }
 }
 
-fn write_diagnostic(output: &mut Vec<u8>, _path: &Path, diagnostic: &QpdfExc) {
+fn write_diagnostic(output: &mut Vec<u8>, _path: &Path, diagnostic: &Exc) {
     output.extend_from_slice(b"WARNING: ");
     output.extend_from_slice(diagnostic.what_bytes());
     output.push(b'\n');
@@ -391,7 +391,7 @@ pub fn format_parsed_offsets_with_diagnostics(path: &Path) -> Result<(String, Ve
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flpdf::{Diagnostics, QpdfErrorCode, QpdfExc};
+    use flpdf::{Diagnostics, ErrorCode, Exc};
 
     #[test]
     fn diagnostics_match_qpdf_path_and_offset_formatting() {
@@ -400,8 +400,8 @@ mod tests {
         write_diagnostic(
             &mut output,
             path,
-            &QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            &Exc::new(
+                ErrorCode::DamagedPdf,
                 b"input.pdf",
                 b"object 1 0",
                 7,
@@ -411,8 +411,8 @@ mod tests {
         write_diagnostic(
             &mut output,
             path,
-            &QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            &Exc::new(
+                ErrorCode::DamagedPdf,
                 b"input.pdf",
                 b"",
                 12,
@@ -422,8 +422,8 @@ mod tests {
         write_diagnostic(
             &mut output,
             path,
-            &QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            &Exc::new(
+                ErrorCode::DamagedPdf,
                 b"input.pdf",
                 b"",
                 0,
@@ -438,15 +438,15 @@ mod tests {
         );
 
         let mut diagnostics = Diagnostics::default();
-        diagnostics.push(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        diagnostics.push(Exc::new(
+            ErrorCode::DamagedPdf,
             b"input.pdf",
             b"object 1 0",
             7,
             b"object warning",
         ));
-        diagnostics.push(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        diagnostics.push(Exc::new(
+            ErrorCode::DamagedPdf,
             b"input.pdf",
             b"",
             12,
@@ -667,8 +667,8 @@ mod tests {
         write_diagnostic(
             &mut output,
             Path::new("destination.pdf"),
-            &QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            &Exc::new(
+                ErrorCode::DamagedPdf,
                 b"",
                 b"",
                 0,

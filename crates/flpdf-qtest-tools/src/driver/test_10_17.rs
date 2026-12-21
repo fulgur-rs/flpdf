@@ -4,9 +4,9 @@ use std::sync::{Arc, Mutex};
 
 use super::emit_new_diagnostics;
 use flpdf::{
-    linearization::show_linearization_pdf_with_warnings, DecodeLevel, Error, ObjectHandle,
+    linearization::show_linearization_pdf_with_warnings, DecodeLevel, Error, Logger, ObjectHandle,
     ObjectRef, PageDocumentHelper, PageInput, Pdf, PdfWriter, Pipeline, PipelineHandle,
-    PipelineResult, QPDFLogger, StreamDataMode,
+    PipelineResult, StreamDataMode,
 };
 
 struct CapturedPipeline {
@@ -32,8 +32,8 @@ impl Pipeline for CapturedPipeline {
     }
 }
 
-fn captured_logger(info: Arc<Mutex<Vec<u8>>>, error: Arc<Mutex<Vec<u8>>>) -> QPDFLogger {
-    let logger = QPDFLogger::create();
+fn captured_logger(info: Arc<Mutex<Vec<u8>>>, error: Arc<Mutex<Vec<u8>>>) -> Logger {
+    let logger = Logger::create();
     logger.set_output_streams(
         Some(PipelineHandle::new(CapturedPipeline {
             identifier: "qtest linearization output",
@@ -55,7 +55,7 @@ fn captured_bytes(bytes: &Arc<Mutex<Vec<u8>>>) -> flpdf::Result<Vec<u8>> {
 }
 
 fn append_show_warnings(
-    logger: &QPDFLogger,
+    logger: &Logger,
     display_name: &[u8],
     warnings: &[Vec<u8>],
 ) -> flpdf::Result<()> {

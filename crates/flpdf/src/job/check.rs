@@ -5,7 +5,7 @@
 //!
 //!
 
-use super::lifecycle::{JobExitCode, QPDFJob};
+use super::lifecycle::{Job, JobExitCode};
 use crate::content_stream::{ObjectHandleParserCallbacks, ParseControl};
 use crate::linearization::{
     check_linearization_parameters, check_linearization_warnings, LinearizationCheckError,
@@ -13,7 +13,7 @@ use crate::linearization::{
 };
 use crate::pipeline::Discard;
 use crate::{DecodeLevel, PageDocumentHelper, PageObjectHelper, Pdf, PdfWriter};
-use crate::{ObjectHandle, QPDFLogger, QpdfErrorCode, QpdfExc, Result};
+use crate::{ErrorCode, Exc, Logger, ObjectHandle, Result};
 use std::fmt;
 use std::io::{Read, Seek};
 
@@ -73,7 +73,7 @@ impl ObjectHandleParserCallbacks for DiscardContents {
     }
 }
 
-impl QPDFJob {
+impl Job {
     /// Run qpdf's standalone linearization inspection on the already-open
     /// document and complete the shared warning/status boundary.
     ///
@@ -259,11 +259,11 @@ impl QPDFJob {
 
 /// Run the canonical qpdf-shaped document check for crate-internal tests.
 ///
-/// This keeps test-only validity assertions on QPDFJob::check rather than
+/// This keeps test-only validity assertions on Job::check rather than
 /// reviving the removed top-level report API.
 #[cfg(test)]
 pub(crate) fn check_bytes_for_test(bytes: Vec<u8>) -> std::result::Result<JobExitCode, CheckError> {
-    let mut job = QPDFJob::new();
+    let mut job = Job::new();
     let mut pdf = job
         .open(
             std::io::Cursor::new(bytes),
@@ -280,7 +280,7 @@ pub(crate) fn check_bytes_for_test(bytes: Vec<u8>) -> std::result::Result<JobExi
 #[cfg(test)]
 fn check_document<R: Read + Seek + 'static>(
     pdf: &mut Pdf<R>,
-    logger: &QPDFLogger,
+    logger: &Logger,
     message_prefix: &str,
     input_name: &str,
 ) -> std::result::Result<CheckOutcome, CheckError> {
@@ -300,7 +300,7 @@ fn check_document<R: Read + Seek + 'static>(
 
 fn check_document_with_suppression<R: Read + Seek + 'static>(
     pdf: &mut Pdf<R>,
-    logger: &QPDFLogger,
+    logger: &Logger,
     message_prefix: &[u8],
     input_name: &[u8],
     options: CheckDocumentOptions,
@@ -584,11 +584,11 @@ fn check_document_with_suppression<R: Read + Seek + 'static>(
 fn page_error_line(index: usize, error: &crate::Error) -> Vec<u8> {
     let mut line = format!("ERROR: page {}: ", index + 1).into_bytes();
     match error {
-        crate::Error::QpdfExc(warning) => line.extend_from_slice(warning.what_bytes()),
+        crate::Error::Exc(warning) => line.extend_from_slice(warning.what_bytes()),
         crate::Error::OpenFailure { source, .. }
-            if matches!(source.as_ref(), crate::Error::QpdfExc(_)) =>
+            if matches!(source.as_ref(), crate::Error::Exc(_)) =>
         {
-            if let crate::Error::QpdfExc(warning) = source.as_ref() {
+            if let crate::Error::Exc(warning) = source.as_ref() {
                 line.extend_from_slice(warning.what_bytes());
             }
         }
@@ -601,7 +601,7 @@ fn page_error_line(index: usize, error: &crate::Error) -> Vec<u8> {
 fn inspect_new_diagnostics<R: Read + Seek>(
     pdf: &Pdf<R>,
     seen: usize,
-    logger: &QPDFLogger,
+    logger: &Logger,
     message_prefix: &[u8],
     input_name: &[u8],
     suppress_warnings: bool,
@@ -625,7 +625,7 @@ fn inspect_new_diagnostics<R: Read + Seek>(
 
 fn emit_encryption_report<R: Read + Seek>(
     pdf: &mut Pdf<R>,
-    logger: &QPDFLogger,
+    logger: &Logger,
     suppress_password_mismatch_notice: bool,
     show_encryption_key: bool,
 ) -> Result<()> {
@@ -745,7 +745,7 @@ fn linearization_parameter_offset<R: Read + Seek + 'static>(
 /// referenced object is not a Page.
 fn emit_linearization_check_for_document_with_suppression<R: Read + Seek + 'static>(
     pdf: &mut Pdf<R>,
-    logger: &QPDFLogger,
+    logger: &Logger,
     input_name: &[u8],
     suppress_warnings: bool,
 ) -> Result<bool> {
@@ -779,8 +779,8 @@ fn emit_linearization_check_for_document_with_suppression<R: Read + Seek + 'stat
         Ok(LinearizationParameterCheck::Error { object, message }) => {
             warnings = true;
             let offset = linearization_parameter_offset(pdf, object)?;
-            let caught = QpdfExc::new(
-                QpdfErrorCode::DamagedPdf,
+            let caught = Exc::new(
+                ErrorCode::DamagedPdf,
                 input_name,
                 object.as_bytes(),
                 i64::try_from(offset).unwrap_or(i64::MAX),
@@ -788,8 +788,8 @@ fn emit_linearization_check_for_document_with_suppression<R: Read + Seek + 'stat
             );
             let mut detail = b"error encountered while checking linearization data: ".to_vec();
             detail.extend_from_slice(caught.what_bytes());
-            pdf.push_qpdf_warning(QpdfExc::new(
-                QpdfErrorCode::Linearization,
+            pdf.push_qpdf_warning(Exc::new(
+                ErrorCode::Linearization,
                 input_name,
                 b"",
                 0,
@@ -831,11 +831,11 @@ fn emit_linearization_check_warnings<R: Read + Seek + 'static>(
             Ok(has_warnings)
         }
         Err(LinearizationCheckError::NotLinearized) => Ok(false), // cov:ignore: check_document accepts only a linearized candidate before this helper
-        Err(LinearizationCheckError::QpdfExc(error)) => {
+        Err(LinearizationCheckError::Exc(error)) => {
             let mut detail = b"error encountered while checking linearization data: ".to_vec();
             detail.extend_from_slice(error.what_bytes());
-            pdf.push_qpdf_warning(QpdfExc::new(
-                QpdfErrorCode::Linearization,
+            pdf.push_qpdf_warning(Exc::new(
+                ErrorCode::Linearization,
                 input_name,
                 b"",
                 0,
@@ -844,8 +844,8 @@ fn emit_linearization_check_warnings<R: Read + Seek + 'static>(
             Ok(true)
         }
         Err(LinearizationCheckError::InvalidParam { message }) => {
-            pdf.push_qpdf_warning(QpdfExc::new(
-                QpdfErrorCode::Linearization,
+            pdf.push_qpdf_warning(Exc::new(
+                ErrorCode::Linearization,
                 input_name,
                 b"",
                 0,
@@ -873,7 +873,7 @@ fn emit_linearization_check_warnings<R: Read + Seek + 'static>(
 /// `catch (std::exception& e)` and writes `ERROR: ` followed by `e.what()`
 /// (`libqpdf/QPDFJob.cc:788-791`). It inspects neither the exception type nor
 /// a `QPDFExc` error code, so this boundary must not branch on either.
-fn map_in_try_error(logger: &QPDFLogger, error: crate::Error, logger_failure: bool) -> CheckError {
+fn map_in_try_error(logger: &Logger, error: crate::Error, logger_failure: bool) -> CheckError {
     if logger_failure && is_logger_error(&error) {
         CheckError::Operation(error)
     } else {
@@ -885,7 +885,7 @@ fn map_in_try_error(logger: &QPDFLogger, error: crate::Error, logger_failure: bo
 }
 
 fn map_check_phase_error(
-    logger: &QPDFLogger,
+    logger: &Logger,
     message_prefix: &[u8],
     error: crate::Error,
     logger_failure: bool,
@@ -904,7 +904,7 @@ fn map_check_phase_error(
 /// the outer check catch (`QPDFJob.cc:788-793`); do not return the intermediate
 /// status before that line has been emitted.
 fn finish_check_error(
-    logger: &QPDFLogger,
+    logger: &Logger,
     message_prefix: &[u8],
     result: CheckError,
     report_final_errors: bool,
@@ -918,7 +918,7 @@ fn finish_check_error(
 }
 
 fn final_check_error(
-    logger: &QPDFLogger,
+    logger: &Logger,
     message_prefix: &[u8],
     report_final_errors: bool,
 ) -> CheckError {
@@ -962,7 +962,7 @@ fn take_logger_failure<R: Read + Seek>(
 /// its own `whoami: ` framing (`qpdf/qpdf.cc:37-41`). Keep that wrapper here
 /// and use [`map_in_try_error`] for everything the try block covers.
 fn map_check_error(
-    logger: &QPDFLogger,
+    logger: &Logger,
     message_prefix: &[u8],
     input_name: &[u8],
     error: crate::Error,
@@ -984,15 +984,15 @@ fn map_check_error(
 /// (`libqpdf/QPDFJob.cc:788-791`) for every exception the try block raises.
 /// A `QPDFExc` already carries its source filename, so the generic
 /// `message_prefix: input_name: ` wrapper would duplicate that context.
-fn emit_check_catch_error(logger: &QPDFLogger, error: &crate::Error) -> Result<()> {
+fn emit_check_catch_error(logger: &Logger, error: &crate::Error) -> Result<()> {
     let mut line = b"ERROR: ".to_vec();
     match error {
         // cov:ignore: LLVM assigns the covered match dispatch to a zero-hit region; all message arms are exercised below.
-        crate::Error::QpdfExc(exception) => line.extend_from_slice(exception.what_bytes()),
+        crate::Error::Exc(exception) => line.extend_from_slice(exception.what_bytes()),
         crate::Error::OpenFailure { source, .. }
-            if matches!(source.as_ref(), crate::Error::QpdfExc(_)) =>
+            if matches!(source.as_ref(), crate::Error::Exc(_)) =>
         {
-            if let crate::Error::QpdfExc(exception) = source.as_ref() {
+            if let crate::Error::Exc(exception) = source.as_ref() {
                 line.extend_from_slice(exception.what_bytes());
             }
         }
@@ -1006,7 +1006,7 @@ fn emit_check_catch_error(logger: &QPDFLogger, error: &crate::Error) -> Result<(
 /// stream decode failures. qpdf's exception category is not part of the
 /// message; `Error::Unsupported` is the crate's transport for the same
 /// parser failure and its display prefix must not leak into `--check` output.
-fn report_errors_detected(logger: &QPDFLogger, message_prefix: &[u8]) -> CheckError {
+fn report_errors_detected(logger: &Logger, message_prefix: &[u8]) -> CheckError {
     let mut message = message_prefix.to_vec();
     message.extend_from_slice(b": errors detected\n");
     match logger.error(message) {
@@ -1019,7 +1019,7 @@ fn report_errors_detected(logger: &QPDFLogger, message_prefix: &[u8]) -> CheckEr
 fn emit_new_diagnostics<R: Read + Seek>(
     pdf: &Pdf<R>,
     seen: usize,
-    logger: &QPDFLogger,
+    logger: &Logger,
     message_prefix: &str,
     input_name: &[u8],
 ) -> std::result::Result<(bool, bool), CheckError> {
@@ -1036,7 +1036,7 @@ fn emit_new_diagnostics<R: Read + Seek>(
 fn emit_new_diagnostics_with_suppression<R: Read + Seek>(
     pdf: &Pdf<R>,
     seen: usize,
-    logger: &QPDFLogger,
+    logger: &Logger,
     message_prefix: &[u8],
     input_name: &[u8],
     suppress_warnings: bool,
@@ -1056,7 +1056,7 @@ fn emit_new_diagnostics_with_suppression<R: Read + Seek>(
 fn emit_diagnostics(
     diagnostics: &crate::Diagnostics,
     seen: usize,
-    logger: &QPDFLogger,
+    logger: &Logger,
     message_prefix: &[u8],
     input_name: &[u8],
 ) -> Result<(bool, bool)> {
@@ -1066,7 +1066,7 @@ fn emit_diagnostics(
 fn emit_diagnostics_with_suppression(
     diagnostics: &crate::Diagnostics,
     seen: usize,
-    logger: &QPDFLogger,
+    logger: &Logger,
     _message_prefix: &[u8],
     _input_name: &[u8],
     suppress_warnings: bool,
@@ -1084,7 +1084,7 @@ fn emit_diagnostics_with_suppression(
     Ok((warnings, false))
 }
 
-fn emit_warning_bytes(logger: &QPDFLogger, input_name: &[u8], message: &[u8]) -> Result<()> {
+fn emit_warning_bytes(logger: &Logger, input_name: &[u8], message: &[u8]) -> Result<()> {
     let mut line = b"WARNING: ".to_vec();
     line.extend_from_slice(input_name);
     line.extend_from_slice(b": ");
@@ -1098,8 +1098,8 @@ fn push_qpdf_warning<R: Read + Seek>(
     input_name: &[u8],
     message: &[u8],
 ) -> Result<()> {
-    pdf.push_qpdf_warning(QpdfExc::new(
-        QpdfErrorCode::Linearization,
+    pdf.push_qpdf_warning(Exc::new(
+        ErrorCode::Linearization,
         input_name,
         b"",
         0,
@@ -1107,12 +1107,12 @@ fn push_qpdf_warning<R: Read + Seek>(
     ))
 }
 
-fn emit_warning(logger: &QPDFLogger, input_name: &[u8], message: impl AsRef<str>) -> Result<()> {
+fn emit_warning(logger: &Logger, input_name: &[u8], message: impl AsRef<str>) -> Result<()> {
     emit_warning_bytes(logger, input_name, message.as_ref().as_bytes())
 }
 
 fn emit_error(
-    logger: &QPDFLogger,
+    logger: &Logger,
     message_prefix: &[u8],
     input_name: &[u8],
     error: &crate::Error,
@@ -1122,11 +1122,11 @@ fn emit_error(
     line.extend_from_slice(input_name);
     line.extend_from_slice(b": ");
     match error {
-        crate::Error::QpdfExc(warning) => line.extend_from_slice(warning.what_bytes()),
+        crate::Error::Exc(warning) => line.extend_from_slice(warning.what_bytes()),
         crate::Error::OpenFailure { source, .. }
-            if matches!(source.as_ref(), crate::Error::QpdfExc(_)) =>
+            if matches!(source.as_ref(), crate::Error::Exc(_)) =>
         {
-            if let crate::Error::QpdfExc(warning) = source.as_ref() {
+            if let crate::Error::Exc(warning) = source.as_ref() {
                 line.extend_from_slice(warning.what_bytes());
             }
         }
@@ -1140,9 +1140,7 @@ fn emit_error(
 mod tests {
     use super::*;
     use crate::pipeline::{Pipeline, PipelineHandle, PipelineResult};
-    use crate::{
-        Diagnostics, Error, ObjectRef, PdfOpenOptions, QPDFLogger, QpdfErrorCode, QpdfExc,
-    };
+    use crate::{Diagnostics, Error, ErrorCode, Exc, Logger, ObjectRef, PdfOpenOptions};
     use std::io::{self, Cursor, Read, Seek, SeekFrom};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
@@ -1240,8 +1238,8 @@ mod tests {
         }
     }
 
-    fn logger_with_capture(bytes: Arc<Mutex<Vec<u8>>>) -> QPDFLogger {
-        let logger = QPDFLogger::create();
+    fn logger_with_capture(bytes: Arc<Mutex<Vec<u8>>>) -> Logger {
+        let logger = Logger::create();
         logger.set_output_streams(
             Some(PipelineHandle::new(Capture {
                 bytes: Arc::clone(&bytes),
@@ -1267,8 +1265,8 @@ mod tests {
 
     #[test]
     fn page_error_line_preserves_qpdf_and_open_failure_messages() {
-        let warning = Error::QpdfExc(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        let warning = Error::Exc(Exc::new(
+            ErrorCode::DamagedPdf,
             b"input.pdf",
             b"object 3 0",
             7,
@@ -1296,8 +1294,8 @@ mod tests {
     fn page_tree_qpdf_exception_uses_do_check_error_framing() {
         let output = Arc::new(Mutex::new(Vec::new()));
         let logger = logger_with_capture(Arc::clone(&output));
-        let error = Error::QpdfExc(QpdfExc::new(
-            QpdfErrorCode::Pages,
+        let error = Error::Exc(Exc::new(
+            ErrorCode::Pages,
             b"pages-loop.pdf",
             b"object 3 0",
             0,
@@ -1318,8 +1316,8 @@ mod tests {
     fn check_qpdf_pages_exception_uses_do_check_error_framing() {
         let output = Arc::new(Mutex::new(Vec::new()));
         let logger = logger_with_capture(Arc::clone(&output));
-        let error = Error::QpdfExc(QpdfExc::new(
-            QpdfErrorCode::Pages,
+        let error = Error::Exc(Exc::new(
+            ErrorCode::Pages,
             b"pages-loop.pdf",
             b"object 3 0",
             0,
@@ -1337,8 +1335,8 @@ mod tests {
 
         let output = Arc::new(Mutex::new(Vec::new()));
         let logger = logger_with_capture(Arc::clone(&output));
-        let source = Error::QpdfExc(QpdfExc::new(
-            QpdfErrorCode::Pages,
+        let source = Error::Exc(Exc::new(
+            ErrorCode::Pages,
             b"pages-loop.pdf",
             b"object 3 0",
             0,
@@ -1379,10 +1377,10 @@ mod tests {
 
     #[test]
     fn page_tree_qpdf_exception_propagates_delivery_failure() {
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_output_streams(None, Some(PipelineHandle::new(FailingCapture)));
-        let error = Error::QpdfExc(QpdfExc::new(
-            QpdfErrorCode::Pages,
+        let error = Error::Exc(Exc::new(
+            ErrorCode::Pages,
             b"pages-loop.pdf",
             b"object 3 0",
             0,
@@ -1397,7 +1395,7 @@ mod tests {
 
     #[test]
     fn report_errors_detected_preserves_logger_failures() {
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_output_streams(None, Some(PipelineHandle::new(FailingCapture)));
 
         assert!(matches!(
@@ -1411,8 +1409,8 @@ mod tests {
         let output = Arc::new(Mutex::new(Vec::new()));
         let logger = logger_with_capture(Arc::clone(&output));
         let mut diagnostics = Diagnostics::default();
-        diagnostics.push(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        diagnostics.push(Exc::new(
+            ErrorCode::DamagedPdf,
             b"/tmp/object-warning-\xff.pdf",
             b"stream object 4 0",
             0,
@@ -1679,36 +1677,36 @@ mod tests {
         let output = Arc::new(Mutex::new(Vec::new()));
         let logger = logger_with_capture(Arc::clone(&output));
         let mut diagnostics = Diagnostics::default();
-        diagnostics.push(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        diagnostics.push(Exc::new(
+            ErrorCode::DamagedPdf,
             b"input.pdf",
             b"object 5 0",
             232,
             b"expected endobj",
         ));
-        diagnostics.push(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        diagnostics.push(Exc::new(
+            ErrorCode::DamagedPdf,
             b"input.pdf",
             b"trailer",
             190,
             b"duplicated key",
         ));
-        diagnostics.push(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        diagnostics.push(Exc::new(
+            ErrorCode::DamagedPdf,
             b"input.pdf",
             b"",
             12,
             b"xref warning",
         ));
-        diagnostics.push(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        diagnostics.push(Exc::new(
+            ErrorCode::DamagedPdf,
             b"input.pdf",
             b"",
             0,
             b"warning without offset",
         ));
-        diagnostics.push(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        diagnostics.push(Exc::new(
+            ErrorCode::DamagedPdf,
             b"",
             b"page object 3 0",
             0,
@@ -1727,8 +1725,8 @@ mod tests {
             &Error::Internal("fatal".to_owned()),
         )
         .unwrap();
-        let qpdf_error = Error::QpdfExc(QpdfExc::new(
-            QpdfErrorCode::DamagedPdf,
+        let qpdf_error = Error::Exc(Exc::new(
+            ErrorCode::DamagedPdf,
             b"input.pdf",
             b"object 7 0",
             9,
@@ -1925,7 +1923,7 @@ mod tests {
 
         let output = Arc::new(Mutex::new(Vec::new()));
         let logger = logger_with_capture(Arc::clone(&output));
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         let mut pdf = job
             .open(
@@ -1955,7 +1953,7 @@ mod tests {
     fn job_check_defers_default_object_zero_warning_until_xref_resolution() {
         let output = Arc::new(Mutex::new(Vec::new()));
         let logger = logger_with_capture(Arc::clone(&output));
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         let mut pdf = job
             .open(
@@ -2008,7 +2006,7 @@ mod tests {
     fn job_check_indirect_default_xref_warning_uses_zero_offset() {
         let output = Arc::new(Mutex::new(Vec::new()));
         let logger = logger_with_capture(Arc::clone(&output));
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         let mut pdf = job
             .open(
@@ -2110,7 +2108,7 @@ mod tests {
         // `printed_level` error arm distinct from the first call's.
         let mut pdf = Pdf::open(Cursor::new(extension_level_overflow_pdf_bytes()))
             .expect("overflow fixture should open");
-        let document_logger = QPDFLogger::create();
+        let document_logger = Logger::create();
         document_logger.set_warn(Some(PipelineHandle::new(
             crate::pipeline::test_support::NthWriteFailure::new(2),
         )));
@@ -2304,8 +2302,8 @@ mod tests {
         // Runtime failures are already the detail of qpdf's bare
         // `linearizationWarning`; no filename/location completion belongs in
         // this value (`QPDF_linearization.cc:63-79`).
-        let warning = QpdfExc::new(
-            QpdfErrorCode::Linearization,
+        let warning = Exc::new(
+            ErrorCode::Linearization,
             b"linearized.pdf",
             b"",
             0,
@@ -2578,7 +2576,7 @@ mod tests {
         let logger = logger_with_capture(Arc::clone(&output));
         let mut page_tree_pdf =
             Pdf::open(Cursor::new(page_tree_warning_pdf_bytes())).expect("fixture should open");
-        let failing_pdf_logger = QPDFLogger::create();
+        let failing_pdf_logger = Logger::create();
         failing_pdf_logger.set_output_streams(None, Some(PipelineHandle::new(FailingCapture)));
         page_tree_pdf.set_logger(failing_pdf_logger);
         assert!(matches!(
@@ -2620,7 +2618,7 @@ mod tests {
             !mapped_output.contains("qpdf: page-tree-failure.pdf:"),
             "the pre-try wrapper must not appear for an in-try failure: {mapped_output:?}"
         );
-        let failing_logger = QPDFLogger::create();
+        let failing_logger = Logger::create();
         failing_logger.set_output_streams(None, Some(PipelineHandle::new(FailingCapture)));
         let mapped = map_in_try_error(
             &failing_logger,
@@ -2663,7 +2661,7 @@ mod tests {
         page.replace_key(b"/Contents", ObjectHandle::integer(42))
             .expect("page should be mutable");
 
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_output_streams(None, Some(PipelineHandle::new(FailingCapture)));
 
         assert!(matches!(
@@ -2687,7 +2685,7 @@ mod tests {
         )
         .expect("warning fixture should open");
         assert!(!pdf.repair_diagnostics().entries().is_empty());
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_output_streams(None, Some(PipelineHandle::new(FailingCapture)));
 
         let result = emit_new_diagnostics(&pdf, 0, &logger, "qpdf", b"broken.pdf");
@@ -2728,7 +2726,7 @@ mod tests {
     fn document_check_propagates_a_page_tree_warning_logger_failure() {
         let mut pdf = Pdf::open(Cursor::new(page_tree_warning_pdf_bytes()))
             .expect("page-tree fixture should open");
-        let document_logger = QPDFLogger::create();
+        let document_logger = Logger::create();
         document_logger.set_warn(Some(PipelineHandle::new(
             crate::pipeline::test_support::NthWriteFailure::new(1),
         )));
@@ -2745,7 +2743,7 @@ mod tests {
     fn document_check_propagates_a_lazy_extension_logger_failure() {
         let mut pdf = Pdf::open(Cursor::new(lazy_extension_warning_pdf_bytes()))
             .expect("lazy extension fixture should open");
-        let document_logger = QPDFLogger::create();
+        let document_logger = Logger::create();
         document_logger.set_warn(Some(PipelineHandle::new(
             crate::pipeline::test_support::NthWriteFailure::new(1),
         )));
@@ -2808,7 +2806,7 @@ mod tests {
         page.try_dereference().expect("page should resolve");
         page.replace_key(b"/Contents", ObjectHandle::integer(42))
             .expect("page should be mutable");
-        let document_logger = QPDFLogger::create();
+        let document_logger = Logger::create();
         document_logger.set_warn(Some(PipelineHandle::new(
             crate::pipeline::test_support::NthWriteFailure::new(1),
         )));
@@ -2845,7 +2843,7 @@ mod tests {
             .replace_key(b"/Type", ObjectHandle::name(b"NotPages".to_vec()))
             .expect("page-tree root should be mutable");
 
-        let document_logger = QPDFLogger::create();
+        let document_logger = Logger::create();
         document_logger.set_warn(Some(PipelineHandle::new(
             crate::pipeline::test_support::NthWriteFailure::new(1),
         )));
@@ -2862,7 +2860,7 @@ mod tests {
     fn is_linearized_propagates_candidate_warning_logger_failure() {
         let mut pdf = Pdf::open(Cursor::new(linearization_candidate_warning_pdf_bytes()))
             .expect("candidate-warning fixture should open");
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_warn(Some(PipelineHandle::new(
             crate::pipeline::test_support::NthWriteFailure::new(1),
         )));
@@ -2894,7 +2892,7 @@ mod tests {
             .expect("page-tree root should be mutable");
         let source_bytes = pdf.source_bytes().expect("source bytes");
 
-        let document_logger = QPDFLogger::create();
+        let document_logger = Logger::create();
         document_logger.set_warn(Some(PipelineHandle::new(
             crate::pipeline::test_support::NthWriteFailure::new(1),
         )));
@@ -2968,7 +2966,7 @@ mod tests {
         )
         .is_none());
 
-        let failing_logger = QPDFLogger::create();
+        let failing_logger = Logger::create();
         failing_logger.set_output_streams(None, Some(PipelineHandle::new(FailingCapture)));
         let mapped = map_check_error(
             &failing_logger,
@@ -2989,14 +2987,14 @@ mod tests {
     #[test]
     fn clean_document_check_uses_the_shared_job_info_pipeline() {
         let info = Arc::new(Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_output_streams(
             Some(PipelineHandle::new(Capture {
                 bytes: Arc::clone(&info),
             })),
             None,
         );
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.set_message_prefix("qpdf");
         let mut pdf = job
@@ -3022,14 +3020,14 @@ mod tests {
     #[test]
     fn encrypted_document_check_uses_qpdf_show_encryption_report() {
         let info = Arc::new(Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_output_streams(
             Some(PipelineHandle::new(Capture {
                 bytes: Arc::clone(&info),
             })),
             None,
         );
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         let mut pdf = job
             .open(
@@ -3077,7 +3075,7 @@ mod tests {
     #[test]
     fn encrypted_document_check_propagates_encryption_report_logger_failure() {
         let errors = Arc::new(Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_output_streams(
             Some(PipelineHandle::new(
                 crate::pipeline::test_support::NthWriteFailure::new(3),
@@ -3086,7 +3084,7 @@ mod tests {
                 bytes: Arc::clone(&errors),
             })),
         );
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         let mut pdf = job
             .open(
@@ -3188,14 +3186,14 @@ mod tests {
         // byte-identical against `qpdf --check --password-is-hex-key
         // --password=<key> v5-aes-256-r6.pdf` (qpdf 11.9.0).
         let info = Arc::new(Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_output_streams(
             Some(PipelineHandle::new(Capture {
                 bytes: Arc::clone(&info),
             })),
             None,
         );
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         let mut pdf = job
             .open(
@@ -3263,7 +3261,7 @@ mod tests {
     #[test]
     fn failed_open_warnings_replay_through_the_job_logger() {
         let warnings = Arc::new(Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_output_streams(
             None,
             Some(PipelineHandle::new(Capture {
@@ -3271,7 +3269,7 @@ mod tests {
             })),
         );
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.set_message_prefix("qpdf");
         let options = PdfOpenOptions {
@@ -3302,7 +3300,7 @@ WARNING: open-repair-failure.pdf: Attempting to reconstruct cross-reference tabl
     #[test]
     fn failed_open_warnings_are_silent_under_no_warn() {
         let warnings = Arc::new(Mutex::new(Vec::new()));
-        let logger = QPDFLogger::create();
+        let logger = Logger::create();
         logger.set_output_streams(
             None,
             Some(PipelineHandle::new(Capture {
@@ -3310,7 +3308,7 @@ WARNING: open-repair-failure.pdf: Attempting to reconstruct cross-reference tabl
             })),
         );
 
-        let mut job = QPDFJob::new();
+        let mut job = Job::new();
         job.set_logger(logger);
         job.set_message_prefix("qpdf");
         job.set_suppress_warnings(true);

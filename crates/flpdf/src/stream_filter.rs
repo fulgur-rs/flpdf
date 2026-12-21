@@ -12,7 +12,7 @@ use crate::pipeline::ascii85_decoder::Ascii85Decoder;
 use crate::pipeline::ascii_hex::AsciiHexDecoder;
 use crate::pipeline::buffer::Buffer;
 use crate::pipeline::dct::PlDct;
-use crate::pipeline::flate::{Flate, FlateAction, DEFAULT_OUT_BUFFER_SIZE};
+use crate::pipeline::flate::{FlateAction, FlateStage, DEFAULT_OUT_BUFFER_SIZE};
 use crate::pipeline::lzw::LzwDecoder;
 use crate::pipeline::png_filter::{PngFilter, PngFilterAction};
 use crate::pipeline::run_length::{RunLength, RunLengthAction};
@@ -238,7 +238,7 @@ impl StreamFilter for FlateLzwStreamFilter {
         let stage: Box<dyn Pipeline + 'a> = if self.lzw {
             Box::new(LzwDecoder::new("lzw decode", next, self.early_code_change))
         } else {
-            let mut flate = Flate::new(
+            let mut flate = FlateStage::new(
                 "stream inflate",
                 next,
                 FlateAction::Inflate,
@@ -703,7 +703,7 @@ pub(crate) fn stream_filter_for(
 pub(crate) fn encode_flate(data: &[u8]) -> Result<Vec<u8>> {
     let mut sink = Buffer::new("stream data buffer", None);
     {
-        let mut flate = Flate::new(
+        let mut flate = FlateStage::new(
             "compress stream",
             &mut sink,
             FlateAction::Deflate,

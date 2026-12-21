@@ -35,7 +35,7 @@ fn object_zero() -> ObjectRef {
 }
 
 /// Identities outside the `N G R` parser range, which the public `ObjectRef`
-/// factory admits but `QpdfObjGen::to_object_ref` rejects.
+/// factory admits but `ObjGen::to_object_ref` rejects.
 const UNPROJECTABLE: [(u32, u16); 1] = [(9, 65535)];
 
 /// Identities the parser range does cover, as the control.

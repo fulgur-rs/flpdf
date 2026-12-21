@@ -92,7 +92,7 @@ fn name_and_number_tree_key_reads_use_resolving_accessors() {
 
 fn assert_invalid_tree_key_error(error: Error) {
     assert!(
-        matches!(error, Error::QpdfExc(_)),
+        matches!(error, Error::Exc(_)),
         "unexpected qpdf tree error: {error:?}"
     );
     assert!(
@@ -1107,7 +1107,7 @@ fn name_tree_keyed_remove_preserves_short_successor_pair_error() {
         Err(error) => error,
     };
 
-    assert!(matches!(&error, Error::QpdfExc(_)));
+    assert!(matches!(&error, Error::Exc(_)));
     assert!(error
         .to_string()
         .contains("update ivalue: items array is too short"));
@@ -1134,7 +1134,7 @@ fn number_tree_keyed_remove_preserves_short_successor_pair_error() {
         Err(error) => error,
     };
 
-    assert!(matches!(&error, Error::QpdfExc(_)));
+    assert!(matches!(&error, Error::Exc(_)));
     assert!(error
         .to_string()
         .contains("update ivalue: items array is too short"));
@@ -1166,7 +1166,7 @@ fn assert_name_tree_cursor_remove_materializes_successor(indirect: bool, next_le
             .contains("returning empty string"));
     } else {
         let error = removal.expect_err("direct wrong key raises qpdf typeWarning");
-        assert!(matches!(&error, Error::QpdfExc(_)));
+        assert!(matches!(&error, Error::Exc(_)));
         assert!(error
             .to_string()
             .contains("operation for string attempted on object of type integer"));
@@ -1214,7 +1214,7 @@ fn assert_number_tree_cursor_remove_materializes_successor(indirect: bool, next_
         assert!(String::from_utf8_lossy(warnings[0].get_message_detail()).contains("returning 0"));
     } else {
         let error = removal.expect_err("direct wrong key raises qpdf typeWarning");
-        assert!(matches!(&error, Error::QpdfExc(_)));
+        assert!(matches!(&error, Error::Exc(_)));
         assert!(error
             .to_string()
             .contains("operation for integer attempted on object of type string"));

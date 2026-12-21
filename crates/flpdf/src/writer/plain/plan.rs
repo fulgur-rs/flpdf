@@ -11,7 +11,7 @@ use std::io::{Read, Seek};
 #[cfg(test)]
 use crate::pdf_version::{parse_qpdf_writer_version, QpdfVersionParts};
 #[cfg(test)]
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::writer::object_streams::{self, ObjectStreamGroup, ObjectStreamMode};
 #[cfg(test)]
 use crate::writer::plain::xref::{materialized_id_handle, IdPlan, TrailerPlan};
@@ -48,7 +48,7 @@ pub(crate) enum PlannedIndirectObject {
     },
     RawSource {
         source: ObjectRef,
-        raw: QpdfObjGen,
+        raw: ObjGen,
         output: ObjectRef,
     },
     ObjectStream {

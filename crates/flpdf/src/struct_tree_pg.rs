@@ -41,7 +41,7 @@
 
 use crate::object_handle::ObjectHandle;
 use crate::pages::tree_rebuild::RebuildResult;
-use crate::qpdf_obj_gen::QpdfObjGen;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::{Error, ObjectRef, Pdf, Result};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
@@ -93,7 +93,7 @@ fn raw_child(parent: &ObjectHandle, key: &[u8]) -> Result<Option<ObjectHandle>> 
 /// Each structure element's `/Pg` is remapped when its target page survived
 /// and removed when its target page was dropped, so that a removed page
 /// referenced by nothing else is garbage-collected by the subsequent subset
-/// sweep ([`crate::job::QPDFJob::prune_after_subset`]). The function mutates
+/// sweep ([`crate::job::Job::prune_after_subset`]). The function mutates
 /// `pdf` in place (same convention as `rebuild_page_tree`) and succeeds
 /// silently when the document has no `/StructTreeRoot`.
 ///
@@ -177,7 +177,7 @@ fn walk_kids<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     k: &ObjectHandle,
     surviving: &BTreeMap<ObjectRef, ObjectRef>,
-    removed_pages: &BTreeSet<QpdfObjGen>,
+    removed_pages: &BTreeSet<ObjGen>,
     depth: usize,
     max_depth: usize,
     state: &mut WalkState,
@@ -225,7 +225,7 @@ fn process_elem_dict<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     dict: &ObjectHandle,
     surviving: &BTreeMap<ObjectRef, ObjectRef>,
-    removed_pages: &BTreeSet<QpdfObjGen>,
+    removed_pages: &BTreeSet<ObjGen>,
     depth: usize,
     max_depth: usize,
     state: &mut WalkState,
@@ -399,7 +399,7 @@ mod tests {
         RebuildResult {
             new_kids: vec![ObjectRef::new(3, 0), ObjectRef::new(5, 0)],
             ref_map,
-            removed_page_objgens: [QpdfObjGen::new(4, 0)].into_iter().collect(),
+            removed_page_objgens: [ObjGen::new(4, 0)].into_iter().collect(),
         }
     }
 

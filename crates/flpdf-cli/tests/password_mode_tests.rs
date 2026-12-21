@@ -173,7 +173,7 @@ fn top_level_encrypt_unicode_mode_round_trips_transcodable_non_ascii_password() 
     // Regression test for the CLI's ordinary/rewrite write path
     // double-normalizing encryption passwords: `main.rs`'s
     // `writer_configuration` helper transcoded "café" to single-byte PDFDoc
-    // bytes once, then `QPDFJob::write_qpdf`'s own write stage transcoded
+    // bytes once, then `Job::write_qpdf`'s own write stage transcoded
     // the (already single-byte, non-UTF-8) result a second time and
     // rejected it as invalid UTF-8, so `--encrypt` failed for any password
     // requiring real transcoding (an all-ASCII password never exercised the
