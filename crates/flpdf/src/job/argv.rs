@@ -1472,30 +1472,15 @@ fn qpdf_subparser_unrecognized_argument(argument: &[u8], table: &[u8]) -> UsageE
     UsageError::new(message)
 }
 
-fn parse_pdf_date(value: &[u8]) -> Result<Vec<u8>> {
-    let value = std::str::from_utf8(value)
-        .map_err(|_| UsageError::new("--add-attachment date must be valid UTF-8"))?;
-    let bytes = value.as_bytes();
-    let valid_body =
-        bytes.len() >= 16 && bytes[..2] == *b"D:" && bytes[2..16].iter().all(u8::is_ascii_digit);
-    let valid_suffix = match bytes.len() {
-        16 => true,
-        17 => bytes[16] == b'Z',
-        23 => {
-            matches!(bytes[16], b'+' | b'-')
-                && bytes[17].is_ascii_digit()
-                && bytes[18].is_ascii_digit()
-                && bytes[19] == b'\''
-                && bytes[20].is_ascii_digit()
-                && bytes[21].is_ascii_digit()
-                && bytes[22] == b'\''
-        }
-        _ => false,
-    };
-    if !valid_body || !valid_suffix {
-        return Err(UsageError::new(format!("{value} is not a valid PDF timestamp")).into());
+/// Validate an attachment date with qpdf's `QPDFJob::AttConfig::creationdate`
+/// / `moddate` check (`libqpdf/QPDFJob_config.cc:868-885`).
+pub(crate) fn parse_pdf_date(value: &[u8]) -> Result<Vec<u8>> {
+    if crate::qutil::pdf_time_to_qpdf_time(value).is_none() {
+        let mut message = value.to_vec();
+        message.extend_from_slice(b" is not a valid PDF timestamp");
+        return Err(UsageError::new(message).into());
     }
-    Ok(bytes.to_vec())
+    Ok(value.to_vec())
 }
 
 #[derive(Default)]

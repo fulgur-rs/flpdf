@@ -562,136 +562,6 @@ pub(crate) fn build_outlines_section_with_version<R: Read + Seek>(
     json_array(entries)
 }
 
-/// Parse a PDF date string (ISO 32000-1 §7.9.4) into an ISO 8601 string.
-///
-/// The PDF date format is `D:YYYYMMDDhhmmss±HH'mm'` (or `Z` for UTC).
-/// Returns `None` if the bytes cannot be parsed as a date.
-///
-/// The input is required to be pure ASCII: PDF dates are an ASCII-only
-/// format, and treating them as such avoids panicking on multibyte byte
-/// boundaries when caller code passes a stray non-ASCII string.
-pub(crate) fn parse_pdf_date(bytes: &[u8]) -> Option<String> {
-    // PDF dates are ASCII-only. Reject any non-ASCII byte up front so the
-    // byte-index slicing below cannot land in the middle of a UTF-8
-    // multibyte sequence.
-    if !bytes.is_ascii() {
-        return None;
-    }
-    let s = std::str::from_utf8(bytes).ok()?;
-    let s = s.strip_prefix("D:").unwrap_or(s);
-
-    // Must have at least 4 chars for the year
-    if s.len() < 4 {
-        return None;
-    }
-
-    // Validate each fixed-width component is all digits before slicing it.
-    let is_digits = |slice: &str| !slice.is_empty() && slice.bytes().all(|b| b.is_ascii_digit());
-
-    let year = &s[0..4];
-    if !is_digits(year) {
-        return None;
-    }
-
-    // The fixed-width date prefix must end at one of the valid component
-    // boundaries: YYYY, YYYYMM, YYYYMMDD, YYYYMMDDhh, YYYYMMDDhhmm, or
-    // YYYYMMDDhhmmss. A trailing partial component (e.g. an odd 5th char in
-    // "D:20261") is malformed; we refuse it rather than discarding the
-    // dangling digits.
-    let prefix_len = s.len().min(14);
-    if !matches!(prefix_len, 4 | 6 | 8 | 10 | 12 | 14) {
-        return None;
-    }
-
-    let month_default = "01";
-    let day_default = "01";
-    let zero_default = "00";
-
-    let take = |start: usize, end: usize, fallback: &'static str| -> Option<&str> {
-        if s.len() >= end {
-            let slice = &s[start..end];
-            if is_digits(slice) {
-                Some(slice)
-            } else {
-                None
-            }
-        } else {
-            Some(fallback)
-        }
-    };
-
-    let month = take(4, 6, month_default)?;
-    let day = take(6, 8, day_default)?;
-    let hour = take(8, 10, zero_default)?;
-    let minute = take(10, 12, zero_default)?;
-    let second = take(12, 14, zero_default)?;
-
-    // Numeric range validation so we don't emit ISO 8601 strings that
-    // downstream parsers will reject (e.g. month=13, hour=24). All fields
-    // are guaranteed to be 2-digit ASCII at this point.
-    let in_range = |s: &str, lo: u8, hi: u8| -> bool {
-        s.parse::<u8>().map(|n| n >= lo && n <= hi).unwrap_or(false)
-    };
-    if !in_range(month, 1, 12)
-        || !in_range(day, 1, 31)
-        || !in_range(hour, 0, 23)
-        || !in_range(minute, 0, 59)
-        || !in_range(second, 0, 59)
-    {
-        return None;
-    }
-
-    // Parse timezone. Trailing garbage (anything not empty / Z / z / +... /
-    // -...) must yield None rather than silently defaulting to "Z", to keep
-    // the function's "unparseable input -> None" contract honest.
-    let tz_str = if s.len() > 14 { &s[14..] } else { "" };
-    let tz = if tz_str.is_empty() || tz_str == "Z" || tz_str == "z" {
-        "Z".to_string()
-    } else if let Some(rest) = tz_str.strip_prefix('+') {
-        parse_tz_offset('+', rest)?
-    } else {
-        let rest = tz_str.strip_prefix('-')?;
-        parse_tz_offset('-', rest)?
-    };
-
-    Some(format!("{year}-{month}-{day}T{hour}:{minute}:{second}{tz}"))
-}
-
-/// Parse a timezone offset in the form `HH'mm'` or `HH` and return a string
-/// like `+HH:MM`. Returns `None` for malformed offsets so callers can
-/// propagate the failure up.
-fn parse_tz_offset(sign: char, rest: &str) -> Option<String> {
-    // Accept exactly one of: `HH'mm'`, `HH'mm`, `HHmm`, or `HH`.
-    // Strip the single optional closing apostrophe so the remaining shapes
-    // collapse to four; anything else (multiple trailing apostrophes,
-    // garbage suffix, partial component) is rejected.
-    let rest = rest.strip_suffix('\'').unwrap_or(rest);
-    let (hh, mm) = if rest.len() == 5 && rest.as_bytes().get(2) == Some(&b'\'') {
-        (&rest[0..2], &rest[3..5])
-    } else if rest.len() == 4 {
-        (&rest[0..2], &rest[2..4])
-    } else if rest.len() == 2 {
-        (rest, "00")
-    } else {
-        return None;
-    };
-    // Validate digits and numeric ranges for the tz offset.
-    if !hh.chars().all(|c| c.is_ascii_digit()) || !mm.chars().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    let hh_n = hh.parse::<u8>().ok()?;
-    let mm_n = mm.parse::<u8>().ok()?;
-    if hh_n > 23 || mm_n > 59 {
-        return None;
-    }
-    // If +00:00, emit Z
-    if sign == '+' && hh_n == 0 && mm_n == 0 {
-        Some("Z".to_string())
-    } else {
-        Some(format!("{sign}{hh}:{mm}"))
-    }
-}
-
 /// Convert raw bytes to lowercase hex string.
 pub(crate) fn checksum_to_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -743,7 +613,11 @@ fn filespec_handle_to_json<R: Read + Seek>(
     for (key, stream) in streams {
         let stream_info = {
             let embedded_file = EmbeddedFileStream::new(stream, pdf)?;
-            let creation_date = parse_pdf_date(&embedded_file.get_creation_date()?);
+            // qpdf's `to_iso8601` lambda (`QPDFJob.cc:1283-1289`) leaves the
+            // result empty for an unparsable date, and `null_or_string` turns
+            // that into JSON null.
+            let creation_date =
+                crate::qutil::pdf_time_to_iso8601(&embedded_file.get_creation_date()?);
             let checksum = embedded_file.get_checksum()?;
             let mimetype = embedded_file.get_subtype()?;
 

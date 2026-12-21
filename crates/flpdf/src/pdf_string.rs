@@ -75,25 +75,18 @@ const fn build_pdfdoc_table() -> [Option<char>; 256] {
 // cov:ignore-end
 
 /// Return qpdf's UTF-8 view of one stored PDF string.
+///
+/// This is qpdf's `QPDF_String::getUTF8Val` (`libqpdf/QPDF_String.cc:161-171`):
+/// UTF-16 text (either byte order mark) is converted, explicit UTF-8 has its
+/// byte order mark removed, and anything else is decoded as PDFDocEncoding.
 pub fn utf8_value(bytes: &[u8]) -> Vec<u8> {
-    if let Some(rest) = bytes.strip_prefix(&[0xfe, 0xff]) {
-        return lossy_utf16_to_utf8(rest, false).into_bytes();
+    if crate::qutil::is_utf16(bytes) {
+        crate::qutil::utf16_to_utf8(bytes)
+    } else if crate::qutil::is_explicit_utf8(bytes) {
+        bytes[3..].to_vec()
+    } else {
+        crate::qutil::pdf_doc_to_utf8(bytes)
     }
-    if let Some(rest) = bytes.strip_prefix(&[0xff, 0xfe]) {
-        return lossy_utf16_to_utf8(rest, true).into_bytes();
-    }
-    if let Some(rest) = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]) {
-        return rest.to_vec();
-    }
-
-    bytes
-        .iter()
-        .map(|&byte| match byte {
-            0x7f | 0x9f | 0xad => '\u{fffd}',
-            _ => PDFDOC_ENCODING[byte as usize].unwrap_or(byte as char),
-        })
-        .collect::<String>()
-        .into_bytes()
 }
 
 /// Normalize UTF-8 using qpdf's error consumption and replacement rules.
@@ -226,40 +219,6 @@ pub(crate) fn decode_pdf_text_string(bytes: &[u8]) -> Option<String> {
         out.push(PDFDOC_ENCODING[byte as usize]?);
     }
     Some(out)
-}
-
-/// Lossy UTF-16 decoding matching qpdf's `QUtil::utf16_to_utf8`.
-pub(crate) fn lossy_utf16_to_utf8(bytes: &[u8], is_le: bool) -> String {
-    // bytes.len() is a sound capacity hint: each UTF-16 unit is 2 bytes and
-    // expands to 1–3 UTF-8 bytes (4 only for surrogate pairs, which consume
-    // 4 UTF-16 bytes). For ASCII-dominant inputs this slightly over-allocates;
-    // for BMP-heavy inputs it is roughly accurate.
-    let mut out = String::with_capacity(bytes.len());
-    let mut codepoint: u32 = 0;
-    let mut i = 0;
-    while i + 1 < bytes.len() {
-        let (msb_idx, lsb_idx) = if is_le { (i + 1, i) } else { (i, i + 1) };
-        let bits = (u16::from(bytes[msb_idx]) << 8) | u16::from(bytes[lsb_idx]);
-        match bits & 0xFC00 {
-            0xD800 => {
-                codepoint = 0x10000 + ((u32::from(bits) & 0x3FF) << 10);
-                i += 2;
-                continue;
-            }
-            0xDC00 => {
-                codepoint += u32::from(bits) & 0x3FF;
-            }
-            _ => {
-                codepoint = u32::from(bits);
-            }
-        }
-        if let Some(ch) = char::from_u32(codepoint) {
-            out.push(ch);
-        }
-        codepoint = 0;
-        i += 2;
-    }
-    out
 }
 
 #[cfg(test)]

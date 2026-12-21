@@ -144,7 +144,7 @@
 // mutators. See docs/qpdf-correspondence.md.
 
 use crate::matrix::Rectangle;
-use crate::pdf_string::{decode_pdf_text_string, lossy_utf16_to_utf8, utf8_value};
+use crate::pdf_string::utf8_value;
 use crate::qpdf_obj_gen::ObjGen;
 use crate::token_filter::TokenFilter;
 use crate::{
@@ -8608,35 +8608,35 @@ impl<'a> ObjectJsonWriter<'a> {
         value: &[u8],
         json_version: i32,
     ) -> std::result::Result<(), ObjectJsonError> {
-        if json_version == 1 {
-            return self.write_quoted(&utf8_value(value));
-        }
-        if let Some(rest) = value.strip_prefix(&[0xFE, 0xFF]) {
-            return self.write_unicode_quoted(lossy_utf16_to_utf8(rest, false).as_bytes());
-        }
-        if let Some(rest) = value.strip_prefix(&[0xFF, 0xFE]) {
-            return self.write_unicode_quoted(lossy_utf16_to_utf8(rest, true).as_bytes());
-        }
-        if let Some(rest) = value.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
-            if std::str::from_utf8(rest).is_ok() {
-                return self.write_unicode_quoted(rest);
-            }
-        }
+        // qpdf's `QPDF_String::writeJSON` (`libqpdf/QPDF_String.cc:49-71`).
+        // For printable ASCII, qpdf's candidate is the stored bytes, no BOM
+        // can be present, `useHexString` is false, and the PDFDoc round trip
+        // reproduces the input, so both versions write the bytes unchanged.
+        // Writing them directly keeps that common case allocation-free.
         if value.iter().all(|&byte| (0x20..=0x7e).contains(&byte)) {
-            return self.write_unicode_quoted(value);
+            return if json_version == 1 {
+                self.write_quoted(value)
+            } else {
+                self.write_unicode_quoted(value)
+            };
+        }
+        let candidate = utf8_value(value);
+        if json_version == 1 {
+            return self.write_quoted(&candidate);
+        }
+        // See if we can unambiguously represent the string as Unicode.
+        if crate::qutil::is_utf16(value) || crate::qutil::is_explicit_utf8(value) {
+            return self.write_unicode_quoted(&candidate);
         }
         if !json_use_hex_string(value) {
-            if let Some(text) = decode_pdf_text_string(value) {
-                return self.write_unicode_quoted(text.as_bytes());
+            let (test, okay) = crate::qutil::utf8_to_pdf_doc_checked(&candidate);
+            if okay && test == value {
+                // A PDFDoc string that can be losslessly represented as Unicode.
+                return self.write_unicode_quoted(&candidate);
             }
         }
         self.write(b"\"b:")?;
-        let mut hex = Vec::with_capacity(value.len() * 2);
-        for &byte in value {
-            hex.push(b"0123456789abcdef"[(byte >> 4) as usize]);
-            hex.push(b"0123456789abcdef"[(byte & 0x0f) as usize]);
-        }
-        self.write(&hex)?;
+        self.write(crate::qutil::hex_encode(value).as_bytes())?;
         self.write(b"\"")
     }
 
