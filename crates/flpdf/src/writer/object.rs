@@ -3486,6 +3486,7 @@ fn unparse_object_value_with_ref_map(
     Ok(())
 }
 
+// cov:ignore-start: only caller is the dictionary fallback in unparse_object_value_with_ref_map, which is itself cov:ignore (unreachable in production).
 fn unparse_dict_entries_with_ref_map(
     entries: &[(Vec<u8>, ObjectHandle)],
     out: &mut OutputSink<'_>,
@@ -3506,12 +3507,13 @@ fn unparse_dict_entries_with_ref_map(
         let force_hex_string =
             key.as_slice() == b"/Contents" && dict_is_sig_with_byte_range(entries)?;
         if !try_write_sig_contents_hex_string(value, force_hex_string, out)? {
-            unparse_child_with_ref_map(value, out, map, removed_refs)?; // cov:ignore: this function's only caller (unparse_object_value_with_ref_map's dictionary arm) is itself unreachable in production -- the ref-map recursion hub always snapshots and walks a dictionary's entries before that fallback is entered.
+            unparse_child_with_ref_map(value, out, map, removed_refs)?;
         }
     }
     out.write_bytes(b" >>")?;
     Ok(())
 }
+// cov:ignore-end
 
 pub(crate) type DynamicObjectRefMap<'a> = dyn FnMut(&ObjectHandle) -> Result<ObjectRef> + 'a;
 

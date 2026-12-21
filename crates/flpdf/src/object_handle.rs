@@ -13593,12 +13593,14 @@ mod mutation_tests {
     }
 
     impl DocumentResolver for SourcePipeResolver {
+        // cov:ignore-start: test resolver callback; the source-pipe tests never emit a warning through it.
         fn warn(&self, warning: Exc) -> crate::Result<()> {
             self.warnings
                 .borrow_mut()
                 .push(String::from_utf8_lossy(warning.what_bytes()).into_owned());
             Ok(())
         }
+        // cov:ignore-end
 
         fn warn_stream_data(&self, warning: Exc) -> crate::Result<()> {
             self.warnings

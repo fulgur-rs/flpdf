@@ -604,4 +604,16 @@ mod tests {
         let next = PipelineRef::from(&mut sink);
         assert_eq!(next.identifier(), "recording");
     }
+
+    #[test]
+    fn pipeline_error_into_string_lossy_keeps_message_for_both_categories() {
+        assert_eq!(
+            PipelineError::logic("logic failure").into_string_lossy(),
+            "logic failure"
+        );
+        assert_eq!(
+            PipelineError::runtime(b"bad \xff byte").into_string_lossy(),
+            "bad \u{fffd} byte"
+        );
+    }
 }
