@@ -3099,14 +3099,14 @@ impl ObjectHandle {
 
     /// Report damage this handle noticed about itself.
     ///
-    /// Ports `QPDFObjectHandle::warnIfPossible`
-    /// (`libqpdf/QPDFObjectHandle.cc:2191-2201`). Its guard is
-    /// `dereference() && obj->getDescription(context, description)`, and that
-    /// second call returns `qpdf != nullptr`
-    /// (`libqpdf/qpdf/QPDFObject_private.hh:94-100`), so the else-branch is
-    /// exactly the no-context case. Unlike [`Self::type_warning`] it writes
-    /// the bare message to the process-global default logger's error stream
-    /// and returns normally rather than reporting an error.
+    /// When the handle belongs to a document, the warning is recorded on that
+    /// document as a damaged-PDF warning described by this object. Otherwise
+    /// the bare message goes to the default logger's error stream. This
+    /// mirrors qpdf's `QPDFObjectHandle::warnIfPossible`
+    /// (`libqpdf/QPDFObjectHandle.cc:2191-2201`), whose guard
+    /// `dereference() && obj->getDescription(context, description)` is false
+    /// exactly when there is no owning document
+    /// (`libqpdf/qpdf/QPDFObject_private.hh:94-100`).
     ///
     /// A handle whose document has been dropped is this port's counterpart of
     /// that null context, so the context is tested before resolution is
@@ -3118,7 +3118,7 @@ impl ObjectHandle {
     ///
     /// Propagates a resolution failure from a document that is still
     /// reachable, and reports a sink that refuses the message.
-    pub(crate) fn warn_if_possible(&self, warning: &str) -> Result<()> {
+    pub fn warn_if_possible(&self, warning: &str) -> Result<()> {
         if let Some(context) = self.context() {
             self.try_dereference()?;
             let desc = self.description();
@@ -3516,6 +3516,120 @@ impl ObjectHandle {
         }
         self.try_dereference()?;
         Ok(self.peek_as_integer().is_some() || self.peek_as_real().is_some())
+    }
+
+    /// Test whether the resolved value is a boolean.
+    ///
+    /// An uninitialized handle returns `Ok(false)`. This mirrors qpdf's
+    /// `QPDFObjectHandle::isBool`, which dereferences and checks only the
+    /// value type code.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when resolving an indirect handle fails.
+    pub fn try_is_bool(&self) -> Result<bool> {
+        self.try_is_value(|value| matches!(value, ObjectValue::Boolean(_)))
+    }
+
+    /// Test whether the resolved value is a real number.
+    ///
+    /// An uninitialized handle returns `Ok(false)`. This mirrors qpdf's
+    /// `QPDFObjectHandle::isReal`; an integer is not a real.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when resolving an indirect handle fails.
+    pub fn try_is_real(&self) -> Result<bool> {
+        self.try_is_value(|value| matches!(value, ObjectValue::Real(_)))
+    }
+
+    /// Test whether the resolved value is a content-stream operator.
+    ///
+    /// An uninitialized handle returns `Ok(false)`. This mirrors qpdf's
+    /// `QPDFObjectHandle::isOperator`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when resolving an indirect handle fails.
+    pub fn try_is_operator(&self) -> Result<bool> {
+        self.try_is_value(|value| matches!(value, ObjectValue::Operator(_)))
+    }
+
+    /// Test whether the resolved value is a content-stream inline image.
+    ///
+    /// An uninitialized handle returns `Ok(false)`. This mirrors qpdf's
+    /// `QPDFObjectHandle::isInlineImage`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when resolving an indirect handle fails.
+    pub fn try_is_inline_image(&self) -> Result<bool> {
+        self.try_is_value(|value| matches!(value, ObjectValue::InlineImage(_)))
+    }
+
+    /// Test whether the resolved value is a stream.
+    ///
+    /// An uninitialized handle returns `Ok(false)`. This mirrors qpdf's
+    /// `QPDFObjectHandle::isStream`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when resolving an indirect handle fails.
+    pub fn try_is_stream(&self) -> Result<bool> {
+        self.try_is_value(|value| matches!(value, ObjectValue::Stream(_)))
+    }
+
+    /// qpdf's `dereference() && obj->getTypeCode() == ...` shape shared by
+    /// the type predicates.
+    fn try_is_value(&self, matches: impl FnOnce(&ObjectValue) -> bool) -> Result<bool> {
+        if !self.is_initialized() {
+            return Ok(false);
+        }
+        self.try_dereference()?;
+        Ok(self.with_value(|value| value.is_some_and(matches)))
+    }
+
+    /// Report whether this is a direct null object.
+    ///
+    /// Unlike [`Self::try_is_null`], this never resolves anything: an
+    /// indirect handle is not a direct null even when its object is null.
+    /// This mirrors qpdf's `QPDFObjectHandle::isDirectNull`.
+    pub fn is_direct_null(&self) -> bool {
+        self.is_initialized() && self.is_direct() && self.peek_is_null()
+    }
+
+    /// Report whether the resolved object carries a description for
+    /// diagnostics: one was set explicitly, or the object is indirect.
+    ///
+    /// An uninitialized handle returns `Ok(false)`. This mirrors qpdf's
+    /// `QPDFObjectHandle::hasObjectDescription`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when resolving an indirect handle fails.
+    pub fn try_has_object_description(&self) -> Result<bool> {
+        if !self.is_initialized() {
+            return Ok(false);
+        }
+        self.try_dereference()?;
+        let slot = self.0.borrow();
+        Ok(slot.shared.borrow().description.is_some() || slot.is_indirect())
+    }
+
+    /// Return this handle if it is an array, or a new one-element array that
+    /// holds it otherwise.
+    ///
+    /// The returned array shares this handle rather than copying it. This
+    /// mirrors qpdf's `QPDFObjectHandle::wrapInArray`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when resolving an indirect handle fails.
+    pub fn try_wrap_in_array(&self) -> Result<ObjectHandle> {
+        if self.try_is_array()? {
+            return Ok(self.clone());
+        }
+        Ok(ObjectHandle::array(vec![self.clone()]))
     }
 
     /// Create a cursor view over this array after resolving the receiver.
@@ -4500,6 +4614,17 @@ impl ObjectHandle {
     /// Construct a direct name value.
     pub fn name(value: Vec<u8>) -> Self {
         Self::new_direct(ObjectValue::Name(value), NO_PARSED_OFFSET)
+    }
+
+    /// Create a text string from UTF-8, encoded as qpdf does: PDFDocEncoding
+    /// when that represents the text exactly, UTF-16BE with a byte order mark
+    /// otherwise. Malformed UTF-8 is replaced with U+FFFD and always yields
+    /// UTF-16BE.
+    ///
+    /// This mirrors qpdf's `QPDFObjectHandle::newUnicodeString`; see
+    /// [`crate::pdf_string::new_unicode_string`] for the encoding itself.
+    pub fn unicode_string(utf8: &[u8]) -> Self {
+        Self::string(crate::pdf_string::new_unicode_string(utf8))
     }
 
     /// Construct a direct string value.
@@ -5538,20 +5663,22 @@ impl ObjectHandle {
         })
     }
 
-    /// Create qpdf's writer-internal `unsafeShallowCopy` form
-    /// (`libqpdf/QPDFObjectHandle.cc:2082-2088`). Unlike [`Self::shallow_copy`],
-    /// this copies only the immediate container, retaining every child handle
-    /// as-is. qpdf uses this when it will remove or replace only top-level
-    /// dictionary keys (`libqpdf/QPDFWriter.cc:1346-1352,2009-2013`); in
-    /// particular, a direct child that became `QPDF_Destroyed` must survive
-    /// this copy so the later writer unparse reports qpdf's destroyed-object
-    /// error instead of failing while copying the child.
+    /// Copy only the top-level container, sharing every child handle.
     ///
-    /// This is crate-private because it is not a general-purpose ownership or
-    /// value-copy API. The writer is its only consumer, and the method keeps
-    /// qpdf's own uninitialized, stream, unresolved, and destroyed copy errors
-    /// at this exact boundary.
-    pub(crate) fn unsafe_shallow_copy(&self) -> Result<ObjectHandle> {
+    /// Unlike [`Self::shallow_copy`], children are not copied, so changing a
+    /// direct child through the copy also changes it in the original. Use it
+    /// only to add, remove or replace top-level keys or items. This mirrors
+    /// qpdf's `QPDFObjectHandle::unsafeShallowCopy`
+    /// (`libqpdf/QPDFObjectHandle.cc:2082-2088`), which its writer uses for
+    /// the trailer and stream dictionaries
+    /// (`libqpdf/QPDFWriter.cc:1346-1352,2009-2013`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Internal`] for an uninitialized handle, an error for
+    /// a stream (streams cannot be copied), and an error when resolving an
+    /// indirect handle fails.
+    pub fn unsafe_shallow_copy(&self) -> Result<ObjectHandle> {
         if !self.is_initialized() {
             return Err(Error::Internal(
                 "operation attempted on uninitialized QPDFObjectHandle".to_owned(),
@@ -6298,6 +6425,31 @@ impl ObjectHandle {
         )
     }
 
+    /// Parse a content stream, or an array of content streams, through the
+    /// callback interface.
+    ///
+    /// The streams are decoded and concatenated as for page contents, and the
+    /// callbacks see one stream of tokens. This mirrors qpdf's static
+    /// `QPDFObjectHandle::parseContentStream`
+    /// (`libqpdf/QPDFObjectHandle.cc:1769-1773`); use
+    /// [`Self::parse_page_contents`] for a page's `/Contents`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `stream_or_array` is neither a stream nor an
+    /// array of streams, when a stream cannot be decoded, or when a callback
+    /// fails.
+    pub fn parse_content_stream<C: ObjectHandleParserCallbacks>(
+        stream_or_array: &ObjectHandle,
+        callbacks: &mut C,
+    ) -> Result<()> {
+        stream_or_array.parse_content_stream_handles(
+            stream_or_array,
+            "content stream objects".to_owned(),
+            callbacks,
+        )
+    }
+
     fn parse_content_stream_handles<C: ObjectHandleParserCallbacks>(
         &self,
         contents: &ObjectHandle,
@@ -6782,17 +6934,31 @@ impl ObjectHandle {
         })
     }
 
-    /// Whether qpdf must treat this stream's data as modified even when its
-    /// original encoded payload is still available. `QPDF_Stream::isDataModified`
-    /// is true as soon as a token filter is registered
-    /// (`libqpdf/QPDF_Stream.cc:321-324`); the writer uses that bit to avoid
-    /// copying a lone `/FlateDecode` source without running the filter
-    /// (`libqpdf/QPDFWriter.cc:1234-1315`).
-    pub(crate) fn is_data_modified(&self) -> bool {
-        self.with_value(|value| match value {
-            Some(ObjectValue::Stream(stream)) => !stream.stream_token_filters.is_empty(),
-            _ => false,
-        })
+    /// Report whether this stream's data must be treated as modified even
+    /// though its original encoded bytes are still available: true once a
+    /// token filter is registered with [`Self::add_token_filter`].
+    ///
+    /// A writer uses this to decide whether a stream can be copied without
+    /// running its filters. This mirrors qpdf's
+    /// `QPDFObjectHandle::isDataModified`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::System`] when the handle is not a stream, and an
+    /// error when resolving an indirect handle fails.
+    pub fn is_data_modified(&self) -> Result<bool> {
+        self.try_dereference()?;
+        let value = self.with_value(|value| match value {
+            Some(ObjectValue::Stream(stream)) => Some(!stream.stream_token_filters.is_empty()),
+            _ => None,
+        });
+        if let Some(value) = value {
+            return Ok(value);
+        }
+        let type_name = self.type_name()?;
+        Err(Error::System(format!(
+            "operation for stream attempted on object of type {type_name}"
+        )))
     }
 
     /// Register a qpdf-style lazy token filter on this stream. The original
@@ -11990,7 +12156,11 @@ mod stream_payload_sharing_tests {
     #[test]
     fn token_filter_registration_rejects_non_stream_handles() {
         let scalar = ObjectHandle::integer(7);
-        assert!(!scalar.is_data_modified());
+        assert!(matches!(
+            scalar.is_data_modified(),
+            Err(Error::System(message))
+                if message == "operation for stream attempted on object of type integer"
+        ));
 
         let mut no_op = NoopTokenFilter;
         let token = Token::new(TokenType::Word, b"q".to_vec());
@@ -12004,7 +12174,6 @@ mod stream_payload_sharing_tests {
             Error::System(message)
                 if message == "operation for stream attempted on object of type integer"
         ));
-        assert!(!scalar.is_data_modified());
     }
 
     #[test]
@@ -12015,14 +12184,14 @@ mod stream_payload_sharing_tests {
 
         let filter: Rc<RefCell<dyn TokenFilter>> = Rc::new(RefCell::new(NoopTokenFilter));
         alias.add_token_filter(filter).unwrap();
-        assert!(stream.is_data_modified());
+        assert!(stream.is_data_modified().unwrap());
         let debug = stream.with_value(|value| format!("{value:?}"));
         assert!(debug.contains("<TokenFilter>"));
 
         alias
             .replace_stream_data(Rc::new(b"replacement".to_vec()), None, None)
             .expect("replace stream data");
-        assert!(stream.is_data_modified());
+        assert!(stream.is_data_modified().unwrap());
     }
 
     // Every assertion below compares buffer identity against the buffer the

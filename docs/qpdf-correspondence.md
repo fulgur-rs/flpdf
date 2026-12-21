@@ -5811,6 +5811,12 @@ same dispatch, but the CLI's JSON route does not configure `split_pages` on the
 job, so the JSON arm still wins. That is a route configuration gap, not a
 dispatch one.
 
+### QPDFObjectHandle type predicates and small public helpers
+
+| qpdf | 行 | flpdf | 状態 |
+|---|---|---|---|
+| `QPDFObjectHandle::isBool` / `isReal` / `isOperator` / `isInlineImage` / `isStream` / `isDirectNull` / `hasObjectDescription` / `wrapInArray` / `newUnicodeString` / `isDataModified` / `unsafeShallowCopy` / `warnIfPossible` / static `parseContentStream` | `include/qpdf/QPDFObjectHandle.hh:321-349,381,425,507,591,889,988,1263`; `libqpdf/QPDFObjectHandle.cc:339-445,1277-1280,1661-1669,1770-1776,1927-1931,2067-2088` | `object_handle.rs::ObjectHandle::try_is_bool` / `try_is_real` / `try_is_operator` / `try_is_inline_image` / `try_is_stream` / `is_direct_null` / `try_has_object_description` / `try_wrap_in_array` / `unicode_string` / `is_data_modified` / `unsafe_shallow_copy` / `warn_if_possible`, free function `object_handle::parse_content_stream` | ✅ the `try_is_*` predicates dereference like the other resolving predicates and report `false` for an uninitialized handle; `is_direct_null` does not dereference (`QPDFObjectHandle.cc:345-352`); `is_data_modified` errors on a non-stream like `asStreamWithAssert`; `parse_content_stream` uses qpdf's `"content stream objects"` description. |
+
 ### QPDFObjectHandle getValueAs family
 
 | qpdf | 行 | flpdf | 状態 |
