@@ -606,7 +606,7 @@ fn encode_hint_stream_selected_with_out_buffer_size(
             offsets
         }
     };
-    let payload = payload_sink.take_buffer()?;
+    let payload = payload_sink.get_buffer()?;
 
     Ok(SelectedHintStream {
         payload,
@@ -635,10 +635,10 @@ fn encode_hint_stream_with_out_buffer_size(
         let (shared_section_offset, outline_section_offset) =
             encode_hint_sections_into(&mut count, page_offset, shared_object, outline)?;
         count.finish()?;
-        let uncompressed = raw.take_buffer()?;
+        let uncompressed = raw.get_buffer()?;
         (uncompressed, shared_section_offset, outline_section_offset)
     };
-    let compressed = compressed_sink.take_buffer()?;
+    let compressed = compressed_sink.get_buffer()?;
 
     Ok(HintStreamBytes {
         uncompressed,
@@ -659,14 +659,14 @@ fn encode_hint_sections_into(
         encode_page_section(&mut writer, page_offset)?;
         writer.flush()?;
     }
-    let shared_section_offset = checked_hint_offset(count.count(), "/S")?;
+    let shared_section_offset = checked_hint_offset(count.get_count(), "/S")?;
     {
         let mut writer = BitWriter::new(count);
         encode_shared_section(&mut writer, shared_object)?;
         writer.flush()?;
     }
     let outline_section_offset = if let Some(outline) = outline {
-        let offset = checked_hint_offset(count.count(), "/O")?;
+        let offset = checked_hint_offset(count.get_count(), "/O")?;
         let mut writer = BitWriter::new(count);
         encode_outline_section(&mut writer, outline)?;
         writer.flush()?;

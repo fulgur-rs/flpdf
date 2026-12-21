@@ -2598,7 +2598,7 @@ fn canonical_stream_data_with_rewrite_policy(
                 // result; terminal provider/pipeline errors have already
                 // escaped as errors.
                 break (
-                    buffer.take_buffer()?,
+                    buffer.get_buffer()?,
                     actual_filtering_attempted,
                     source_success,
                 );
@@ -2644,7 +2644,7 @@ fn canonical_stream_source_data(handle: &ObjectHandle) -> crate::Result<Vec<u8>>
         false,
         true,
     )?; // cov:ignore: LLVM attributes this covered qpdf-shaped multiline call terminator without an executable counter
-    Ok(buffer.take_buffer()?)
+    Ok(buffer.get_buffer()?)
 }
 
 fn stream_data_error(handle: &ObjectHandle, error: crate::Error) -> crate::Error {
@@ -2697,16 +2697,17 @@ fn canonical_stream_filter_plan(
     } else {
         options.decode_level
     };
+    let data_modified = handle.is_data_modified()?;
     let preserve_lone_flate = matches!(policy, Some(CompressStreams::Yes))
         && source_has_lone_flate
-        && !handle.is_data_modified()
+        && !data_modified
         && !options.recompress_flate
         && !normalize_content;
     // qpdf's writer policy inspects only the stream's `/Filter` value; the
     // external-file `/F`, `/FFilter`, and `/FDecodeParms` entries remain
     // ordinary dictionary keys and do not veto this optimization
     // (`QPDFWriter.cc:1260-1269`).
-    if !handle.is_data_modified() && (policy.is_none() || preserve_lone_flate) {
+    if !data_modified && (policy.is_none() || preserve_lone_flate) {
         return Ok(None);
     }
 
@@ -2725,7 +2726,7 @@ fn canonical_stream_filter_plan(
     // policy used to choose the source pipe. In particular, `Some(No)` means
     // "use the canonical pipe without compression" but does not itself mean
     // that a filter stage was requested (`QPDFWriter.cc:1239-1284`).
-    let outer_filter = handle.is_data_modified()
+    let outer_filter = data_modified
         || matches!(options.compress_streams, CompressStreams::Yes)
         || options.decode_level != crate::writer::DecodeLevel::None
         || is_metadata_stream

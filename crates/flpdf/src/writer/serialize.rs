@@ -368,7 +368,7 @@ pub(crate) mod xref_stream {
             write_entries(&mut predictor, entries, widths)?;
             predictor.finish()?;
         }
-        Ok(sink.take_buffer()?)
+        Ok(sink.get_buffer()?)
     }
 
     /// Encode the unfiltered cross-reference payload used when qpdf's global
@@ -380,7 +380,7 @@ pub(crate) mod xref_stream {
         let mut sink = Buffer::new(XREF_BUFFER_ID, None);
         write_entries(&mut sink, entries, widths)?;
         sink.finish()?;
-        Ok(sink.take_buffer()?)
+        Ok(sink.get_buffer()?)
     }
 
     /// PNG-Up-predicted rows WITHOUT Flate — qpdf's pass-1 (`skip_compression`) xref
@@ -405,7 +405,7 @@ pub(crate) mod xref_stream {
             write_entries(&mut predictor, entries, widths)?;
             predictor.finish()?;
         }
-        Ok(sink.take_buffer()?)
+        Ok(sink.get_buffer()?)
     }
 
     /// Encode the payload for qpdf's stream-compression policy.

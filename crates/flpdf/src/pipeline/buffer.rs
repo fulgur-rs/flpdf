@@ -1,11 +1,16 @@
 //! Buffered byte accumulation pipeline stage.
 //!
-//! qpdf correspondence: Pl_Buffer.cc accumulation, optional pass-through, finish readiness, and getBuffer reset ownership; Rust take_buffer returns the moved Vec directly.
+//! qpdf correspondence: Pl_Buffer.cc accumulation, optional pass-through, finish readiness, and getBuffer reset ownership; Rust get_buffer returns the moved Vec directly.
 //!
 
 use super::{Pipeline, PipelineError, PipelineResult};
 
-pub(crate) struct Buffer<'a> {
+/// Accumulate everything written, optionally passing it on to the next stage.
+///
+/// Mirrors qpdf's `Pl_Buffer`. [`Buffer::get_buffer`] hands over the bytes
+/// collected so far once the stage is finished.
+#[doc(alias = "Pl_Buffer")]
+pub struct Buffer<'a> {
     identifier: String,
     next: Option<&'a mut dyn Pipeline>,
     data: Vec<u8>,
@@ -13,7 +18,8 @@ pub(crate) struct Buffer<'a> {
 }
 
 impl<'a> Buffer<'a> {
-    pub(crate) fn new(identifier: impl Into<String>, next: Option<&'a mut dyn Pipeline>) -> Self {
+    /// Create a buffer stage that also forwards to `next` when given.
+    pub fn new(identifier: impl Into<String>, next: Option<&'a mut dyn Pipeline>) -> Self {
         Self {
             identifier: identifier.into(),
             next,
@@ -22,7 +28,13 @@ impl<'a> Buffer<'a> {
         }
     }
 
-    pub(crate) fn take_buffer(&mut self) -> PipelineResult<Vec<u8>> {
+    /// Take the accumulated bytes, leaving the buffer empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns a logic error when data has been written since the last
+    /// [`Pipeline::finish`], as qpdf's `Pl_Buffer::getBuffer` does.
+    pub fn get_buffer(&mut self) -> PipelineResult<Vec<u8>> {
         if !self.ready {
             return Err(PipelineError::logic(
                 "Pl_Buffer::getBuffer() called when not ready",
@@ -106,12 +118,12 @@ mod tests {
         let mut buffer = Buffer::new("buffer", None);
         buffer.write(b"ab").unwrap();
         assert_eq!(
-            buffer.take_buffer().unwrap_err().to_string(),
+            buffer.get_buffer().unwrap_err().to_string(),
             "Pl_Buffer::getBuffer() called when not ready"
         );
         buffer.finish().unwrap();
-        assert_eq!(buffer.take_buffer().unwrap(), b"ab");
-        assert_eq!(buffer.take_buffer().unwrap(), b"");
+        assert_eq!(buffer.get_buffer().unwrap(), b"ab");
+        assert_eq!(buffer.get_buffer().unwrap(), b"");
     }
 
     #[test]
@@ -126,7 +138,7 @@ mod tests {
             buffer.write(b"").unwrap();
             buffer.write(b"cd").unwrap();
             buffer.finish().unwrap();
-            retained = buffer.take_buffer().unwrap();
+            retained = buffer.get_buffer().unwrap();
         }
         assert_eq!(retained, b"abcd");
         assert_eq!(
@@ -146,6 +158,6 @@ mod tests {
             buffer.finish().unwrap_err(),
             PipelineError::Logic(_)
         ));
-        assert_eq!(buffer.take_buffer().unwrap(), b"ab");
+        assert_eq!(buffer.get_buffer().unwrap(), b"ab");
     }
 }

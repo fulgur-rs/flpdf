@@ -815,7 +815,7 @@ mod tests {
         tokenizer.write(source).expect("tokenizer write");
         tokenizer.finish().expect("tokenizer finish");
         drop(tokenizer);
-        sink.take_buffer().expect("appearance filter output")
+        sink.get_buffer().expect("appearance filter output")
     }
 
     fn pdf_with_objects(objects: &[String]) -> Vec<u8> {

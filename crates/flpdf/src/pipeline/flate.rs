@@ -752,10 +752,7 @@ mod tests {
             ));
             flate.finish().expect("finish inflate probe");
         }
-        assert_eq!(
-            sink.take_buffer().expect("decoded probe output"),
-            b"backend"
-        );
+        assert_eq!(sink.get_buffer().expect("decoded probe output"), b"backend");
     }
 
     fn deflate_chunks(chunks: &[&[u8]], out_buffer_size: usize) -> PipelineResult<Vec<u8>> {
@@ -770,7 +767,7 @@ mod tests {
             }
             flate.finish()?;
         }
-        sink.take_buffer()
+        sink.get_buffer()
     }
 
     fn inflate_chunks<'b>(
@@ -786,7 +783,7 @@ mod tests {
             }
             flate.finish()?;
         }
-        sink.take_buffer()
+        sink.get_buffer()
     }
 
     fn small_window_distance_vector() -> Vec<u8> {
@@ -825,7 +822,7 @@ mod tests {
             flate.write(input).unwrap();
             flate.finish().unwrap();
         }
-        sink.take_buffer().unwrap()
+        sink.get_buffer().unwrap()
     }
 
     #[test]
@@ -1053,7 +1050,7 @@ mod tests {
         flate.write(b"").unwrap();
         flate.finish().unwrap();
         drop(flate);
-        assert!(sink.take_buffer().unwrap().is_empty());
+        assert!(sink.get_buffer().unwrap().is_empty());
     }
 
     #[test]
@@ -1066,7 +1063,7 @@ mod tests {
         flate.write(b"public boundary").unwrap();
         flate.finish().unwrap();
         drop(flate);
-        assert!(!sink.take_buffer().unwrap().is_empty());
+        assert!(!sink.get_buffer().unwrap().is_empty());
         FlateStage::set_compression_level(-1).unwrap();
     }
 
@@ -1389,7 +1386,7 @@ mod tests {
             flate.write(&encoded[trailer_start + 2..]).unwrap();
             flate.finish().unwrap();
         }
-        assert_eq!(sink.take_buffer().unwrap(), b"split framing");
+        assert_eq!(sink.get_buffer().unwrap(), b"split framing");
     }
 
     #[test]
@@ -1523,7 +1520,7 @@ mod tests {
             flate.write(b"ignored").unwrap();
             flate.finish().unwrap();
         }
-        assert_eq!(sink.take_buffer().unwrap(), b"ended");
+        assert_eq!(sink.get_buffer().unwrap(), b"ended");
     }
 
     #[test]

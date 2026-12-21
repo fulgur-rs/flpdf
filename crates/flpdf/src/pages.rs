@@ -282,7 +282,7 @@ pub fn page_content_bytes<R: Read + Seek>(
         &format!("page object {page_ref}"),
         &mut all_description,
     )?;
-    Ok(buffer.take_buffer()?)
+    Ok(buffer.get_buffer()?)
 }
 
 #[cfg(test)]

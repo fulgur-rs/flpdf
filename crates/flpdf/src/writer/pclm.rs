@@ -238,7 +238,7 @@ mod tests {
                 .expect("pass-through filter forwards the token");
         }
         buffer.finish().expect("token buffer finish");
-        assert_eq!(buffer.take_buffer().expect("token bytes"), b"Do");
+        assert_eq!(buffer.get_buffer().expect("token bytes"), b"Do");
     }
 
     impl Pipeline for FinishRejectingPipeline {

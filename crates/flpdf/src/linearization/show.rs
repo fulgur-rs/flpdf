@@ -1223,7 +1223,7 @@ mod tests {
             writer.flush().expect("flush test bitstream");
         }
         sink.finish().expect("finish test bitstream");
-        sink.take_buffer().expect("take test bitstream")
+        sink.get_buffer().expect("take test bitstream")
     }
 
     // -----------------------------------------------------------------------
@@ -2106,7 +2106,7 @@ mod tests {
             flate.write(data).expect("flate write");
             flate.finish().expect("flate finish");
         }
-        sink.take_buffer().expect("compressed buffer")
+        sink.get_buffer().expect("compressed buffer")
     }
 
     /// Build a hand-rolled linearized PDF whose `/H` genuinely splits real

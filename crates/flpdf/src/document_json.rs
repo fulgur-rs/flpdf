@@ -404,7 +404,7 @@ fn write_non_file_mode_object_entry(
             4,
         )?;
         stream_value.finish()?;
-        let stream_value = stream_value.take_buffer()?;
+        let stream_value = stream_value.get_buffer()?;
 
         Json::write_qpdf_object_key(out, objects_first, object_gen, 3)?;
         let mut object_first = true;

@@ -102,6 +102,19 @@ pub(crate) trait LiveInput {
     fn seek(&mut self, offset: u64) -> Result<()>;
     fn read_byte(&mut self) -> Result<Option<u8>>;
     fn unread_byte(&mut self) -> Result<()>;
+    /// qpdf's `InputSource::read`: fill as much of `buffer` as the input
+    /// still has and return how many bytes that was, 0 at EOF.
+    fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
+        let mut count = 0;
+        while count < buffer.len() {
+            let Some(byte) = self.read_byte()? else {
+                break;
+            };
+            buffer[count] = byte;
+            count += 1;
+        }
+        Ok(count)
+    }
     /// Settle any adapter-owned read-ahead before another owner operation
     /// observes the shared input source. Source adapters without read-ahead
     /// need no action.

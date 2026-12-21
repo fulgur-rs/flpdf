@@ -229,7 +229,7 @@ pub fn normalize_content_stream(input: &[u8]) -> ContentNormalization {
             .expect("allow-bad tokenizer finish is infallible");
     }
     let bytes = output
-        .take_buffer()
+        .get_buffer()
         .expect("finished output buffer is ready");
     normalizer.finish(bytes)
 }
@@ -458,7 +458,7 @@ mod tests {
         normalizer.finish().unwrap();
         drop(normalizer);
 
-        assert_eq!(output.take_buffer().unwrap(), b"<0g");
+        assert_eq!(output.get_buffer().unwrap(), b"<0g");
         assert_eq!(warnings.borrow().len(), 3);
     }
 

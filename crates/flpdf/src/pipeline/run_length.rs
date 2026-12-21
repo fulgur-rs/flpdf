@@ -3,14 +3,15 @@
 //! qpdf correspondence: Pl_RunLength.cc incremental encode and decode state, output, error, and finish semantics.
 //!
 
-#[cfg(test)]
 use super::PipelineError;
 use super::{Pipeline, PipelineRef, PipelineResult};
 
+/// Direction of a [`RunLength`] stage, qpdf's `Pl_RunLength::action_e`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RunLengthAction {
-    #[cfg(test)]
+pub enum RunLengthAction {
+    /// Run-length encode the input.
     Encode,
+    /// Decode run-length encoded input.
     Decode,
 }
 
@@ -21,18 +22,22 @@ enum State {
     Run,
 }
 
-pub(crate) struct RunLength<'a> {
+/// Run-length encode or decode the bytes written to it.
+///
+/// Mirrors qpdf's `Pl_RunLength`.
+#[doc(alias = "Pl_RunLength")]
+pub struct RunLength<'a> {
     identifier: String,
     next: PipelineRef<'a>,
     action: RunLengthAction,
     state: State,
     length: usize,
-    #[cfg(test)]
     buf: [u8; 128],
 }
 
 impl<'a> RunLength<'a> {
-    pub(crate) fn new(
+    /// Create a run-length stage in front of `next`.
+    pub fn new(
         identifier: impl Into<String>,
         next: impl Into<PipelineRef<'a>>,
         action: RunLengthAction,
@@ -43,12 +48,10 @@ impl<'a> RunLength<'a> {
             action,
             state: State::Top,
             length: 0,
-            #[cfg(test)]
             buf: [0; 128],
         }
     }
 
-    #[cfg(test)]
     fn encode(&mut self, data: &[u8]) -> PipelineResult<()> {
         for &byte in data {
             if matches!(self.state, State::Top) != (self.length <= 1) {
@@ -113,7 +116,6 @@ impl<'a> RunLength<'a> {
         Ok(())
     }
 
-    #[cfg(test)]
     fn flush_encode(&mut self) -> PipelineResult<()> {
         if matches!(self.state, State::Run) {
             if !(2..=128).contains(&self.length) {
@@ -142,7 +144,6 @@ impl Pipeline for RunLength<'_> {
 
     fn write(&mut self, data: &[u8]) -> PipelineResult<()> {
         match self.action {
-            #[cfg(test)]
             RunLengthAction::Encode => self.encode(data),
             RunLengthAction::Decode => self.decode(data),
         }
@@ -150,7 +151,6 @@ impl Pipeline for RunLength<'_> {
 
     fn finish(&mut self) -> PipelineResult<()> {
         match self.action {
-            #[cfg(test)]
             RunLengthAction::Encode => {
                 self.flush_encode()?;
                 self.next.write(&[128])?;

@@ -13,7 +13,7 @@
 
 use crate::object_handle::ObjectHandle;
 use crate::pipeline::count::Count;
-use crate::pipeline::dct::PlDct;
+use crate::pipeline::dct::Dct;
 use crate::pipeline::{Discard, Pipeline};
 use crate::writer::DecodeLevel;
 use crate::{Logger, PageDocumentHelper, PageObjectHelper, Pdf, Result, StreamDataProvider};
@@ -320,7 +320,7 @@ impl ImageOptimizer {
             .try_get_key(b"/Length")?
             .try_get_int_value()?
             .max(0) as u64;
-        let compressed_length = count.count();
+        let compressed_length = count.get_count();
         if compressed_length >= original_length {
             Ok(Some(Evaluation::NotSmaller))
         } else {
@@ -331,8 +331,8 @@ impl ImageOptimizer {
         }
     }
 
-    fn encoder<'a>(&self, next: &'a mut dyn Pipeline) -> PlDct<'a> {
-        PlDct::new_compressor(
+    fn encoder<'a>(&self, next: &'a mut dyn Pipeline) -> Dct<'a> {
+        Dct::new_compressor(
             "jpg",
             next,
             self.width as usize,

@@ -11,7 +11,7 @@ use crate::object_handle::ObjectHandle;
 use crate::pipeline::ascii85_decoder::Ascii85Decoder;
 use crate::pipeline::ascii_hex::AsciiHexDecoder;
 use crate::pipeline::buffer::Buffer;
-use crate::pipeline::dct::PlDct;
+use crate::pipeline::dct::Dct;
 use crate::pipeline::flate::{FlateAction, FlateStage, DEFAULT_OUT_BUFFER_SIZE};
 use crate::pipeline::lzw::LzwDecoder;
 use crate::pipeline::png_filter::{PngFilter, PngFilterAction};
@@ -405,7 +405,7 @@ impl StreamFilter for DctStreamFilter {
         &mut self,
         next: PipelineRef<'a>,
     ) -> Result<OwnedDecodePipeline<'a>> {
-        Ok(OwnedDecodePipeline::Stage(Box::new(PlDct::new(
+        Ok(OwnedDecodePipeline::Stage(Box::new(Dct::new(
             "DCT decode",
             next,
         ))))
@@ -713,7 +713,7 @@ pub(crate) fn encode_flate(data: &[u8]) -> Result<Vec<u8>> {
         flate.write(data).map_err(map_pipeline_error)?;
         flate.finish().map_err(map_pipeline_error)?;
     }
-    sink.take_buffer().map_err(map_pipeline_error)
+    sink.get_buffer().map_err(map_pipeline_error)
 }
 
 /// Resolve the predictor geometry a writer must apply for `/DecodeParms`.
@@ -776,7 +776,7 @@ fn encode_predictor_stage(data: &[u8], geometry: PredictorGeometry) -> Result<Ve
         predictor.write(data).map_err(map_pipeline_error)?;
         predictor.finish().map_err(map_pipeline_error)?;
     }
-    sink.take_buffer().map_err(map_pipeline_error)
+    sink.get_buffer().map_err(map_pipeline_error)
 }
 
 #[cfg(test)]

@@ -2278,7 +2278,7 @@ fn payload_decodes_a_dct_stream_through_the_canonical_pipeline() {
 
     let decoded = ef.payload().expect("decode DCT payload");
     // A real pixel decode never reproduces the compressed JPEG bytes and is
-    // non-empty; exact pixel values are covered by the dedicated `PlDct`
+    // non-empty; exact pixel values are covered by the dedicated `Dct`
     // decoder tests.
     assert!(!decoded.is_empty());
     assert_ne!(decoded.as_slice(), jpeg.as_slice());

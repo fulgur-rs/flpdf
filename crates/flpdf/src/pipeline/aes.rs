@@ -138,7 +138,7 @@ impl<'a> PlAesPdf<'a> {
             stage.write(data)?;
             stage.finish()?;
         }
-        sink.take_buffer()
+        sink.get_buffer()
     }
 
     /// Encrypt a complete buffer with a caller-supplied IV and qpdf's normal
@@ -158,7 +158,7 @@ impl<'a> PlAesPdf<'a> {
             stage.write(data)?;
             stage.finish()?;
         }
-        sink.take_buffer()
+        sink.get_buffer()
     }
 
     /// Run qpdf's `process_with_aes` shape (`QPDF_encryption.cc:209-236`):
@@ -194,7 +194,7 @@ impl<'a> PlAesPdf<'a> {
             }
             stage.finish()?;
         }
-        sink.take_buffer()
+        sink.get_buffer()
     }
 
     /// An encrypting stage, mirroring `Pl_AES_PDF(identifier, next, true, key,
@@ -492,7 +492,7 @@ mod tests {
         stage.write(&iv_then_ciphertext()).expect("write");
         stage.finish().expect("finish");
 
-        assert_eq!(sink.take_buffer().expect("buffer"), PLAINTEXT);
+        assert_eq!(sink.get_buffer().expect("buffer"), PLAINTEXT);
     }
 
     // `Pl_AES_PDF::finish` pads as ISO 32000-1 section 7.6.2 describes
@@ -512,7 +512,7 @@ mod tests {
         stage.write(PLAINTEXT).expect("write");
         stage.finish().expect("finish");
 
-        assert_eq!(sink.take_buffer().expect("buffer"), CIPHERTEXT);
+        assert_eq!(sink.get_buffer().expect("buffer"), CIPHERTEXT);
     }
 
     // The "entire block of padding if the input was a multiple of 16 bytes"
@@ -529,7 +529,7 @@ mod tests {
         stage.write(PLAINTEXT_32).expect("write");
         stage.finish().expect("finish");
 
-        let out = sink.take_buffer().expect("buffer");
+        let out = sink.get_buffer().expect("buffer");
         assert_eq!(out.len(), PLAINTEXT_32.len() + 16, "one full padding block");
         assert_eq!(out, CIPHERTEXT_32);
     }
@@ -551,7 +551,7 @@ mod tests {
         stage.write(PLAINTEXT).expect("write");
         stage.finish().expect("finish");
 
-        let out = sink.take_buffer().expect("buffer");
+        let out = sink.get_buffer().expect("buffer");
         let expected: Vec<u8> = (0..16u8).map(|i| 14u8.wrapping_mul(1 + i)).collect();
         assert_eq!(&out[..16], expected.as_slice());
         assert_eq!(
@@ -573,7 +573,7 @@ mod tests {
         stage.write(PLAINTEXT).expect("write");
         stage.finish().expect("finish");
 
-        let out = sink.take_buffer().expect("buffer");
+        let out = sink.get_buffer().expect("buffer");
         assert_eq!(out.len(), 32, "no vector prefix, one padding block");
 
         let mut back = Buffer::new("plaintext", None);
@@ -582,7 +582,7 @@ mod tests {
         reverse.use_zero_iv();
         reverse.write(&out).expect("write");
         reverse.finish().expect("finish");
-        assert_eq!(back.take_buffer().expect("buffer"), PLAINTEXT);
+        assert_eq!(back.get_buffer().expect("buffer"), PLAINTEXT);
     }
 
     // `disablePadding` suppresses both the block qpdf would append when
@@ -599,7 +599,7 @@ mod tests {
         stage.write(PLAINTEXT_32).expect("write");
         stage.finish().expect("finish");
 
-        let out = sink.take_buffer().expect("buffer");
+        let out = sink.get_buffer().expect("buffer");
         assert_eq!(out.len(), 32, "no padding block appended");
 
         let mut back = Buffer::new("plaintext", None);
@@ -609,7 +609,7 @@ mod tests {
         reverse.disable_padding();
         reverse.write(&out).expect("write");
         reverse.finish().expect("finish");
-        assert_eq!(back.take_buffer().expect("buffer"), PLAINTEXT_32);
+        assert_eq!(back.get_buffer().expect("buffer"), PLAINTEXT_32);
     }
 
     // AES-256 travels the same path; only the key length picks the cipher
@@ -622,7 +622,7 @@ mod tests {
             .expect("AES-256 key is a supported length");
         stage.write(PLAINTEXT).expect("write");
         stage.finish().expect("finish");
-        let out = sink.take_buffer().expect("buffer");
+        let out = sink.get_buffer().expect("buffer");
         assert_eq!(out.len(), 16 + 32, "generated vector, then two blocks");
 
         let mut back = Buffer::new("plaintext", None);
@@ -630,7 +630,7 @@ mod tests {
             .expect("AES-256 key is a supported length");
         reverse.write(&out).expect("write");
         reverse.finish().expect("finish");
-        assert_eq!(back.take_buffer().expect("buffer"), PLAINTEXT);
+        assert_eq!(back.get_buffer().expect("buffer"), PLAINTEXT);
     }
 
     // qpdf's crypto providers select AES-192 for a 24-byte raw key
@@ -657,7 +657,7 @@ mod tests {
         stage.finish().expect("finish");
 
         assert_eq!(
-            sink.take_buffer().expect("buffer"),
+            sink.get_buffer().expect("buffer"),
             from_hex("4f021db243bc633d7178183a9fa071e8")
         );
     }
@@ -676,7 +676,7 @@ mod tests {
                 .expect("AES-128 key is a supported length");
             stage.write(PLAINTEXT).expect("write");
             stage.finish().expect("finish");
-            sink.take_buffer().expect("buffer")
+            sink.get_buffer().expect("buffer")
         };
 
         assert_ne!(encrypt_once()[..16], encrypt_once()[..16]);
@@ -717,7 +717,7 @@ mod tests {
         stage.write(PLAINTEXT_32).expect("write");
         stage.finish().expect("finish");
 
-        let out = sink.take_buffer().expect("buffer");
+        let out = sink.get_buffer().expect("buffer");
         assert_eq!(out.len(), 32, "no vector prefix and no padding block");
         assert_eq!(out[..16], out[16..], "identical blocks encrypt identically");
 
@@ -728,7 +728,7 @@ mod tests {
         reverse.disable_padding();
         reverse.write(&out).expect("write");
         reverse.finish().expect("finish");
-        assert_eq!(back.take_buffer().expect("buffer"), PLAINTEXT_32);
+        assert_eq!(back.get_buffer().expect("buffer"), PLAINTEXT_32);
     }
 
     // qpdf's padding strip is deliberately not PKCS#7-strict
@@ -778,7 +778,7 @@ mod tests {
             .finish()
             .expect("a short final block is tolerated, not rejected");
 
-        let out = sink.take_buffer().expect("buffer");
+        let out = sink.get_buffer().expect("buffer");
         assert_eq!(&out[..PLAINTEXT_32.len()], PLAINTEXT_32);
     }
 
@@ -792,7 +792,7 @@ mod tests {
         stage.disable_padding();
         stage.write(PLAINTEXT_32).expect("write");
         stage.finish().expect("finish");
-        let out = sink.take_buffer().expect("buffer");
+        let out = sink.get_buffer().expect("buffer");
         assert_eq!(out[..16], out[16..], "identical blocks encrypt identically");
 
         let mut back = Buffer::new("plaintext", None);
@@ -802,7 +802,7 @@ mod tests {
         reverse.disable_padding();
         reverse.write(&out).expect("write");
         reverse.finish().expect("finish");
-        assert_eq!(back.take_buffer().expect("buffer"), PLAINTEXT_32);
+        assert_eq!(back.get_buffer().expect("buffer"), PLAINTEXT_32);
     }
 
     #[test]
@@ -815,7 +815,7 @@ mod tests {
         stage.disable_padding();
         stage.write(PLAINTEXT_32).expect("write");
         stage.finish().expect("finish");
-        let out = sink.take_buffer().expect("buffer");
+        let out = sink.get_buffer().expect("buffer");
         assert_eq!(out[..16], out[16..], "identical blocks encrypt identically");
 
         let mut back = Buffer::new("plaintext", None);
@@ -825,7 +825,7 @@ mod tests {
         reverse.disable_padding();
         reverse.write(&out).expect("write");
         reverse.finish().expect("finish");
-        assert_eq!(back.take_buffer().expect("buffer"), PLAINTEXT_32);
+        assert_eq!(back.get_buffer().expect("buffer"), PLAINTEXT_32);
     }
 
     #[test]
@@ -868,7 +868,7 @@ mod tests {
         stage.disable_padding();
         stage.write(plain).expect("write");
         stage.finish().expect("finish");
-        sink.take_buffer().expect("buffer")
+        sink.get_buffer().expect("buffer")
     }
 
     /// Round-trip `plain` through an unpadded encrypt and a *padding-stripping*
@@ -881,7 +881,7 @@ mod tests {
         stage.use_zero_iv();
         stage.write(&ciphertext).expect("write");
         stage.finish().expect("finish");
-        sink.take_buffer().expect("buffer")
+        sink.get_buffer().expect("buffer")
     }
 
     // A 24-byte key remains unsupported by the PDF-facing stage. Raw V=5 keys
@@ -904,7 +904,7 @@ mod tests {
             stage.disable_padding();
             stage.write(PLAINTEXT_32).expect("write");
             stage.finish().expect("finish");
-            sink.take_buffer().expect("buffer")
+            sink.get_buffer().expect("buffer")
         };
 
         assert_eq!(encrypt(&overlength), encrypt(&KEY128));
@@ -1072,7 +1072,7 @@ mod tests {
         stage.use_zero_iv();
         stage.write(PLAINTEXT).expect("write");
         stage.finish().expect("finish");
-        encrypted.extend_from_slice(&sink.take_buffer().expect("buffer"));
+        encrypted.extend_from_slice(&sink.get_buffer().expect("buffer"));
 
         let plaintext = PlAesPdf::decrypt_to_vec("AES-192 string decryption", &encrypted, &key)
             .expect("AES-192 decryption should succeed");

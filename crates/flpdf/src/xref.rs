@@ -35,10 +35,11 @@
 //! one per candidate parse or recovery attempt -- where qpdf appends to one
 //! member as it goes. It is a container substitute that does not change the
 //! order warnings are reported in, or the bytes written.
+use crate::input_source::{find_first, find_last};
 use crate::object_handle::ObjectValue;
 use crate::parser::{
     parse_live_file_object, parse_qpdf_file_object_handle_with_diagnostics, HandleResolver,
-    LiveInput, LiveTokenSource, ParserDiagnostic,
+    LiveInput, LiveTokenSource, ParserDiagnostic, SliceLiveInput,
 };
 use crate::qpdf_obj_gen::ObjGen;
 use crate::qutil::{
@@ -1054,15 +1055,9 @@ pub(crate) fn load_xref_state_from_source(
     options: XrefLoadOptions,
 ) -> Result<LoadedXrefState> {
     // qpdf's `QPDF::parse` searches the live InputSource for the header before
-    // it seeks to EOF to find `startxref` (`QPDF.cc:430-442`). Read the same
-    // first InputSource block here; candidate checks may then read from the
-    // candidate's own source position, even when it straddles this block.
-    owner.source_seek(0)?;
-    let mut header_search_block = vec![0; 1024];
-    let header_search_bytes = owner.source_read(&mut header_search_block)?;
-    header_search_block.truncate(header_search_bytes);
+    // it seeks to EOF to find `startxref` (`QPDF.cc:430-442`).
     let mut initial_diagnostics = Diagnostics::default();
-    let (version, header_offset) = match find_qpdf_header(owner, &header_search_block)? {
+    let (version, header_offset) = match find_qpdf_header(owner)? {
         Some((offset, version)) => (version, offset),
         None => {
             initial_diagnostics.push(damaged_warning(
@@ -4661,65 +4656,68 @@ fn read_qpdf_header_line(owner: &dyn CanonicalTrailerOwner, offset: u64) -> Resu
     Ok(line)
 }
 
-/// Port qpdf's `InputSource::findFirst("%PDF-", 0, 1024, finder)` search and
-/// `QPDF::findHeader` predicate in source order. The 1024-byte length limits
-/// candidate start positions. If a marker straddles a search block, qpdf
-/// rereads from that candidate; once matched, `findHeader` reads a separate
-/// 1024-byte line window from the candidate position.
-fn find_qpdf_header(
-    owner: &dyn CanonicalTrailerOwner,
-    first_block: &[u8],
-) -> Result<Option<(usize, String)>> {
-    const HEADER_MARKER: &[u8] = b"%PDF-";
-    const FIND_BLOCK_SIZE: usize = 1024;
+/// The owner's live source as the `InputSource` that `QPDF::parse` searches
+/// for the header. Block reads go straight to the owner, as the old inline
+/// search did; only `findFirst` itself drives it.
+struct OwnerFindInput<'a> {
+    owner: &'a dyn CanonicalTrailerOwner,
+}
+
+impl LiveInput for OwnerFindInput<'_> {
+    fn tell(&mut self) -> Result<u64> {
+        self.owner.source_tell()
+    }
+
+    fn seek(&mut self, offset: u64) -> Result<()> {
+        self.owner.source_seek_nonnegative(offset)
+    }
+
+    // cov:ignore-start: findFirst reads this input only in blocks; the byte-level LiveInput surface is required by the trait but never driven here
+    fn read_byte(&mut self) -> Result<Option<u8>> {
+        let mut byte = [0; 1];
+        Ok((self.owner.source_read(&mut byte)? == 1).then_some(byte[0]))
+    }
+
+    fn unread_byte(&mut self) -> Result<()> {
+        let position = self.owner.source_tell()?;
+        let previous = position
+            .checked_sub(1)
+            .ok_or_else(|| Error::parse(0, "cannot unread before the start of input"))?;
+        self.owner.source_seek_nonnegative(previous)
+    }
+    // cov:ignore-end
+
+    fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
+        self.owner.source_read(buffer)
+    }
+}
+
+/// Port qpdf's `InputSource::findFirst("%PDF-", 0, 1024, finder)` search with
+/// the `QPDF::findHeader` predicate (`QPDF.cc:386-410,430-437`). The
+/// 1024-byte length limits candidate start positions; once a candidate
+/// matches, `findHeader` reads a separate 1024-byte line window from it.
+fn find_qpdf_header(owner: &dyn CanonicalTrailerOwner) -> Result<Option<(usize, String)>> {
     const HEADER_SEARCH_LENGTH: usize = 1024;
 
-    if first_block.len() < HEADER_MARKER.len() {
-        return Ok(None);
-    }
-
-    let mut block = first_block.to_vec();
-    let mut block_offset = 0usize;
-    let mut position = 0usize;
-    loop {
-        if position.saturating_add(HEADER_MARKER.len()) > block.len() {
-            block_offset = block_offset.saturating_add(position);
-            block = read_qpdf_input_block(owner, block_offset as u64, FIND_BLOCK_SIZE)?;
-            if block.len() < HEADER_MARKER.len() {
-                return Ok(None);
-            }
-            position = 0;
-        }
-
-        let Some(relative) = block[position..]
-            .iter()
-            .position(|byte| *byte == HEADER_MARKER[0])
-        else {
-            position = block.len();
-            continue;
-        };
-        let candidate_in_block = position + relative;
-        let candidate_offset = block_offset.saturating_add(candidate_in_block);
-        if candidate_offset >= HEADER_SEARCH_LENGTH {
-            return Ok(None);
-        }
-        if candidate_in_block.saturating_add(HEADER_MARKER.len()) > block.len() {
-            // qpdf's findFirst advances the next block start to this candidate
-            // before checking a pattern that crosses the current buffer.
-            position = candidate_in_block;
-            continue;
-        }
-
-        if block[candidate_in_block..].starts_with(HEADER_MARKER) {
-            let line = read_qpdf_header_line(owner, candidate_offset as u64)?;
-            if let Some(version) = parse_qpdf_header_version(&line) {
-                return Ok(Some((candidate_offset, version)));
-            }
-        }
-        // A matched but invalid version is a rejected Finder candidate, so
-        // qpdf continues from the following byte in the current search block.
-        position = candidate_in_block.saturating_add(1);
-    }
+    let mut input = OwnerFindInput { owner };
+    let mut header = None;
+    find_first(
+        &mut input,
+        b"%PDF-",
+        0,
+        HEADER_SEARCH_LENGTH,
+        |input: &mut OwnerFindInput<'_>| {
+            let candidate = input.tell()?;
+            let line = read_qpdf_header_line(input.owner, candidate)?;
+            let Some(version) = parse_qpdf_header_version(&line) else {
+                return Ok(false);
+            };
+            // `candidate` is below HEADER_SEARCH_LENGTH, so it fits usize.
+            header = Some((candidate as usize, version));
+            Ok(true)
+        },
+    )?;
+    Ok(header)
 }
 
 fn parse_qpdf_header_version(bytes: &[u8]) -> Option<String> {
@@ -4756,40 +4754,29 @@ fn parse_qpdf_header_version(bytes: &[u8]) -> Option<String> {
 fn parse_startxref(bytes: &[u8]) -> Result<i64> {
     let marker = b"startxref";
     // qpdf's QPDF::parse searches for the marker only in the final 1054
-    // bytes of the file (`QPDF.cc:439-448`). `InputSource::findLast` keeps
-    // scanning after a candidate rejected by `findStartxref`; the predicate
-    // accepts only a full `startxref` word followed by an integer token
-    // (`QPDF.cc:413-419`, `InputSource.cc:145-166`). After an accepted
-    // candidate, qpdf resumes the search at that integer token's start.
+    // bytes of the file with `InputSource::findLast` and the
+    // `findStartxref` predicate, which accepts only a full `startxref` word
+    // followed by an integer token and leaves the input at that integer
+    // token (`QPDF.cc:413-419,439-448`).
     let search_start = bytes.len().saturating_sub(1054);
-    let mut search_offset = search_start;
-    let mut accepted_offset_token_start = None;
-    while search_offset <= bytes.len() {
-        let Some(relative_pos) = bytes.get(search_offset..).and_then(|tail| {
-            tail.windows(marker.len())
-                .position(|window| window == marker)
-        }) else {
-            break;
-        };
-        let candidate_start = search_offset.saturating_add(relative_pos);
-        let mut candidate = ByteCursor::new(bytes, candidate_start);
+    let mut input = SliceLiveInput::new(bytes);
+    let finder = |input: &mut SliceLiveInput<'_>| {
+        let mut candidate = ByteCursor::new(bytes, input.position());
         let marker_token = candidate.read_token()?;
         if marker_token.is_word_value(marker) {
             let offset_token = candidate.read_token()?;
             if offset_token.is_integer() {
-                accepted_offset_token_start = Some(offset_token.start);
-                search_offset = offset_token.start;
-                continue;
+                input.seek_to(offset_token.start)?;
+                return Ok(true);
             }
         }
-        // qpdf's `findFirst` advances one byte after a rejected substring so
-        // a later candidate in the same bounded tail can still be tested.
-        search_offset = candidate_start.saturating_add(1);
-    }
-
-    let Some(offset_token_start) = accepted_offset_token_start else {
-        return Err(Error::parse(0, "can't find startxref"));
+        Ok(false)
     };
+    let found = find_last(&mut input, marker, search_start as u64, 0, finder)?;
+    if !found {
+        return Err(Error::parse(0, "can't find startxref"));
+    }
+    let offset_token_start = input.position();
     // `QPDF::parse` reads the accepted integer a second time after `findLast`
     // has rewound the source to `InputSource::getLastOffset()`.
     let mut cursor = ByteCursor::new(bytes, offset_token_start);

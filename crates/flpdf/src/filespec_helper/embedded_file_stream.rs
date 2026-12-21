@@ -99,7 +99,7 @@ impl<'a, R: Read + Seek> EmbeddedFileStream<'a, R> {
                 false,
                 false,
             )?;
-            let size = count.count();
+            let size = count.get_count();
             drop(count);
             let checksum = if success {
                 Some(

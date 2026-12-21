@@ -15,7 +15,14 @@ enum TokenFilterSource<'a> {
     Shared(Rc<RefCell<dyn TokenFilter>>),
 }
 
-pub(crate) struct QpdfTokenizer<'a> {
+/// Tokenize content written to it and pass each token through a
+/// [`TokenFilter`].
+///
+/// Mirrors qpdf's `Pl_QPDFTokenizer`: input is buffered until
+/// [`Pipeline::finish`], then tokenized; the filter writes its output to
+/// `next` when one is given.
+#[doc(alias = "Pl_QPDFTokenizer")]
+pub struct QpdfTokenizer<'a> {
     identifier: String,
     filter: TokenFilterSource<'a>,
     next: Option<PipelineRef<'a>>,
@@ -24,7 +31,9 @@ pub(crate) struct QpdfTokenizer<'a> {
 }
 
 impl<'a> QpdfTokenizer<'a> {
-    pub(crate) fn new(
+    /// Create a tokenizer stage that feeds `filter` and, when given, writes
+    /// the filter's output to `next`.
+    pub fn new(
         identifier: impl Into<String>,
         filter: &'a mut dyn TokenFilter,
         next: Option<&'a mut dyn Pipeline>,

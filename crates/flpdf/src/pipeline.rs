@@ -13,7 +13,7 @@ pub(crate) mod aes;
 
 pub(crate) mod ascii_hex;
 
-pub(crate) mod buffer;
+pub mod buffer;
 
 pub mod base64;
 
@@ -23,9 +23,9 @@ mod discard;
 
 pub mod ostream;
 
-pub(crate) mod count;
+pub mod count;
 
-pub(crate) mod dct;
+pub mod dct;
 
 pub(crate) mod flate;
 
@@ -42,9 +42,9 @@ pub(crate) mod tiff_predictor;
 
 pub(crate) mod rc4;
 
-pub(crate) mod qpdf_tokenizer;
+pub mod qpdf_tokenizer;
 
-pub(crate) mod run_length;
+pub mod run_length;
 
 pub(crate) mod sha2;
 
@@ -57,7 +57,12 @@ pub mod stdio_file;
 pub(crate) mod test_support;
 
 pub use base64::{Base64, Base64Action};
+pub use buffer::Buffer;
+pub use count::Count;
+pub use dct::Dct;
 pub use flate::{Flate, FlateAction};
+pub use qpdf_tokenizer::QpdfTokenizer;
+pub use run_length::{RunLength, RunLengthAction};
 pub mod string;
 pub use concatenate::Concatenate;
 pub use discard::Discard;

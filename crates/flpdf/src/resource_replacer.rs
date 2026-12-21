@@ -165,7 +165,7 @@ pub(crate) fn filter_resource_names_from_stream(
     let mut buffer = Buffer::new("ResourceReplacer buffer", None);
     let mut replacer = ResourceReplacer::new(renames, names);
     stream.filter_as_contents_with_pipeline(&mut replacer, Some(&mut buffer))?;
-    Ok(buffer.take_buffer()?)
+    Ok(buffer.get_buffer()?)
 }
 
 /// Run the exact-byte ResourceReplacer filter over already-decoded content.
@@ -188,7 +188,7 @@ pub(crate) fn filter_resource_names(
     tokenizer.write(input)?;
     tokenizer.finish()?;
     drop(tokenizer);
-    Ok(buffer.take_buffer()?)
+    Ok(buffer.get_buffer()?)
 }
 
 #[cfg(test)]

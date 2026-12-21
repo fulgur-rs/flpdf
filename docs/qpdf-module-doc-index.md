@@ -36,6 +36,7 @@
 | `crates/flpdf/src/filespec_helper/shared.rs` | correspondence | shared QPDFFileSpecObjectHelper/QPDFEFStreamObjectHelper support primitives |
 | `crates/flpdf/src/form_field_object_helper.rs` | correspondence | \`QPDFFormFieldObjectHelper.cc\` |
 | `crates/flpdf/src/form_field_object_helper/rendering.rs` | correspondence | \`QPDFFormFieldObjectHelper.cc\` rendering primitives |
+| `crates/flpdf/src/input_source.rs` | correspondence | \`InputSource::findFirst\`/\`findLast\` in \`libqpdf/InputSource.cc\` |
 | `crates/flpdf/src/job/acroform_field_prune.rs` | correspondence | QPDFJob.cc removal of unreferenced form fields after page selection |
 | `crates/flpdf/src/job/argv.rs` | correspondence | \`QPDFArgParser.cc:429-566\`, \`QPDFJob_argv.cc\`, \`QPDFJob_config.cc\`, and \`qpdf/auto_job_init.hh\` |
 | `crates/flpdf/src/job/attachment_list.rs` | correspondence | QPDFJob.cc attachment enumeration and display formatting |
@@ -118,7 +119,7 @@
 | `crates/flpdf/src/pipeline/ascii85_decoder.rs` | correspondence | Pl_ASCII85Decoder.cc incremental decode state, output, error, and finish semantics |
 | `crates/flpdf/src/pipeline/ascii_hex.rs` | correspondence | Pl_ASCIIHexDecoder.cc incremental decode state, output, error, and finish semantics |
 | `crates/flpdf/src/pipeline/base64.rs` | correspondence | Pl_Base64.cc streaming encode/decode, aliases, padding, and lifecycle |
-| `crates/flpdf/src/pipeline/buffer.rs` | correspondence | Pl_Buffer.cc accumulation, optional pass-through, finish readiness, and getBuffer reset ownership; Rust take_buffer returns the moved Vec directly |
+| `crates/flpdf/src/pipeline/buffer.rs` | correspondence | Pl_Buffer.cc accumulation, optional pass-through, finish readiness, and getBuffer reset ownership; Rust get_buffer returns the moved Vec directly |
 | `crates/flpdf/src/pipeline/concatenate.rs` | correspondence | Pl_Concatenate.cc forwards writes while suppressing ordinary finish calls |
 | `crates/flpdf/src/pipeline/count.rs` | correspondence | Pl_Count.cc byte-count, last-byte, forwarding, and finish responsibilities |
 | `crates/flpdf/src/pipeline/dct.rs` | correspondence | \`Pl_DCT\` buffers compressed input and decodes it on \`finish\`, emitting one decoded scanline at a time to the next pipeline |

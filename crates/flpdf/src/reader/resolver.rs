@@ -94,6 +94,7 @@
 
 use crate::encryption::crypt_filters::interpret_cf_from_handle;
 use crate::encryption::state::{EncryptionMode, EncryptionState};
+use crate::input_source::find_first;
 use crate::object_handle::{
     DocumentResolver, ObjectValue, SourceExtents, StreamDataProvider, StreamValue, NO_PARSED_OFFSET,
 };
@@ -4667,54 +4668,28 @@ impl<R: Read + Seek> ResolverHandle<R> {
         self.push_qpdf_warning(warning)
     }
 
-    /// The `PatternFinder`/`findEndstream` pair used by qpdf's
-    /// `recoverStreamLength`. `findFirst` first checks the complete `end`
-    /// prefix, so a byte that is not followed by `nd` never enters the
-    /// bounded tokenizer. A rejected full candidate still resumes at
-    /// `candidate + 1` rather than after the candidate token; the live input
-    /// rewinds within its buffer, crossing a buffer boundary only when that
-    /// is unavoidable.
+    /// qpdf's `findFirst("end", stream_offset, 0, ef)` with the
+    /// `QPDF::findEndstream` predicate (`libqpdf/QPDF.cc:1470-1490`): read
+    /// one token of at most 20 bytes at each `end` candidate and accept
+    /// `endstream` or `endobj`. Returns the candidate offset and where
+    /// `recoverStreamLength` leaves the input after rereading the token:
+    /// after `endstream`, or back at the start of `endobj`.
     fn find_stream_recovery_terminator(&self, stream_offset: u64) -> Result<Option<(u64, u64)>> {
         let mut input = self.live_input();
-        input.seek(stream_offset)?;
-
-        loop {
+        let mut terminator = None;
+        let finder = |input: &mut ResolverLiveInput<'_, R>| {
             let candidate = input.tell()?;
-            let Some(byte) = input.read_byte()? else {
-                return Ok(None);
+            let (token, token_len, token_end) = read_stream_recovery_token(input, b"")?;
+            let next_position = match &token[..token_len] {
+                b"endstream" => token_end,
+                b"endobj" => candidate,
+                _ => return Ok(false),
             };
-            if byte != b'e' {
-                continue;
-            }
-
-            let Some(next) = input.read_byte()? else {
-                return Ok(None);
-            };
-            if next != b'n' {
-                input.unread_byte()?;
-                continue;
-            }
-            let Some(next) = input.read_byte()? else {
-                return Ok(None);
-            };
-            if next != b'd' {
-                input.unread_byte()?;
-                input.unread_byte()?;
-                continue;
-            }
-
-            let (token, token_len, token_end) = read_stream_recovery_token(&mut input, b"end")?;
-            if &token[..token_len] == b"endstream" {
-                return Ok(Some((candidate, token_end)));
-            }
-            if &token[..token_len] == b"endobj" {
-                return Ok(Some((candidate, candidate)));
-            }
-
-            for _ in 1..token_len {
-                input.unread_byte()?;
-            }
-        }
+            terminator = Some((candidate, next_position));
+            Ok(true)
+        };
+        find_first(&mut input, b"end", stream_offset, 0, finder)?;
+        Ok(terminator)
     }
 
     /// qpdf `QPDF::validateStreamLineEnd` (`libqpdf/QPDF.cc:1400-1448`),
@@ -7409,7 +7384,7 @@ mod tests {
             .expect("decryptStream preparation");
 
         assert!(ok, "an in-bounds read succeeds");
-        assert_eq!(sink.take_buffer().expect("buffer"), b"payload bytes");
+        assert_eq!(sink.get_buffer().expect("buffer"), b"payload bytes");
     }
 
     // Removing the pipe-side decrypt stage leaves this ciphertext at the sink.
@@ -7436,7 +7411,7 @@ mod tests {
                 false,
             )
             .expect("decryptStream preparation"));
-        assert_eq!(sink.take_buffer().expect("buffer"), plaintext);
+        assert_eq!(sink.get_buffer().expect("buffer"), plaintext);
     }
 
     #[test]
@@ -7459,7 +7434,7 @@ mod tests {
         assert!(resolver
             .pipe_stream_data(object_ref, 0, source.len(), &dict, &mut sink, false, false,)
             .expect("decryptStream preparation"));
-        assert_eq!(sink.take_buffer().expect("buffer"), source);
+        assert_eq!(sink.get_buffer().expect("buffer"), source);
         assert!(resolver.encryption_parameters().borrow().is_none());
     }
 
@@ -7576,7 +7551,7 @@ mod tests {
                 false,
             )
             .expect("decryptStream preparation"));
-        assert_eq!(sink.take_buffer().expect("buffer"), ciphertext);
+        assert_eq!(sink.get_buffer().expect("buffer"), ciphertext);
     }
 
     /// With `/V >= 4`, qpdf falls back to `/StmF` only after finding no
@@ -7605,7 +7580,7 @@ mod tests {
                 false,
             )
             .expect("decryptStream preparation"));
-        assert_eq!(sink.take_buffer().expect("buffer"), plaintext);
+        assert_eq!(sink.get_buffer().expect("buffer"), plaintext);
     }
 
     #[test]
@@ -7644,7 +7619,7 @@ mod tests {
                 false,
             )
             .expect("decryptStream preparation"));
-        assert_eq!(sink.take_buffer().expect("buffer"), plaintext);
+        assert_eq!(sink.get_buffer().expect("buffer"), plaintext);
     }
 
     #[test]
@@ -7681,7 +7656,7 @@ mod tests {
                 false,
             )
             .expect("decryptStream preparation"));
-        assert_eq!(sink.take_buffer().expect("buffer"), plaintext);
+        assert_eq!(sink.get_buffer().expect("buffer"), plaintext);
     }
 
     /// qpdf's object-key cache is shared by `decryptString` and
@@ -7739,7 +7714,7 @@ mod tests {
                 false,
             )
             .expect("decryptStream preparation"));
-        assert_eq!(sink.take_buffer().expect("buffer"), plaintext);
+        assert_eq!(sink.get_buffer().expect("buffer"), plaintext);
     }
 
     /// The same qpdf cache rule is order-sensitive in the other direction:
@@ -7784,7 +7759,7 @@ mod tests {
                 false,
             )
             .expect("decryptStream preparation"));
-        assert_eq!(sink.take_buffer().expect("buffer"), stream_plaintext);
+        assert_eq!(sink.get_buffer().expect("buffer"), stream_plaintext);
 
         let string_plaintext = b"RC4 string with the stream's cached key";
         let mut string_ciphertext = string_plaintext.to_vec();
@@ -7842,7 +7817,7 @@ mod tests {
                     false,
                 )
                 .expect("decryptStream preparation"));
-            assert_eq!(sink.take_buffer().expect("buffer"), plaintext);
+            assert_eq!(sink.get_buffer().expect("buffer"), plaintext);
         }
 
         let diagnostics = resolver.repair_diagnostics();
@@ -8007,7 +7982,7 @@ mod tests {
                 false,
             )
             .expect("decryptStream preparation"));
-        assert_eq!(sink.take_buffer().expect("buffer"), ciphertext);
+        assert_eq!(sink.get_buffer().expect("buffer"), ciphertext);
     }
 
     /// qpdf walks equally-sized `/Filter` and `/DecodeParms` arrays in order;
@@ -8055,7 +8030,7 @@ mod tests {
                 false,
             )
             .expect("decryptStream preparation"));
-        assert_eq!(sink.take_buffer().expect("buffer"), plaintext);
+        assert_eq!(sink.get_buffer().expect("buffer"), plaintext);
     }
 
     #[test]
@@ -8086,7 +8061,7 @@ mod tests {
                 false,
             )
             .expect("decryptStream preparation"));
-        assert_eq!(sink.take_buffer().expect("buffer"), plaintext);
+        assert_eq!(sink.get_buffer().expect("buffer"), plaintext);
     }
 
     #[test]
@@ -8117,7 +8092,7 @@ mod tests {
                 false,
             )
             .expect("decryptStream preparation"));
-        assert_eq!(sink.take_buffer().expect("buffer"), ciphertext);
+        assert_eq!(sink.get_buffer().expect("buffer"), ciphertext);
     }
 
     #[test]
@@ -8151,7 +8126,7 @@ mod tests {
                 false,
             )
             .expect("decryptStream preparation"));
-        assert_eq!(sink.take_buffer().expect("buffer"), plaintext);
+        assert_eq!(sink.get_buffer().expect("buffer"), plaintext);
     }
 
     #[test]
@@ -8197,7 +8172,7 @@ mod tests {
                 false,
             )
             .expect("decryptStream preparation"));
-        assert_eq!(sink.take_buffer().expect("buffer"), plaintext);
+        assert_eq!(sink.get_buffer().expect("buffer"), plaintext);
         let diagnostics = resolver.repair_diagnostics();
         assert_eq!(
             diagnostics
@@ -8240,7 +8215,7 @@ mod tests {
                 false,
             )
             .expect("decryptStream preparation"));
-        assert_eq!(sink.take_buffer().expect("buffer"), ciphertext);
+        assert_eq!(sink.get_buffer().expect("buffer"), ciphertext);
     }
 
     /// `EncryptMetadata true` disables qpdf's cleartext-Metadata exception,
@@ -8272,7 +8247,7 @@ mod tests {
                 false,
             )
             .expect("decryptStream preparation"));
-        assert_eq!(sink.take_buffer().expect("buffer"), plaintext);
+        assert_eq!(sink.get_buffer().expect("buffer"), plaintext);
     }
 
     /// qpdf checks `/Crypt` before applying the cleartext-Metadata fallback.
@@ -8317,7 +8292,7 @@ mod tests {
                 false,
             )
             .expect("decryptStream preparation"));
-        assert_eq!(sink.take_buffer().expect("buffer"), plaintext);
+        assert_eq!(sink.get_buffer().expect("buffer"), plaintext);
     }
 
     /// qpdf throws `damagedPDF(file, "", offset + read, "unexpected EOF
@@ -8611,7 +8586,7 @@ mod tests {
             .expect("decryptStream preparation");
 
         assert!(ok);
-        assert!(sink.take_buffer().expect("buffer").is_empty());
+        assert!(sink.get_buffer().expect("buffer").is_empty());
         assert!(resolver.repair_diagnostics().entries().is_empty());
     }
 
@@ -9165,7 +9140,7 @@ mod tests {
                 .pipe_stream_data(object_ref, offset, length, &dict, &mut sink, false, false,)
                 .expect("decryptStream preparation"));
             assert_eq!(
-                sink.take_buffer().expect("flpdf stream bytes"),
+                sink.get_buffer().expect("flpdf stream bytes"),
                 qpdf.stdout,
                 "{name}: flpdf and qpdf decrypted bytes"
             );
