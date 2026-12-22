@@ -71,7 +71,7 @@ fn normal_rewrite_recovers_bare_reference_and_exits_3_after_writing() {
 
     let result = Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", input.to_str().unwrap(), output.to_str().unwrap()])
+        .args([input.to_str().unwrap(), output.to_str().unwrap()])
         .output()
         .unwrap();
 

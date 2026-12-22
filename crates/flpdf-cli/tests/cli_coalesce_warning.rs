@@ -101,7 +101,6 @@ fn run_qpdf(input: &Path, output: &Path) -> Output {
 fn run_flpdf(input: &Path, output: &Path) -> Output {
     Command::new(cargo_bin!("flpdf"))
         .args([
-            "rewrite",
             "--coalesce-contents",
             input.to_str().unwrap(),
             output.to_str().unwrap(),

@@ -196,7 +196,7 @@ fn multi_source_pages_preserve_primary_unreferenced_objects_like_qpdf() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--pages"])
+        .args(["--pages"])
         .arg(&foreign)
         .arg("1")
         .arg("--")
@@ -207,7 +207,7 @@ fn multi_source_pages_preserve_primary_unreferenced_objects_like_qpdf() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--preserve-unreferenced", "--pages"])
+        .args(["--preserve-unreferenced", "--pages"])
         .arg(&foreign)
         .arg("1")
         .arg("--")
@@ -276,7 +276,7 @@ fn multi_source_preserve_objstm_members_follow_source_objgen_order() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--preserve-unreferenced", "--pages"])
+        .args(["--preserve-unreferenced", "--pages"])
         .arg(&foreign)
         .arg("1")
         .arg("--")
@@ -301,7 +301,7 @@ fn multi_source_preserve_objstm_members_follow_source_objgen_order() {
     );
 }
 
-/// `rewrite --pages`'s multi-source route (`run_page_extraction_from_multiple_sources`)
+/// `--pages`'s multi-source route (`run_page_extraction_from_multiple_sources`)
 /// queues `--collate` on the same `job::Config` boundary the top-level
 /// `--pages` route uses (`QPDFJob.cc:2484-2510`'s collate grouping, applied
 /// inside `prepare_document`'s merge branch). Byte-identity here pins that
@@ -343,7 +343,7 @@ fn multi_source_rewrite_pages_collate_matches_qpdf() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--pages", "."])
+        .args(["--pages", "."])
         .arg("1")
         .arg(&secondary)
         .arg("1-2")
@@ -431,7 +431,7 @@ fn multi_source_rewrite_pages_missing_primary_matches_qpdf_open_wording() {
     let flpdf_result = Command::cargo_bin("flpdf")
         .unwrap()
         .env("FLPDF_PROGNAME", "qpdf")
-        .args(["rewrite", "--pages", "."])
+        .args(["--pages", "."])
         .arg("1")
         .arg(&secondary)
         .arg("1")
@@ -511,7 +511,7 @@ fn multi_source_pages_preserve_orphan_reference_to_primary_catalog_resolves_to_t
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--preserve-unreferenced", "--pages", ".", "1"])
+        .args(["--preserve-unreferenced", "--pages", ".", "1"])
         .arg(&foreign)
         .arg("1")
         .arg("--")
@@ -610,7 +610,7 @@ fn selected_page_back_reference_to_primary_catalog_resolves_to_target_catalog() 
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--preserve-unreferenced", "--pages", ".", "1"])
+        .args(["--preserve-unreferenced", "--pages", ".", "1"])
         .arg(&foreign)
         .arg("1")
         .arg("--")
@@ -688,7 +688,7 @@ fn selected_page_indirect_null_is_retained_by_preserve_unreferenced() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--preserve-unreferenced", "--pages", ".", "1"])
+        .args(["--preserve-unreferenced", "--pages", ".", "1"])
         .arg(&foreign)
         .arg("1")
         .arg("--")
@@ -801,7 +801,7 @@ fn assert_multi_source_pages_rebuilds_source_object_stream_container(preserve_un
         String::from_utf8_lossy(&qpdf_result.stderr)
     );
 
-    let mut flpdf_args = vec!["rewrite"];
+    let mut flpdf_args = vec![];
     if preserve_unreferenced {
         flpdf_args.push("--preserve-unreferenced");
     }

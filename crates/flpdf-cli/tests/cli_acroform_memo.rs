@@ -11,7 +11,6 @@ fn pages_source_acroform_analysis_warns_once_like_qpdf() {
 
     let result = Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite"])
         .arg(&primary)
         .arg(&output)
         .args(["--pages"])

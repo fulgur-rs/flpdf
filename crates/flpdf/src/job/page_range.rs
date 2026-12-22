@@ -61,6 +61,18 @@ impl PageRange {
         })
     }
 
+    /// Store a page-range expression without validating it.
+    ///
+    /// qpdf's `QPDFJob::PagesConfig::range` keeps the text as given
+    /// (`QPDFJob_config.cc:979-992`) and only parses it when
+    /// `QPDFPageData` is built for the source (`QPDFJob.cc:259-270`), so a
+    /// malformed `--pages` range is a runtime error framed with the source
+    /// name rather than a usage error. [`PageRange::resolve`] performs that
+    /// parse.
+    pub(crate) fn from_unvalidated(raw: &[u8]) -> Self {
+        Self { raw: raw.to_vec() }
+    }
+
     /// Construct qpdf's default page selection (`1-z`).
     ///
     /// qpdf's page-spec job boundary replaces an omitted range with `1-z`

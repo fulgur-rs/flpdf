@@ -64,7 +64,7 @@ impl FlagSet {
         }
     }
 
-    /// Extra CLI args to append to `flpdf rewrite <in> <out>`.
+    /// Extra CLI args to append to `flpdf <in> <out>`.
     pub fn flpdf_args(&self) -> Vec<&'static str> {
         match self {
             FlagSet::Plain => vec![],
@@ -491,7 +491,6 @@ fn run_flpdf_for_tuple(fixture_path: &Path, flag_set: &FlagSet, out_dir: &Path) 
 
     // Build args: rewrite <in> <out> [extra flags...]
     let mut cmd = CargoCommand::cargo_bin("flpdf").expect("flpdf binary must exist");
-    cmd.arg("rewrite");
     for arg in flag_set.flpdf_args() {
         cmd.arg(arg);
     }

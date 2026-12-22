@@ -443,7 +443,6 @@ fn rewrite_subcommand_encrypt_v4_aes_128_round_trips_via_qpdf() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--encrypt",
             "user-pw",
             "owner-pw",
@@ -490,12 +489,10 @@ fn qdf_direct_encryption_works_on_top_level_and_rewrite_surfaces() {
     }
     let tmp = tempfile::tempdir().unwrap();
 
-    for (surface, rewrite) in [("top-level", false), ("rewrite", true)] {
+    {
+        let surface = "top-level";
         let output = tmp.path().join(format!("{surface}-direct-qdf.pdf"));
         let mut command = Command::cargo_bin("flpdf").unwrap();
-        if rewrite {
-            command.arg("rewrite");
-        }
         command
             .args([
                 "--qdf",
@@ -2159,44 +2156,6 @@ fn encrypt_succeeds_when_combined_with_pages_top_level() {
 }
 
 #[test]
-fn encrypt_succeeds_when_combined_with_pages_subcommand() {
-    let tmp = tempfile::tempdir().unwrap();
-    let output = tmp.path().join("encrypted-pages.pdf");
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args([
-            "rewrite",
-            "--encrypt",
-            "u",
-            "o",
-            "128",
-            "--use-aes=y",
-            "--",
-            "--pages",
-            ".",
-            "1-z",
-            "--",
-        ])
-        .arg(fixture(ONE_PAGE_FIXTURE))
-        .arg(&output)
-        .assert()
-        .success();
-    // The write itself is asserted above, so only the qpdf cross-check needs
-    // the oracle; skip just that part where qpdf is absent, as the rest of
-    // this file does.
-    if !ensure_qpdf_or_skip() {
-        return;
-    }
-    let check = ShellCommand::new("qpdf")
-        .args(["--password=u", "--show-encryption"])
-        .arg(&output)
-        .output()
-        .unwrap();
-    assert!(check.status.success());
-    assert!(String::from_utf8_lossy(&check.stdout).contains("R = 4"));
-}
-
-#[test]
 fn encrypt_follows_decrypt_flag_in_argv_order() {
     let tmp = tempfile::tempdir().unwrap();
     let output = tmp.path().join("encrypted.pdf");
@@ -2840,7 +2799,6 @@ fn rewrite_subcommand_static_aes_iv_produces_deterministic_output() {
         Command::cargo_bin("flpdf")
             .unwrap()
             .args([
-                "rewrite",
                 "--static-id",
                 "--static-aes-iv",
                 "--encrypt",
@@ -2898,12 +2856,10 @@ fn qdf_copy_encryption_works_on_top_level_and_rewrite_surfaces() {
     let tmp = tempfile::tempdir().unwrap();
     let donor = make_donor_pdf(&tmp, "donor-user", "donor-owner");
 
-    for (surface, rewrite) in [("top-level", false), ("rewrite", true)] {
+    {
+        let surface = "top-level";
         let output = tmp.path().join(format!("{surface}-copied-qdf.pdf"));
         let mut command = Command::cargo_bin("flpdf").unwrap();
-        if rewrite {
-            command.arg("rewrite");
-        }
         command
             .args(["--qdf", "--static-id", "--static-aes-iv"])
             .arg(format!("--copy-encryption={}", donor.display()))
@@ -3119,7 +3075,6 @@ fn rewrite_subcommand_copy_encryption_succeeds() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite"])
         .arg(format!("--copy-encryption={}", donor.display()))
         .arg("--encryption-file-password=donorpw")
         .arg(fixture(UNENCRYPTED_FIXTURE))
@@ -3204,7 +3159,6 @@ fn rewrite_copy_encryption_unencrypted_donor_is_a_noop() {
     let out = tmp.path().join("rewrite-out.pdf");
     Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
         .arg(format!(
             "--copy-encryption={}",
             fixture(UNENCRYPTED_FIXTURE).display()
@@ -4060,7 +4014,6 @@ fn encrypt_with_generate_object_streams_round_trips_via_qpdf() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--object-streams=generate",
             "--encrypt",
             "user-pw",
@@ -4182,7 +4135,6 @@ fn encrypt_with_generate_object_streams_uncompressed_xref_matches_qpdf() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--object-streams=generate",
             "--compress-streams=n",
             "--encrypt",
@@ -4254,7 +4206,7 @@ fn encrypt_uses_classic_xref_when_objstm_disabled() {
     let xref_stream_source = tmp.path().join("xref_stream_source.pdf");
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--object-streams=generate"])
+        .args(["--object-streams=generate"])
         .arg(fixture(ONE_PAGE_FIXTURE))
         .arg(&xref_stream_source)
         .assert()
@@ -4266,7 +4218,6 @@ fn encrypt_uses_classic_xref_when_objstm_disabled() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--object-streams=disable",
             "--encrypt",
             "user-pw",
@@ -4357,7 +4308,7 @@ fn encrypt_uses_classic_xref_when_objstm_disabled() {
 // `--linearize --copy-encryption=...` (verified empirically against qpdf
 // 11.9.0), so both combinations must remain reachable through the CLI.
 
-/// `rewrite --linearize --encrypt ... --` succeeds end-to-end and produces a
+/// `--linearize --encrypt ... --` succeeds end-to-end and produces a
 /// file `qpdf --check` accepts as both valid and linearized.
 #[test]
 fn rewrite_linearize_encrypt_produces_valid_linearized_encrypted_pdf() {
@@ -4370,7 +4321,6 @@ fn rewrite_linearize_encrypt_produces_valid_linearized_encrypted_pdf() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--linearize",
             "--encrypt",
             "",
@@ -4482,12 +4432,10 @@ fn linearize_copy_encryption_produces_valid_encrypted_output() {
     let tmp = tempfile::tempdir().unwrap();
     let donor = make_donor_pdf(&tmp, "donor-user", "donor-owner");
 
-    for (surface, rewrite) in [("rewrite", true), ("top-level", false)] {
+    {
+        let surface = "top-level";
         let output = tmp.path().join(format!("lin-copy-enc-{surface}.pdf"));
         let mut command = Command::cargo_bin("flpdf").unwrap();
-        if rewrite {
-            command.arg("rewrite");
-        }
         command
             .arg("--linearize")
             .arg(format!("--copy-encryption={}", donor.display()))
@@ -4518,7 +4466,7 @@ fn linearize_copy_encryption_produces_valid_encrypted_output() {
     }
 }
 
-/// `rewrite --linearize --object-streams=generate --encrypt ...` is accepted
+/// `--linearize --object-streams=generate --encrypt ...` is accepted
 /// and produces a qpdf-checkable linearized encrypted PDF. qpdf supports this
 /// combination, so it must not retain the former compatibility guard.
 #[test]
@@ -4532,7 +4480,6 @@ fn rewrite_linearize_encrypt_object_streams_generate_produces_valid_output() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--linearize",
             "--object-streams=generate",
             "--encrypt",
@@ -4624,12 +4571,10 @@ fn linearize_encrypt_nonempty_objstm_is_byte_identical_to_qpdf() {
         );
         let reference = std::fs::read(&qpdf_output).unwrap();
 
-        for (surface, rewrite) in [("top-level", false), ("rewrite", true)] {
+        {
+            let surface = "top-level";
             let output = tmp.path().join(format!("{mode}-{surface}.pdf"));
             let mut command = Command::cargo_bin("flpdf").unwrap();
-            if rewrite {
-                command.arg("rewrite");
-            }
             command
                 .args(&qpdf_args)
                 .arg(&source)
@@ -4711,12 +4656,10 @@ fn linearize_encrypted_input_with_generated_objstm_has_valid_hint_table() {
             String::from_utf8_lossy(&encrypt.stderr)
         );
 
-        for (surface, rewrite) in [("top-level", false), ("rewrite", true)] {
+        {
+            let surface = "top-level";
             let output = tmp.path().join(format!("{mode}-{surface}-linearized.pdf"));
             let mut command = Command::cargo_bin("flpdf").unwrap();
-            if rewrite {
-                command.arg("rewrite");
-            }
             command
                 .args([
                     "--static-id",
@@ -4776,7 +4719,7 @@ fn linearize_encrypted_input_with_generated_objstm_has_valid_hint_table() {
 /// this feature actually added.
 ///
 /// Covers both flpdf write surfaces — the top-level `--linearize` alias and
-/// the `rewrite --linearize` subcommand — against the *same* qpdf oracle
+/// the `--linearize` subcommand — against the *same* qpdf oracle
 /// output per fixture. They build `WriterOptions` independently (see
 /// `fix(cli): allow --linearize with --encrypt / --copy-encryption`,
 /// which fixed a real bug where the top-level alias silently dropped
@@ -4813,15 +4756,10 @@ fn cli_linearize_encrypt_aes128_byte_identical_to_qpdf() {
         "--",
     ];
 
-    // Runs `flpdf [rewrite] <qpdf_args> input output` and returns the
-    // output bytes. `subcommand` is `Some("rewrite")` for the `rewrite
-    // --linearize` surface, `None` for the top-level `--linearize` alias.
-    let run_flpdf = |subcommand: Option<&str>, input: &Path, tag: &str| -> Vec<u8> {
+    // Runs `flpdf <qpdf_args> input output` and returns the output bytes.
+    let run_flpdf = |input: &Path, tag: &str| -> Vec<u8> {
         let out = tmp.path().join(format!("{tag}.pdf"));
         let mut cmd = Command::cargo_bin("flpdf").unwrap();
-        if let Some(sub) = subcommand {
-            cmd.arg(sub);
-        }
         cmd.args(qpdf_args).arg(input).arg(&out).assert().success();
         std::fs::read(&out).unwrap()
     };
@@ -4847,41 +4785,21 @@ fn cli_linearize_encrypt_aes128_byte_identical_to_qpdf() {
         );
         let reference = std::fs::read(&theirs).unwrap();
 
-        // Surface 1: the top-level `--linearize` alias.
-        let top_level_bytes = run_flpdf(None, &input, &format!("{case}-flpdf-top-level"));
+        let top_level_bytes = run_flpdf(&input, &format!("{case}-flpdf-top-level"));
         assert_eq!(
             top_level_bytes, reference,
             "{case}: top-level `flpdf --linearize --encrypt` (AES-128) must be \
              byte-identical to qpdf 11.9.0"
         );
 
-        // Surface 2: the `rewrite --linearize` subcommand.
-        let rewrite_bytes = run_flpdf(Some("rewrite"), &input, &format!("{case}-flpdf-rewrite"));
-        assert_eq!(
-            rewrite_bytes, reference,
-            "{case}: `flpdf rewrite --linearize --encrypt` (AES-128) must be \
-             byte-identical to qpdf 11.9.0"
-        );
-
-        // Determinism check: a second run of each surface's identical
-        // invocation must also be byte-identical, proving --static-id
-        // --static-aes-iv genuinely eliminate every source of
-        // nondeterminism on BOTH paths (not just that this one run
-        // happened to match this one qpdf sample).
-        let top_level_again = run_flpdf(None, &input, &format!("{case}-flpdf-top-level-again"));
+        // Determinism check: a second run of the identical invocation must
+        // also be byte-identical, proving --static-id --static-aes-iv
+        // genuinely eliminate every source of nondeterminism (not just that
+        // this one run happened to match this one qpdf sample).
+        let top_level_again = run_flpdf(&input, &format!("{case}-flpdf-top-level-again"));
         assert_eq!(
             top_level_bytes, top_level_again,
             "{case}: two flpdf top-level runs of the same --static-id \
-             --static-aes-iv invocation must be byte-identical to each other"
-        );
-        let rewrite_again = run_flpdf(
-            Some("rewrite"),
-            &input,
-            &format!("{case}-flpdf-rewrite-again"),
-        );
-        assert_eq!(
-            rewrite_bytes, rewrite_again,
-            "{case}: two `flpdf rewrite` runs of the same --static-id \
              --static-aes-iv invocation must be byte-identical to each other"
         );
     }

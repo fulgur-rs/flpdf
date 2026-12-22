@@ -581,7 +581,6 @@ fn raw_and_ordinary_objects_get_distinct_output_numbers() {
             .expect("flpdf should build")
             .env("FLPDF_PROGNAME", "qpdf")
             .args([
-                "rewrite",
                 "--static-id",
                 "--preserve-unreferenced",
                 &format!("--object-streams={mode}"),

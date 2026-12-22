@@ -2,7 +2,6 @@
 //! inspection and JSON output.
 
 use assert_cmd::Command;
-use regex::Regex;
 use serde_json::Value;
 use std::ffi::OsString;
 use std::fs;
@@ -411,57 +410,6 @@ fn qpdf_id_and_coalesce_json_conflicts_match_qpdf() {
                     &json_mode_args(mode, std::slice::from_ref(transform), input),
                 );
             }
-        }
-    }
-}
-
-#[test]
-fn top_level_conflict_definitions_are_qpdf_shaped() {
-    let source = include_str!("../src/main.rs");
-    let top_level = source
-        .split_once("struct RewriteCommand")
-        .map(|(prefix, _)| prefix)
-        .expect("source contains the native rewrite command");
-    let conflict = Regex::new(r#"(?s)conflicts_with(?:_all)?\s*=\s*(?:"[^"]*"|\[[^\]]*\])"#)
-        .expect("conflict declaration regex");
-    let forbidden = [
-        "job_json_file",
-        "json_input",
-        "update_from_json",
-        "json_key",
-        "json_object",
-        "json_stream_data",
-        "json_stream_prefix",
-        "split_pages",
-        "overlay",
-        "underlay",
-        "copy_encryption",
-        "encryption_file_password",
-        "static_aes_iv",
-        "recompress_flate",
-        "compression_level",
-        "linearize_pass1",
-        "remove_restrictions",
-        "no_original_object_ids",
-        "preserve_unreferenced",
-    ];
-
-    assert!(
-        !top_level.contains("ArgGroup::new(\"attachment_op\")"),
-        "attachment mutations must not be guarded by a clap ArgGroup"
-    );
-    assert_eq!(
-        source.matches("conflicts_with = \"repair\"").count(),
-        1,
-        "the flpdf-only repair/recovery safety guard must remain explicit"
-    );
-    for declaration in conflict.find_iter(top_level) {
-        let declaration = declaration.as_str();
-        for name in forbidden {
-            assert!(
-                !declaration.contains(name),
-                "qpdf-incompatible {name:?} remains in {declaration:?}"
-            );
         }
     }
 }

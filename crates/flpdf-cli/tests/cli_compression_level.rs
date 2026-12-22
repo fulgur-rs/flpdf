@@ -1,6 +1,6 @@
 //! Top-level qpdf-shaped compression-level and recompress-flate coverage.
 //!
-//! The native `rewrite --recompress-flate` surface already exercises the
+//! The native `--recompress-flate` surface already exercises the
 //! writer toggle. These tests cover the qpdf argv surface used by qtest and
 //! prove that the requested Flate level reaches the real writer: a level-1
 //! and level-9 rewrite of the same lone-Flate stream must produce different
@@ -71,7 +71,7 @@ fn run_native_rewrite(level: &str) -> Vec<u8> {
     let output = temp.path().join("out.pdf");
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--static-id", "--recompress-flate"])
+        .args(["--static-id", "--recompress-flate"])
         .arg(format!("--compression-level={level}"))
         .arg(fixture_path())
         .arg(&output)

@@ -1235,19 +1235,19 @@ mod tests {
     #[test]
     fn native_subcommand_terminator_is_preserved_for_clap() {
         // qpdf has no positional subcommands, so once a native clap
-        // subcommand (`rewrite`) owns the argv, a following `--` is clap's
+        // subcommand (`sub`) owns the argv, a following `--` is clap's
         // end-of-options marker rather than qpdf's main-table section reset
         // (`QPDFArgParser.cc:437-560`). It must survive to clap, and the
         // dash-prefixed positional after it must stay verbatim rather than
         // being canonicalized into the `--qdf` option.
         let command = clap::Command::new("flpdf")
-            .subcommand(clap::Command::new("rewrite"))
+            .subcommand(clap::Command::new("sub"))
             .arg(clap::Arg::new("qdf").long("qdf"));
 
         let parsed = ArgParser::from_command(command)
             .parse(vec![
                 "flpdf".into(),
-                "rewrite".into(),
+                "sub".into(),
                 "--".into(),
                 "-qdf".into(),
                 "output.pdf".into(),
@@ -1256,7 +1256,7 @@ mod tests {
 
         assert_eq!(
             parsed.residual_args,
-            ["flpdf", "rewrite", "--", "-qdf", "output.pdf"]
+            ["flpdf", "sub", "--", "-qdf", "output.pdf"]
         );
         assert!(parsed.native_subcommand_mode);
     }
@@ -1679,13 +1679,13 @@ mod tests {
     #[test]
     fn qpdf_repeatable_bare_config_overrides_are_scoped_and_recursive() {
         let mut root = Command::new("flpdf");
-        let mut rewrite = Command::new("rewrite");
+        let mut sub = Command::new("sub");
         for (index, name) in QPDF_REPEATABLE_BARE_CONFIG_OPTIONS.iter().enumerate() {
             let arg = clap::Arg::new(*name).long(*name).action(ArgAction::SetTrue);
             if index % 2 == 0 {
                 root = root.arg(arg);
             } else {
-                rewrite = rewrite.arg(arg);
+                sub = sub.arg(arg);
             }
         }
         for name in [
@@ -1701,7 +1701,7 @@ mod tests {
         ] {
             root = root.arg(clap::Arg::new(name).long(name).action(ArgAction::SetTrue));
         }
-        root = root.subcommand(rewrite);
+        root = root.subcommand(sub);
 
         let command = configure_qpdf_repeatable_bare_options(root);
         for (index, name) in QPDF_REPEATABLE_BARE_CONFIG_OPTIONS.iter().enumerate() {
@@ -1709,7 +1709,7 @@ mod tests {
             let args = if index % 2 == 0 {
                 vec!["flpdf".to_owned(), flag.clone(), flag]
             } else {
-                vec!["flpdf".to_owned(), "rewrite".to_owned(), flag.clone(), flag]
+                vec!["flpdf".to_owned(), "sub".to_owned(), flag.clone(), flag]
             };
             assert!(
                 command.clone().try_get_matches_from(args).is_ok(),
@@ -1734,35 +1734,6 @@ mod tests {
                     .try_get_matches_from(["flpdf", flag, flag])
                     .is_err(),
                 "stateful selector or option-table opener {flag} must not get self-overridden"
-            );
-        }
-    }
-
-    #[test]
-    fn qpdf_repeatable_bare_config_allowlist_maps_to_cli_set_true_arguments() {
-        fn collect_set_true_arguments(
-            command: &Command,
-            found: &mut std::collections::HashSet<String>,
-        ) {
-            for arg in command.get_arguments() {
-                if matches!(arg.get_action(), ArgAction::SetTrue) {
-                    if let Some(long) = arg.get_long() {
-                        found.insert(long.to_owned());
-                    }
-                }
-            }
-            for subcommand in command.get_subcommands() {
-                collect_set_true_arguments(subcommand, found);
-            }
-        }
-
-        let mut set_true_arguments = std::collections::HashSet::new();
-        collect_set_true_arguments(&crate::cli_command(), &mut set_true_arguments);
-
-        for name in QPDF_REPEATABLE_BARE_CONFIG_OPTIONS {
-            assert!(
-                set_true_arguments.contains(*name),
-                "qpdf bare configuration flag --{name} must map to a clap SetTrue argument"
             );
         }
     }

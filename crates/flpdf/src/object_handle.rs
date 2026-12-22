@@ -6733,24 +6733,45 @@ impl ObjectHandle {
         )
     }
 
-    /// Replace a stream's dictionary while retaining the stream object's
-    /// identity and payload/provider.
+    /// Replace a stream's dictionary.
     ///
-    /// This is qpdf's `QPDF_Stream::replaceDict` boundary
-    /// (`libqpdf/QPDF_Stream.cc:688-693`), used by
-    /// `QPDF::JSONReactor::dictionaryItem` for `stream.dict`
-    /// (`libqpdf/QPDF_json.cc:629-637`). The replacement updates the stream's
-    /// forward dictionary child in the same canonical mutation path as
-    /// ordinary dictionary changes.
-    pub(crate) fn replace_stream_dict(&self, dictionary: ObjectHandle) -> Result<()> {
+    /// The new dictionary must be consistent with the stream's data. This is
+    /// most useful when building a stream from scratch with a stream data
+    /// provider, where installing a complete dictionary at once is simpler
+    /// than editing the one returned by [`ObjectHandle::try_get_stream_dict`].
+    /// The stream keeps its object identity and its data or provider.
+    ///
+    /// The replacement is stored exactly as given: it is not checked to be a
+    /// dictionary or to belong to the same document. An object from another
+    /// document is rejected when the document is written.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::System`] with the message `operation for stream
+    /// attempted on object of type <type>` when this handle is not a stream.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use flpdf::{ObjectHandle, Pdf};
+    ///
+    /// # fn main() -> flpdf::Result<()> {
+    /// let pdf = Pdf::empty()?;
+    /// let stream = pdf.new_stream()?;
+    /// stream.replace_dict(ObjectHandle::dictionary(vec![(
+    ///     b"/Type".to_vec(),
+    ///     ObjectHandle::name(b"/XObject".to_vec()),
+    /// )]))?;
+    /// assert!(stream.try_get_stream_dict()?.try_has_key(b"/Type")?);
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[doc(alias = "replaceDict")]
+    pub fn replace_dict(&self, dictionary: ObjectHandle) -> Result<()> {
+        // qpdf: `asStreamWithAssert()->replaceDict(new_dict)`
+        // (`QPDFObjectHandle.cc:1283-1286`), and `QPDF_Stream::replaceDict`
+        // only stores the handle (`QPDF_Stream.cc:688-692`).
         self.try_dereference()?;
-        dictionary.try_dereference()?;
-        if !dictionary.try_is_dictionary()? {
-            return Err(Error::System(
-                "operation for stream dictionary attempted with a non-dictionary".to_owned(),
-            ));
-        }
-        self.check_key_value_ownership(&dictionary)?;
         let owner_pdf_unique_id = self.owning_pdf_unique_id();
         let owner_resolver = self.context().map(|resolver| Rc::downgrade(&resolver));
 
@@ -16839,12 +16860,12 @@ mod mutation_tests {
     }
 
     #[test]
-    fn replace_stream_dict_binds_an_unowned_dictionary_to_its_stream_pdf() -> crate::Result<()> {
+    fn replace_dict_binds_an_unowned_dictionary_to_its_stream_pdf() -> crate::Result<()> {
         let document = crate::Pdf::empty()?;
         let mut foreign_document = crate::Pdf::empty()?;
         let stream = document.new_stream()?;
         let replacement_dict = ObjectHandle::dictionary(vec![]);
-        stream.replace_stream_dict(replacement_dict.clone())?;
+        stream.replace_dict(replacement_dict.clone())?;
         let foreign_filter = foreign_document
             .make_indirect_object_handle(ObjectHandle::name(b"/Foreign".to_vec()))?;
 
@@ -16869,15 +16890,15 @@ mod mutation_tests {
     }
 
     #[test]
-    fn replace_stream_dict_binds_a_described_but_unowned_dictionary_to_its_stream_pdf(
-    ) -> crate::Result<()> {
+    fn replace_dict_binds_a_described_but_unowned_dictionary_to_its_stream_pdf() -> crate::Result<()>
+    {
         let document = crate::Pdf::empty()?;
         let mut foreign_document = crate::Pdf::empty()?;
         let stream = document.new_stream()?;
         let replacement_dict = ObjectHandle::dictionary(vec![]);
         replacement_dict.set_description_json("input.json", "object 1 0", 17);
         assert_eq!(replacement_dict.owning_pdf_unique_id(), None);
-        stream.replace_stream_dict(replacement_dict.clone())?;
+        stream.replace_dict(replacement_dict.clone())?;
         let foreign_filter = foreign_document
             .make_indirect_object_handle(ObjectHandle::name(b"/Foreign".to_vec()))?;
 

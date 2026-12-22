@@ -1,7 +1,7 @@
 //! Per-flag golden matrix baseline test.
 //!
 //! For each (fixture × flag) tuple in the curated corpus:
-//! - Runs `flpdf rewrite [<flag>] <fixture> <tmp>` (plain = no flag)
+//! - Runs `flpdf [<flag>] <fixture> <tmp>` (plain = no flag)
 //! - Reads the golden reference from `tests/golden/references/<stem>/<flag>.pdf`
 //! - Evaluates the output against three comparators:
 //!   `ByteComparator`, `QpdfJsonComparator`, `StructuralComparator`
@@ -644,7 +644,6 @@ fn compat_matrix_baseline() {
         let out_path = tmp_dir.path().join("flpdf-out.pdf");
 
         let mut cmd = CargoCommand::cargo_bin("flpdf").expect("flpdf binary must exist");
-        cmd.arg("rewrite");
         for arg in entry.flag.flpdf_args() {
             cmd.arg(arg);
         }

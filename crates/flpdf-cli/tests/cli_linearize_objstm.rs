@@ -147,7 +147,6 @@ fn linearize_generate_emits_objstm_and_roundtrips() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--linearize",
             "--object-streams=generate",
             FIXTURE,
@@ -237,7 +236,6 @@ fn linearize_disable_is_unchanged_and_no_objstm() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--linearize",
             "--object-streams=disable",
             "--static-id",
@@ -250,7 +248,6 @@ fn linearize_disable_is_unchanged_and_no_objstm() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--linearize",
             "--static-id",
             FIXTURE,
@@ -306,7 +303,6 @@ fn linearize_generate_qpdf_check_clean() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--linearize",
             "--object-streams=generate",
             FIXTURE,
@@ -436,12 +432,11 @@ fn objstm_container_numbers(entries: &[XrefEntry]) -> BTreeSet<u32> {
         .collect()
 }
 
-/// Run `flpdf rewrite --linearize --object-streams=<mode> <input> <output>`.
+/// Run `flpdf --linearize --object-streams=<mode> <input> <output>`.
 fn linearize_with_mode(mode: &str, input: &Path, output: &Path) {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--linearize",
             &format!("--object-streams={mode}"),
             input.to_str().unwrap(),

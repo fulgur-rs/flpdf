@@ -1,4 +1,4 @@
-//! qpdf parity coverage for `flpdf rewrite --linearize` (and the top-level
+//! qpdf parity coverage for `flpdf --linearize` (and the top-level
 //! `flpdf --linearize INPUT OUTPUT` shorthand) on encrypted inputs. The
 //! encrypted fixtures in this file intentionally have no pages; qpdf 11.9.0
 //! reports the same "no pages found while calculating linearization data"
@@ -15,8 +15,7 @@ fn fixture(name: &str) -> PathBuf {
 
 fn rewrite_linearize_into(out: &Path, fixture_name: &str, password: &str) -> Command {
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    cmd.arg("rewrite")
-        .arg("--linearize")
+    cmd.arg("--linearize")
         .arg(format!("--password={password}"))
         .arg("--allow-weak-crypto")
         .arg(fixture(fixture_name))

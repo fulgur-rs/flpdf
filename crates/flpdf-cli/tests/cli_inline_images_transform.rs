@@ -855,7 +855,6 @@ fn rewrite_subcommand_accepts_externalize_inline_images() {
     Command::cargo_bin("flpdf")
         .expect("flpdf binary")
         .args([
-            "rewrite",
             "--externalize-inline-images",
             "--ii-min-bytes=0",
             "--static-id",

@@ -90,7 +90,6 @@ fn run_flpdf(args: &[&str]) -> Output {
         .expect("flpdf binary should build")
         // `--static-id` warns on every run; the warning is not part of what
         // this parity test pins.
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(args)
         .output()
         .expect("flpdf should spawn")
@@ -186,9 +185,6 @@ const DETERMINISTIC_HANDLERS: [(&str, &[&str]); 3] = [
 
 /// `--encrypt` + `--split-pages` stays byte-identical to qpdf for every
 /// security handler whose output is reproducible across processes.
-///
-/// Both CLI surfaces are covered: the top-level qpdf-shaped route, where
-/// `QPDFJob` owns the split, and the `rewrite` subcommand, where the CLI does.
 #[test]
 fn deterministic_handlers_split_byte_identical_to_qpdf() {
     if skip_if_qpdf_missing() {
@@ -204,7 +200,6 @@ fn deterministic_handlers_split_byte_identical_to_qpdf() {
                 let temp = tempfile::tempdir().expect("temporary directory");
                 let oracle_template = temp.path().join("oracle.pdf");
                 let top_level_template = temp.path().join("top-level.pdf");
-                let rewrite_template = temp.path().join("rewrite.pdf");
 
                 let mut oracle_args = vec!["--static-id"];
                 oracle_args.extend_from_slice(encrypt_args);
@@ -229,20 +224,6 @@ fn deterministic_handlers_split_byte_identical_to_qpdf() {
                     &oracle,
                     &split_chunks(temp.path(), "top-level"),
                     &format!("top-level route {label}"),
-                );
-
-                // The rewrite subcommand splits the rewritten document itself,
-                // reaching the same per-chunk writer configuration by a
-                // different path.
-                let mut rewrite_args = vec!["rewrite", "--static-id", &split];
-                rewrite_args.extend_from_slice(encrypt_args);
-                rewrite_args.push(input);
-                rewrite_args.push(rewrite_template.to_str().expect("temp paths are UTF-8"));
-                assert_success(&format!("flpdf rewrite {label}"), &run_flpdf(&rewrite_args));
-                assert_chunks_match(
-                    &oracle,
-                    &split_chunks(temp.path(), "rewrite"),
-                    &format!("rewrite route {label}"),
                 );
             }
         }

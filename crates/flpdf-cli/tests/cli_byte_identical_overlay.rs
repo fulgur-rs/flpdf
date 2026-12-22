@@ -2,7 +2,7 @@
 //! == qpdf 11.9.0 output.
 //!
 //! Mirrors the library-layer `overlay::byte_gate` (in `crates/flpdf/src/overlay.rs`)
-//! but runs the actual `flpdf` binary through `rewrite --static-id [--qdf
+//! but runs the actual `flpdf` binary through `--static-id [--qdf
 //! --no-original-object-ids] DEST --overlay SRC [--from=..] [--to=..] [--repeat=..]
 //! -- OUT`. This exercises the whole CLI path — raw-argv pre-split (`extract_overlay_groups`),
 //! canonical writer configuration (including overlay mutation handling),
@@ -32,7 +32,7 @@ fn overlay_golden(name: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|e| panic!("read golden {path:?}: {e}"))
 }
 
-/// Run `flpdf rewrite --static-id [extra_head...] <dest> <argv...> <out>` and
+/// Run `flpdf --static-id [extra_head...] <dest> <argv...> <out>` and
 /// return the written bytes. `argv` should terminate each overlay/underlay
 /// group with `--`, mirroring the qpdf CLI shape captured in
 /// `tests/golden/regenerate.sh`.
@@ -40,8 +40,7 @@ fn run_cli(extra_head: &[&str], dest: &str, argv: &[&str]) -> Vec<u8> {
     let tmp = tempfile::tempdir().expect("tempdir");
     let out = tmp.path().join("out.pdf");
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    cmd.env("FLPDF_STATIC_ID_QUIET", "1");
-    cmd.arg("rewrite").arg("--static-id");
+    cmd.arg("--static-id");
     for a in extra_head {
         cmd.arg(a);
     }
@@ -94,7 +93,6 @@ fn assert_zero_page_destination_uo_matches_qpdf(option: &str) {
         .expect("qpdf should start");
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(common)
         .arg(&destination)
         .args([option])

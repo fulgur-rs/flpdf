@@ -650,12 +650,7 @@ fn native_linearize_generate_appearances_is_accepted_like_qpdf() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args([
-            "rewrite",
-            "--linearize",
-            "--static-id",
-            "--generate-appearances",
-        ])
+        .args(["--linearize", "--static-id", "--generate-appearances"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -685,7 +680,7 @@ fn generate_appearances_without_need_marker_is_a_noop() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--generate-appearances", "--compress-streams=n"])
+        .args(["--generate-appearances", "--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -712,11 +707,7 @@ fn generate_appearances_tx_ap_n_contains_tj() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args([
-            "rewrite",
-            "--generate-appearances",
-            "--stream-data=uncompress",
-        ])
+        .args(["--generate-appearances", "--stream-data=uncompress"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -755,7 +746,7 @@ fn generate_appearances_tx_reuses_existing_ap() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--generate-appearances", "--compress-streams=y"])
+        .args(["--generate-appearances", "--compress-streams=y"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -809,7 +800,7 @@ fn generate_appearances_uses_nested_terminal_field_value() {
     std::fs::write(&input, nested_tx_widget_with_local_value()).unwrap();
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--generate-appearances", "--compress-streams=y"])
+        .args(["--generate-appearances", "--compress-streams=y"])
         .arg(&input)
         .arg(&flpdf_output)
         .assert()
@@ -840,7 +831,7 @@ fn generate_appearances_checkbox_without_ap_leaves_ap_absent() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--generate-appearances", "--compress-streams=n"])
+        .args(["--generate-appearances", "--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -868,7 +859,7 @@ fn generate_appearances_routes_checkbox_without_ap_through_set_value() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--generate-appearances", "--compress-streams=n"])
+        .args(["--generate-appearances", "--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -902,7 +893,7 @@ fn generate_appearances_radio_without_ap_leaves_ap_absent() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--generate-appearances", "--compress-streams=n"])
+        .args(["--generate-appearances", "--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -927,7 +918,7 @@ fn generate_appearances_checkbox_with_ap_synchronizes_as_to_value() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--generate-appearances", "--compress-streams=n"])
+        .args(["--generate-appearances", "--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -956,7 +947,7 @@ fn generate_appearances_direct_radio_with_ap_leaves_as_unchanged() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--generate-appearances", "--compress-streams=n"])
+        .args(["--generate-appearances", "--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -989,11 +980,7 @@ fn generate_appearances_combo_ap_n_contains_tj() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args([
-            "rewrite",
-            "--generate-appearances",
-            "--stream-data=uncompress",
-        ])
+        .args(["--generate-appearances", "--stream-data=uncompress"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -1028,11 +1015,7 @@ fn flatten_all_annot_removed_and_do_in_content() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args([
-            "rewrite",
-            "--flatten-annotations=all",
-            "--compress-streams=n",
-        ])
+        .args(["--flatten-annotations=all", "--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -1074,7 +1057,6 @@ fn generate_then_flatten_all_do_in_content() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--generate-appearances",
             "--flatten-annotations=all",
             "--compress-streams=n",
@@ -1116,7 +1098,6 @@ fn generate_then_flatten_clears_need_appearances() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--generate-appearances",
             "--flatten-annotations=all",
             "--compress-streams=n",
@@ -1144,7 +1125,6 @@ fn generate_then_flatten_replaces_indirect_null_normal_appearance() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--generate-appearances",
             "--flatten-annotations=all",
             "--compress-streams=n",
@@ -1182,11 +1162,7 @@ fn flatten_print_draws_print_bit_annot_and_removes_all_selected_appearances() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args([
-            "rewrite",
-            "--flatten-annotations=print",
-            "--compress-streams=n",
-        ])
+        .args(["--flatten-annotations=print", "--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -1239,7 +1215,7 @@ fn flatten_rotation_processes_all_pages() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--flatten-rotation", "--compress-streams=n"])
+        .args(["--flatten-rotation", "--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .assert()

@@ -533,7 +533,6 @@ fn hex_key_rewrite_weak_crypto_is_not_gated_by_reader() {
     let out = tempfile::NamedTempFile::new().unwrap();
     let assert = flpdf()
         .args([
-            "rewrite",
             "--password=00112233445566778899aabbccddeeff",
             "--password-is-hex-key",
             V2_RC4,

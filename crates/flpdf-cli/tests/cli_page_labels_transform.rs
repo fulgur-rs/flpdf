@@ -235,7 +235,6 @@ fn native_rewrite_uses_the_same_canonical_page_label_consumer() {
     let output = tempdir.path().join("rewrite.pdf");
     Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .args(["rewrite"])
         .arg(&input)
         .arg(&output)
         .args(["--set-page-labels", "1:a", "--"])

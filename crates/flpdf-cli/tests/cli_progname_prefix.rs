@@ -3,7 +3,6 @@
 // `initializeFromArgv` (`QPDFJob_argv.cc:418-429`). flpdf's explicit env is a
 // test override so the same rendered CLI diagnostics can be exercised here.
 use assert_cmd::Command;
-use predicates::prelude::*;
 use std::path::PathBuf;
 use std::process::Output;
 
@@ -132,31 +131,4 @@ fn qpdf_cli_usage_errors_follow_progname() {
             );
         }
     }
-}
-
-#[test]
-fn flpdf_only_static_id_notice_keeps_product_prefix_under_qpdf_shim() {
-    let temp = tempfile::tempdir().expect("temporary directory");
-    let output = temp.path().join("out.pdf");
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/minimal.pdf")
-        .canonicalize()
-        .expect("minimal PDF fixture");
-
-    Command::cargo_bin("flpdf")
-        .expect("flpdf binary")
-        .env("FLPDF_PROGNAME", "qpdf")
-        // This assertion needs the static-id notice itself, so drop an ambient
-        // FLPDF_STATIC_ID_QUIET the way the prefix helper drops FLPDF_PROGNAME.
-        .env_remove("FLPDF_STATIC_ID_QUIET")
-        .arg("rewrite")
-        .arg("--static-id")
-        .arg(fixture)
-        .arg(output)
-        .assert()
-        .success()
-        .stderr(predicate::str::contains(
-            "flpdf: warning: --static-id is for testing only",
-        ))
-        .stderr(predicate::str::contains("qpdf: warning:").not());
 }

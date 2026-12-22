@@ -2475,7 +2475,6 @@ fn foreign_source_allocator_identities_match_qpdf() {
         let flpdf_output = temp.path().join("flpdf.pdf");
         Command::cargo_bin("flpdf")
             .unwrap()
-            .env("FLPDF_STATIC_ID_QUIET", "1")
             .args(["--static-id", "--qdf"])
             .arg(&primary)
             .arg("--pages")
@@ -2557,7 +2556,6 @@ fn a_dangling_high_object_number_does_not_drive_allocation() {
     let flpdf_output = temp.path().join("flpdf.pdf");
     Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--static-id", "--qdf"])
         .arg(&primary)
         .arg("--pages")

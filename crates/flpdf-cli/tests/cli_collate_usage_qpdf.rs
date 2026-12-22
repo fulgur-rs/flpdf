@@ -110,7 +110,6 @@ fn collate_count_mismatch_takes_qpdf_usage_exit() {
         let actual = CargoCommand::cargo_bin("flpdf")
             .unwrap()
             .env("FLPDF_PROGNAME", "qpdf")
-            .env("FLPDF_STATIC_ID_QUIET", "1")
             .args(args(&temp.path().join("flpdf.pdf")))
             .output()
             .unwrap();

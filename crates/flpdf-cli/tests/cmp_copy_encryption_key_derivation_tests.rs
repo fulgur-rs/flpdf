@@ -188,7 +188,6 @@ fn donor_with_truncated_uo_parameter(
 fn run_flpdf(args: &[&str]) -> Output {
     Command::new(assert_cmd::cargo::cargo_bin!("flpdf"))
         .env("FLPDF_PROGNAME", "qpdf")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(args)
         .output()
         .expect("flpdf must run")

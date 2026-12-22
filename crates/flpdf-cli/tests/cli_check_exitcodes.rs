@@ -1426,8 +1426,8 @@ fn check_subcommand_corrupt_pdf_exits_2() {
         .code(2);
 }
 
-/// Repair warnings emitted while opening for any subcommand (here: rewrite)
-/// use the same qpdf shape as check.
+/// Repair warnings emitted while opening a top-level rewrite use the same
+/// qpdf shape as check.
 #[test]
 fn rewrite_repair_warnings_use_qpdf_stderr_format() {
     let mut f = tempfile::NamedTempFile::new().unwrap();
@@ -1437,7 +1437,7 @@ fn rewrite_repair_warnings_use_qpdf_stderr_format() {
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     cmd.env_remove("FLPDF_PROGNAME")
-        .args(["rewrite", "--repair", &path, out.path().to_str().unwrap()])
+        .args([&path, out.path().to_str().unwrap()])
         .assert()
         .code(3)
         .stderr(predicate::str::contains(format!(

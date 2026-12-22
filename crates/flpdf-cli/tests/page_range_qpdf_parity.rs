@@ -13,7 +13,6 @@ fn pages_zero_reports_qpdf_numeric_range_error_instead_of_opening_a_file() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "../../tests/fixtures/compat/three-page.pdf",
             output.to_str().unwrap(),
             "--pages",
@@ -40,7 +39,6 @@ fn pages_invalid_range_reports_qpdf_syntax_error_instead_of_opening_a_file() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "../../tests/fixtures/compat/three-page.pdf",
             output.to_str().unwrap(),
             "--pages",
@@ -64,7 +62,6 @@ fn pages_explicit_range_reports_qpdf_source_framing() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "../../tests/fixtures/compat/three-page.pdf",
             output.to_str().unwrap(),
             "--pages",
@@ -90,7 +87,6 @@ fn pages_named_range_then_positional_range_matches_qpdf_duplicate_error() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "../../tests/fixtures/compat/three-page.pdf",
             output.to_str().unwrap(),
             "--pages",
@@ -115,7 +111,6 @@ fn pages_duplicate_password_matches_qpdf_usage_error_and_does_not_write_output()
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "../../tests/fixtures/compat/three-page.pdf",
             output.to_str().unwrap(),
             "--pages",
@@ -149,7 +144,6 @@ fn pages_named_file_keeps_the_next_positional_token_as_a_file() {
         .unwrap()
         .current_dir(temp.path())
         .args([
-            "rewrite",
             input.to_str().unwrap(),
             output.to_str().unwrap(),
             "--pages",
@@ -183,7 +177,6 @@ fn pages_positional_file_before_named_file_keeps_named_file_range_heuristic() {
         .unwrap()
         .current_dir(temp.path())
         .args([
-            "rewrite",
             input.to_str().unwrap(),
             output.to_str().unwrap(),
             "--pages",

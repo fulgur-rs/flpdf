@@ -46,7 +46,6 @@ fn run_flpdf(args: &[String]) -> Output {
 fn run_flpdf_quiet(args: &[String]) -> Output {
     Command::cargo_bin("flpdf")
         .expect("flpdf binary should build")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(args)
         .output()
         .expect("flpdf should spawn")
@@ -466,7 +465,6 @@ fn rewrite_page_operations_apply_appearance_and_flatten_transformations_like_qpd
             qpdf_output.to_str().unwrap().to_owned(),
         ];
         let flpdf_args = vec![
-            "rewrite".to_owned(),
             "--qdf".to_owned(),
             "--static-id".to_owned(),
             "--no-original-object-ids".to_owned(),
@@ -519,7 +517,6 @@ fn rewrite_page_selection_remove_restrictions_matches_qpdf() {
         qpdf_output.to_str().unwrap().to_owned(),
     ];
     let flpdf_args = vec![
-        "rewrite".to_owned(),
         "--qdf".to_owned(),
         "--static-id".to_owned(),
         "--no-original-object-ids".to_owned(),
@@ -576,7 +573,6 @@ fn rewrite_rotate_and_split_remove_restrictions_match_qpdf() {
             qpdf_output.to_str().unwrap().to_owned(),
         ];
         let flpdf_args = vec![
-            "rewrite".to_owned(),
             "--qdf".to_owned(),
             "--static-id".to_owned(),
             "--no-original-object-ids".to_owned(),
@@ -637,7 +633,6 @@ fn rewrite_page_selection_coalesces_contents_like_qpdf() {
         qpdf_output.to_str().unwrap().to_owned(),
     ];
     let flpdf_args = vec![
-        "rewrite".to_owned(),
         "--static-id".to_owned(),
         "--coalesce-contents".to_owned(),
         input.to_owned(),
@@ -686,7 +681,6 @@ fn rewrite_rotate_coalesces_contents_like_qpdf() {
         qpdf_output.to_str().unwrap().to_owned(),
     ];
     let flpdf_args = vec![
-        "rewrite".to_owned(),
         "--static-id".to_owned(),
         "--coalesce-contents".to_owned(),
         "--rotate=+90".to_owned(),
@@ -730,7 +724,6 @@ fn rewrite_split_coalesces_contents_like_qpdf() {
         qpdf_output.to_str().unwrap().to_owned(),
     ];
     let flpdf_args = vec![
-        "rewrite".to_owned(),
         "--static-id".to_owned(),
         "--coalesce-contents".to_owned(),
         "--split-pages=1".to_owned(),

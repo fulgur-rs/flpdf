@@ -85,7 +85,6 @@ fn rewrite_linearize_then_check_passes() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--linearize",
             input.path().to_str().unwrap(),
             output.to_str().unwrap(),
@@ -125,7 +124,6 @@ fn check_linearization_tampered_l_reports_not_linearized() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--linearize",
             input.path().to_str().unwrap(),
             linearized_path.to_str().unwrap(),
@@ -246,7 +244,6 @@ fn show_linearization_dumps_structure() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--linearize",
             "--static-id",
             input.path().to_str().unwrap(),
@@ -361,11 +358,7 @@ fn rewrite_without_linearize_flag_still_works() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args([
-            "rewrite",
-            "../../tests/fixtures/minimal.pdf",
-            output.to_str().unwrap(),
-        ])
+        .args(["../../tests/fixtures/minimal.pdf", output.to_str().unwrap()])
         .assert()
         .success();
 
@@ -410,7 +403,6 @@ fn linearize_inherits_source_version() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--linearize",
             "../../tests/fixtures/compat/one-page.pdf",
             output.to_str().unwrap(),
@@ -438,7 +430,6 @@ fn linearize_min_version_raises_header() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--linearize",
             "--min-version=1.7",
             "../../tests/fixtures/compat/one-page.pdf",
@@ -467,7 +458,6 @@ fn linearize_force_version_overrides() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--linearize",
             "--force-version=1.4",
             "../../tests/fixtures/compat/one-page.pdf",
@@ -497,7 +487,6 @@ fn linearize_force_version_overrides_linearize_floor() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--linearize",
             "--force-version=1.0",
             "../../tests/fixtures/compat/one-page.pdf",
@@ -559,7 +548,6 @@ fn linearize_no_source_id_emits_fresh_random_id() {
         Command::cargo_bin("flpdf")
             .unwrap()
             .args([
-                "rewrite",
                 "--linearize",
                 input.path().to_str().unwrap(),
                 output.to_str().unwrap(),
@@ -616,7 +604,6 @@ fn linearize_static_id_emits_id_key() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--linearize",
             "--static-id",
             input.path().to_str().unwrap(),
@@ -669,7 +656,6 @@ fn linearize_part1_startxref_is_zero_final_startxref_points_at_first_page_xref()
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--linearize",
             "--static-id",
             input.path().to_str().unwrap(),
@@ -778,7 +764,6 @@ fn linearize_param_dict_integers_are_variable_width_decimal() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--linearize",
             "--static-id",
             "../../tests/fixtures/compat/one-page.pdf",
@@ -849,7 +834,6 @@ fn linearize_l_value_equals_file_length_post_compact() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--linearize",
             "--static-id",
             "../../tests/fixtures/compat/one-page.pdf",

@@ -1214,7 +1214,7 @@ fn rewrite_pages_cross_document_merge_matches_qpdf() {
     qpdf_args.push(qpdf_output.display().to_string());
     let qpdf = Shell::new(QPDF).args(&qpdf_args).output().unwrap();
 
-    let mut flpdf_args = vec!["rewrite".to_owned()];
+    let mut flpdf_args = Vec::<String>::new();
     flpdf_args.extend(shared_args);
     flpdf_args.push(flpdf_output.display().to_string());
     let flpdf = Command::cargo_bin("flpdf")
@@ -3345,7 +3345,6 @@ fn pages_secondary_version_floor_matches_qpdf() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             primary.to_str().unwrap(),
             f_min.to_str().unwrap(),
             "--min-version=1.6",
@@ -3381,7 +3380,6 @@ fn pages_secondary_version_floor_matches_qpdf() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             primary.to_str().unwrap(),
             f_min_above.to_str().unwrap(),
             "--min-version=2.0",
@@ -3428,7 +3426,6 @@ fn pages_secondary_version_floor_matches_qpdf() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             primary.to_str().unwrap(),
             f_force.to_str().unwrap(),
             "--force-version=1.4",
@@ -3484,7 +3481,6 @@ fn pages_multi_source_min_version_preserves_qpdf_raw_spelling() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             primary.to_str().unwrap(),
             f.to_str().unwrap(),
             "--min-version=1.7.",
@@ -3540,7 +3536,6 @@ fn pages_multi_source_min_version_numeric_tie_keeps_input_raw_spelling() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             primary.to_str().unwrap(),
             f.to_str().unwrap(),
             "--min-version=1.7x.2",
@@ -3603,7 +3598,6 @@ fn overlay_min_version_preserves_qpdf_raw_spelling() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             primary.to_str().unwrap(),
             f.to_str().unwrap(),
             "--min-version=1.7.",
@@ -3709,7 +3703,6 @@ fn pages_then_overlay_min_version_preserves_qpdf_raw_spelling() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             primary.to_str().unwrap(),
             f.to_str().unwrap(),
             "--min-version=1.7.",
@@ -3768,7 +3761,6 @@ fn pages_then_overlay_is_byte_identical_to_qpdf_without_deflate() {
     );
 
     flpdf_ok(&[
-        "rewrite",
         primary.to_str().unwrap(),
         f.to_str().unwrap(),
         "--static-id",
@@ -3828,7 +3820,6 @@ fn pages_then_encrypted_overlay_uses_the_segment_password_and_version_floor() {
     );
 
     flpdf_ok(&[
-        "rewrite",
         primary.to_str().unwrap(),
         f.to_str().unwrap(),
         "--static-id",
@@ -4273,7 +4264,6 @@ fn pages_stream_data_uncompress_with_encrypted_primary_produces_cleartext_output
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             enc.to_str().unwrap(),
             f.to_str().unwrap(),
             "--password=secretpw",
@@ -4325,7 +4315,6 @@ fn pages_decode_level_with_encrypted_primary_produces_cleartext_output() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             enc.to_str().unwrap(),
             f.to_str().unwrap(),
             "--password=secretpw",
@@ -4446,7 +4435,6 @@ fn pages_explicit_encrypt_overrides_source_encryption_like_qpdf() {
         } else {
             Command::cargo_bin("flpdf")
                 .unwrap()
-                .env("FLPDF_STATIC_ID_QUIET", "1")
                 .args(args)
                 .assert()
                 .success();
@@ -4484,7 +4472,6 @@ fn pages_without_explicit_encrypt_still_carries_source_encryption() {
     let output = temp.path().join("flpdf.pdf");
     Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args([
             "--static-id",
             "--password=source-user",
@@ -4534,7 +4521,6 @@ fn pages_allow_weak_crypto_permits_rc4_like_qpdf() {
     let flpdf_output = temp.path().join("flpdf.pdf");
     Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args([
             "--static-id",
             "--allow-weak-crypto",

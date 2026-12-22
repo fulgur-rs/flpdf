@@ -3,14 +3,14 @@
 //! a user or qpdf would.
 //!
 //! Matrix:
-//! (a) `rewrite --qdf <in> <out.qdf>` — structural invariants asserted
+//! (a) `--qdf <in> <out.qdf>` — structural invariants asserted
 //!      unconditionally; qpdf parity (check + page count + re-canonicalize)
 //!      asserted only when qpdf is present.
 //! (b) `qdf-fix` on committed hand-edited corruptions (stale /Length holder,
 //!      lengthened stream payload, shifted xref offsets) — holder recomputed,
 //!      qpdf accepts the fixed file, the human-edited bytes survive,
 //!      idempotent on a second application.
-//! (c) `rewrite --qdf` then `rewrite` (no --qdf) returns to normal form
+//! (c) `--qdf` then `rewrite` (no --qdf) returns to normal form
 //!      (no `%QDF-1.0` / `%% Original object ID:`; parses; page-equivalent).
 //!      Exercises that flpdf can re-read its own QDF (indirect /Length, m41).
 //! (d) `qdf-fix` is a byte no-op on a valid clean QDF and idempotent.
@@ -365,7 +365,6 @@ fn cell_a_rewrite_qdf_invariants_and_qpdf_parity() {
 
         flpdf()
             .args([
-                "rewrite",
                 "--qdf",
                 "--static-id",
                 input.to_str().unwrap(),
@@ -446,7 +445,6 @@ fn cell_a_encrypted_input_is_transparently_decrypted_by_qdf() {
 
     flpdf()
         .args([
-            "rewrite",
             "--qdf",
             "--static-id",
             input.to_str().unwrap(),
@@ -476,7 +474,7 @@ fn cell_a_encrypted_input_is_transparently_decrypted_by_qdf() {
 // ===========================================================================
 
 /// `tests/fixtures/qdf-roundtrip/<name>` — clean + hand-edited variants are
-/// committed for determinism (generated via `rewrite --qdf --static-id`).
+/// committed for determinism (generated via `--qdf --static-id`).
 fn rt_fixture(name: &str) -> PathBuf {
     fixture("qdf-roundtrip").join(name)
 }
@@ -594,7 +592,6 @@ fn cell_c_qdf_to_normal_round_trip() {
 
         flpdf()
             .args([
-                "rewrite",
                 "--qdf",
                 "--static-id",
                 input.to_str().unwrap(),
@@ -606,7 +603,7 @@ fn cell_c_qdf_to_normal_round_trip() {
         // Plain rewrite (NO --qdf) of the QDF file. This requires flpdf to
         // re-read its own QDF, including indirect /Length holders (m41).
         flpdf()
-            .args(["rewrite", qdf.to_str().unwrap(), normal.to_str().unwrap()])
+            .args([qdf.to_str().unwrap(), normal.to_str().unwrap()])
             .assert()
             .success();
 

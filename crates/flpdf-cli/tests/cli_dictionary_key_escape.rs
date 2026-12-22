@@ -72,7 +72,7 @@ fn non_qdf_dictionary_keys_match_qpdf_name_escaping() {
 
     CargoCommand::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .args(["rewrite", "--static-id"])
+        .args(["--static-id"])
         .arg(&input)
         .arg(&flpdf_output)
         .assert()

@@ -443,12 +443,8 @@ fn native_help_remains_available_after_qpdf_help_gate() {
     // subcommand and prints the top-level help instead — exactly the
     // regression this test exists to catch. The optional `.exe` keeps it
     // valid on Windows, where the program name carries the extension.
-    let subcommand_usage = predicate::str::is_match(r"Usage: flpdf(\.exe)? rewrite").unwrap();
-    for arguments in [
-        ["help", "rewrite"],
-        ["rewrite", "--help"],
-        ["rewrite", "-h"],
-    ] {
+    let subcommand_usage = predicate::str::is_match(r"Usage: flpdf(\.exe)? check").unwrap();
+    for arguments in [["help", "check"], ["check", "--help"], ["check", "-h"]] {
         Command::cargo_bin("flpdf")
             .unwrap()
             .args(arguments)
@@ -498,64 +494,6 @@ fn invalid_rotate_usage_preserves_qpdf_raw_bytes_and_help_framing() {
 }
 
 #[test]
-fn rewrite_required_parameter_help_uses_qpdf_equals_form() {
-    let rewrite = [
-        "password",
-        "password-file",
-        "password-mode",
-        "copy-encryption",
-        "encryption-file-password",
-        "min-version",
-        "force-version",
-        "object-streams",
-        "compress-streams",
-        "decode-level",
-        "normalize-content",
-        "remove-unreferenced-resources",
-        "stream-data",
-        "compression-level",
-        "flatten-annotations",
-        "oi-min-width",
-        "oi-min-height",
-        "oi-min-area",
-        "ii-min-bytes",
-        "keep-files-open",
-        "keep-files-open-threshold",
-        "rotate",
-    ];
-
-    fn assert_equals_form(help: &str, options: &[&str], surface: &str) {
-        for option in options {
-            let space_form = format!("--{option} ");
-            let equals_form = format!("--{option}=");
-            let line = help
-                .lines()
-                .find(|line| line.trim_start().starts_with(&space_form))
-                .or_else(|| {
-                    help.lines()
-                        .find(|line| line.trim_start().starts_with(&equals_form))
-                })
-                .unwrap_or_else(|| panic!("{surface} help is missing --{option}"));
-            assert!(
-                line.contains(&equals_form),
-                "{surface} help must advertise --{option}=..., got {line:?}"
-            );
-        }
-    }
-
-    let rewrite_help = String::from_utf8(
-        Command::cargo_bin("flpdf")
-            .unwrap()
-            .args(["rewrite", "--help"])
-            .output()
-            .unwrap()
-            .stdout,
-    )
-    .unwrap();
-    assert_equals_form(&rewrite_help, &rewrite, "rewrite");
-}
-
-#[test]
 fn suppress_recovery_matches_qpdf_on_a_recoverable_xref_error() {
     Command::cargo_bin("flpdf")
         .unwrap()
@@ -601,9 +539,7 @@ fn verbose_transformations_do_not_consume_standard_output() {
     // goes to standard error and the PDF still owns stdout.
     let assert = Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args([
-            "rewrite",
             "--verbose",
             "--static-id",
             "--overlay",
@@ -1086,7 +1022,7 @@ fn rewrite_remove_restrictions_strips_signatures_without_warning() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--remove-restrictions"])
+        .args(["--remove-restrictions"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -1162,7 +1098,7 @@ fn rewrite_linearize_remove_restrictions_strips_signatures_without_warning() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--linearize", "--remove-restrictions"])
+        .args(["--linearize", "--remove-restrictions"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -1197,7 +1133,7 @@ fn rewrite_linearize_remove_restrictions_strips_docmdp_perms() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--linearize", "--remove-restrictions"])
+        .args(["--linearize", "--remove-restrictions"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -1226,7 +1162,7 @@ fn rewrite_linearize_remove_restrictions_keeps_widget_annotation() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--linearize", "--remove-restrictions"])
+        .args(["--linearize", "--remove-restrictions"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -1263,7 +1199,7 @@ fn rewrite_remove_restrictions_strips_docmdp_perms_without_warning() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--remove-restrictions"])
+        .args(["--remove-restrictions"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -1305,7 +1241,7 @@ fn rewrite_remove_restrictions_keeps_widget_annotation() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--remove-restrictions"])
+        .args(["--remove-restrictions"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -1348,7 +1284,7 @@ fn rewrite_remove_restrictions_keeps_widget_annotation() {
 
 #[test]
 fn rewrite_default_is_qpdf_equivalent_full_rewrite() {
-    // A plain `flpdf rewrite IN OUT` (no flags)
+    // A plain `flpdf IN OUT` (no flags)
     // must match qpdf's documented defaults — qpdf full-rewrites and applies
     // --compress-streams=y by default. This asserts that the deliberate
     // default behavior (fresh rewrite + FlateDecode compression) holds, so a
@@ -1360,17 +1296,12 @@ fn rewrite_default_is_qpdf_equivalent_full_rewrite() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", input, default_out.to_str().unwrap()])
+        .args([input, default_out.to_str().unwrap()])
         .assert()
         .success();
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args([
-            "rewrite",
-            "--compress-streams=n",
-            input,
-            nocomp_out.to_str().unwrap(),
-        ])
+        .args(["--compress-streams=n", input, nocomp_out.to_str().unwrap()])
         .assert()
         .success();
 
@@ -1505,7 +1436,7 @@ fn pages_subcommand_prints_count() {
 
 #[test]
 fn qdf_subcommand_rewrites_output() {
-    // The `qdf` subcommand is an alias of `rewrite --qdf`: it must
+    // The `qdf` subcommand is an alias of `--qdf`: it must
     // emit canonical QDF, not inspection output.
     let temp = tempfile::tempdir().unwrap();
     let output = temp.path().join("out.pdf");
@@ -1632,7 +1563,7 @@ fn qdf_subcommand_dumps_all_reachable_objects() {
 
     // The QDF output contains a binary header marker (non-UTF-8 bytes), so we
     // read raw bytes and search for target substrings as bytes. Canonical QDF
-    // (the new `qdf` == `rewrite --qdf` behavior) renumbers objects Catalog-first
+    // (the new `qdf` == `--qdf` behavior) renumbers objects Catalog-first
     // and emits only those reachable from the trailer `/Root`+`/Info` seed.
     // The fixture's `/Type /Orphan` object is unreferenced, so it is dropped —
     // matching qpdf's default (`qpdf --qdf` drops unreferenced objects unless
@@ -1671,27 +1602,17 @@ fn preserve_unreferenced_retains_orphan_across_writer_cli_surfaces() {
     let input = fixture.path();
 
     for (name, args) in [
-        ("rewrite", vec!["rewrite", "--preserve-unreferenced"]),
         (
-            "rewrite-disable",
-            vec![
-                "rewrite",
-                "--preserve-unreferenced",
-                "--object-streams=disable",
-            ],
+            "disable",
+            vec!["--preserve-unreferenced", "--object-streams=disable"],
         ),
         (
-            "rewrite-generate",
-            vec![
-                "rewrite",
-                "--preserve-unreferenced",
-                "--object-streams=generate",
-            ],
+            "generate",
+            vec!["--preserve-unreferenced", "--object-streams=generate"],
         ),
         (
-            "rewrite-qdf-generate",
+            "qdf-generate",
             vec![
-                "rewrite",
                 "--qdf",
                 "--preserve-unreferenced",
                 "--object-streams=generate",
@@ -1782,39 +1703,35 @@ fn repeated_idempotent_qpdf_bare_flags_match_qpdf() {
         "repeating qpdf configuration flags must preserve the output bytes"
     );
 
-    for (surface, prefix) in [("rewrite", vec!["rewrite"]), ("flat", Vec::<&str>::new())] {
-        let output = temp.path().join(format!("flpdf-{surface}.pdf"));
-        let flpdf = Command::cargo_bin("flpdf")
-            .unwrap()
-            .env("FLPDF_STATIC_ID_QUIET", "1")
-            .args(prefix)
-            .args([
-                "--static-id",
-                "--static-id",
-                "--qdf",
-                "--qdf",
-                "--preserve-unreferenced",
-                "--preserve-unreferenced",
-            ])
-            .arg(&input)
-            .arg(&output)
-            .output()
-            .expect("flpdf should run");
+    let output = temp.path().join("flpdf-flat.pdf");
+    let flpdf = Command::cargo_bin("flpdf")
+        .unwrap()
+        .args([
+            "--static-id",
+            "--static-id",
+            "--qdf",
+            "--qdf",
+            "--preserve-unreferenced",
+            "--preserve-unreferenced",
+        ])
+        .arg(&input)
+        .arg(&output)
+        .output()
+        .expect("flpdf should run");
 
-        assert_eq!(
-            flpdf.status.code(),
-            qpdf_repeated.status.code(),
-            "{surface} repeated flags should match qpdf status: {}",
-            String::from_utf8_lossy(&flpdf.stderr)
-        );
-        assert_eq!(flpdf.stdout, qpdf_repeated.stdout, "{surface} stdout");
-        assert_eq!(flpdf.stderr, qpdf_repeated.stderr, "{surface} stderr");
-        assert_eq!(
-            std::fs::read(&output).unwrap(),
-            std::fs::read(&qpdf_repeated_output).unwrap(),
-            "{surface} repeated bare flags should match qpdf output bytes"
-        );
-    }
+    assert_eq!(
+        flpdf.status.code(),
+        qpdf_repeated.status.code(),
+        "repeated flags should match qpdf status: {}",
+        String::from_utf8_lossy(&flpdf.stderr)
+    );
+    assert_eq!(flpdf.stdout, qpdf_repeated.stdout, "stdout");
+    assert_eq!(flpdf.stderr, qpdf_repeated.stderr, "stderr");
+    assert_eq!(
+        std::fs::read(&output).unwrap(),
+        std::fs::read(&qpdf_repeated_output).unwrap(),
+        "repeated bare flags should match qpdf output bytes"
+    );
 }
 
 #[test]
@@ -1841,7 +1758,6 @@ fn preserve_pages_retains_qpdf_promoted_deselected_inheritable_object() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--qdf",
             "--object-streams=disable",
             "--preserve-unreferenced",
@@ -1991,13 +1907,9 @@ fn rewrite_subcommand_rewrites_output() {
     let output = temp.path().join("out.pdf");
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    cmd.args([
-        "rewrite",
-        "../../tests/fixtures/minimal.pdf",
-        output.to_str().unwrap(),
-    ])
-    .assert()
-    .success();
+    cmd.args(["../../tests/fixtures/minimal.pdf", output.to_str().unwrap()])
+        .assert()
+        .success();
 
     assert!(output.exists());
     assert!(std::fs::metadata(output).unwrap().len() > 0);
@@ -2009,7 +1921,7 @@ fn rewrite_subcommand_rewrites_output() {
 // These exist so the qpdf qtest harness (which PATH-shims
 // `qpdf` → `flpdf` with no arg translation) can drive flpdf with the
 // commands its `.test` files already use. The behaviour mirrors the
-// equivalent `flpdf rewrite ...` subcommand invocation.
+// equivalent `flpdf ...` subcommand invocation.
 // ---------------------------------------------------------------------------
 
 /// Build a single-page PDF in memory.  Same shape as the helper in
@@ -2401,12 +2313,8 @@ fn top_level_linearize_accepts_compress_streams_and_pass1() {
     std::fs::write(&input, one_page_pdf_bytes()).unwrap();
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    // --static-id normally emits a "testing only" stderr warning
-    //. This test mirrors qpdf qtest's "no stdout/stderr"
-    // condition, so suppress the diagnostic via the documented opt-out env
-    // var; the empty-stderr assertion below still pins the parity guarantee.
-    cmd.env("FLPDF_STATIC_ID_QUIET", "1")
-        .args(["--linearize", "--static-id", "--compress-streams=n"])
+    // This test mirrors qpdf qtest's "no stdout/stderr" condition.
+    cmd.args(["--linearize", "--static-id", "--compress-streams=n"])
         .arg(format!("--linearize-pass1={}", pass1.display()))
         .arg(&input)
         .arg(&output)
@@ -2435,7 +2343,6 @@ fn rewrite_force_version_accepts_raw_abc() {
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     cmd.args([
-        "rewrite",
         "--force-version=abc",
         "../../tests/fixtures/minimal.pdf",
         output.to_str().unwrap(),
@@ -2452,14 +2359,10 @@ fn rewrite_force_version_accepts_newline_in_raw_value() {
     let output = temp.path().join("out.pdf");
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    cmd.args([
-        "rewrite",
-        "../../tests/fixtures/minimal.pdf",
-        output.to_str().unwrap(),
-    ])
-    .arg("--force-version=1.4\n")
-    .assert()
-    .success();
+    cmd.args(["../../tests/fixtures/minimal.pdf", output.to_str().unwrap()])
+        .arg("--force-version=1.4\n")
+        .assert()
+        .success();
 
     assert!(std::fs::read(&output).unwrap().starts_with(b"%PDF-1.4\n\n"));
 }
@@ -2471,7 +2374,6 @@ fn rewrite_min_version_accepts_raw_abc_as_a_noop() {
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     cmd.args([
-        "rewrite",
         "--min-version=abc",
         "../../tests/fixtures/minimal.pdf",
         output.to_str().unwrap(),
@@ -2489,7 +2391,6 @@ fn rewrite_valid_force_version_succeeds() {
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     cmd.args([
-        "rewrite",
         "--force-version=1.4",
         "../../tests/fixtures/minimal.pdf",
         output.to_str().unwrap(),
@@ -2516,7 +2417,6 @@ fn rewrite_valid_min_version_succeeds() {
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     cmd.args([
-        "rewrite",
         "--min-version=1.3",
         "../../tests/fixtures/minimal.pdf",
         output.to_str().unwrap(),
@@ -2558,7 +2458,6 @@ fn rewrite_min_version_raises_header_on_low_source() {
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     cmd.args([
-        "rewrite",
         "--min-version=1.7",
         input.to_str().unwrap(),
         output.to_str().unwrap(),
@@ -2604,7 +2503,6 @@ fn rewrite_force_version_with_extension_level_emits_base_header_and_adbe_pair() 
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--static-id",
             "--force-version=1.8.5",
             "../../tests/fixtures/minimal.pdf",
@@ -2636,7 +2534,6 @@ fn rewrite_force_version_preserves_qpdf_raw_version_header() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--static-id",
             "--force-version=1.7.",
             input,
@@ -2804,7 +2701,6 @@ fn empty_force_version_is_a_noop_like_qpdf() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--static-id",
             "--force-version=",
             input,
@@ -2854,7 +2750,6 @@ fn rewrite_force_version_honored_without_mutation() {
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     cmd.args([
-        "rewrite",
         "--remove-unreferenced-resources=no",
         "--force-version=1.4",
         "../../tests/fixtures/minimal.pdf",
@@ -3201,7 +3096,6 @@ fn pages_external_source_matches_qpdf_resource_copy_modes() {
         let output = temp.path().join(format!("pages-{mode}.pdf"));
         Command::cargo_bin("flpdf")
             .unwrap()
-            .args(["rewrite"])
             .arg(&primary)
             .arg(&output)
             .arg(format!("--remove-unreferenced-resources={mode}"))
@@ -5900,7 +5794,7 @@ fn rewrite_compress_streams_y_accepted_and_produces_valid_output() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--compress-streams=y"])
+        .args(["--compress-streams=y"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -5923,7 +5817,7 @@ fn rewrite_compress_streams_n_accepted_and_produces_valid_output() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--compress-streams=n"])
+        .args(["--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -5948,7 +5842,7 @@ fn rewrite_normalize_content_y_accepted_and_produces_valid_output() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--normalize-content=y"])
+        .args(["--normalize-content=y"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -5971,7 +5865,7 @@ fn rewrite_normalize_content_n_accepted_and_produces_valid_output() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--normalize-content=n"])
+        .args(["--normalize-content=n"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -5997,7 +5891,7 @@ fn rewrite_normalize_content_bad_token_writes_output_warns_and_exits_three() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--normalize-content=y", "--compress-streams=n"])
+        .args(["--normalize-content=y", "--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -6036,7 +5930,7 @@ fn rewrite_normalize_content_follows_indirect_contents_array() {
 
     let result = Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--normalize-content=y", "--compress-streams=n"])
+        .args(["--normalize-content=y", "--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .output()
@@ -6090,9 +5984,7 @@ fn rewrite_normalize_content_indirect_contents_array_matches_qpdf() {
         .unwrap();
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args([
-            "rewrite",
             "--static-id",
             "--compress-streams=n",
             "--normalize-content=y",
@@ -6130,7 +6022,7 @@ fn rewrite_normalize_content_skips_null_array_entries_like_qpdf() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--normalize-content=y", "--compress-streams=n"])
+        .args(["--normalize-content=y", "--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -6171,7 +6063,7 @@ fn rewrite_normalize_content_retries_an_indirect_stream_decode_error_like_qpdf()
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--normalize-content=y", "--compress-streams=n"])
+        .args(["--normalize-content=y", "--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -6199,7 +6091,7 @@ fn rewrite_normalize_content_recovered_bad_token_omits_terminal_warning() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--normalize-content=y", "--compress-streams=n"])
+        .args(["--normalize-content=y", "--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -6224,7 +6116,7 @@ fn rewrite_normalize_content_shared_bad_stream_warns_once() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--normalize-content=y", "--compress-streams=n"])
+        .args(["--normalize-content=y", "--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -6251,7 +6143,7 @@ fn rewrite_normalize_content_duplicate_array_stream_warns_once() {
 
     let result = Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--normalize-content=y", "--compress-streams=n"])
+        .args(["--normalize-content=y", "--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .output()
@@ -6284,7 +6176,7 @@ fn rewrite_normalize_content_deduplicates_terminal_stream_aliases() {
 
     let result = Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--normalize-content=y", "--compress-streams=n"])
+        .args(["--normalize-content=y", "--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .output()
@@ -6325,7 +6217,7 @@ fn rewrite_normalize_content_keeps_lazy_repair_warnings_before_normalization_war
 
     let result = Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--normalize-content=y", "--compress-streams=n"])
+        .args(["--normalize-content=y", "--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .output()
@@ -6379,33 +6271,7 @@ fn rewrite_normalize_content_keeps_lazy_repair_warnings_before_normalization_war
 // ── coalesce-contents ─────────────────────────────────────────────────────────
 
 #[test]
-fn rewrite_coalesce_contents_accepted_and_produces_valid_output() {
-    let temp = tempfile::tempdir().unwrap();
-    let input = temp.path().join("in.pdf");
-    let output = temp.path().join("out.pdf");
-    std::fs::write(&input, two_page_pdf_with_multi_contents()).unwrap();
-
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args(["rewrite", "--coalesce-contents"])
-        .arg(&input)
-        .arg(&output)
-        .assert()
-        .success();
-
-    assert!(output.exists());
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args(["--check", output.to_str().unwrap()])
-        .assert()
-        .success();
-}
-
-#[test]
 fn top_level_coalesce_contents_accepted_and_produces_valid_output() {
-    // Top-level alias of `flpdf rewrite --coalesce-contents` (qpdf-shape).
-    // Mirrors rewrite_coalesce_contents_accepted_and_produces_valid_output,
-    // dropping only the "rewrite" argv token.
     let temp = tempfile::tempdir().unwrap();
     let input = temp.path().join("in.pdf");
     let output = temp.path().join("out.pdf");
@@ -6606,7 +6472,6 @@ fn top_level_coalesce_contents_with_overlay_underlay_trailing_position() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args([
             "--static-id",
             "--qdf",
@@ -6638,7 +6503,7 @@ fn rewrite_remove_unreferenced_resources_auto_accepted() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--remove-unreferenced-resources=auto"])
+        .args(["--remove-unreferenced-resources=auto"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -6661,7 +6526,7 @@ fn rewrite_remove_unreferenced_resources_yes_accepted() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--remove-unreferenced-resources=yes"])
+        .args(["--remove-unreferenced-resources=yes"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -6684,7 +6549,7 @@ fn rewrite_remove_unreferenced_resources_no_accepted() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--remove-unreferenced-resources=no"])
+        .args(["--remove-unreferenced-resources=no"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -6710,7 +6575,7 @@ fn rewrite_newline_before_endstream_y_accepted_and_produces_valid_output() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--newline-before-endstream=y"])
+        .args(["--newline-before-endstream=y"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -6733,7 +6598,7 @@ fn rewrite_newline_before_endstream_n_accepted_and_produces_valid_output() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--newline-before-endstream=n"])
+        .args(["--newline-before-endstream=n"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -6772,7 +6637,7 @@ fn rewrite_newline_before_endstream_every_spelling_uses_qpdf_bare_flag_behavior(
 
         Command::cargo_bin("flpdf")
             .unwrap()
-            .args(["rewrite", "--compress-streams=n", spelling])
+            .args(["--compress-streams=n", spelling])
             .arg(&input)
             .arg(&output)
             .assert()
@@ -6816,7 +6681,7 @@ fn rewrite_repeated_newline_before_endstream_is_accepted_like_qpdf() {
 
         Command::cargo_bin("flpdf")
             .unwrap()
-            .args(["rewrite", "--compress-streams=n"])
+            .args(["--compress-streams=n"])
             .args(repeat)
             .arg(&input)
             .arg(&output)
@@ -6845,7 +6710,7 @@ fn rewrite_without_newline_before_endstream_keeps_qpdf_default_framing() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--compress-streams=n"])
+        .args(["--compress-streams=n"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -6858,81 +6723,6 @@ fn rewrite_without_newline_before_endstream_keeps_qpdf_default_framing() {
 
 // ── help text contains qpdf-compatible defaults ───────────────────────────────
 
-#[test]
-fn rewrite_help_shows_compress_streams_default_y() {
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args(["rewrite", "--help"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("compress-streams"))
-        .stdout(predicate::str::contains("`y` (default)"));
-}
-
-#[test]
-fn rewrite_help_shows_normalize_content_default_n() {
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args(["rewrite", "--help"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("normalize-content"))
-        // `--normalize-content` is an `Option`, so clap renders no
-        // `[default: ...]` line for it and the default lives in the prose,
-        // the same shape the `--compress-streams` sibling above asserts.
-        // The earlier `"default: n"` spelling only ever passed because it was
-        // a prefix of `--newline-before-endstream`'s `[default: never]`.
-        .stdout(predicate::str::contains("`n` (default)"));
-}
-
-#[test]
-fn rewrite_help_shows_remove_unreferenced_resources_default_auto() {
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args(["rewrite", "--help"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("remove-unreferenced-resources"))
-        .stdout(predicate::str::contains("default: auto"));
-}
-
-/// qpdf's own `--help=--newline-before-endstream` opens with "For an extra
-/// newline before endstream", and lists the option with no `=value` grammar
-/// because it is registered bare. flpdf's help mirrors that shape, so it must
-/// not advertise a value list or a `never` default.
-#[test]
-fn rewrite_help_shows_newline_before_endstream_as_a_bare_flag() {
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args(["rewrite", "--help"])
-        .assert()
-        .success()
-        // No `=<VALUE>` grammar on the option line, unlike the valued options
-        // rendered next to it (`--stream-data=<STREAM_DATA>`).
-        .stdout(predicate::str::contains("--newline-before-endstream\n"))
-        .stdout(predicate::str::contains("--newline-before-endstream=").not())
-        .stdout(predicate::str::contains("default: never").not());
-
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args(["rewrite", "-h"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains(
-            "For an extra newline before endstream",
-        ));
-}
-
-#[test]
-fn rewrite_help_shows_preserve_unreferenced() {
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args(["rewrite", "--help"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("preserve-unreferenced"));
-}
-
 // ── combination tests ─────────────────────────────────────────────────────────
 
 #[test]
@@ -6944,11 +6734,7 @@ fn rewrite_full_rewrite_with_compress_n_and_newline_n() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args([
-            "rewrite",
-            "--compress-streams=n",
-            "--newline-before-endstream=n",
-        ])
+        .args(["--compress-streams=n", "--newline-before-endstream=n"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -6971,7 +6757,7 @@ fn rewrite_coalesce_and_normalize_content_combination() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--coalesce-contents", "--normalize-content=y"])
+        .args(["--coalesce-contents", "--normalize-content=y"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -6995,7 +6781,6 @@ fn rewrite_normalize_and_remove_unreferenced_combination() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--normalize-content=y",
             "--remove-unreferenced-resources=yes",
         ])
@@ -7692,7 +7477,6 @@ fn pages_extraction_materializes_inherited_indirect_resources_before_prune() {
                 .arg(&output);
         } else {
             command
-                .arg("rewrite")
                 .args(flags)
                 .arg(&input)
                 .arg(&output)
@@ -7731,7 +7515,6 @@ fn pages_extraction_resource_modes_match_qpdf_copy_boundary() {
                 .arg(&output);
         } else {
             command
-                .arg("rewrite")
                 .args(flags)
                 .arg(&input)
                 .arg(&output)
@@ -8073,7 +7856,6 @@ fn rewrite_subcommand_supports_pages() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
         .arg(THREE_PAGE)
         .arg(&output)
         .args(["--pages", ".", "1-2", "--"])
@@ -9678,25 +9460,6 @@ fn top_level_no_original_object_ids_is_accepted() {
 }
 
 #[test]
-fn rewrite_no_original_object_ids_is_accepted() {
-    let temp = tempfile::tempdir().unwrap();
-    let output = temp.path().join("out.pdf");
-
-    let assert = Command::cargo_bin("flpdf")
-        .unwrap()
-        .args([
-            "rewrite",
-            "--no-original-object-ids",
-            "../../tests/fixtures/minimal.pdf",
-            output.to_str().unwrap(),
-        ])
-        .assert()
-        .success();
-    assert.stderr(predicate::str::contains("unrecognized").not());
-    assert!(output.exists());
-}
-
-#[test]
 fn no_original_object_ids_default_behavior_unchanged() {
     // presence/absence parity: with no QDF-comment emission point yet, the
     // flag must not perturb any output byte. Compared same-surface (flag vs
@@ -9710,9 +9473,7 @@ fn no_original_object_ids_default_behavior_unchanged() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args([
-            "rewrite",
             "--static-id",
             "../../tests/fixtures/minimal.pdf",
             baseline.to_str().unwrap(),
@@ -9722,9 +9483,7 @@ fn no_original_object_ids_default_behavior_unchanged() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args([
-            "rewrite",
             "--static-id",
             "--no-original-object-ids",
             "../../tests/fixtures/minimal.pdf",
@@ -9878,7 +9637,7 @@ fn rewrite_generate_appearances_replaces_null_ap_n() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--generate-appearances"])
+        .args(["--generate-appearances"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -9907,7 +9666,7 @@ fn rewrite_flatten_rotation_removes_rotate() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--flatten-rotation"])
+        .args(["--flatten-rotation"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -9934,7 +9693,7 @@ fn rewrite_generate_appearances_adds_ap_n() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--generate-appearances"])
+        .args(["--generate-appearances"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -10000,7 +9759,7 @@ fn rewrite_flatten_annotations_all_removes_widget_from_annots() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--flatten-annotations=all"])
+        .args(["--flatten-annotations=all"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -10160,11 +9919,7 @@ fn rewrite_generate_then_flatten_cooperate() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args([
-            "rewrite",
-            "--generate-appearances",
-            "--flatten-annotations=all",
-        ])
+        .args(["--generate-appearances", "--flatten-annotations=all"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -10187,7 +9942,6 @@ fn rewrite_flatten_annotations_rejects_invalid_mode() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--flatten-annotations=bogus",
             "../../tests/fixtures/minimal.pdf",
             "/tmp/flpdf-flatten-invalid-out.pdf",
@@ -10195,17 +9949,6 @@ fn rewrite_flatten_annotations_rejects_invalid_mode() {
         .assert()
         .failure()
         .stderr(predicate::str::contains("flatten-annotations"));
-}
-
-#[test]
-fn rewrite_help_describes_screen_mode_as_including_printable_annotations() {
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args(["rewrite", "--help"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("including printable annotations"))
-        .stdout(predicate::str::contains("not when printed").not());
 }
 
 /// Combining `--linearize` with `--flatten-rotation` keeps the transformation
@@ -10219,7 +9962,7 @@ fn rewrite_linearize_with_flatten_succeeds() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--linearize", "--flatten-rotation"])
+        .args(["--linearize", "--flatten-rotation"])
         .arg(&input)
         .arg(&output)
         .assert()

@@ -32,9 +32,7 @@ fn verbose_overlay_prints_processing_header_and_per_page_mapping() {
     let out = tmp.path().join("out.pdf");
     Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args([
-            "rewrite",
             "--static-id",
             "--verbose",
             &dest,
@@ -68,9 +66,7 @@ fn verbose_underlay_prints_underlay_kind_string() {
     let out = tmp.path().join("out.pdf");
     Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args([
-            "rewrite",
             "--static-id",
             "--verbose",
             &dest,
@@ -103,9 +99,7 @@ fn verbose_overlay_repeated_to_slots_emit_one_line_per_slot() {
     let out = tmp.path().join("out.pdf");
     Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args([
-            "rewrite",
             "--static-id",
             "--verbose",
             &dest,
@@ -137,14 +131,7 @@ fn verbose_without_overlay_does_not_print_processing_header() {
     let out = tmp.path().join("out.pdf");
     Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
-        .args([
-            "rewrite",
-            "--static-id",
-            "--verbose",
-            &input,
-            out.to_str().unwrap(),
-        ])
+        .args(["--static-id", "--verbose", &input, out.to_str().unwrap()])
         .assert()
         .success()
         .stdout(predicate::str::contains("processing underlay/overlay").not())

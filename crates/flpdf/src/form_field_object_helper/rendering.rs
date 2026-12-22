@@ -8,7 +8,7 @@
 //! `QPDFFormFieldObjectHelper::generateAppearance` dispatches only `/Tx` and
 //! `/Ch` (`QPDFFormFieldObjectHelper.cc:472-478`).
 //! New streams install an independently built dictionary through
-//! `ObjectHandle::replace_stream_dict`, mirroring qpdf's `replaceDict`
+//! `ObjectHandle::replace_dict`, mirroring qpdf's `replaceDict`
 //! (`QPDFFormFieldObjectHelper.cc:773-778`, `QPDF_Stream.cc:688-692`).
 //!
 //! The production route follows qpdf's limited generator rather than adding a
@@ -421,7 +421,7 @@ fn install_normal_appearance_canonical_handles<R: Read + Seek>(
         (b"/Subtype".to_vec(), ObjectHandle::name(b"Form".to_vec())),
         (b"/Type".to_vec(), ObjectHandle::name(b"XObject".to_vec())),
     ]);
-    stream.replace_stream_dict(stream_dict)?;
+    stream.replace_dict(stream_dict)?;
 
     let ap = if ap.try_is_null()? {
         let ap = ObjectHandle::dictionary(Vec::new());

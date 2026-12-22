@@ -2,7 +2,7 @@
 //!
 //! Unlike the library-level parity tests (`flpdf`'s `cmp_linearize_objstm_tests`,
 //! which call `write_linearized` directly), these run the actual `flpdf` binary
-//! through `rewrite --linearize [...]` and diff the full output bytes against the
+//! through `--linearize [...]` and diff the full output bytes against the
 //! committed qpdf goldens. This exercises the whole CLI path — argument parsing,
 //! `WriterOptions` assembly, the write pipeline, and final framing — so a
 //! divergence introduced by the CLI layer (not just the library) is caught.
@@ -33,7 +33,7 @@ fn golden(stem: &str, kind: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|e| panic!("read golden {path:?}: {e}"))
 }
 
-/// Run `flpdf rewrite --linearize <extra...> --deterministic-id <fixture> <out>`
+/// Run `flpdf --linearize <extra...> --deterministic-id <fixture> <out>`
 /// through the actual binary and return the written bytes.
 fn run_cli(stem: &str, extra: &[&str]) -> Vec<u8> {
     let outdir = tempfile::tempdir().unwrap();
@@ -44,7 +44,6 @@ fn run_cli(stem: &str, extra: &[&str]) -> Vec<u8> {
     // rather than `to_str().unwrap()`, which would panic on a non-UTF-8 temp path.
     Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
         .arg("--linearize")
         .args(extra)
         .arg("--deterministic-id")
@@ -126,7 +125,7 @@ fn run_qpdf(stem: &str, extra: &[&str]) -> Option<Vec<u8>> {
     Some(std::fs::read(&out).unwrap_or_else(|e| panic!("read qpdf output for {stem}: {e}")))
 }
 
-/// Run `flpdf rewrite --static-id <fixture> <out>` through the
+/// Run `flpdf --static-id <fixture> <out>` through the
 /// actual binary and return the written bytes. Mirrors the library-level
 /// `cmp_diff_zero_tests` but goes through the CLI so a divergence in argv
 /// parsing, `WriterOptions` assembly, or defaults (e.g. `--newline-before-endstream`)
@@ -138,7 +137,6 @@ fn run_cli_full_rewrite_static_id(stem: &str) -> Vec<u8> {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
         .arg("--static-id")
         .arg(&input)
         .arg(&out)
@@ -148,7 +146,7 @@ fn run_cli_full_rewrite_static_id(stem: &str) -> Vec<u8> {
     std::fs::read(&out).unwrap_or_else(|e| panic!("read flpdf output for {stem}: {e}"))
 }
 
-/// Run `flpdf rewrite --qdf --coalesce-contents --static-id <fixture> <out>`
+/// Run `flpdf --qdf --coalesce-contents --static-id <fixture> <out>`
 /// through the actual binary and return the written bytes. The QDF framing
 /// makes this a byte-stable end-to-end gate for the page-content coalescer,
 /// including the conditional separator between adjacent decoded streams.
@@ -159,7 +157,6 @@ fn run_cli_coalesce_qdf_static_id(stem: &str) -> Vec<u8> {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
         .arg("--qdf")
         .arg("--coalesce-contents")
         .arg("--static-id")

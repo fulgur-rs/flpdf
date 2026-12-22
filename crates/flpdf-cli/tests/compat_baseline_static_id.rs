@@ -1,8 +1,8 @@
-//! Baseline byte-comparison test: `flpdf rewrite --static-id` vs golden files.
+//! Baseline byte-comparison test: `flpdf --static-id` vs golden files.
 //!
 //! For each fixture in the curated corpus:
 //! - If no golden file exists (linearized-one-page, encrypted-r4-three-page) → **skip**
-//! - If `flpdf rewrite --static-id` exits non-zero → **fail**
+//! - If `flpdf --static-id` exits non-zero → **fail**
 //! - Otherwise compare output bytes to golden bytes via `ByteComparator`.
 //!
 //! Results are rendered as a Markdown table and either:
@@ -233,7 +233,6 @@ fn static_id_baseline() {
 
         let result = CargoCommand::cargo_bin("flpdf")
             .expect("flpdf binary must exist")
-            .arg("rewrite")
             .arg("--static-id")
             .arg(fixture_path.to_str().unwrap())
             .arg(out_path.to_str().unwrap())

@@ -487,7 +487,7 @@ jobs:
           # --copy-encryption and preserve-encryption routes. Whole-file gated
           # on qpdf-zlib-compat; must be run explicitly here.
           cargo test -p flpdf-cli --features qpdf-zlib-compat --test cmp_copy_encryption_key_derivation_tests
-          # Pins the `flpdf rewrite --static-id` baseline snapshot vs qpdf
+          # Pins the `flpdf --static-id` baseline snapshot vs qpdf
           # goldens. Gated behind qpdf-zlib-compat so the golden reflects
           # true qpdf byte-parity; under the default miniz backend the test
           # is compiled out (the one sanctioned byte deviation).
