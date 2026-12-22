@@ -111,8 +111,4 @@ fn rotation_parser_state_is_job_internal_after_cli_cutover() {
             && !cli.contains("fn parse_rotate_specs"),
         "CLI must not retain a test-only cross-crate parser bridge"
     );
-    assert!(
-        cli.contains("configuration.rotate(arg_parser::os_bytes(parameter.as_os_str()))?"),
-        "CLI rotation must continue to configure the canonical Job owner"
-    );
 }

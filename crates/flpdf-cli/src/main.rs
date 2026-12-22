@@ -1054,8 +1054,6 @@ fn new_cli_job(suppress_warnings: bool) -> Job {
     job.set_logger(cli_logger());
     job.set_message_prefix(progname());
     job.set_suppress_warnings(suppress_warnings);
-    job.set_warnings_exit_zero(cli_warning_exit_zero());
-    job.set_report_memory_usage(cli_report_memory_usage());
     job
 }
 
@@ -1942,35 +1940,6 @@ fn cli_logger() -> Logger {
     LOGGER.get_or_init(Logger::create).clone()
 }
 
-/// The qpdf CLI creates one QPDFJob for an invocation, but flpdf's top-level
-/// dispatch creates that same job at several route-specific boundaries. Keep
-/// the argv-owned warning-exit policy in one process-local slot so every
-/// canonical QPDFJob created by this invocation receives the same
-/// `Config::warningExitZero` state.
-///
-/// Every route that can decide the process exit status has to read it: qpdf
-/// derives that status once, from the single job's `warnings_exit_zero`
-/// (`QPDFJob.cc:560-563`).
-static CLI_WARNING_EXIT_ZERO: OnceLock<bool> = OnceLock::new();
-
-fn cli_warning_exit_zero() -> bool {
-    CLI_WARNING_EXIT_ZERO.get().copied().unwrap_or(false)
-}
-
-/// qpdf's `--report-memory-usage` sets one `m->report_mem_usage` bit on the
-/// `QPDFJob` the run uses, and every route that finishes a run prints the
-/// line from it (`QPDFJob.cc:505-509`) -- writes and inspections alike.
-/// Every job this CLI builds goes through `new_cli_job`, so carrying the flag
-/// the same way `--warning-exit-0` is carried reaches all of them, rather
-/// than only the routes that happen to thread `WriterOptions` through.
-static CLI_REPORT_MEMORY_USAGE: OnceLock<bool> = OnceLock::new();
-
-fn cli_report_memory_usage() -> bool {
-    CLI_REPORT_MEMORY_USAGE.get().copied().unwrap_or(false)
-}
-
-// cov:ignore-end
-
 fn logger_info(data: impl AsRef<[u8]>) -> CliResult<()> {
     cli_logger().info(data)?;
     Ok(())
@@ -2052,11 +2021,6 @@ fn finish_job_exit_status(status: JobExitCode) -> CliResult<()> {
 /// job that performed the write.
 fn finish_warning_state(has_warnings: bool, no_warn: bool) -> CliResult<()> {
     let mut job = Job::new();
-    job.set_warnings_exit_zero(cli_warning_exit_zero());
-    // This route builds its job directly rather than through `new_cli_job`,
-    // so it needs the same carry (`QPDFJob.cc:505-509` prints from whichever
-    // job finished the run, and `--json` finishes one like any other route).
-    job.set_report_memory_usage(cli_report_memory_usage());
     job.set_logger(cli_logger());
     job.set_message_prefix(progname());
     job.set_suppress_warnings(no_warn);
