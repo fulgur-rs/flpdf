@@ -144,7 +144,7 @@ mod differ_paths {
     use super::*;
 
     /// Object 2's body differs between the pair (same shape everywhere
-    /// else). The compare reports `"2 0: object contents differ"`, and
+    /// else). The compare reports `"2,0: object contents differ"`, and
     /// main dumps the **actual** file's raw bytes to stdout before exiting
     /// 2. Proves the "diff → cat actual" branch is byte-verbatim.
     #[test]

@@ -95,10 +95,12 @@ pub fn compare_files(
         // top-level handle and keeps nested references indirect.
         let a_obj = actual.get_object_handle(*a_ref);
         let e_obj = expected.get_object_handle(*e_ref);
-        // qpdf's `QPDFObjGen::unparse()` emits "N G" (no trailing R);
-        // `ObjectRef::Display` emits "N G R". Format explicitly to mirror
-        // qpdf so per-object labels match the oracle byte-for-byte.
-        let label = format!("{} {}", a_ref.number, a_ref.generation);
+        // qpdf labels each object with `act_og.unparse()`
+        // (`compare-for-test/qpdf-test-compare.cc:172`), and
+        // `QPDFObjGen::unparse` defaults to a ',' separator
+        // (`include/qpdf/QPDFObjGen.hh:83`, `libqpdf/QPDFObjGen.cc:18-22`),
+        // so the label is "N,G" -- not `ObjectRef::Display`'s "N G R".
+        let label = format!("{},{}", a_ref.number, a_ref.generation);
         let diff = compare_objects(&label, &a_obj, &e_obj, &mut actual, &mut expected)?;
         if !diff.is_empty() {
             return Ok(Some(diff));

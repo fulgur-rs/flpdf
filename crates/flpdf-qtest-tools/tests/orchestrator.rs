@@ -166,12 +166,13 @@ fn different_object_count_reports_different_number_of_objects() {
 }
 
 #[test]
-fn per_object_content_diff_labels_as_n_g_without_r() {
+fn per_object_content_diff_labels_with_qpdfs_comma_separator() {
     // MINIMAL_PDF and MINIMAL_PDF_COUNT1 share trailer / object count / obj
-    // 1's contents; only obj 2's /Count differs. Expected label is "2 0"
-    // (matches qpdf's QPDFObjGen::unparse), NOT "2 0 R" (ObjectRef::Display).
+    // 1's contents; only obj 2's /Count differs. Expected label is "2,0"
+    // (qpdf's QPDFObjGen::unparse default separator, as compare.test
+    // expects), NOT "2 0 R" (ObjectRef::Display).
     let out = compare_files(MINIMAL_PDF, MINIMAL_PDF_COUNT1, b"").expect("open + compare");
-    assert_eq!(out.as_deref(), Some("2 0: object contents differ"));
+    assert_eq!(out.as_deref(), Some("2,0: object contents differ"));
 }
 
 #[test]

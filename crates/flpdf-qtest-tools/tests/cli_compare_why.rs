@@ -100,7 +100,7 @@ fn compare_why_prints_reason_and_skips_output() {
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
     // The reason is one of the fixed qpdf strings; this fixture pair
-    // triggers the object-content-diff branch ("N G: object contents
+    // triggers the object-content-diff branch ("N,G: object contents
     // differ"). Accept the sibling stream-branch messages too so this
     // stays a per-branch behavior check rather than a per-byte check.
     assert!(
@@ -109,12 +109,13 @@ fn compare_why_prints_reason_and_skips_output() {
             || stderr.contains("stream dictionaries differ"),
         "unexpected stderr: {stderr:?}",
     );
-    // Bonus: the label prefix must be qpdf's "N G" (no trailing R). If the
-    // orchestrator ever regressed to formatting via ObjectRef::Display,
-    // we'd see "2 0 R:" here instead.
+    // Bonus: the label prefix must be qpdf's `QPDFObjGen::unparse()` form,
+    // "N,G" (compare-for-test/qtest/compare.test expects e.g. "4,0: stream
+    // data differs"). If the orchestrator ever regressed to formatting via
+    // ObjectRef::Display, we'd see "2 0 R:" here instead.
     assert!(
-        stderr.contains("2 0:"),
-        "expected 'N G:' label prefix (no trailing R); got {stderr:?}",
+        stderr.contains("2,0:"),
+        "expected 'N,G:' label prefix; got {stderr:?}",
     );
 }
 
