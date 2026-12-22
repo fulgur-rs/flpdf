@@ -7,8 +7,14 @@
 //!
 //!
 
+mod encoding_tables;
 mod real;
 pub use real::double_to_string;
+
+pub use crate::qpdf_time::{
+    get_current_qpdf_time, pdf_time_to_iso8601, pdf_time_to_qpdf_time, qpdf_time_to_iso8601,
+    qpdf_time_to_pdf_time, Time,
+};
 pub(crate) use real::{atof, stod_decimal};
 
 use std::fs::{File, OpenOptions};
@@ -230,7 +236,7 @@ fn strerror_from_display(error: &std::io::Error) -> String {
 /// negative lengths append spaces. Unsupported bases are the qpdf
 /// `std::logic_error` boundary and therefore become `Error::Internal`.
 pub fn int_to_string_base(number: i64, base: i32, length: i32) -> crate::Result<String> {
-    let mut converted = match base {
+    let converted = match base {
         // qpdf formats these through `std::ostringstream << std::setbase(base)
         // << num` (`libqpdf/QUtil.cc:305-310`); C++ streams print a negative
         // integer in octal or hexadecimal as its unsigned two's-complement
@@ -244,12 +250,33 @@ pub fn int_to_string_base(number: i64, base: i32, length: i32) -> crate::Result<
             ))
         }
     };
+    Ok(pad_converted_integer(converted, length))
+}
 
-    // cov:ignore-start: qpdf length is an i32 and the supported target is 64-bit
-    let width = usize::try_from(i64::from(length).unsigned_abs()).map_err(|_| {
-        crate::Error::Internal("int_to_string_base length does not fit usize".to_owned())
-    })?;
-    // cov:ignore-end
+/// Format a signed decimal integer using qpdf's width rules.
+///
+/// This is qpdf's `QUtil::int_to_string` (`libqpdf/QUtil.cc:324-328`), the
+/// base-10 form of [`int_to_string_base`]. A positive `length` prepends zeroes
+/// up to that width (in front of any sign, so `-5` with length 4 becomes
+/// `00-5`); a negative `length` appends spaces.
+///
+/// # Examples
+///
+/// ```
+/// use flpdf::qutil::int_to_string;
+///
+/// assert_eq!(int_to_string(7, 3), "007");
+/// assert_eq!(int_to_string(7, -3), "7  ");
+/// assert_eq!(int_to_string(-5, 4), "00-5");
+/// ```
+pub fn int_to_string(number: i64, length: i32) -> String {
+    pad_converted_integer(number.to_string(), length)
+}
+
+/// Apply qpdf's `int_to_string_base_internal` padding to an already
+/// converted number (`libqpdf/QUtil.cc:312-320`).
+fn pad_converted_integer(mut converted: String, length: i32) -> String {
+    let width = length.unsigned_abs() as usize;
     if length > 0 && converted.len() < width {
         let mut padded = String::with_capacity(width);
         padded.extend(std::iter::repeat_n('0', width - converted.len()));
@@ -258,7 +285,7 @@ pub fn int_to_string_base(number: i64, base: i32, length: i32) -> crate::Result<
     } else if length < 0 && converted.len() < width {
         converted.extend(std::iter::repeat_n(' ', width - converted.len()));
     }
-    Ok(converted)
+    converted
 }
 
 /// Encode a qpdf Unicode code point as UTF-8 bytes.
@@ -299,135 +326,220 @@ pub fn to_utf8(mut value: u32) -> crate::Result<Vec<u8>> {
     Ok(bytes[cursor..].to_vec())
 }
 
-#[derive(Clone, Copy)]
-enum SingleByteEncoding {
+/// The target encodings of qpdf's shared UTF-8 transcoder
+/// (`encoding_e`, `libqpdf/QUtil.cc:1431`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Encoding {
+    Utf16,
     Ascii,
     WinAnsi,
     MacRoman,
     PdfDoc,
 }
 
+/// Convert UTF-8 bytes to UTF-16BE with a leading byte order mark.
+///
+/// Invalid UTF-8 sequences and unrepresentable code points become U+FFFD.
+/// This is qpdf's `QUtil::utf8_to_utf16` (`libqpdf/QUtil.cc:1621-1625`).
+///
+/// # Examples
+///
+/// ```
+/// use flpdf::qutil::utf8_to_utf16;
+///
+/// assert_eq!(utf8_to_utf16("Aé".as_bytes()), b"\xfe\xff\x00A\x00\xe9");
+/// ```
+pub fn utf8_to_utf16(input: &[u8]) -> Vec<u8> {
+    transcode_utf8(input, Encoding::Utf16)
+}
+
 /// Convert UTF-8 bytes to ASCII, replacing unrepresentable code points with `?`.
 pub fn utf8_to_ascii(input: &[u8]) -> Vec<u8> {
-    transcode_utf8(input, SingleByteEncoding::Ascii)
+    transcode_utf8(input, Encoding::Ascii)
 }
 
 /// Convert UTF-8 bytes to WinAnsiEncoding bytes, replacing unrepresentable code points with `?`.
 pub fn utf8_to_win_ansi(input: &[u8]) -> Vec<u8> {
-    transcode_utf8(input, SingleByteEncoding::WinAnsi)
+    transcode_utf8(input, Encoding::WinAnsi)
 }
 
 /// Convert UTF-8 bytes to MacRomanEncoding bytes, replacing unrepresentable code points with `?`.
 pub fn utf8_to_mac_roman(input: &[u8]) -> Vec<u8> {
-    transcode_utf8(input, SingleByteEncoding::MacRoman)
+    transcode_utf8(input, Encoding::MacRoman)
 }
 
 /// Convert UTF-8 bytes to PDFDocEncoding bytes, replacing unrepresentable code points with `?`.
 ///
 /// This is qpdf's `QUtil::utf8_to_pdf_doc` (`libqpdf/QUtil.cc:1646-1650`).
-/// Unlike [`utf8_to_ascii`]/[`utf8_to_win_ansi`]/[`utf8_to_mac_roman`),
-/// PDFDocEncoding reassigns four ASCII control codes (`0x18`-`0x1f`) and
-/// `0x7f` to accent glyphs, so those code points cannot round-trip and are
-/// replaced with `?` rather than passed through; `U+00AD` (soft hyphen) is
-/// similarly unrepresentable, since PDFDocEncoding omits it
-/// (`libqpdf/QUtil.cc:1541-1546`).
+/// Unlike [`utf8_to_ascii`]/[`utf8_to_win_ansi`]/[`utf8_to_mac_roman`],
+/// PDFDocEncoding reassigns the control codes `0x18`-`0x1f` and `0x7f` to
+/// accent glyphs, so those code points cannot round-trip and are replaced
+/// with `?` rather than passed through; `U+00AD` (soft hyphen) is similarly
+/// unrepresentable, since PDFDocEncoding omits it. Input whose output would
+/// begin with a UTF-16 or UTF-8 byte order mark gets a leading `?` so the
+/// result is not mistaken for one (`libqpdf/QUtil.cc:1537-1557`).
 pub fn utf8_to_pdf_doc(input: &[u8]) -> Vec<u8> {
-    transcode_utf8(input, SingleByteEncoding::PdfDoc)
+    transcode_utf8(input, Encoding::PdfDoc)
+}
+
+/// Convert UTF-8 bytes to ASCII, reporting whether every code point was
+/// representable.
+///
+/// This is qpdf's second `QUtil::utf8_to_ascii` overload
+/// (`include/qpdf/QUtil.hh:326`, `libqpdf/QUtil.cc:1651-1655`), which returns
+/// that flag alongside the bytes; [`utf8_to_ascii`] is the form that discards
+/// it. The bytes are identical either way, so a `?` in the output alone
+/// cannot distinguish an unrepresentable code point from a literal question
+/// mark in the input; only this flag can.
+pub fn utf8_to_ascii_checked(input: &[u8]) -> (Vec<u8>, bool) {
+    transcode_utf8_with_status(input, Encoding::Ascii)
+}
+
+/// Convert UTF-8 bytes to WinAnsiEncoding, reporting whether every code point
+/// was representable.
+///
+/// This is qpdf's second `QUtil::utf8_to_win_ansi` overload
+/// (`libqpdf/QUtil.cc:1657-1661`).
+pub fn utf8_to_win_ansi_checked(input: &[u8]) -> (Vec<u8>, bool) {
+    transcode_utf8_with_status(input, Encoding::WinAnsi)
+}
+
+/// Convert UTF-8 bytes to MacRomanEncoding, reporting whether every code
+/// point was representable.
+///
+/// This is qpdf's second `QUtil::utf8_to_mac_roman` overload
+/// (`libqpdf/QUtil.cc:1663-1667`).
+pub fn utf8_to_mac_roman_checked(input: &[u8]) -> (Vec<u8>, bool) {
+    transcode_utf8_with_status(input, Encoding::MacRoman)
 }
 
 /// Convert UTF-8 bytes to PDFDocEncoding, reporting whether every code point
 /// was representable.
 ///
 /// This is qpdf's second `QUtil::utf8_to_pdf_doc` overload
-/// (`include/qpdf/QUtil.hh:332`, `libqpdf/QUtil.cc:1669-1673`), which returns
-/// that flag alongside the bytes; [`utf8_to_pdf_doc`] is the form that
-/// discards it. The bytes are identical either way, so a `?` in the output
-/// alone cannot distinguish an unrepresentable code point from a literal
-/// question mark in the input -- only this flag can.
+/// (`include/qpdf/QUtil.hh:332`, `libqpdf/QUtil.cc:1669-1673`).
 pub fn utf8_to_pdf_doc_checked(input: &[u8]) -> (Vec<u8>, bool) {
-    transcode_utf8_with_status(input, SingleByteEncoding::PdfDoc)
+    transcode_utf8_with_status(input, Encoding::PdfDoc)
 }
 
-/// Convert UTF-8 bytes to ASCII, reporting whether every code point was
-/// representable.
-///
-/// qpdf's second `QUtil::utf8_to_ascii` overload
-/// (`include/qpdf/QUtil.hh:326`, `libqpdf/QUtil.cc:1651-1655`).
-pub fn utf8_to_ascii_checked(input: &[u8]) -> (Vec<u8>, bool) {
-    transcode_utf8_with_status(input, SingleByteEncoding::Ascii)
-}
-
-fn transcode_utf8(input: &[u8], encoding: SingleByteEncoding) -> Vec<u8> {
+fn transcode_utf8(input: &[u8], encoding: Encoding) -> Vec<u8> {
     transcode_utf8_with_status(input, encoding).0
 }
 
-/// The transcoder qpdf's four `utf8_to_*` families share, returning both the
+/// The transcoder qpdf's `utf8_to_*` families share, returning both the
 /// bytes and whether every code point was representable.
 ///
-/// qpdf's overloads differ only in this: the `std::string`-returning form
-/// discards the flag (`libqpdf/QUtil.cc:1614-1621`) while the
-/// `bool`-returning form hands it back (`:1651-1673`). The flag is cleared
-/// in exactly the places qpdf clears `okay` (`:1553,1565,1579,1588` and the
-/// unmapped-code-point fallthrough at `:1595-1608`).
-fn transcode_utf8_with_status(input: &[u8], encoding: SingleByteEncoding) -> (Vec<u8>, bool) {
-    let mut representable = true;
+/// This is qpdf's static `transcode_utf8` (`libqpdf/QUtil.cc:1527-1612`).
+/// qpdf's overloads differ only in whether they discard the flag. The flag is
+/// cleared in exactly the places qpdf clears `okay`.
+fn transcode_utf8_with_status(input: &[u8], encoding: Encoding) -> (Vec<u8>, bool) {
+    let mut okay = true;
     let mut output = Vec::with_capacity(input.len());
-    if matches!(encoding, SingleByteEncoding::PdfDoc) && pdf_doc_prefix_collides_with_a_bom(input) {
-        representable = false;
-        // qpdf avoids emitting a PDFDocEncoding string that a reader would
-        // mistake for a UTF-16 or UTF-8 BOM by checking the *input*
-        // codepoints that would produce one, rather than the output bytes
-        // (`libqpdf/QUtil.cc:1533-1546`). This check does not consume any
-        // input; the flagged codepoints are still transcoded normally below.
-        output.push(b'?');
+    match encoding {
+        Encoding::Utf16 => output.extend_from_slice(b"\xfe\xff"),
+        Encoding::PdfDoc if pdf_doc_prefix_collides_with_a_bom(input) => {
+            // qpdf avoids emitting a PDFDocEncoding string that a reader would
+            // mistake for a UTF-16 or UTF-8 BOM by checking the *input*
+            // codepoints that would produce one. This check does not consume
+            // any input; the flagged codepoints are still transcoded below.
+            okay = false;
+            output.push(b'?');
+        }
+        _ => {}
     }
     let mut position = 0;
     while position < input.len() {
         let (codepoint, error) = next_utf8_codepoint(input, &mut position);
         if error {
-            representable = false;
-            output.push(b'?');
+            okay = false;
+            if encoding == Encoding::Utf16 {
+                output.extend_from_slice(b"\xff\xfd");
+            } else {
+                output.push(b'?');
+            }
         } else if codepoint < 128 {
-            if matches!(encoding, SingleByteEncoding::PdfDoc)
+            if encoding == Encoding::Utf16 {
+                output.extend_from_slice(&to_utf16(codepoint));
+            } else if encoding == Encoding::PdfDoc
                 && (matches!(codepoint, 0x18..=0x1f) || codepoint == 127)
             {
-                representable = false;
+                okay = false;
                 output.push(b'?');
             } else {
                 output.push(codepoint as u8);
             }
-        } else if codepoint == 0xad && matches!(encoding, SingleByteEncoding::PdfDoc) {
-            representable = false;
+        } else if encoding == Encoding::Utf16 {
+            output.extend_from_slice(&to_utf16(codepoint));
+        } else if codepoint == 0xad && encoding == Encoding::PdfDoc {
+            okay = false;
             output.push(b'?');
-        } else if matches!(
-            encoding,
-            SingleByteEncoding::WinAnsi | SingleByteEncoding::PdfDoc
-        ) && (161..256).contains(&codepoint)
+        } else if matches!(encoding, Encoding::WinAnsi | Encoding::PdfDoc)
+            && (161..256).contains(&codepoint)
         {
             output.push(codepoint as u8);
-        } else if let Some(byte) = encode_extended(codepoint, encoding) {
-            output.push(byte);
         } else {
-            representable = false;
-            output.push(b'?');
+            let table: &[(u32, u8)] = match encoding {
+                Encoding::WinAnsi => &encoding_tables::UNICODE_TO_WIN_ANSI,
+                Encoding::MacRoman => &encoding_tables::UNICODE_TO_MAC_ROMAN,
+                Encoding::PdfDoc => &encoding_tables::UNICODE_TO_PDF_DOC,
+                _ => &[],
+            };
+            match table.binary_search_by_key(&codepoint, |&(unicode, _)| unicode) {
+                Ok(index) => output.push(table[index].1),
+                Err(_) => {
+                    okay = false;
+                    output.push(b'?');
+                }
+            }
         }
     }
-    (output, representable)
+    (output, okay)
 }
 
 /// Whether `input`'s leading UTF-8 bytes decode to `U+00FE U+00FF`,
-/// `U+00FF U+00FE`, or `U+00EF U+00BB U+00BF` -- the three codepoint
-/// sequences whose PDFDocEncoding bytes (`0xFE 0xFF`, `0xFF 0xFE`,
-/// `0xEF 0xBB 0xBF`) collide with the UTF-16BE BOM, the (non-standard but
-/// widely recognized) UTF-16LE BOM, and the UTF-8 BOM respectively. All
-/// three codepoints are in PDFDocEncoding's `0xA1`-`0xFF` direct range, so
-/// their UTF-8 encoding always starts with `0xC3` (`libqpdf/QUtil.cc:
-/// 1533-1546`).
+/// `U+00FF U+00FE`, or `U+00EF U+00BB U+00BF`, the three codepoint
+/// sequences whose PDFDocEncoding bytes collide with the UTF-16BE BOM, the
+/// UTF-16LE BOM, and the UTF-8 BOM respectively (`libqpdf/QUtil.cc:1537-1557`).
 fn pdf_doc_prefix_collides_with_a_bom(input: &[u8]) -> bool {
     const FE_FF: &[u8] = &[0xc3, 0xbe, 0xc3, 0xbf];
     const FF_FE: &[u8] = &[0xc3, 0xbf, 0xc3, 0xbe];
     const EF_BB_BF: &[u8] = &[0xc3, 0xaf, 0xc2, 0xbb, 0xc2, 0xbf];
     input.starts_with(FE_FF) || input.starts_with(FF_FE) || input.starts_with(EF_BB_BF)
+}
+
+/// Decode the UTF-8 character that starts at `*position`.
+///
+/// Returns the code point and whether the sequence was malformed; on error
+/// the code point is U+FFFD, except that an overlong encoding returns the
+/// encoded value. `*position` always advances to the next position that may
+/// begin a character. This is qpdf's `QUtil::get_next_utf8_codepoint`
+/// (`libqpdf/QUtil.cc:1463-1525`), which accepts qpdf's historical five- and
+/// six-byte forms.
+///
+/// # Errors
+///
+/// Returns [`Error::Internal`](crate::Error::Internal) when `*position` is
+/// not inside `utf8`, which qpdf reports by throwing `std::out_of_range`.
+///
+/// # Examples
+///
+/// ```
+/// use flpdf::qutil::get_next_utf8_codepoint;
+///
+/// let text = "aé".as_bytes();
+/// let mut position = 0;
+/// assert_eq!(get_next_utf8_codepoint(text, &mut position)?, (0x61, false));
+/// assert_eq!(get_next_utf8_codepoint(text, &mut position)?, (0xe9, false));
+/// assert_eq!(position, text.len());
+/// # Ok::<(), flpdf::Error>(())
+/// ```
+pub fn get_next_utf8_codepoint(utf8: &[u8], position: &mut usize) -> crate::Result<(u32, bool)> {
+    if *position >= utf8.len() {
+        return Err(crate::Error::Internal(
+            "get_next_utf8_codepoint: position is past the end of the string".to_owned(),
+        ));
+    }
+    Ok(next_utf8_codepoint(utf8, position))
 }
 
 fn next_utf8_codepoint(input: &[u8], position: &mut usize) -> (u32, bool) {
@@ -472,99 +584,357 @@ fn next_utf8_codepoint(input: &[u8], position: &mut usize) -> (u32, bool) {
     (codepoint, lower_bound > 0 && codepoint < lower_bound)
 }
 
-fn encode_extended(codepoint: u32, encoding: SingleByteEncoding) -> Option<u8> {
-    match encoding {
-        SingleByteEncoding::Ascii => None,
-        SingleByteEncoding::WinAnsi => match codepoint {
-            0x00a0 => Some(0xa0),
-            0x0192 => Some(0x83),
-            0x0152 => Some(0x8c),
-            0x0153 => Some(0x9c),
-            0x0160 => Some(0x8a),
-            0x0161 => Some(0x9a),
-            0x0178 => Some(0x9f),
-            0x017d => Some(0x8e),
-            0x017e => Some(0x9e),
-            0x02c6 => Some(0x88),
-            0x0303 => Some(0x98),
-            0x2013 => Some(0x96),
-            0x2014 => Some(0x97),
-            0x2018 => Some(0x91),
-            0x2019 => Some(0x92),
-            0x201a => Some(0x82),
-            0x201c => Some(0x93),
-            0x201d => Some(0x94),
-            0x201e => Some(0x84),
-            0x2020 => Some(0x86),
-            0x2021 => Some(0x87),
-            0x2022 => Some(0x95),
-            0x2026 => Some(0x85),
-            0x2030 => Some(0x89),
-            0x2039 => Some(0x8b),
-            0x203a => Some(0x9b),
-            0x20ac => Some(0x80),
-            0x2122 => Some(0x99),
-            _ => None,
-        },
-        SingleByteEncoding::MacRoman => MAC_ROMAN_TO_UNICODE
-            .iter()
-            .position(|&value| value == codepoint && value != 0xfffd)
-            .map(|index| index as u8 + 0x80),
-        SingleByteEncoding::PdfDoc => UNICODE_TO_PDF_DOC
-            .iter()
-            .find(|&&(unicode, _)| unicode == codepoint)
-            .map(|&(_, byte)| byte),
+/// Encode a Unicode code point as UTF-16BE.
+///
+/// Surrogate code points and values above U+10FFFF become U+FFFD. This is
+/// qpdf's `QUtil::toUTF16` (`libqpdf/QUtil.cc:1041-1067`).
+///
+/// # Examples
+///
+/// ```
+/// use flpdf::qutil::to_utf16;
+///
+/// assert_eq!(to_utf16(0x41), b"\x00A");
+/// assert_eq!(to_utf16(0x1f600), b"\xd8\x3d\xde\x00");
+/// assert_eq!(to_utf16(0xd800), b"\xff\xfd");
+/// ```
+#[doc(alias = "toUTF16")]
+pub fn to_utf16(codepoint: u32) -> Vec<u8> {
+    if (0xd800..=0xdfff).contains(&codepoint) {
+        b"\xff\xfd".to_vec()
+    } else if codepoint <= 0xffff {
+        (codepoint as u16).to_be_bytes().to_vec()
+    } else if codepoint <= 0x10ffff {
+        let value = codepoint - 0x10000;
+        let high = (((value & 0xffc00) >> 10) + 0xd800) as u16;
+        let low = ((value & 0x3ff) + 0xdc00) as u16;
+        let mut result = high.to_be_bytes().to_vec();
+        result.extend_from_slice(&low.to_be_bytes());
+        result
+    } else {
+        b"\xff\xfd".to_vec()
     }
 }
 
-/// qpdf's `unicode_to_pdf_doc` (`libqpdf/QUtil.cc:282-289`): the reverse of
-/// PDFDocEncoding's `0x18`-`0x1f`/`0x80`-`0x9e`/`0xa0` special-character
-/// range (this crate's own decode-direction `PDFDOC_ENCODING` table in
-/// `pdf_string.rs`), plus `U+FFFD` (the Unicode replacement character)
-/// mapping to `0x9f`, which the decode table omits.
-const UNICODE_TO_PDF_DOC: [(u32, u8); 41] = [
-    (0x02d8, 0x18),
-    (0x02c7, 0x19),
-    (0x02c6, 0x1a),
-    (0x02d9, 0x1b),
-    (0x02dd, 0x1c),
-    (0x02db, 0x1d),
-    (0x02da, 0x1e),
-    (0x02dc, 0x1f),
-    (0x2022, 0x80),
-    (0x2020, 0x81),
-    (0x2021, 0x82),
-    (0x2026, 0x83),
-    (0x2014, 0x84),
-    (0x2013, 0x85),
-    (0x0192, 0x86),
-    (0x2044, 0x87),
-    (0x2039, 0x88),
-    (0x203a, 0x89),
-    (0x2212, 0x8a),
-    (0x2030, 0x8b),
-    (0x201e, 0x8c),
-    (0x201c, 0x8d),
-    (0x201d, 0x8e),
-    (0x2018, 0x8f),
-    (0x2019, 0x90),
-    (0x201a, 0x91),
-    (0x2122, 0x92),
-    (0xfb01, 0x93),
-    (0xfb02, 0x94),
-    (0x0141, 0x95),
-    (0x0152, 0x96),
-    (0x0160, 0x97),
-    (0x0178, 0x98),
-    (0x017d, 0x99),
-    (0x0131, 0x9a),
-    (0x0142, 0x9b),
-    (0x0153, 0x9c),
-    (0x0161, 0x9d),
-    (0x017e, 0x9e),
-    (0xfffd, 0x9f),
-    (0x20ac, 0xa0),
-];
+/// Whether `value` starts with a UTF-16 byte order mark.
+///
+/// Both `FE FF` (big-endian) and `FF FE` (little-endian) count; the PDF
+/// specification only allows big-endian, but qpdf and most readers accept
+/// both. This is qpdf's `QUtil::is_utf16` (`libqpdf/QUtil.cc:1675-1682`).
+pub fn is_utf16(value: &[u8]) -> bool {
+    value.starts_with(b"\xfe\xff") || value.starts_with(b"\xff\xfe")
+}
+
+/// Whether `value` starts with the UTF-8 byte order mark `EF BB BF`, which
+/// PDF 2.0 allows for explicit UTF-8 text strings.
+///
+/// This is qpdf's `QUtil::is_explicit_utf8` (`libqpdf/QUtil.cc:1684-1691`).
+pub fn is_explicit_utf8(value: &[u8]) -> bool {
+    value.starts_with(b"\xef\xbb\xbf")
+}
+
+/// Convert UTF-16 bytes to UTF-8.
+///
+/// A leading byte order mark selects big- or little-endian and is dropped;
+/// without one the input is read as big-endian. A trailing odd byte is
+/// ignored, an unpaired high surrogate is dropped, and an unpaired low
+/// surrogate contributes only its low ten bits. This is qpdf's
+/// `QUtil::utf16_to_utf8` (`libqpdf/QUtil.cc:1693-1737`).
+///
+/// # Examples
+///
+/// ```
+/// use flpdf::qutil::utf16_to_utf8;
+///
+/// assert_eq!(utf16_to_utf8(b"\xfe\xff\x00A\x00\xe9"), "Aé".as_bytes());
+/// assert_eq!(utf16_to_utf8(b"\xff\xfeA\x00"), b"A");
+/// ```
+pub fn utf16_to_utf8(value: &[u8]) -> Vec<u8> {
+    let mut result = Vec::with_capacity(value.len());
+    let mut codepoint = 0u32;
+    let mut start = 0;
+    let mut is_le = false;
+    if is_utf16(value) {
+        is_le = value[0] == 0xff;
+        start = 2;
+    }
+    let mut index = start;
+    while index + 1 < value.len() {
+        let (msb, lsb) = if is_le {
+            (index + 1, index)
+        } else {
+            (index, index + 1)
+        };
+        index += 2;
+        let bits = (u16::from(value[msb]) << 8) | u16::from(value[lsb]);
+        if bits & 0xfc00 == 0xd800 {
+            codepoint = 0x10000 + ((u32::from(bits) & 0x3ff) << 10);
+            continue;
+        } else if bits & 0xfc00 == 0xdc00 {
+            codepoint += u32::from(bits) & 0x3ff;
+        } else {
+            codepoint = u32::from(bits);
+        }
+        push_utf8(&mut result, codepoint);
+        codepoint = 0;
+    }
+    result
+}
+
+/// Append qpdf's `QUtil::toUTF8` encoding of a code point that is known to
+/// be at most U+10FFFF, which [`to_utf8`] always accepts.
+fn push_utf8(output: &mut Vec<u8>, codepoint: u32) {
+    output.extend_from_slice(&to_utf8(codepoint).unwrap_or_default());
+}
+
+/// Decode single-byte text through one of qpdf's byte-to-Unicode tables.
+fn single_byte_to_utf8(value: &[u8], decode: impl Fn(u8) -> u32) -> Vec<u8> {
+    let mut result = Vec::with_capacity(value.len());
+    for &byte in value {
+        push_utf8(&mut result, decode(byte));
+    }
+    result
+}
+
+/// Convert WinAnsiEncoding bytes to UTF-8.
+///
+/// Undefined bytes become U+FFFD. This is qpdf's `QUtil::win_ansi_to_utf8`
+/// (`libqpdf/QUtil.cc:1739-1753`).
+pub fn win_ansi_to_utf8(value: &[u8]) -> Vec<u8> {
+    single_byte_to_utf8(value, |byte| match byte {
+        128..=160 => u32::from(encoding_tables::WIN_ANSI_TO_UNICODE[usize::from(byte - 128)]),
+        _ => u32::from(byte),
+    })
+}
+
+/// Convert MacRomanEncoding bytes to UTF-8.
+///
+/// Undefined bytes become U+FFFD. This is qpdf's `QUtil::mac_roman_to_utf8`
+/// (`libqpdf/QUtil.cc:1755-1769`).
+pub fn mac_roman_to_utf8(value: &[u8]) -> Vec<u8> {
+    single_byte_to_utf8(value, |byte| match byte {
+        128.. => u32::from(encoding_tables::MAC_ROMAN_TO_UNICODE[usize::from(byte - 128)]),
+        _ => u32::from(byte),
+    })
+}
+
+/// Convert PDFDocEncoding bytes to UTF-8.
+///
+/// Undefined bytes, including `0xAD`, become U+FFFD. This is qpdf's
+/// `QUtil::pdf_doc_to_utf8` (`libqpdf/QUtil.cc:1771-1789`).
+///
+/// # Examples
+///
+/// ```
+/// use flpdf::qutil::pdf_doc_to_utf8;
+///
+/// assert_eq!(pdf_doc_to_utf8(b"\x80\xa0"), "•€".as_bytes());
+/// ```
+pub fn pdf_doc_to_utf8(value: &[u8]) -> Vec<u8> {
+    single_byte_to_utf8(value, |byte| match byte {
+        127..=160 => u32::from(encoding_tables::PDF_DOC_TO_UNICODE[usize::from(byte - 127)]),
+        24..=31 => u32::from(encoding_tables::PDF_DOC_LOW_TO_UNICODE[usize::from(byte - 24)]),
+        173 => 0xfffd,
+        _ => u32::from(byte),
+    })
+}
+
+/// Analyze a string's likely encoding.
+///
+/// Returns `(has_8bit_chars, is_valid_utf8, is_utf16)`. A string with a
+/// UTF-16 byte order mark reports `(true, false, true)`. Otherwise
+/// `has_8bit_chars` is whether any byte has its high bit set, and
+/// `is_valid_utf8` is whether the string is non-trivially valid UTF-8 by
+/// qpdf's decoder (so pure ASCII reports `false`). This is qpdf's
+/// `QUtil::analyze_encoding` (`libqpdf/QUtil.cc:1791-1818`).
+///
+/// # Examples
+///
+/// ```
+/// use flpdf::qutil::analyze_encoding;
+///
+/// assert_eq!(analyze_encoding(b"plain"), (false, false, false));
+/// assert_eq!(analyze_encoding("é".as_bytes()), (true, true, false));
+/// assert_eq!(analyze_encoding(b"\xe9"), (true, false, false));
+/// assert_eq!(analyze_encoding(b"\xfe\xff\x00A"), (true, false, true));
+/// ```
+pub fn analyze_encoding(value: &[u8]) -> (bool, bool, bool) {
+    if is_utf16(value) {
+        return (true, false, true);
+    }
+    let mut has_8bit_chars = false;
+    let mut any_errors = false;
+    let mut position = 0;
+    while position < value.len() {
+        let original_position = position;
+        let (_, error) = next_utf8_codepoint(value, &mut position);
+        any_errors |= error;
+        if position - original_position > 1 || value[original_position] & 0x80 != 0 {
+            has_8bit_chars = true;
+        }
+    }
+    (has_8bit_chars, has_8bit_chars && !any_errors, false)
+}
+
+/// List the strings that `supplied` might have been meant as, if it was
+/// encoded in the wrong one of UTF-8, PDFDocEncoding, WinAnsiEncoding, and
+/// MacRomanEncoding.
+///
+/// The original string is always first, and duplicates are removed. qpdf
+/// uses this to retry a password that another application may have encoded
+/// incorrectly. This is qpdf's `QUtil::possible_repaired_encodings`
+/// (`libqpdf/QUtil.cc:1820-1890`).
+///
+/// # Examples
+///
+/// ```
+/// use flpdf::qutil::possible_repaired_encodings;
+///
+/// assert_eq!(possible_repaired_encodings(b"ascii"), vec![b"ascii".to_vec()]);
+/// let candidates = possible_repaired_encodings("é".as_bytes());
+/// assert_eq!(candidates[0], "é".as_bytes());
+/// assert!(candidates.contains(&vec![0xe9]));
+/// ```
+pub fn possible_repaired_encodings(supplied: &[u8]) -> Vec<Vec<u8>> {
+    let mut result = vec![supplied.to_vec()];
+    let (has_8bit_chars, mut is_valid_utf8, is_utf16) = analyze_encoding(supplied);
+    if !has_8bit_chars {
+        return result;
+    }
+    let mut supplied = supplied.to_vec();
+    if is_utf16 {
+        // Convert to UTF-8 and pretend we got a UTF-8 string.
+        is_valid_utf8 = true;
+        supplied = utf16_to_utf8(&supplied);
+    }
+    let mut push_if_representable = |(output, okay): (Vec<u8>, bool)| {
+        if okay {
+            result.push(output);
+        }
+    };
+    if is_valid_utf8 {
+        // Maybe we were given UTF-8 but wanted one of the single-byte encodings.
+        push_if_representable(utf8_to_pdf_doc_checked(&supplied));
+        push_if_representable(utf8_to_win_ansi_checked(&supplied));
+        push_if_representable(utf8_to_mac_roman_checked(&supplied));
+    } else {
+        // Maybe we were given one of the single-byte encodings but wanted UTF-8.
+        let from_pdf_doc = pdf_doc_to_utf8(&supplied);
+        let from_win_ansi = win_ansi_to_utf8(&supplied);
+        let from_mac_roman = mac_roman_to_utf8(&supplied);
+        // Maybe we were given one of the other single-byte encodings but
+        // wanted one of the other ones.
+        let repaired = [
+            utf8_to_win_ansi_checked(&from_pdf_doc),
+            utf8_to_mac_roman_checked(&from_pdf_doc),
+            utf8_to_pdf_doc_checked(&from_win_ansi),
+            utf8_to_mac_roman_checked(&from_win_ansi),
+            utf8_to_pdf_doc_checked(&from_mac_roman),
+            utf8_to_win_ansi_checked(&from_mac_roman),
+        ];
+        push_if_representable((from_pdf_doc, true));
+        push_if_representable((from_win_ansi, true));
+        push_if_representable((from_mac_roman, true));
+        for candidate in repaired {
+            push_if_representable(candidate);
+        }
+    }
+    let mut deduplicated: Vec<Vec<u8>> = Vec::with_capacity(result.len());
+    for candidate in result {
+        if !deduplicated.contains(&candidate) {
+            deduplicated.push(candidate);
+        }
+    }
+    deduplicated
+}
+
+/// Return the lower-case hexadecimal encoding of `input`.
+///
+/// This is qpdf's `QUtil::hex_encode` (`libqpdf/QUtil.cc:720-731`).
+///
+/// # Examples
+///
+/// ```
+/// use flpdf::qutil::hex_encode;
+///
+/// assert_eq!(hex_encode(b"\x01\xab"), "01ab");
+/// ```
+pub fn hex_encode(input: &[u8]) -> String {
+    const HEXCHARS: &[u8; 16] = b"0123456789abcdef";
+    let mut result = String::with_capacity(2 * input.len());
+    for &byte in input {
+        result.push(char::from(HEXCHARS[usize::from(byte >> 4)]));
+        result.push(char::from(HEXCHARS[usize::from(byte & 0x0f)]));
+    }
+    result
+}
+
+/// Return `#` followed by the lower-case hexadecimal encoding of `byte`.
+///
+/// This is qpdf's `QUtil::hex_encode_char` (`include/qpdf/QUtil.hh:537-542`).
+pub fn hex_encode_char(byte: u8) -> String {
+    let mut result = String::with_capacity(3);
+    result.push('#');
+    result.push_str(&hex_encode(&[byte]));
+    result
+}
+
+/// Decode hexadecimal text.
+///
+/// Digits may be in either case; any other byte is ignored, and an odd
+/// trailing digit is treated as if followed by `0`. This is qpdf's
+/// `QUtil::hex_decode` (`libqpdf/QUtil.cc:733-755`).
+///
+/// # Examples
+///
+/// ```
+/// use flpdf::qutil::hex_decode;
+///
+/// assert_eq!(hex_decode(b"01 AB c"), b"\x01\xab\xc0");
+/// ```
+pub fn hex_decode(input: &[u8]) -> Vec<u8> {
+    let mut result = Vec::with_capacity(input.len() / 2 + 1);
+    let mut high = None;
+    for &byte in input {
+        let digit = hex_decode_char(byte);
+        if digit < 16 {
+            match high.take() {
+                Some(high) => result.push((high << 4) | digit),
+                None => high = Some(digit),
+            }
+        }
+    }
+    if let Some(high) = high {
+        result.push(high << 4);
+    }
+    result
+}
+
+/// Decode one hexadecimal digit.
+///
+/// Returns a value below 16 for a valid digit and a value of at least 16
+/// otherwise. This is qpdf's `QUtil::hex_decode_char`
+/// (`include/qpdf/QUtil.hh:544-550`).
+///
+/// # Examples
+///
+/// ```
+/// use flpdf::qutil::hex_decode_char;
+///
+/// assert_eq!(hex_decode_char(b'b'), 11);
+/// assert_eq!(hex_decode_char(b'B'), 11);
+/// assert!(hex_decode_char(b'g') >= 16);
+/// ```
+pub const fn hex_decode_char(digit: u8) -> u8 {
+    // qpdf compares a signed `char`, so bytes with the high bit set fall
+    // through every range test and return 16.
+    match digit {
+        b'0'..=b'9' => digit - b'0',
+        b'a'..=0x7f => digit - b'a' + 10,
+        b'A'..=0x60 => digit - b'A' + 10,
+        _ => 16,
+    }
+}
 
 /// Result of qpdf's `QUtil::string_to_ll` conversion
 /// (`libqpdf/QUtil.cc:377-387`). `strtoll` parses a leading decimal prefix;
@@ -906,20 +1276,6 @@ fn numrange_error(input: &[u8], offset: usize, detail: &[u8]) -> crate::Error {
     crate::Error::SystemBytes(message)
 }
 
-const MAC_ROMAN_TO_UNICODE: [u32; 128] = [
-    0x00c4, 0x00c5, 0x00c7, 0x00c9, 0x00d1, 0x00d6, 0x00dc, 0x00e1, 0x00e0, 0x00e2, 0x00e4, 0x00e3,
-    0x00e5, 0x00e7, 0x00e9, 0x00e8, 0x00ea, 0x00eb, 0x00ed, 0x00ec, 0x00ee, 0x00ef, 0x00f1, 0x00f3,
-    0x00f2, 0x00f4, 0x00f6, 0x00f5, 0x00fa, 0x00f9, 0x00fb, 0x00fc, 0x2020, 0x00b0, 0x00a2, 0x00a3,
-    0x00a7, 0x2022, 0x00b6, 0x00df, 0x00ae, 0x00a9, 0x2122, 0x0301, 0x0308, 0xfffd, 0x00c6, 0x00d8,
-    0xfffd, 0x00b1, 0xfffd, 0xfffd, 0x00a5, 0x03bc, 0xfffd, 0xfffd, 0xfffd, 0xfffd, 0xfffd, 0x1d43,
-    0x1d52, 0xfffd, 0x00e6, 0x00f8, 0x00bf, 0x00a1, 0x00ac, 0xfffd, 0x0192, 0xfffd, 0xfffd, 0x00ab,
-    0x00bb, 0x2026, 0xfffd, 0x00c0, 0x00c3, 0x00d5, 0x0152, 0x0153, 0x2013, 0x2014, 0x201c, 0x201d,
-    0x2018, 0x2019, 0x00f7, 0xfffd, 0x00ff, 0x0178, 0x2044, 0x00a4, 0x2039, 0x203a, 0xfb01, 0xfb02,
-    0x2021, 0x00b7, 0x201a, 0x201e, 0x2030, 0x00c2, 0x00ca, 0x00c1, 0x00cb, 0x00c8, 0x00cd, 0x00ce,
-    0x00cf, 0x00cc, 0x00d3, 0x00d4, 0xfffd, 0x00d2, 0x00da, 0x00db, 0x00d9, 0x0131, 0x02c6, 0x0303,
-    0x0304, 0x0306, 0x0307, 0x030a, 0x0327, 0x030b, 0x0328, 0x02c7,
-];
-
 #[cfg(test)]
 mod tests {
     use super::{
@@ -931,6 +1287,186 @@ mod tests {
         QpdfLongLongParse,
     };
     use std::io::{Read, Write};
+
+    #[test]
+    fn int_to_string_pads_like_qpdf() {
+        assert_eq!(super::int_to_string(42, 0), "42");
+        assert_eq!(super::int_to_string(42, 5), "00042");
+        assert_eq!(super::int_to_string(42, -5), "42   ");
+        assert_eq!(super::int_to_string(-42, 5), "00-42");
+        assert_eq!(super::int_to_string(12345, 2), "12345");
+    }
+
+    #[test]
+    fn utf8_to_utf16_adds_a_bom_and_replaces_errors() {
+        use super::utf8_to_utf16;
+        assert_eq!(utf8_to_utf16(b""), b"\xfe\xff");
+        assert_eq!(
+            utf8_to_utf16("A\u{e9}\u{1f600}".as_bytes()),
+            b"\xfe\xff\x00A\x00\xe9\xd8\x3d\xde\x00"
+        );
+        // An invalid byte and a UTF-8-encoded surrogate both become U+FFFD.
+        assert_eq!(
+            utf8_to_utf16(b"\xff\xed\xa0\x80"),
+            b"\xfe\xff\xff\xfd\xff\xfd"
+        );
+    }
+
+    #[test]
+    fn to_utf16_replaces_out_of_range_values() {
+        use super::to_utf16;
+        assert_eq!(to_utf16(0xffff), b"\xff\xff");
+        assert_eq!(to_utf16(0x10ffff), b"\xdb\xff\xdf\xff");
+        assert_eq!(to_utf16(0xdfff), b"\xff\xfd");
+        assert_eq!(to_utf16(0x110000), b"\xff\xfd");
+    }
+
+    #[test]
+    fn get_next_utf8_codepoint_reports_errors_and_bounds() {
+        use super::get_next_utf8_codepoint;
+        let mut position = 0;
+        assert_eq!(
+            get_next_utf8_codepoint(b"\xc3(", &mut position).unwrap(),
+            (0xfffd, true)
+        );
+        assert_eq!(position, 1);
+        // Overlong encodings return the encoded value with the error flag set.
+        let mut position = 0;
+        assert_eq!(
+            get_next_utf8_codepoint(b"\xc1\x81", &mut position).unwrap(),
+            (0x41, true)
+        );
+        let mut position = 2;
+        assert!(matches!(
+            get_next_utf8_codepoint(b"ab", &mut position),
+            Err(crate::Error::Internal(_))
+        ));
+    }
+
+    #[test]
+    fn utf16_to_utf8_matches_qpdfs_surrogate_handling() {
+        use super::utf16_to_utf8;
+        assert_eq!(
+            utf16_to_utf8(b"\xfe\xff\x00A\xd8\x3d\xde\x00"),
+            "A\u{1f600}".as_bytes()
+        );
+        assert_eq!(utf16_to_utf8(b"\xff\xfeA\x00"), b"A");
+        assert_eq!(utf16_to_utf8(b"\x00A\x00"), b"A");
+        // A high surrogate followed by a non-surrogate is dropped.
+        assert_eq!(utf16_to_utf8(b"\xd8\x00\x00B"), b"B");
+        // An unpaired low surrogate contributes its low ten bits.
+        assert_eq!(utf16_to_utf8(b"\xdc\x41"), b"A");
+    }
+
+    #[test]
+    fn single_byte_decoders_follow_qpdfs_tables() {
+        use super::{mac_roman_to_utf8, pdf_doc_to_utf8, win_ansi_to_utf8};
+        assert_eq!(
+            win_ansi_to_utf8(b"a\x80\x81\xa0\xe9"),
+            "a\u{20ac}\u{fffd}\u{a0}\u{e9}".as_bytes()
+        );
+        assert_eq!(mac_roman_to_utf8(b"a\x80\xff"), "a\u{c4}\u{2c7}".as_bytes());
+        assert_eq!(
+            pdf_doc_to_utf8(b"\x18\x7f\x80\x9f\xa0\xad\xe9"),
+            "\u{2d8}\u{fffd}\u{2022}\u{fffd}\u{20ac}\u{fffd}\u{e9}".as_bytes()
+        );
+    }
+
+    #[test]
+    fn every_qpdf_encode_table_entry_round_trips() {
+        use super::encoding_tables::{
+            UNICODE_TO_MAC_ROMAN, UNICODE_TO_PDF_DOC, UNICODE_TO_WIN_ANSI,
+        };
+        use super::{
+            mac_roman_to_utf8, pdf_doc_to_utf8, to_utf8, utf8_to_mac_roman_checked,
+            utf8_to_pdf_doc_checked, utf8_to_win_ansi_checked, win_ansi_to_utf8,
+        };
+        for &(codepoint, byte) in &UNICODE_TO_WIN_ANSI {
+            let utf8 = to_utf8(codepoint).unwrap();
+            assert_eq!(utf8_to_win_ansi_checked(&utf8), (vec![byte], true));
+            assert_eq!(win_ansi_to_utf8(&[byte]), utf8);
+        }
+        for &(codepoint, byte) in &UNICODE_TO_MAC_ROMAN {
+            let utf8 = to_utf8(codepoint).unwrap();
+            assert_eq!(utf8_to_mac_roman_checked(&utf8), (vec![byte], true));
+            assert_eq!(mac_roman_to_utf8(&[byte]), utf8);
+        }
+        for &(codepoint, byte) in &UNICODE_TO_PDF_DOC {
+            let utf8 = to_utf8(codepoint).unwrap();
+            assert_eq!(utf8_to_pdf_doc_checked(&utf8), (vec![byte], true));
+            if codepoint != 0xfffd {
+                assert_eq!(pdf_doc_to_utf8(&[byte]), utf8);
+            }
+        }
+        assert_eq!(
+            utf8_to_mac_roman_checked("\u{2603}".as_bytes()),
+            (b"?".to_vec(), false)
+        );
+        assert_eq!(
+            utf8_to_win_ansi_checked("\u{2603}".as_bytes()),
+            (b"?".to_vec(), false)
+        );
+    }
+
+    #[test]
+    fn analyze_encoding_uses_qpdfs_utf8_decoder() {
+        use super::analyze_encoding;
+        assert_eq!(analyze_encoding(b""), (false, false, false));
+        assert_eq!(analyze_encoding(b"\xff\xfe"), (true, false, true));
+        // qpdf's decoder treats a UTF-8-encoded surrogate as valid.
+        assert_eq!(analyze_encoding(b"\xed\xa0\x80"), (true, true, false));
+        assert_eq!(analyze_encoding(b"ok\xc3"), (true, false, false));
+    }
+
+    #[test]
+    fn possible_repaired_encodings_matches_qpdf_order() {
+        use super::possible_repaired_encodings;
+        assert_eq!(
+            possible_repaired_encodings("caf\u{e9}".as_bytes()),
+            vec![
+                "caf\u{e9}".as_bytes().to_vec(),
+                b"caf\xe9".to_vec(),
+                b"caf\x8e".to_vec(),
+            ]
+        );
+        assert_eq!(
+            possible_repaired_encodings(b"caf\xe9"),
+            vec![
+                b"caf\xe9".to_vec(),
+                "caf\u{e9}".as_bytes().to_vec(),
+                "caf\u{c8}".as_bytes().to_vec(),
+                b"caf\x8e".to_vec(),
+                b"caf\xc8".to_vec(),
+            ]
+        );
+        // UTF-16 input is converted to UTF-8 first.
+        assert_eq!(
+            possible_repaired_encodings(b"\xfe\xff\x00\xe9"),
+            vec![
+                b"\xfe\xff\x00\xe9".to_vec(),
+                b"\xe9".to_vec(),
+                b"\x8e".to_vec()
+            ]
+        );
+    }
+
+    #[test]
+    fn hex_helpers_match_qpdf() {
+        use super::{hex_decode, hex_decode_char, hex_encode, hex_encode_char};
+        assert_eq!(hex_encode(b""), "");
+        assert_eq!(hex_encode(b"\x00\x7f\xff"), "007fff");
+        assert_eq!(hex_encode_char(b'/'), "#2f");
+        assert_eq!(hex_decode(b"zA-1"), vec![0xa1]);
+        assert_eq!(hex_decode(b"F"), vec![0xf0]);
+        assert_eq!(hex_decode(b""), Vec::<u8>::new());
+        assert_eq!(hex_decode_char(b'0'), 0);
+        assert_eq!(hex_decode_char(b'f'), 15);
+        assert_eq!(hex_decode_char(b'F'), 15);
+        assert_eq!(hex_decode_char(b'z'), 35);
+        assert_eq!(hex_decode_char(b'Z'), 35);
+        assert_eq!(hex_decode_char(b':'), 16);
+        assert_eq!(hex_decode_char(0xe9), 16);
+    }
 
     #[test]
     fn to_utf8_matches_qpdf_for_ascii_and_multibyte_values() {

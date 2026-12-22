@@ -15,7 +15,7 @@
 //!
 
 use super::crypt_filters::{crypt_filter_modes_from_handle, interpret_cf_selector_from_handle};
-use super::password::{decode_hex, password_bytes_for_read, PasswordMode};
+use super::password::{password_bytes_for_read, PasswordMode};
 use super::permissions::Permissions;
 use super::standard::{
     check_owner_password_r5, check_owner_password_r6, check_owner_password_v4_with_user_password,
@@ -26,6 +26,7 @@ use crate::encryption::standard::{decrypt_cipher_bytes, StringCipher};
 use crate::error::Result;
 use crate::pipeline::aes::PlAesPdf;
 use crate::qpdf_obj_gen::ObjGen;
+use crate::qutil::hex_decode;
 use crate::{ObjectHandle, ObjectRef};
 use std::collections::BTreeMap;
 
@@ -633,7 +634,7 @@ fn decode_hex_file_key(raw: &[u8]) -> Result<Vec<u8>> {
     // (QPDF_encryption.cc:933-934). V>=5 object-key derivation returns this
     // raw value unchanged; the crypto provider chooses its own AES fallback
     // when the length is not one of its supported AES sizes.
-    Ok(decode_hex(raw))
+    Ok(hex_decode(raw))
 }
 
 fn required_integer_from_handle(dict: &ObjectHandle, key: &'static str) -> Result<i64> {

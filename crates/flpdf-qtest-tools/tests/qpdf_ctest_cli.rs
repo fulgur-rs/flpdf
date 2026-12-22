@@ -1230,3 +1230,60 @@ fn qpdf_ctest_2_preserves_file_source_fields_for_a_system_read_error() {
     );
     assert!(stdout.ends_with("C test 2 done\n"), "{stdout}");
 }
+
+/// qpdf-ctest test16 (`qpdf-ctest.c:358-386`): Info keys are printed before
+/// and after `qpdf_set_info_key`, and the null value removes `/Creator` from
+/// the uncompressed static-ID output.
+#[test]
+fn qpdf_ctest_16_edits_info_keys_and_writes_them() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let output = directory.path().join("a.pdf");
+    let result = Command::cargo_bin("qpdf-ctest")
+        .expect("qpdf-ctest binary")
+        .arg("16")
+        .arg(minimal_pdf())
+        .arg("")
+        .arg(&output)
+        .output()
+        .expect("run qpdf-ctest 16");
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        normalize_text_newlines(&result.stdout),
+        b"Info key /Author: (null)\n\
+         Info key /Producer: (null)\n\
+         Info key /Creator: (null)\n\
+         Info key /Author: Mr. Potato Head\n\
+         Info key /Producer: QPDF library\n\
+         Info key /Creator: (null)\n\
+         C test 16 done\n"
+    );
+
+    let mut written =
+        Pdf::open_mem_owned(fs::read(&output).expect("read output")).expect("open test16 output");
+    let info = written.trailer().get_key(b"/Info");
+    assert_eq!(
+        info.get_key(b"/Author").try_get_string_value().unwrap(),
+        b"Mr. Potato Head"
+    );
+    assert_eq!(
+        info.get_key(b"/Producer").try_get_string_value().unwrap(),
+        b"QPDF library"
+    );
+    assert!(!info.has_key(b"/Creator"));
+
+    // A second run over the edited file reads the stored values and keeps
+    // the existing indirect /Info dictionary.
+    let second = directory.path().join("b.pdf");
+    let result = Command::cargo_bin("qpdf-ctest")
+        .expect("qpdf-ctest binary")
+        .arg("16")
+        .arg(&output)
+        .arg("")
+        .arg(&second)
+        .output()
+        .expect("rerun qpdf-ctest 16");
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stdout)
+        .starts_with("Info key /Author: Mr. Potato Head\nInfo key /Producer: QPDF library\n"));
+    assert_eq!(fs::read(&second).unwrap(), fs::read(&output).unwrap());
+}

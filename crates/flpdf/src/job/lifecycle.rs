@@ -1329,8 +1329,14 @@ fn parse_job_attachment(value: &crate::json::Json, path: &str) -> Result<Attachm
         })?;
     let filename = job_json_string(&members, b"filename")?.unwrap_or_else(|| basename.clone());
     let key = job_json_string(&members, b"key")?.unwrap_or(basename);
-    let creation_date = job_json_string(&members, b"creationdate")?;
-    let modification_date = job_json_string(&members, b"moddate")?;
+    // The generated job-JSON handlers call `AttConfig::creationdate` /
+    // `moddate`, which validate the timestamp (`QPDFJob_config.cc:868-885`).
+    let creation_date = job_json_string(&members, b"creationdate")?
+        .map(|date| argv::parse_pdf_date(&date))
+        .transpose()?;
+    let modification_date = job_json_string(&members, b"moddate")?
+        .map(|date| argv::parse_pdf_date(&date))
+        .transpose()?;
     Ok(AttachmentAddOptions {
         path,
         key,

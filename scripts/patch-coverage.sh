@@ -322,6 +322,10 @@ _DECL_USE_RE = re.compile(r"^(pub(\([^)]+\))?\s+)?use\s+")
 _DECL_TYPE_RE = re.compile(r"^(pub(\([^)]+\))?\s+)?(?:enum|struct|union)\s+\w+\b")
 # Single-line `const` / type-alias items: evaluated at compile time, no regions.
 _DECL_ITEM_RE = re.compile(r"^(pub(\([^)]+\))?\s+)?(?:const\s+[A-Z_][A-Z0-9_]*\s*:|type\s+\w+).*;$")
+# A multi-line `const` array literal (e.g. a generated lookup table). Its
+# initializer is evaluated at compile time, so it has no regions either. The
+# body may hold only literal elements; any `{` makes the file ineligible.
+_DECL_CONST_ARRAY_RE = re.compile(r"^(pub(\([^)]+\))?\s+)?const\s+[A-Z_][A-Z0-9_]*\s*:.*=\s*\[$")
 # A trait whose items are all signatures; any `{` inside it is a default body.
 _DECL_TRAIT_RE = re.compile(r"^(pub(\([^)]+\))?\s+)?(?:unsafe\s+)?trait\s+\w+\b[^{]*\{$")
 
@@ -332,11 +336,18 @@ def is_declaration_only_file(relpath):
     in_multiline_use = False
     in_type_decl = False
     in_trait_decl = False
+    in_const_array = False
     type_brace_depth = 0
     type_saw_open_brace = False
     with open(full, encoding="utf-8", errors="replace") as fh:
         for src in fh:
             stripped = _code_before_comment(src).strip()
+            if in_const_array:
+                if "{" in stripped:
+                    return False
+                if stripped == "];":
+                    in_const_array = False
+                continue
             if in_trait_decl:
                 if "{" in stripped:
                     return False
@@ -366,6 +377,9 @@ def is_declaration_only_file(relpath):
                 continue
             if _DECL_ITEM_RE.match(stripped):
                 continue
+            if _DECL_CONST_ARRAY_RE.match(stripped):
+                in_const_array = True
+                continue
             if _DECL_TRAIT_RE.match(stripped):
                 in_trait_decl = True
                 continue
@@ -381,7 +395,12 @@ def is_declaration_only_file(relpath):
                     in_type_decl = False
                 continue
             return False
-    return not in_multiline_use and not in_type_decl and not in_trait_decl
+    return (
+        not in_multiline_use
+        and not in_type_decl
+        and not in_trait_decl
+        and not in_const_array
+    )
 
 # Unit-test modules are compiled only under `cfg(test)`. cargo llvm-cov does
 # not emit an SF record for the source file when it measures the workspace,
