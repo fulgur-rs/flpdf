@@ -11,6 +11,7 @@ fn production_main_source() -> String {
             .join("main.rs"),
     )
     .expect("read flpdf-cli main source")
+    .replace("\r\n", "\n")
 }
 
 fn assemble_pdf(objects: &[(u32, Vec<u8>)]) -> Vec<u8> {
