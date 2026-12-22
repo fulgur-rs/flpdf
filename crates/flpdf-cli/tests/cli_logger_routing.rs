@@ -276,7 +276,6 @@ fn qpdf_differential_matches_linearize_pass1_artifact() {
         flpdf_args.push(flpdf_pass1_arg.as_str());
         flpdf_args.push(input);
         let flpdf = ProcessCommand::new(assert_cmd::cargo::cargo_bin!("flpdf"))
-            .env("FLPDF_STATIC_ID_QUIET", "1")
             .args(&flpdf_args)
             .arg(&flpdf_final)
             .output()

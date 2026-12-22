@@ -82,14 +82,20 @@ cargo build --release -p flpdf-cli
 ./target/release/flpdf --help
 ```
 
-Common subcommands (`flpdf <subcommand> --help` for full options):
+Rewriting a file uses qpdf's own command line (`flpdf --help` for the full
+option list, the same as `qpdf --help`):
+
+```bash
+flpdf input.pdf  out.pdf                    # fresh full rewrite
+flpdf --linearize in.pdf out.pdf            # produce a linearized PDF
+```
+
+Common native subcommands (`flpdf <subcommand> --help` for full options):
 
 ```bash
 flpdf check input.pdf                       # validate structure / report diagnostics
 flpdf pages input.pdf                       # show page structure
 flpdf qdf      input.pdf  out.qdf           # qdf-style flat dump
-flpdf rewrite  input.pdf  out.pdf           # fresh full rewrite
-flpdf rewrite --linearize    in.pdf out.pdf # produce a linearized PDF
 flpdf zlib-flate -compress < in.bin > out.z # raw zlib compression (stdin/stdout)
 ```
 
@@ -102,9 +108,9 @@ UTF-8 and preserves the supplied bytes for V=5 R=5/R=6 handlers, matching qpdf
 11.9.0). RC4-backed handlers and revision 5
 encryption are gated behind `--allow-weak-crypto`.
 
-`--static-id`, `--min-version`, `--force-version`, and the qpdf compatibility
-flags (`--compress-streams`, `--linearize-pass1`) are accepted on `rewrite`
-to keep qtest-style command lines parsing cleanly.
+qpdf's option groups (`--pages`, `--encrypt`, `--overlay`/`--underlay`,
+attachments, `--set-page-labels`) work only in the top-level form; native
+subcommands reject them.
 
 ## Library usage
 

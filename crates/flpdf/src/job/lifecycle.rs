@@ -830,19 +830,11 @@ fn job_json_required_string(
         .ok_or_else(|| Error::Usage(UsageError::new(format!("{path}: value must be a string"))))
 }
 
+/// qpdf's job-JSON `pages[].range` goes through the same
+/// `QPDFJob::PagesConfig::range` setter as `--range`, which stores the text
+/// unparsed (`QPDFJob_config.cc:979-992`); the syntax is checked when the
+/// page data is built (`QPDFJob.cc:259-270`).
 fn job_json_range(value: Option<&crate::json::Json>, path: &str) -> Result<PageRange> {
-    job_json_range_with_empty_default(value, path, true)
-}
-
-fn job_json_overlay_range(value: Option<&crate::json::Json>, path: &str) -> Result<PageRange> {
-    job_json_range_with_empty_default(value, path, false)
-}
-
-fn job_json_range_with_empty_default(
-    value: Option<&crate::json::Json>,
-    path: &str,
-    empty_is_all: bool,
-) -> Result<PageRange> {
     let Some(value) = value else {
         return Ok(PageRange::all());
     };
@@ -850,11 +842,20 @@ fn job_json_range_with_empty_default(
         .get_string()
         .ok_or_else(|| Error::Usage(UsageError::new(format!("{path}: value must be a string"))))?;
     if bytes.is_empty() {
-        return Ok(if empty_is_all {
-            PageRange::all()
-        } else {
-            PageRange::empty()
-        });
+        return Ok(PageRange::all());
+    }
+    Ok(PageRange::from_unvalidated(&bytes))
+}
+
+fn job_json_overlay_range(value: Option<&crate::json::Json>, path: &str) -> Result<PageRange> {
+    let Some(value) = value else {
+        return Ok(PageRange::all());
+    };
+    let bytes = value
+        .get_string()
+        .ok_or_else(|| Error::Usage(UsageError::new(format!("{path}: value must be a string"))))?;
+    if bytes.is_empty() {
+        return Ok(PageRange::empty());
     }
     let value = String::from_utf8_lossy(&bytes);
     PageRange::parse_numrange(&value)
@@ -5508,10 +5509,14 @@ impl Config<'_> {
     /// optional so the qpdf null-password state remains distinct from an
     /// explicitly supplied empty password.
     ///
+    /// Like qpdf's `PagesConfig::range`, the range text is stored as given;
+    /// a malformed range fails when [`Job::run`] builds the page data, with
+    /// the error framed as `parsing numeric range for <file>: ...`.
+    ///
     /// # Errors
     ///
-    /// Returns [`Error::Usage`] when `range` does not parse, matching the
-    /// job-JSON path for the same field.
+    /// Returns [`Error::Usage`] when a job-JSON pages group was already
+    /// configured, matching qpdf's one-time `--pages` guard.
     pub fn add_page_spec(
         &mut self,
         file: impl Into<PathBuf>,
@@ -5526,8 +5531,7 @@ impl Config<'_> {
         let range = if range.is_empty() {
             PageRange::all()
         } else {
-            PageRange::parse_numrange(range)
-                .map_err(|error| Error::Usage(UsageError::new(error.to_string())))?
+            PageRange::from_unvalidated(range.as_bytes())
         };
         self.job.configuration.page_specs_origin = PageSpecsOrigin::Config;
         self.job.configuration.page_specs.push(JobPageConfig {
@@ -6970,7 +6974,11 @@ mod tests {
         assert!(job_json_range(bad_range_type.get(b"range".as_slice()), ".range").is_err());
         let bad_range_syntax =
             job_json_members(&crate::json::Json::parse(br#"{"range":"bad"}"#).unwrap());
-        assert!(job_json_range(bad_range_syntax.get(b"range".as_slice()), ".range").is_err());
+        // qpdf stores the range text unparsed; the syntax error surfaces when
+        // the page data resolves it.
+        let deferred = job_json_range(bad_range_syntax.get(b"range".as_slice()), ".range")
+            .expect("range syntax is checked when the page data is built");
+        assert!(deferred.resolve(3).is_err());
 
         let empty_overlay =
             crate::json::Json::parse(br#"[{"file":"source.pdf","from":"","to":"","repeat":""}]"#)

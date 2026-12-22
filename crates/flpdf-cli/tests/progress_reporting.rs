@@ -28,7 +28,6 @@ fn progress_reports_file_output_on_info_stream() {
 
     let output = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--progress", "--deterministic-id"])
         .arg(&input)
         .arg(&output_path)
@@ -61,7 +60,6 @@ fn progress_reaches_the_attachment_writer() {
 
     let output = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--progress", "--deterministic-id", "--add-attachment"])
         .arg(&attachment_path)
         .arg("--")
@@ -103,7 +101,6 @@ fn progress_keeps_pdf_on_stdout_and_reports_on_stderr() {
 
     let output = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--progress", "--deterministic-id"])
         .arg(&input)
         .arg("-")
@@ -130,8 +127,7 @@ fn native_rewrite_progress_uses_the_same_reporter_route() {
 
     let output = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
-        .args(["rewrite", "--progress", "--deterministic-id"])
+        .args(["--progress", "--deterministic-id"])
         .arg(&input)
         .arg(&output_path)
         .output()
@@ -161,7 +157,6 @@ fn progress_warning_keeps_exit_three_and_completed_output() {
 
     let output = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--progress", "--deterministic-id"])
         .arg(&input)
         .arg(&output_path)
@@ -190,7 +185,6 @@ fn progress_error_keeps_exit_two_without_progress_or_output() {
 
     let output = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--progress", "--deterministic-id"])
         .arg(&input)
         .arg(&output_path)
@@ -215,7 +209,6 @@ fn progress_reports_each_split_writer_once() {
 
     let output = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--progress", "--deterministic-id", "--split-pages=1"])
         .arg(&input)
         .arg(&output_path)
@@ -256,7 +249,6 @@ fn progress_reports_each_pages_split_writer_once() {
 
     let output = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--progress", "--deterministic-id"])
         .arg(&input)
         .args(["--pages", ".", "1-2", "--", "--split-pages=1"])
@@ -300,7 +292,6 @@ fn remove_attachment_keeps_progress_off_stdout() {
 
     let add = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--deterministic-id", "--add-attachment"])
         .arg(&attachment_path)
         .arg("--key=rtkey")
@@ -317,7 +308,6 @@ fn remove_attachment_keeps_progress_off_stdout() {
 
     let output = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args([
             "--progress",
             "--deterministic-id",
@@ -365,7 +355,6 @@ fn damaged_pdf_with_attachment(dir: &Path, key: &str) -> PathBuf {
 
     let add = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--object-streams=disable", "--add-attachment"])
         .arg(&attachment_path)
         .arg(format!("--key={key}"))
@@ -406,7 +395,6 @@ fn remove_attachment_stdout_output_omits_the_resulting_file_warning_suffix() {
     let file_output_path = tempdir.path().join("removed-file.pdf");
     let file_output = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .arg("--remove-attachment=repkey")
         .arg(&damaged)
         .arg(&file_output_path)
@@ -422,7 +410,6 @@ fn remove_attachment_stdout_output_omits_the_resulting_file_warning_suffix() {
 
     let stdout_output = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .arg("--remove-attachment=repkey")
         .arg(&damaged)
         .arg("-")
@@ -449,7 +436,6 @@ fn progress_rotate_to_a_valid_destination_still_reports_progress() {
 
     let output = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--progress", "--deterministic-id", "--rotate=90:1"])
         .arg(&input)
         .arg(&output_path)
@@ -487,7 +473,6 @@ fn progress_rewrite_to_unusable_destination_fails_before_any_progress_output() {
 
     let output = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--progress", "--deterministic-id", "--rotate=90:1"])
         .arg(&input)
         .arg(&bad_destination)
@@ -542,7 +527,6 @@ fn progress_rotate_to_a_fifo_destination_does_not_hang() {
     });
 
     let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("flpdf"))
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--progress", "--deterministic-id", "--rotate=90:1"])
         .arg(&input)
         .arg(&fifo_path)
@@ -589,7 +573,6 @@ fn progress_rotate_to_a_socket_destination_fails_before_any_progress_output() {
 
     let output = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--progress", "--deterministic-id", "--rotate=90:1"])
         .arg(&input)
         .arg(&socket_path)
@@ -615,7 +598,6 @@ fn progress_pages_extraction_to_unusable_destination_fails_before_any_progress_o
 
     let output = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--progress", "--deterministic-id"])
         .arg(&input)
         .args(["--pages", ".", "1", "--"])

@@ -71,7 +71,6 @@ fn run_flpdf(args: &[&str]) -> Output {
         .expect("flpdf binary should build")
         // `--static-id` warns on every run; the warning is not part of what
         // this parity test pins.
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(args)
         .output()
         .expect("flpdf should spawn")
@@ -216,7 +215,6 @@ fn split_pages_chunks_match_qpdf_and_drop_primary_orphans() {
     assert_success(
         "flpdf rewrite --pages --preserve-unreferenced --split-pages",
         &run_flpdf(&[
-            "rewrite",
             "--static-id",
             "--preserve-unreferenced",
             "--split-pages=1",
@@ -298,7 +296,6 @@ fn the_unsplit_multi_source_route_still_preserves_primary_orphans() {
     assert_success(
         "flpdf rewrite --pages --preserve-unreferenced",
         &run_flpdf(&[
-            "rewrite",
             "--static-id",
             "--preserve-unreferenced",
             "--pages",

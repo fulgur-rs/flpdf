@@ -285,7 +285,7 @@ fn dot_shorthand_does_not_absorb_other_directory_spellings() {
     }
 }
 
-/// `rewrite --pages` classifies external sources separately from the
+/// `--pages` classifies external sources separately from the
 /// library. A raw-distinct spelling of an encrypted primary is a secondary
 /// source to the library, so the CLI must route it through the multi-source
 /// path; the single-source path rebuilds from the merged document and drops
@@ -323,7 +323,6 @@ fn rewrite_keeps_primary_encryption_for_a_raw_distinct_spelling() {
         let output = temp.path().join("out.pdf");
         let _ = std::fs::remove_file(&output);
         let flpdf = run_flpdf(&[
-            "rewrite",
             "--static-id",
             "--pages",
             &spec,

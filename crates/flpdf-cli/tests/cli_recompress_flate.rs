@@ -1,4 +1,4 @@
-//! CLI E2E test for `rewrite --recompress-flate`.
+//! CLI E2E test for `--recompress-flate`.
 //!
 //! Mirrors the library-level `lone_flate_preserve_tests.rs`: a fixture whose
 //! page content stream is an already-lone `/FlateDecode` is rewritten through
@@ -56,7 +56,7 @@ fn output_payload(out: &[u8]) -> Vec<u8> {
     largest_stream_payload(out)
 }
 
-/// Run `flpdf rewrite <base args> <extra> <in> <out>` and return the output PDF
+/// Run `flpdf <base args> <extra> <in> <out>` and return the output PDF
 /// bytes. Both invocations use the canonical writer and differ only by
 /// `extra_args`, keeping the `!=` assertion honest.
 fn rewrite(extra_args: &[&str]) -> Vec<u8> {
@@ -64,7 +64,7 @@ fn rewrite(extra_args: &[&str]) -> Vec<u8> {
     let out_path = temp.path().join("out.pdf");
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    cmd.arg("rewrite").arg("--static-id");
+    cmd.arg("--static-id");
     for a in extra_args {
         cmd.arg(a);
     }
@@ -113,7 +113,6 @@ fn cli_recompress_flate_works_without_otherwise_forcing_rewrite() {
     let out_path = temp.path().join("out.pdf");
     Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
         .arg("--remove-unreferenced-resources=no")
         .arg("--recompress-flate")
         .arg(fixture_path())

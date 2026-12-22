@@ -1,4 +1,4 @@
-//! `flpdf rewrite --deterministic-id` CLI tests.
+//! `flpdf --deterministic-id` CLI tests.
 //!
 //! Pins the wiring of qpdf's `--deterministic-id`:
 //! - two runs over the same input are byte-identical (self-stable /ID);
@@ -35,7 +35,7 @@ fn fixture_path(name: &str) -> PathBuf {
 fn run_rewrite_det_id(input: &Path, output: &Path) {
     CargoCommand::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .args(["rewrite", "--deterministic-id"])
+        .args(["--deterministic-id"])
         .arg(input)
         .arg(output)
         .assert()
@@ -138,14 +138,14 @@ fn static_id_takes_precedence_over_deterministic_id_on_both_cli_surfaces() {
 
     CargoCommand::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .args(["rewrite", "--deterministic-id", "--static-id"])
+        .args(["--deterministic-id", "--static-id"])
         .arg(&input)
         .arg(&rewrite_both)
         .assert()
         .success();
     CargoCommand::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .args(["rewrite", "--static-id"])
+        .args(["--static-id"])
         .arg(&input)
         .arg(&rewrite_static)
         .assert()
@@ -181,17 +181,11 @@ fn static_id_takes_precedence_over_deterministic_id_on_both_cli_surfaces() {
     for (output, flags) in [
         (
             &rewrite_linearized_both,
-            [
-                "rewrite",
-                "--linearize",
-                "--deterministic-id",
-                "--static-id",
-            ]
-            .as_slice(),
+            ["--linearize", "--deterministic-id", "--static-id"].as_slice(),
         ),
         (
             &rewrite_linearized_static,
-            ["rewrite", "--linearize", "--static-id"].as_slice(),
+            ["--linearize", "--static-id"].as_slice(),
         ),
     ] {
         CargoCommand::cargo_bin("flpdf")
@@ -310,7 +304,7 @@ fn deterministic_id_is_accepted_with_json() {
 fn run_rewrite_linearize_det_id(input: &Path, output: &Path) {
     CargoCommand::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .args(["rewrite", "--linearize", "--deterministic-id"])
+        .args(["--linearize", "--deterministic-id"])
         .arg(input)
         .arg(output)
         .assert()
@@ -368,7 +362,7 @@ fn deterministic_id_emits_no_testing_warning() {
 
     CargoCommand::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .args(["rewrite", "--deterministic-id"])
+        .args(["--deterministic-id"])
         .arg(&input)
         .arg(&output)
         .assert()

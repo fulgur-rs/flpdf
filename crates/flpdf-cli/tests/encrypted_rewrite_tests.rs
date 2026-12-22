@@ -57,7 +57,7 @@ fn rc4_rewrite_accepts_correct_password_without_write_opt_in() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--static-id", "--password=user-v2"])
+        .args(["--static-id", "--password=user-v2"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -75,9 +75,7 @@ fn encrypted_fixture(file_name: &str) -> PathBuf {
 
 fn run_flpdf_rewrite(input: &Path, password: &str, allow_weak_crypto: bool, output: &Path) {
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    cmd.arg("rewrite")
-        .arg("--static-id")
-        .arg(format!("--password={password}"));
+    cmd.arg("--static-id").arg(format!("--password={password}"));
     if allow_weak_crypto {
         cmd.arg("--allow-weak-crypto");
     }
@@ -141,7 +139,7 @@ fn qpdf_objects_json(path: &Path, password: &str, allow_weak_crypto: bool) -> Ve
 }
 
 // ---------------------------------------------------------------------------
-// `rewrite --remove-restrictions`
+// `--remove-restrictions`
 //
 // `--remove-restrictions` removes qpdf's digital-signature restrictions while
 // preserving source encryption. These tests verify that an encrypted input
@@ -247,12 +245,7 @@ fn linearize_remove_restrictions_preserves_encryption() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args([
-            "rewrite",
-            "--linearize",
-            "--remove-restrictions",
-            "--password=",
-        ])
+        .args(["--linearize", "--remove-restrictions", "--password="])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -285,7 +278,6 @@ fn remove_restrictions_does_not_bypass_authentication() {
     let plain_out = tmp.path().join("plain.pdf");
     let plain = Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
         .arg(&input)
         .arg(&plain_out)
         .assert()
@@ -295,7 +287,7 @@ fn remove_restrictions_does_not_bypass_authentication() {
     let flag_out = tmp.path().join("flag.pdf");
     let flagged = Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--remove-restrictions"])
+        .args(["--remove-restrictions"])
         .arg(&input)
         .arg(&flag_out)
         .assert()
@@ -322,7 +314,7 @@ fn remove_restrictions_on_unencrypted_input_is_a_noop_rewrite() {
     // restricted) — matching qpdf's lenient handling.
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--remove-restrictions"])
+        .args(["--remove-restrictions"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -382,14 +374,14 @@ fn decrypt_on_encrypted_input_produces_plaintext_silently_at_top_level() {
 
 #[test]
 fn decrypt_on_encrypted_input_produces_plaintext_silently_at_subcommand() {
-    // Rewrite subcommand surface: `flpdf rewrite --decrypt --password ...`.
+    // Rewrite subcommand surface: `flpdf --decrypt --password ...`.
     let input = encrypted_fixture("v4-aes-128-r4.pdf");
     let tmp = tempfile::tempdir().unwrap();
     let output = tmp.path().join("decrypted-sub.pdf");
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--decrypt", "--password=user-v4-aes"])
+        .args(["--decrypt", "--password=user-v4-aes"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -412,7 +404,7 @@ fn decrypt_on_unencrypted_input_is_a_silent_noop_rewrite() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--decrypt"])
+        .args(["--decrypt"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -438,7 +430,6 @@ fn decrypt_does_not_bypass_authentication() {
     let plain_out = tmp.path().join("plain.pdf");
     let plain = Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
         .arg(&input)
         .arg(&plain_out)
         .assert()
@@ -448,7 +439,7 @@ fn decrypt_does_not_bypass_authentication() {
     let flag_out = tmp.path().join("flag.pdf");
     let flagged = Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--decrypt"])
+        .args(["--decrypt"])
         .arg(&input)
         .arg(&flag_out)
         .assert()
@@ -478,7 +469,6 @@ fn decrypt_combined_with_remove_restrictions_is_silent() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--decrypt",
             "--remove-restrictions",
             "--password=user-v4-aes",
@@ -567,7 +557,6 @@ fn decrypt_is_applied_to_rewrite_page_operations() {
         qpdf_args.push(qpdf_output.to_str().unwrap().to_owned());
 
         let mut flpdf_args = vec![
-            "rewrite".to_owned(),
             "--qdf".to_owned(),
             "--static-id".to_owned(),
             "--no-original-object-ids".to_owned(),
@@ -590,7 +579,6 @@ fn decrypt_is_applied_to_rewrite_page_operations() {
         let qpdf = ShellCommand::new("qpdf").args(&qpdf_args).output().unwrap();
         let flpdf = Command::cargo_bin("flpdf")
             .unwrap()
-            .env("FLPDF_STATIC_ID_QUIET", "1")
             .args(&flpdf_args)
             .output()
             .unwrap();
@@ -657,7 +645,7 @@ fn copy_encryption_is_applied_to_rewrite_page_selection() {
         "--".to_owned(),
         qpdf_output.to_str().unwrap().to_owned(),
     ]);
-    let mut flpdf_args = vec!["rewrite".to_owned()];
+    let mut flpdf_args = Vec::<String>::new();
     flpdf_args.extend(common);
     flpdf_args.extend([
         input.clone(),
@@ -671,7 +659,6 @@ fn copy_encryption_is_applied_to_rewrite_page_selection() {
     let qpdf = ShellCommand::new("qpdf").args(&qpdf_args).output().unwrap();
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(&flpdf_args)
         .output()
         .unwrap();
@@ -731,7 +718,7 @@ fn copy_encryption_is_applied_to_rewrite_rotate_and_split() {
             input.clone(),
             qpdf_output.to_str().unwrap().to_owned(),
         ]);
-        let mut flpdf_args = vec!["rewrite".to_owned()];
+        let mut flpdf_args = Vec::<String>::new();
         flpdf_args.extend(common.iter().cloned());
         flpdf_args.extend([
             operation.to_owned(),
@@ -742,7 +729,6 @@ fn copy_encryption_is_applied_to_rewrite_rotate_and_split() {
         let qpdf = ShellCommand::new("qpdf").args(&qpdf_args).output().unwrap();
         let flpdf = Command::cargo_bin("flpdf")
             .unwrap()
-            .env("FLPDF_STATIC_ID_QUIET", "1")
             .args(&flpdf_args)
             .output()
             .unwrap();

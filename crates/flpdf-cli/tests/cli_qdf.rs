@@ -1,12 +1,12 @@
 //! `--qdf` flag and `qdf-fix` subcommand integration tests.
 //!
 //! Pins the CLI wiring for QDF:
-//!  - `flpdf rewrite --qdf` produces canonical QDF (uncompressed, normalized,
+//!  - `flpdf --qdf` produces canonical QDF (uncompressed, normalized,
 //!    `%QDF-1.0`, `%% Original object ID:`, and indirect `/Length H 0 R` with
 //!    a holder object; classic inputs with default/disable mode use a classic
 //!    xref table, while explicit preserve/generate can emit ObjStm + XRef.
-//!  - Top-level `flpdf --qdf` behaves identically to `rewrite --qdf`.
-//!  - The `qdf` subcommand is a byte-for-byte alias of `rewrite --qdf`
+//!  - Top-level `flpdf --qdf` behaves identically to `--qdf`.
+//!  - The `qdf` subcommand is a byte-for-byte alias of `--qdf`
 //!    (modulo the random trailer `/ID`, which neither path makes
 //!    deterministic — see the `/ID`-line normalization in the alias test).
 //!  - `qdf-fix` repairs a hand-edited stream's `/Length` holder.
@@ -210,7 +210,6 @@ fn rewrite_qdf_produces_canonical_qdf() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--qdf",
             input.path().to_str().unwrap(),
             output.to_str().unwrap(),
@@ -240,7 +239,6 @@ fn top_level_qdf_matches_rewrite_qdf() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--qdf",
             input.path().to_str().unwrap(),
             rewrite_out.to_str().unwrap(),
@@ -262,7 +260,7 @@ fn top_level_qdf_matches_rewrite_qdf() {
     let b = strip_id_line(&std::fs::read(&toplevel_out).unwrap());
     assert_eq!(
         a, b,
-        "top-level --qdf must be identical to `rewrite --qdf` (modulo /ID)"
+        "top-level --qdf must be identical to `--qdf` (modulo /ID)"
     );
     assert_canonical_qdf(&std::fs::read(&toplevel_out).unwrap());
 }
@@ -277,7 +275,6 @@ fn qdf_subcommand_is_alias_of_rewrite_qdf() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--qdf",
             input.path().to_str().unwrap(),
             rewrite_out.to_str().unwrap(),
@@ -299,7 +296,7 @@ fn qdf_subcommand_is_alias_of_rewrite_qdf() {
     let b = strip_id_line(&std::fs::read(&subcmd_out).unwrap());
     assert_eq!(
         a, b,
-        "`qdf` subcommand must be a byte-for-byte alias of `rewrite --qdf` \
+        "`qdf` subcommand must be a byte-for-byte alias of `--qdf` \
          (modulo the per-process random trailer /ID)"
     );
 }
@@ -316,8 +313,8 @@ fn qdf_subcommand_uses_the_canonical_job_writer_route() {
         .0;
 
     assert!(
-        body.contains("run_rewrite("),
-        "qdf must enter the canonical QPDFJob rewrite lifecycle"
+        body.contains("job.run()"),
+        "qdf must enter the canonical QPDFJob run lifecycle"
     );
     assert!(
         !body.contains("write_with_pdf_writer("),
@@ -437,7 +434,6 @@ fn qdf_fix_repairs_hand_edited_stream_length() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--qdf",
             input.path().to_str().unwrap(),
             qdf_out.to_str().unwrap(),
@@ -498,7 +494,6 @@ fn qdf_object_streams_generate_matches_qpdf() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--qdf",
             "--object-streams=generate",
             input.path().to_str().unwrap(),
@@ -552,7 +547,6 @@ fn qdf_generate_preserves_nonzero_original_generation_marker() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--qdf",
             "--object-streams=generate",
             "--static-id",
@@ -596,7 +590,6 @@ fn qdf_object_streams_generate_matches_qpdf_at_the_batch_cap_boundary() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--qdf",
             "--object-streams=generate",
             "--static-id",
@@ -650,7 +643,6 @@ fn qdf_object_streams_preserve_matches_qpdf_at_the_batch_cap_boundary() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--qdf",
             "--object-streams=preserve",
             "--static-id",
@@ -705,7 +697,6 @@ fn qdf_object_streams_preserve_keeps_a_source_container_over_100_members() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--qdf",
             "--object-streams=preserve",
             "--static-id",
@@ -742,7 +733,6 @@ fn qdf_object_streams_disable_matches_qpdf() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--qdf",
             "--object-streams=disable",
             input.path().to_str().unwrap(),
@@ -781,9 +771,7 @@ fn qdf_linearize_matches_qpdf_rewrite() {
 
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args([
-            "rewrite",
             "--static-id",
             "--qdf",
             "--linearize",
@@ -839,7 +827,6 @@ fn qdf_linearize_matches_qpdf_top_level() {
 
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args([
             "--static-id",
             "--qdf",
@@ -912,7 +899,6 @@ fn qdf_split_pages_applies_qdf_to_every_chunk() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--qdf",
             "--split-pages=1",
             input.path().to_str().unwrap(),
@@ -973,8 +959,7 @@ fn qdf_split_pages_preserves_foreign_original_object_ids() {
 
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
-        .args(["rewrite", "--qdf", "--split-pages=1", "--static-id"])
+        .args(["--qdf", "--split-pages=1", "--static-id"])
         .arg(&input)
         .arg(&flpdf_output)
         .output()
@@ -1023,7 +1008,6 @@ fn top_level_double_dash_resets_to_main_options_like_qpdf() {
 
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--", "--qdf", "--static-id"])
         .arg(input.path())
         .arg(&flpdf_before_input)
@@ -1049,7 +1033,6 @@ fn top_level_double_dash_resets_to_main_options_like_qpdf() {
 
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .arg(input.path())
         .args(["--", "--qdf", "--static-id"])
         .arg(&flpdf_after_input)
@@ -1088,7 +1071,6 @@ fn split_pages_reapplies_stream_data_policy_to_every_chunk() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--stream-data=uncompress",
             "--split-pages=1",
             input.path().to_str().unwrap(),
@@ -1113,7 +1095,6 @@ fn split_pages_reapplies_object_stream_mode_to_every_chunk() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--object-streams=generate",
             "--split-pages=1",
             input.path().to_str().unwrap(),
@@ -1140,7 +1121,6 @@ fn split_pages_reapplies_newline_before_endstream_to_every_chunk() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--newline-before-endstream=y",
             "--split-pages=1",
             input.path().to_str().unwrap(),

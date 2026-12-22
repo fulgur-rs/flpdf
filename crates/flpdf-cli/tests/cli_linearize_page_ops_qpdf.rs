@@ -392,7 +392,6 @@ fn rewrite_flatten_rotation_linearize_matches_qpdf() {
     assert_success(&qpdf, "qpdf --linearize --flatten-rotation");
 
     let flpdf = run_flpdf(&[
-        "rewrite",
         "--static-id",
         "--stream-data=uncompress",
         "--linearize",
@@ -436,7 +435,6 @@ fn rewrite_pages_linearize_normalize_content_matches_qpdf() {
     assert_success(&qpdf, "qpdf --linearize --normalize-content --pages");
 
     let flpdf = run_flpdf(&[
-        "rewrite",
         "--static-id",
         "--stream-data=uncompress",
         "--linearize",

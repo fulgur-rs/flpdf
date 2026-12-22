@@ -2,7 +2,7 @@
 //!
 //! # Test matrix
 //!
-//! - **(a)** `flpdf rewrite --linearize` on plain fixtures → `qpdf --check-linearization`
+//! - **(a)** `flpdf --linearize` on plain fixtures → `qpdf --check-linearization`
 //!   must accept the output with **no warnings**.  Any qpdf warning causes the test to
 //!   fail, keeping the oracle strict against regressions.
 //! - **(b)** `flpdf rewrite` (without `--linearize`) of an already-linearized PDF must
@@ -168,14 +168,13 @@ fn qpdf_linearize(input: &Path, output: &Path) {
 // flpdf helpers
 // ---------------------------------------------------------------------------
 
-/// Run `flpdf rewrite --linearize <input> <output>`.
+/// Run `flpdf --linearize <input> <output>`.
 ///
 /// Returns `true` if the command succeeded (exit 0).
 fn linearize_via_flpdf(input: &Path, output: &Path) -> bool {
     CargoCommand::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "rewrite",
             "--linearize",
             input.to_str().unwrap(),
             output.to_str().unwrap(),
@@ -185,13 +184,13 @@ fn linearize_via_flpdf(input: &Path, output: &Path) -> bool {
         .expect("failed to spawn flpdf")
 }
 
-/// Run `flpdf rewrite <input> <output>` (without --linearize).
+/// Run `flpdf <input> <output>` (without --linearize).
 ///
 /// Returns `true` if the command succeeded (exit 0).
 fn rewrite_via_flpdf(input: &Path, output: &Path) -> bool {
     CargoCommand::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", input.to_str().unwrap(), output.to_str().unwrap()])
+        .args([input.to_str().unwrap(), output.to_str().unwrap()])
         .output()
         .map(|o| o.status.success())
         .expect("failed to spawn flpdf")

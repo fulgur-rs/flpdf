@@ -28,14 +28,14 @@ fn fixture(name: &str) -> String {
     fixtures_dir().join(name).to_str().unwrap().to_string()
 }
 
-/// Run `flpdf rewrite <dest> <overlay_args...> <OUT>` and return the output
+/// Run `flpdf <dest> <overlay_args...> <OUT>` and return the output
 /// bytes, asserting exit 0.
 fn run_overlay_ok(dest: &str, overlay_args: &[&str]) -> Vec<u8> {
     let tmp = tempfile::tempdir().expect("tempdir");
     let out = tmp.path().join("overlay-out.pdf");
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    cmd.arg("rewrite").arg(fixture(dest));
+    cmd.arg(fixture(dest));
     for a in overlay_args {
         cmd.arg(a);
     }
@@ -47,14 +47,13 @@ fn run_overlay_ok(dest: &str, overlay_args: &[&str]) -> Vec<u8> {
 
 /// Like [`run_overlay_ok`] but injects `--static-id` so two separate invocations
 /// produce byte-comparable output (the trailer /ID is otherwise randomized per
-/// run). `FLPDF_STATIC_ID_QUIET` suppresses the testing-only stderr warning.
+/// run).
 fn run_overlay_static_id(dest: &str, overlay_args: &[&str]) -> Vec<u8> {
     let tmp = tempfile::tempdir().expect("tempdir");
     let out = tmp.path().join("overlay-out.pdf");
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    cmd.env("FLPDF_STATIC_ID_QUIET", "1");
-    cmd.arg("rewrite").arg("--static-id").arg(fixture(dest));
+    cmd.arg("--static-id").arg(fixture(dest));
     for a in overlay_args {
         cmd.arg(a);
     }
@@ -214,61 +213,12 @@ fn single_underlay_succeeds() {
 }
 
 #[test]
-fn overlay_with_pages_composes_page_selection_then_overlay() {
-    // qpdf runs page-selection FIRST, then applies overlays on the reduced
-    // page set (mirror `libqpdf/QPDFJob.cc`). `--pages . 1-2` extracts pages
-    // 1-2 of three-page.pdf; the overlay's `--to`/`--from` (default 1-z)
-    // then references the two extracted pages, not the original three.
-    let one = fixture("one-page.pdf");
-    let tmp = tempfile::tempdir().unwrap();
-    let out = tmp.path().join("o.pdf");
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .arg("rewrite")
-        .arg(fixture("three-page.pdf"))
-        .args(["--overlay", &one, "--"])
-        .args(["--pages", ".", "1-2", "--"])
-        .arg(out.to_str().unwrap())
-        .assert()
-        .success();
-    let bytes = std::fs::read(&out).unwrap();
-    let text = String::from_utf8_lossy(&bytes);
-    assert!(
-        text.contains("/Fx0"),
-        "overlay leaves /Fx0 marker on each page"
-    );
-}
-
-#[test]
-fn overlay_with_rotate_alone_still_rejected() {
-    // --rotate/--split-pages without --pages goes through
-    // `run_rewrite_with_page_ops`, which does not run overlay stacking;
-    // reject the combination loudly instead of dropping the overlays.
-    let one = fixture("one-page.pdf");
-    let tmp = tempfile::tempdir().unwrap();
-    let out = tmp.path().join("o.pdf");
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .arg("rewrite")
-        .arg(fixture("three-page.pdf"))
-        .args(["--overlay", &one, "--"])
-        .args(["--rotate=+90:1"])
-        .arg(out.to_str().unwrap())
-        .assert()
-        .failure()
-        .stderr(predicate::str::contains(
-            "--rotate/--split-pages alone (no --pages)",
-        ));
-}
-
-#[test]
 fn overlay_with_linearize_is_accepted() {
     let one = fixture("one-page.pdf");
     let tmp = tempfile::tempdir().unwrap();
     let out = tmp.path().join("o.pdf");
     Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
         .arg("--linearize")
         .arg(fixture("three-page.pdf"))
         .args(["--overlay", &one, "--"])
@@ -287,7 +237,6 @@ fn unterminated_overlay_group_treats_the_output_token_as_a_second_file() {
     // underlay/overlay table, so it is the second file and not the output yet.
     Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
         .arg(fixture("three-page.pdf"))
         .args(["--overlay", &one])
         .arg(out.to_str().unwrap())
@@ -326,7 +275,6 @@ fn unterminated_underlay_group_treats_the_output_token_as_a_second_file() {
     let out = tmp.path().join("o.pdf");
     Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
         .arg(fixture("three-page.pdf"))
         .args(["--underlay", &two])
         .arg(out.to_str().unwrap())
@@ -376,7 +324,6 @@ fn overlay_encrypted_source_with_wrong_password_fails() {
     let out = tmp.path().join("o.pdf");
     Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
         .arg(fixture("three-page.pdf"))
         .args(["--overlay", &enc, "--password=wrong", "--"])
         .arg(out.to_str().unwrap())
@@ -391,7 +338,6 @@ fn overlay_encrypted_source_without_password_fails() {
     let out = tmp.path().join("o.pdf");
     Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
         .arg(fixture("three-page.pdf"))
         .args(["--overlay", &enc, "--"])
         .arg(out.to_str().unwrap())
@@ -400,9 +346,9 @@ fn overlay_encrypted_source_without_password_fails() {
 }
 
 #[test]
-fn overlay_on_non_rewrite_subcommand_is_rejected() {
-    // An overlay group is stripped from argv before clap; on a non-rewrite
-    // command it must fail loudly, not be silently ignored.
+fn overlay_on_native_subcommand_is_rejected() {
+    // An overlay group is stripped from argv before clap; on a native
+    // subcommand it must fail loudly, not be silently ignored.
     let one = fixture("one-page.pdf");
     Command::cargo_bin("flpdf")
         .unwrap()
@@ -412,7 +358,7 @@ fn overlay_on_non_rewrite_subcommand_is_rejected() {
         .assert()
         .failure()
         .stderr(predicate::str::contains(
-            "can only be used with rewrite output",
+            "can only be used in the top-level qpdf form",
         ));
 }
 
@@ -425,7 +371,6 @@ fn overlay_equals_form_without_a_positional_source_is_rejected() {
     let out = tmp.path().join("o.pdf");
     Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
         .arg(fixture("three-page.pdf"))
         .arg(format!("--overlay={one}"))
         .arg("--")
@@ -530,7 +475,6 @@ fn overlay_from_rc4_source_opens_without_allow_weak_crypto() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
         .arg(&dest)
         .arg(&out)
         .arg("--overlay")
@@ -618,8 +562,6 @@ fn overlay_corrupt_source_emits_source_warnings_and_exits_zero() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
-        .arg("--repair")
         .arg(&dest)
         .arg("--overlay")
         .arg(&corrupt)
@@ -649,8 +591,6 @@ fn underlay_corrupt_source_emits_source_warnings_and_exits_zero() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
-        .arg("--repair")
         .arg(&dest)
         .arg("--underlay")
         .arg(&corrupt)
@@ -681,7 +621,6 @@ fn overlay_corrupt_source_recovers_without_explicit_repair_flag() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
         .arg(&dest)
         .arg("--overlay")
         .arg(&corrupt)
@@ -711,7 +650,6 @@ fn overlay_clean_source_emits_no_open_warnings() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
         .arg(&dest)
         .arg("--overlay")
         .arg(&clean_source)
@@ -735,8 +673,6 @@ fn two_corrupt_overlay_sources_each_emit_warnings() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .arg("rewrite")
-        .arg("--repair")
         .arg(&dest)
         .arg("--overlay")
         .arg(&a)

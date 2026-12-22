@@ -292,7 +292,7 @@ fn rewrite_pages_split_keeps_write_time_password_notice_after_split_preflight() 
         "--split-pages=1".to_owned(),
         output.clone(),
     ];
-    let mut flpdf_args = vec!["rewrite".to_owned()];
+    let mut flpdf_args = Vec::<String>::new();
     flpdf_args.extend(qpdf_args.iter().cloned());
 
     let qpdf = run_qpdf(&qpdf_args);
@@ -351,7 +351,7 @@ fn rewrite_pages_split_opens_output_before_weak_crypto_validation() {
         "--split-pages=1".to_owned(),
         output,
     ];
-    let mut flpdf_args = vec!["rewrite".to_owned()];
+    let mut flpdf_args = Vec::<String>::new();
     flpdf_args.extend(qpdf_args.iter().cloned());
 
     let qpdf = run_qpdf(&qpdf_args);
@@ -395,7 +395,7 @@ fn rewrite_pages_ordinary_output_opens_before_weak_crypto_validation() {
         "--".to_owned(),
         output,
     ];
-    let mut flpdf_args = vec!["rewrite".to_owned()];
+    let mut flpdf_args = Vec::<String>::new();
     flpdf_args.extend(qpdf_args.iter().cloned());
 
     let qpdf = run_qpdf(&qpdf_args);
@@ -413,47 +413,6 @@ fn rewrite_pages_ordinary_output_opens_before_weak_crypto_validation() {
         "ordinary output-open failure must precede qpdf's weak-crypto validation"
     );
     assert!(!String::from_utf8_lossy(&flpdf.stderr).contains("weak cryptographic algorithm"));
-}
-
-#[test]
-fn rewrite_pages_ordinary_output_uses_the_canonical_job_writer_route() {
-    let source = include_str!("../src/main.rs");
-    let start = source
-        .find("fn run_page_extraction(")
-        .expect("rewrite page extraction route should remain named");
-    let body = source[start..]
-        .split_once("\nfn run_rewrite_with_page_ops")
-        .expect("plain rewrite page-operation route should follow extraction")
-        .0;
-
-    assert!(
-        body.contains("run_page_operation_job("),
-        "rewrite page extraction must use the shared Job runner"
-    );
-    for legacy_route in [
-        "create_qpdf()",
-        "write_qpdf(",
-        "let mut split_job",
-        "let mut write_job",
-    ] {
-        assert!(
-            !body.contains(legacy_route),
-            "rewrite page extraction must not own {legacy_route}"
-        );
-    }
-
-    let runner = source
-        .split_once("fn run_page_operation_job")
-        .expect("shared page extraction Job runner should remain named")
-        .1
-        .split_once("\nfn ")
-        .expect("a later function should follow the shared runner")
-        .0;
-    assert_eq!(
-        runner.matches("job.run()?").count(),
-        1,
-        "one Job run must complete rewrite page extraction"
-    );
 }
 
 #[cfg(target_os = "linux")]
@@ -554,7 +513,7 @@ fn verbose_empty_pages_source_preflights_match_qpdf() {
 }
 
 #[test]
-fn rewrite_empty_pages_repeated_collated_sources_match_qpdf() {
+fn empty_pages_repeated_collated_sources_match_qpdf() {
     if !qpdf_available() {
         return;
     }
@@ -594,32 +553,14 @@ fn rewrite_empty_pages_repeated_collated_sources_match_qpdf() {
     let qpdf_pages = run_qpdf(&["--show-pages".to_owned(), output.clone()]);
     assert_success(&qpdf_pages, "qpdf repeated/collated empty-pages output");
 
-    let flpdf_args = vec![
-        "rewrite".to_owned(),
-        temp.path().join("unused-input.pdf").display().to_string(),
-        output.clone(),
-        "--verbose".to_owned(),
-        "--static-id".to_owned(),
-        "--qdf".to_owned(),
-        "--collate=2".to_owned(),
-        "--empty".to_owned(),
-        "--pages".to_owned(),
-        first,
-        "1".to_owned(),
-        second,
-        "1".to_owned(),
-        fixture("three-page.pdf").to_str().unwrap().to_owned(),
-        "2".to_owned(),
-        "--".to_owned(),
-    ];
-    let flpdf = run_flpdf(&flpdf_args);
-    assert_success(&flpdf, "flpdf rewrite repeated/collated empty pages");
+    let flpdf = run_flpdf(&qpdf_args);
+    assert_success(&flpdf, "flpdf repeated/collated empty pages");
     let flpdf_pages = run_qpdf(&["--show-pages".to_owned(), output]);
     assert_success(&flpdf_pages, "flpdf repeated/collated empty-pages output");
 
     assert_eq!(
         normalize_text_newlines(&flpdf_pages.stdout),
         normalize_text_newlines(&qpdf_pages.stdout),
-        "rewrite --empty --pages repeated/collated page layout must match qpdf"
+        "--empty --pages repeated/collated page layout must match qpdf"
     );
 }

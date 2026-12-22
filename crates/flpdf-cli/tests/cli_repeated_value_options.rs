@@ -36,7 +36,6 @@ fn run_flpdf(args: &[OsString]) -> Output {
     Command::cargo_bin("flpdf")
         .expect("flpdf binary should build")
         .env("FLPDF_PROGNAME", "qpdf")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(args)
         .output()
         .expect("flpdf should spawn")

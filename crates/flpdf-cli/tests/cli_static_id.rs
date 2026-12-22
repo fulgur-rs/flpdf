@@ -1,4 +1,4 @@
-//! `flpdf rewrite --static-id` regression tests.
+//! `flpdf --static-id` regression tests.
 //!
 //! Pins two invariants:
 //! 1. Two `--static-id` runs over the same input are byte-identical (cheap
@@ -58,7 +58,6 @@ fn skip_if_qpdf_missing() -> bool {
 fn run_flpdf_static_id(input: &Path, output: &Path) {
     CargoCommand::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .arg("rewrite")
         .arg("--static-id")
         .arg(input)
         .arg(output)
@@ -138,7 +137,6 @@ fn static_id_is_reapplied_to_every_split_chunk() {
     CargoCommand::cargo_bin("flpdf")
         .expect("flpdf binary")
         .args([
-            "rewrite",
             "--static-id",
             "--split-pages=1",
             input.to_str().unwrap(),
@@ -196,33 +194,13 @@ fn static_id_trailer_id_matches_qpdf_oracle() {
 }
 
 #[test]
-fn static_id_emits_test_only_warning_on_stderr() {
-    // --static-id is a test/parity-only flag; using it must surface a
-    // stderr warning without changing the exit code.
-    let tmp = tempdir().expect("tempdir");
-    let input = fixture_path("one-page.pdf");
-    let output = tmp.path().join("out.pdf");
-
-    CargoCommand::cargo_bin("flpdf")
-        .expect("flpdf binary")
-        .arg("rewrite")
-        .arg("--static-id")
-        .arg(&input)
-        .arg(&output)
-        .assert()
-        .success()
-        .stderr(predicate::str::contains("--static-id"))
-        .stderr(predicate::str::contains("testing only"));
-}
-
-#[test]
 fn static_id_top_level_alias_is_silent() {
     // The qpdf-shaped top-level alias (`flpdf --static-id in out`) exists to
     // mirror qpdf's command surface, and qpdf emits no warning for
     // `--static-id`. Emitting one here diverges from that documented contract
     // and regresses the qtest parity suite (8 allowlist subtests assert a
     // clean stderr). The test-only safety warning is retained on flpdf's
-    // native `rewrite --static-id` surface instead.
+    // native `--static-id` surface instead.
     let tmp = tempdir().expect("tempdir");
     let input = fixture_path("one-page.pdf");
     let output = tmp.path().join("out.pdf");
@@ -238,26 +216,6 @@ fn static_id_top_level_alias_is_silent() {
 }
 
 #[test]
-fn static_id_warning_suppressed_by_env_var() {
-    // FLPDF_STATIC_ID_QUIET opts test/parity harnesses out of the warning
-    // (still exit 0, still produces output).
-    let tmp = tempdir().expect("tempdir");
-    let input = fixture_path("one-page.pdf");
-    let output = tmp.path().join("out.pdf");
-
-    CargoCommand::cargo_bin("flpdf")
-        .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
-        .arg("rewrite")
-        .arg("--static-id")
-        .arg(&input)
-        .arg(&output)
-        .assert()
-        .success()
-        .stderr(predicate::str::is_empty());
-}
-
-#[test]
 fn no_static_id_emits_no_static_id_warning() {
     // Plain rewrite (no --static-id) must not emit the warning.
     let tmp = tempdir().expect("tempdir");
@@ -266,7 +224,6 @@ fn no_static_id_emits_no_static_id_warning() {
 
     CargoCommand::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .arg("rewrite")
         .arg(&input)
         .arg(&output)
         .assert()
@@ -283,7 +240,6 @@ fn static_id_with_linearize_succeeds() {
 
     CargoCommand::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .arg("rewrite")
         .arg("--linearize")
         .arg("--static-id")
         .arg(&input)

@@ -45,7 +45,6 @@ fn verbose_pages_alone_emits_qpdf_parity_progress_block() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--verbose", "--static-id"])
         .arg(&src)
         .args(["--pages", ".", "1", "--"])
@@ -79,7 +78,6 @@ fn verbose_pages_progress_lines_are_ordered_matching_qpdf() {
 
     let output = Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--verbose", "--static-id"])
         .arg(&src)
         .args(["--pages", ".", "1", "--"])
@@ -123,7 +121,6 @@ fn verbose_pages_plus_overlay_emits_page_block_before_overlay_block() {
 
     let output = Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--verbose", "--static-id"])
         .arg("--overlay")
         .arg(&overlay)
@@ -171,7 +168,6 @@ fn verbose_rotate_alone_emits_only_wrote_file_line() {
 
     let output = Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(["--verbose", "--static-id"])
         .arg(&src)
         .args(["--rotate=+90:1"])

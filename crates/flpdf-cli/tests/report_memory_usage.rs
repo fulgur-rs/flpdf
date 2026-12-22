@@ -55,7 +55,7 @@ fn report_memory_usage_reaches_the_rewrite_subcommand() {
 
     let output = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .args(["rewrite", "--report-memory-usage"])
+        .args(["--report-memory-usage"])
         .arg(&input)
         .arg(&output_path)
         .output()

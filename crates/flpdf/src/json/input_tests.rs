@@ -1351,14 +1351,18 @@ fn json_warning_route_preserves_qpdf_context_and_suppression() {
 fn json_reactor_handles_stream_dictionary_boundary_errors() {
     let stream =
         ObjectHandle::direct_stream(ObjectHandle::dictionary(Vec::new()), Rc::new(Vec::new()));
-    let error = stream
-        .replace_stream_dict(ObjectHandle::integer(1))
-        .expect_err("non-dictionary replacement");
-    assert!(error.to_string().contains("non-dictionary"));
+    // qpdf's replaceDict stores the replacement without a type check.
+    stream
+        .replace_dict(ObjectHandle::integer(1))
+        .expect("non-dictionary replacement is stored as given");
+    assert_eq!(
+        stream.try_get_stream_dict().unwrap().peek_as_integer(),
+        Some(1)
+    );
 
     let scalar = ObjectHandle::integer(1);
     let error = scalar
-        .replace_stream_dict(ObjectHandle::dictionary(Vec::new()))
+        .replace_dict(ObjectHandle::dictionary(Vec::new()))
         .expect_err("scalar replacement");
     assert!(error.to_string().contains("operation for stream"));
 }

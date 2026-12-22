@@ -46,8 +46,7 @@ fn verbose_prints_wrote_file_line() {
     let out_path = out.to_str().unwrap().to_string();
     Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
-        .args(["rewrite", "--static-id", "--verbose", &input, &out_path])
+        .args(["--static-id", "--verbose", &input, &out_path])
         .assert()
         .success()
         .stdout(predicate::str::contains(format!(
@@ -68,15 +67,7 @@ fn verbose_prints_wrote_file_line_after_linearized_rewrite() {
     let out_path = out.to_str().unwrap().to_string();
     Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
-        .args([
-            "rewrite",
-            "--static-id",
-            "--linearize",
-            "--verbose",
-            &input,
-            &out_path,
-        ])
+        .args(["--static-id", "--linearize", "--verbose", &input, &out_path])
         .assert()
         .success()
         .stdout(predicate::str::contains(format!(
@@ -93,8 +84,7 @@ fn no_verbose_does_not_print_wrote_file() {
     let out = tmp.path().join("out.pdf");
     Command::cargo_bin("flpdf")
         .unwrap()
-        .env("FLPDF_STATIC_ID_QUIET", "1")
-        .args(["rewrite", "--static-id", &input, out.to_str().unwrap()])
+        .args(["--static-id", &input, out.to_str().unwrap()])
         .assert()
         .success()
         .stdout(predicate::str::contains("wrote file").not())
@@ -209,7 +199,6 @@ fn remove_attachment_repeated_keys_match_qpdf() {
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
         .env("FLPDF_PROGNAME", "qpdf")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(args)
         .arg(&input_with_two)
         .arg(&output)
@@ -258,7 +247,6 @@ fn remove_attachment_duplicate_key_failure_matches_qpdf() {
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
         .env("FLPDF_PROGNAME", "qpdf")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(args)
         .arg(&input)
         .arg(&output)
@@ -299,7 +287,6 @@ fn remove_attachment_verbose_to_stdout_matches_qpdf() {
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
         .env("FLPDF_PROGNAME", "qpdf")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args(args)
         .arg(&input)
         .arg("-")

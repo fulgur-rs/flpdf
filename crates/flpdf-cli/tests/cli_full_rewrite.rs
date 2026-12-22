@@ -128,13 +128,9 @@ fn rewrite_produces_output() {
     let output = temp.path().join("out.pdf");
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    cmd.args([
-        "rewrite",
-        "../../tests/fixtures/minimal.pdf",
-        output.to_str().unwrap(),
-    ])
-    .assert()
-    .success();
+    cmd.args(["../../tests/fixtures/minimal.pdf", output.to_str().unwrap()])
+        .assert()
+        .success();
 
     assert!(output.exists());
     assert!(std::fs::metadata(&output).unwrap().len() > 0);
@@ -149,13 +145,9 @@ fn rewrite_output_is_valid_pdf() {
     let output = temp.path().join("out.pdf");
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    cmd.args([
-        "rewrite",
-        "../../tests/fixtures/minimal.pdf",
-        output.to_str().unwrap(),
-    ])
-    .assert()
-    .success();
+    cmd.args(["../../tests/fixtures/minimal.pdf", output.to_str().unwrap()])
+        .assert()
+        .success();
 
     let bytes = std::fs::read(&output).unwrap();
     let mut check = Command::cargo_bin("flpdf").unwrap();
@@ -199,7 +191,7 @@ fn full_rewrite_drops_source_prev_history_but_reader_keeps_it_readable() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", input.to_str().unwrap(), output.to_str().unwrap()])
+        .args([input.to_str().unwrap(), output.to_str().unwrap()])
         .assert()
         .success();
 
@@ -218,7 +210,6 @@ fn rewrite_and_linearize_produce_output() {
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     cmd.args([
-        "rewrite",
         "--linearize",
         "../../tests/fixtures/compat/one-page.pdf",
         output.to_str().unwrap(),
@@ -243,7 +234,7 @@ fn rewrite_of_signed_pdf_proceeds_qpdf_compatible() {
     std::fs::write(&input, build_signed_acroform_pdf()).unwrap();
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    cmd.args(["rewrite", input.to_str().unwrap(), output.to_str().unwrap()])
+    cmd.args([input.to_str().unwrap(), output.to_str().unwrap()])
         .assert()
         .success();
 
@@ -262,7 +253,6 @@ fn remove_restrictions_allows_signed_rewrite() {
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     cmd.args([
-        "rewrite",
         "--remove-restrictions",
         input.to_str().unwrap(),
         output.to_str().unwrap(),
@@ -287,7 +277,6 @@ fn remove_restrictions_allows_signed_linearized_rewrite() {
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     cmd.args([
-        "rewrite",
         "--linearize",
         "--remove-restrictions",
         input.to_str().unwrap(),

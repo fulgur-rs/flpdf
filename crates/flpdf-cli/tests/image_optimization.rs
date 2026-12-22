@@ -158,7 +158,7 @@ fn rewrite_subcommand_preserves_image_dictionary_and_clears_decode_parms() {
 
     Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .args(["rewrite", "--static-id", "--optimize-images"])
+        .args(["--static-id", "--optimize-images"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -388,7 +388,6 @@ fn rewrite_subcommand_applies_optimize_images_with_page_selection() {
 
     Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .arg("rewrite")
         .arg(&input)
         .arg(&output)
         .args(["--static-id", "--optimize-images", "--pages"])

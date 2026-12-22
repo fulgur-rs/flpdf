@@ -89,7 +89,7 @@ fn rewrite_verbose_password_recovery_reports_the_qpdf_retry_message() {
 
     let output = Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["rewrite", "--verbose", "--password=café"])
+        .args(["--verbose", "--password=café"])
         .arg(&input)
         .arg(&output_path)
         .output()

@@ -51,11 +51,10 @@ flpdf's canonical writer always emits a fresh document.
 
 If you genuinely want to discard the signatures and produce a modified
 file, pass `--remove-restrictions`. This is the only opt-in flag — there is
-no `--remove-signatures`. It is available both as a top-level alias and on
-the `rewrite` subcommand:
+no `--remove-signatures`:
 
 ```bash
-flpdf rewrite --remove-restrictions input.pdf output.pdf
+flpdf --remove-restrictions input.pdf output.pdf
 ```
 
 Like qpdf, flpdf prints no diagnostic when signatures are removed this way:
@@ -68,12 +67,12 @@ catalog `/Perms` dictionary, zeroes `/AcroForm /SigFlags`, and strips
 signature fields (`/FT`, `/V`, `/SV`, `/Lock`) from the field tree. Source
 encryption is preserved; combine with `--decrypt` to remove it. It does
 **not** bypass authentication — an auth-requiring input without a working
-`--password` is rejected exactly as a plain `rewrite` would reject it.
+`--password` is rejected exactly as a plain rewrite would reject it.
 
 ## Summary
 
 | Operation                                                    | Signatures                  |
 | ------------------------------------------------------------ | --------------------------- |
-| `flpdf rewrite` (fresh canonical rewrite)                     | **Preserved, invalidated**  |
-| `flpdf rewrite --remove-restrictions`                         | Stripped (silent, like qpdf) |
+| `flpdf in.pdf out.pdf` (fresh canonical rewrite)              | **Preserved, invalidated**  |
+| `flpdf --remove-restrictions in.pdf out.pdf`                  | Stripped (silent, like qpdf) |
 | Signature generation                                          | Not supported               |

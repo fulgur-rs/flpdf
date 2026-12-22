@@ -94,7 +94,6 @@ fn overlay_repairs_boxless_destination_like_qpdf() {
     let flpdf = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
         .args([
-            "rewrite",
             destination.to_str().unwrap(),
             "--overlay",
             source.to_str().unwrap(),
@@ -151,7 +150,6 @@ fn overlay_repairs_boxless_source_before_form_conversion_like_qpdf() {
     let flpdf = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
         .args([
-            "rewrite",
             destination.to_str().unwrap(),
             "--overlay",
             source.to_str().unwrap(),
@@ -215,7 +213,6 @@ fn overlay_qdf_original_object_ids_match_qpdf() {
     let flpdf = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
         .args([
-            "rewrite",
             "--static-id",
             "--qdf",
             destination.to_str().unwrap(),

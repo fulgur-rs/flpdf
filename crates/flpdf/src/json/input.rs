@@ -973,8 +973,8 @@ where
                             ReactorState::Object,
                         ) {
                             let dictionary = self.make_object(value);
-                            // cov:ignore-start: make_object and replace_stream_dict share this Pdf-owned dictionary
-                            if let Err(error) = current.replace_stream_dict(dictionary) {
+                            // cov:ignore-start: make_object and replace_dict share this Pdf-owned dictionary
+                            if let Err(error) = current.replace_dict(dictionary) {
                                 self.fatal(error.to_string());
                             }
                             // cov:ignore-end

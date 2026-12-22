@@ -749,8 +749,7 @@ impl<'a> Parser<'a> {
                         let range = if spec.range.is_empty() {
                             PageRange::all()
                         } else {
-                            PageRange::parse_numrange(&spec.range)
-                                .map_err(|error| UsageError::new(error.to_string()))?
+                            PageRange::from_unvalidated(spec.range.as_bytes())
                         };
                         Ok(JobPageConfig {
                             path: spec.path,
@@ -1181,28 +1180,29 @@ impl PagesState {
         // treats only a `std::runtime_error` as "not a range"; an allocation
         // failure (`std::bad_alloc`) escapes to the caller
         // (`QPDFJob_argv.cc:253-272`).
-        if let Ok(range) = std::str::from_utf8(argument) {
-            match PageRange::parse_numrange(range) {
-                Ok(_) => {
-                    self.add_range(range, true)?;
-                    return Ok(());
-                }
-                // cov:ignore-start: needs an allocation failure while
-                // materializing the range, which tests cannot force.
-                Err(Error::System(message)) if message == "std::bad_alloc" => {
-                    return Err(Error::System(message));
-                }
-                // cov:ignore-end
-                Err(_) => {}
+        let range_error = match crate::qutil::parse_numrange(argument, 0) {
+            Ok(_) => {
+                // A range that parses is ASCII, so the UTF-8 view always exists.
+                let range = String::from_utf8_lossy(argument);
+                self.add_range(&range, true)?;
+                return Ok(());
             }
-        }
+            // cov:ignore-start: needs an allocation failure while
+            // materializing the range, which tests cannot force.
+            Err(Error::System(message)) if message == "std::bad_alloc" => {
+                return Err(Error::System(message));
+            }
+            // cov:ignore-end
+            Err(error) => error,
+        };
         let path = path_from_bytes(argument);
         if argument == b"." || File::open(&path).is_ok() {
             self.add_file(path);
             self.called_range = false;
             Ok(())
         } else {
-            Err(UsageError::new(String::from_utf8_lossy(argument).into_owned()).into())
+            // Give the range error (`QPDFJob_argv.cc:266-268`).
+            Err(UsageError::new(range_error.what_bytes()).into())
         }
     }
 

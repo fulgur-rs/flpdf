@@ -102,7 +102,6 @@ fn linearized_generate_plans_objstm_before_repairing_direct_kids() {
         .expect("flpdf binary")
         .env("FLPDF_PROGNAME", "qpdf")
         .args([
-            "rewrite",
             "--linearize",
             "--object-streams=generate",
             "--deterministic-id",

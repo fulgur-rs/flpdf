@@ -403,45 +403,6 @@ fn empty_pages_route_applies_a_requested_overlay() {
 }
 
 #[test]
-fn rewrite_subcommand_accepts_empty_pages_like_the_top_level_route() {
-    let temp = tempfile::tempdir().expect("temporary directory");
-    let fixture = minimal_fixture();
-    let top_level_output = temp.path().join("top-level.pdf");
-    let rewrite_output = temp.path().join("rewrite.pdf");
-    // `rewrite`'s own `input` positional is unused for an empty primary
-    // (mirrors the top-level route's own repurposed positional), and need
-    // not exist.
-    let unused_input = temp.path().join("unused-input.pdf");
-
-    Command::cargo_bin("flpdf")
-        .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
-        .args(["--static-id", "--empty", "--pages"])
-        .arg(&fixture)
-        .args(["1", "--"])
-        .arg(&top_level_output)
-        .assert()
-        .success();
-    Command::cargo_bin("flpdf")
-        .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
-        .arg("rewrite")
-        .arg(&unused_input)
-        .arg(&rewrite_output)
-        .args(["--static-id", "--empty", "--pages"])
-        .arg(&fixture)
-        .args(["1", "--"])
-        .assert()
-        .success();
-
-    assert_eq!(
-        fs::read(&top_level_output).expect("read top-level output"),
-        fs::read(&rewrite_output).expect("read rewrite-subcommand output"),
-        "rewrite --empty --pages must match the top-level --empty --pages route byte-for-byte"
-    );
-}
-
-#[test]
 fn empty_pages_route_applies_a_valid_update_from_json_to_the_empty_primary() {
     let temp = tempfile::tempdir().expect("temporary directory");
     let fixture = minimal_fixture();

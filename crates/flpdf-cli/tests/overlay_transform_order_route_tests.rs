@@ -13,74 +13,6 @@ fn production_main_source() -> String {
     .expect("read flpdf-cli main source")
 }
 
-fn production_function_body<'a>(source: &'a str, signature: &str, next_signature: &str) -> &'a str {
-    source
-        .split_once(signature)
-        .expect("named production function")
-        .1
-        .split_once(next_signature)
-        .expect("following production function")
-        .0
-}
-
-fn item_body_end(body: &str) -> Option<usize> {
-    #[derive(PartialEq)]
-    enum State {
-        Code,
-        LineComment,
-        StringLiteral,
-    }
-
-    let mut state = State::Code;
-    let mut depth = 0usize;
-    let mut chars = body.char_indices().peekable();
-    while let Some((index, character)) = chars.next() {
-        match state {
-            State::Code => match character {
-                '/' if chars.peek().map(|&(_, next)| next) == Some('/') => {
-                    state = State::LineComment;
-                }
-                '"' => state = State::StringLiteral,
-                '{' => depth += 1,
-                '}' => {
-                    depth = depth.checked_sub(1)?;
-                    if depth == 0 {
-                        return Some(index + character.len_utf8());
-                    }
-                }
-                _ => {}
-            },
-            State::LineComment => {
-                if character == '\n' {
-                    state = State::Code;
-                }
-            }
-            State::StringLiteral => match character {
-                '\\' => {
-                    chars.next();
-                }
-                '"' => state = State::Code,
-                _ => {}
-            },
-        }
-    }
-    None
-}
-
-fn production_function_body_exact<'a>(source: &'a str, signature: &str) -> &'a str {
-    let start = source
-        .find(signature)
-        .unwrap_or_else(|| panic!("production function {signature:?} must exist"));
-    let after_signature = &source[start..];
-    let brace = after_signature
-        .find('{')
-        .unwrap_or_else(|| panic!("production function {signature:?} must have a body"));
-    let body = &after_signature[brace..];
-    let end = item_body_end(body)
-        .unwrap_or_else(|| panic!("production function {signature:?} must balance braces"));
-    &body[..end]
-}
-
 fn assemble_pdf(objects: &[(u32, Vec<u8>)]) -> Vec<u8> {
     let mut bytes = b"%PDF-1.4\n".to_vec();
     let mut offsets = vec![0usize; objects.len() + 1];
@@ -165,44 +97,6 @@ fn image_count(path: &Path) -> usize {
 }
 
 #[test]
-fn ordinary_rewrite_uses_the_canonical_job_transform_and_output_routes() {
-    let source = production_main_source();
-    let ordinary_rewrite = production_function_body(
-        &source,
-        "fn run_rewrite_with_qpdf_job(",
-        "\nfn configure_rewrite_job(",
-    );
-
-    assert!(
-        ordinary_rewrite.contains("finish_job_exit_status(job.run()?)"),
-        "ordinary rewrite must complete through one QPDFJob::run()"
-    );
-    for staged_route in [
-        "job.create_qpdf()",
-        "job.write_qpdf(",
-        "job.get_exit_code()",
-    ] {
-        assert!(
-            !ordinary_rewrite.contains(staged_route),
-            "ordinary rewrite must not split its Job lifecycle at {staged_route}"
-        );
-    }
-    for forbidden in [
-        "apply_image_transformations(",
-        "flpdf::handle_under_overlay(",
-        "AcroFormDocumentHelper::new",
-        "PageDocumentHelper::new",
-        "PageObjectHelper::new",
-        "write_with_pdf_writer(",
-    ] {
-        assert!(
-            !ordinary_rewrite.contains(forbidden),
-            "ordinary rewrite retains a direct route: {forbidden}"
-        );
-    }
-}
-
-#[test]
 fn standalone_check_uses_the_canonical_job_lifecycle() {
     let source = production_main_source();
     let check_route = source
@@ -235,7 +129,7 @@ fn check_linearization_subcommand_uses_job_run() {
     let source = production_main_source();
     let route = source
         .split_once("fn run_check_linearization(")
-        .and_then(|(_, tail)| tail.split_once("struct EncryptionCliOptions"))
+        .and_then(|(_, tail)| tail.split_once("\n}\n"))
         .map(|(body, _)| body)
         .expect("check-linearization subcommand route");
 
@@ -339,102 +233,6 @@ fn show_encryption_subcommand_uses_job_run() {
 }
 
 #[test]
-fn page_selection_overlay_uses_the_canonical_job_owner() {
-    let source = production_main_source();
-    let page_route = production_function_body(
-        &source,
-        "fn run_page_extraction(",
-        "\nfn run_empty_page_extraction",
-    );
-
-    for forbidden in [
-        "flpdf::handle_under_overlay(",
-        "flpdf::overlay_verbose_report(",
-        "build_overlay_specs_with_suppression(",
-    ] {
-        assert!(
-            !page_route.contains(forbidden),
-            "rewrite page route retains a direct overlay helper: {forbidden}"
-        );
-    }
-    assert!(
-        page_route.contains("configure_rewrite_job(")
-            && page_route.contains("run_page_operation_job(job, page_ops, remove_unref)"),
-        "rewrite page route must configure overlays and finish on its one QPDFJob"
-    );
-    let rewrite_configuration =
-        production_function_body_exact(&source, "fn configure_rewrite_job(");
-    assert!(
-        rewrite_configuration.contains("configuration.overlay(")
-            && rewrite_configuration.contains("configuration.underlay("),
-        "the canonical rewrite Job must own overlay and underlay sources"
-    );
-}
-
-#[test]
-fn page_selection_post_plan_rotation_and_images_use_the_canonical_job_owner() {
-    let source = production_main_source();
-    let page_route = production_function_body(
-        &source,
-        "fn run_page_extraction(",
-        "\nfn run_empty_page_extraction",
-    );
-
-    for forbidden in ["apply_rotate_specs(", "apply_image_transformations("] {
-        assert!(
-            !page_route.contains(forbidden),
-            "rewrite page route retains a direct transform helper: {forbidden}"
-        );
-    }
-    let page_configuration = production_function_body(
-        &source,
-        "fn configure_page_selection_job(",
-        "\nfn run_page_operation_job",
-    );
-    assert!(
-        page_configuration.contains("configuration.rotate("),
-        "page-selection settings must queue rotations on QPDFJob"
-    );
-    let rewrite_configuration =
-        production_function_body_exact(&source, "fn configure_rewrite_job(");
-    assert!(
-        rewrite_configuration.contains("configuration.optimize_images(")
-            || rewrite_configuration.contains("configuration.externalize_inline_images("),
-        "rewrite Job configuration must queue image transformations on QPDFJob"
-    );
-}
-
-#[test]
-fn empty_page_selection_uses_the_shared_job_run() {
-    let source = production_main_source();
-    let empty_pages = production_function_body(
-        &source,
-        "fn run_empty_page_extraction(",
-        "\nfn split_pages_active",
-    );
-
-    assert!(
-        empty_pages.contains("configuration.empty_input()"),
-        "empty-primary page selection must configure QPDFJob's empty input"
-    );
-    assert!(
-        empty_pages.contains("run_page_operation_job(job, page_ops, remove_unref)"),
-        "empty-primary page selection must use the shared QPDFJob runner"
-    );
-    for forbidden in [
-        "open_page_source(",
-        "job.handle_page_specs(",
-        "job.create_qpdf()",
-        "job.write_qpdf(",
-    ] {
-        assert!(
-            !empty_pages.contains(forbidden),
-            "empty-primary page selection retains a CLI-owned page/lifecycle route: {forbidden}"
-        );
-    }
-}
-
-#[test]
 fn direct_rewrite_overlay_images_match_qpdf_after_externalization() {
     if !qpdf_available() {
         return;
@@ -528,9 +326,7 @@ fn rewrite_page_selection_overlay_images_match_qpdf_after_externalization() {
 
     let flpdf = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
-        .env("FLPDF_STATIC_ID_QUIET", "1")
         .args([
-            "rewrite",
             "--qdf",
             "--no-original-object-ids",
             "--static-id",
@@ -615,7 +411,6 @@ fn linearized_overlay_and_underlay_rewrites_match_qpdf() {
             .expect("run qpdf linearized overlay oracle");
         let flpdf = Command::cargo_bin("flpdf")
             .expect("flpdf binary")
-            .env("FLPDF_STATIC_ID_QUIET", "1")
             .args(flpdf_args.iter().map(String::as_str))
             .output()
             .expect("run flpdf linearized overlay route");
