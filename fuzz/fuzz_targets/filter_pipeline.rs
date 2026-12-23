@@ -33,7 +33,8 @@ const FILTER_NAMES: [&[u8]; 9] = [
     b"JBIG2Decode",
 ];
 const PNG_PREDICTORS: [i64; 8] = [1, 2, 10, 11, 12, 13, 14, 15];
-const SAMPLE_BITS: [i64; 5] = [1, 2, 4, 8, 16];
+// 5 is qpdf tiffpredictor_fuzzer's "strange" sample width.
+const SAMPLE_BITS: [i64; 6] = [1, 2, 4, 5, 8, 16];
 
 /// Stop a fuzz iteration before a filter chain amplifies a small input into
 /// excessive output or downstream calls. These limits belong to the harness;
