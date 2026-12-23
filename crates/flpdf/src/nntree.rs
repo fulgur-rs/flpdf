@@ -1742,7 +1742,11 @@ impl<K: TreeKey> NNTree<K> {
         if !is_root {
             let parent_handle = cursor.path[parent_index].node.clone();
             let grandparent_index = parent_index.checked_sub(1);
-            self.reset_limits(pdf, cursor, parent_handle.clone(), grandparent_index)?;
+            // qpdf passes the parent's own path element here, not the
+            // grandparent's (`resetLimits(next, parent)` in
+            // `NNTreeIterator::split`), so a parent that is the root gets
+            // `/Limits` from its kids.
+            self.reset_limits(pdf, cursor, parent_handle.clone(), Some(parent_index))?;
             self.split_node_live(pdf, cursor, parent_handle, grandparent_index)?;
             // cov:ignore: LLVM assigns the covered recursive call terminator a zero-count region
         }
