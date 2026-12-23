@@ -6,6 +6,8 @@ mod double_page_size;
 mod filter_tokens;
 mod split_pages;
 mod name_number_tree;
+#[cfg(feature = "qpdf-zlib-compat")]
+mod overlay_page;
 mod parse_content;
 
 /// A fixture from qpdf's `examples/qtest/<suite>/` directory.
