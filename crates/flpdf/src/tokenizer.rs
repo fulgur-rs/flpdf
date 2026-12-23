@@ -49,8 +49,12 @@ impl PartialEq for Token {
 }
 
 impl Token {
-    /// Construct an owned token for token-filter and normalization consumers.
-    pub(crate) fn new(token_type: TokenType, value: Vec<u8>) -> Self {
+    /// Construct a token from its type and value, as qpdf's
+    /// `QPDFTokenizer::Token(type, value)` does: a string or name token gets
+    /// its canonical unparsed form as its raw text, any other type uses the
+    /// value itself.
+    #[doc(alias = "Token")]
+    pub fn new(token_type: TokenType, value: Vec<u8>) -> Self {
         let raw = match token_type {
             TokenType::Name => canonical_name_raw(&value),
             TokenType::String => canonical_string_raw(&value),
@@ -77,15 +81,21 @@ impl Token {
         }
     }
 
-    pub(crate) fn is_integer(&self) -> bool {
+    /// Return whether this is an integer token.
+    #[doc(alias = "isInteger")]
+    pub fn is_integer(&self) -> bool {
         self.token_type == TokenType::Integer
     }
 
-    pub(crate) fn is_word(&self) -> bool {
+    /// Return whether this is a word (operator) token.
+    #[doc(alias = "isWord")]
+    pub fn is_word(&self) -> bool {
         self.token_type == TokenType::Word
     }
 
-    pub(crate) fn is_word_value(&self, value: &[u8]) -> bool {
+    /// Return whether this is a word token with the given value.
+    #[doc(alias = "isWord")]
+    pub fn is_word_value(&self, value: &[u8]) -> bool {
         self.is_word() && self.value == value
     }
 }

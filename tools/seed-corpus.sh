@@ -14,7 +14,7 @@ if ! command -v sha256sum >/dev/null 2>&1; then
     exit 1
 fi
 
-targets=(roundtrip xref filter_pipeline primitive_parser objstm json)
+targets=(roundtrip writer pages xref filter_pipeline primitive_parser objstm json)
 for target in "${targets[@]}"; do
     mkdir -p "fuzz/corpus/$target"
 done
@@ -60,6 +60,12 @@ copy_pdfs() {
 # xref paths. Keep the focused /Prev cases in the xref corpus as well.
 copy_pdfs roundtrip "$repo_root/tests/fixtures"
 copy_tree roundtrip "$repo_root/fuzz/seeds/roundtrip"
+# The writer and page/outline targets take the same whole-document inputs.
+for target in writer pages; do
+    copy_pdfs "$target" "$repo_root/tests/fixtures"
+    copy_tree "$target" "$repo_root/fuzz/seeds/roundtrip"
+    copy_tree "$target" "$repo_root/tests/fixtures/fuzz_regressions/qpdf"
+done
 copy_pdfs xref "$repo_root/tests/fixtures"
 copy_tree xref "$repo_root/fuzz/seeds/roundtrip"
 copy_tree xref "$repo_root/fuzz/seeds/prev_chain"

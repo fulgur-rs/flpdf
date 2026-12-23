@@ -658,8 +658,8 @@ jobs:
     if: needs.quality.outputs.full_ci == 'true'
     runs-on: ubuntu-latest
     # Backstop in case `cargo fuzz build` hangs or -max_total_time is not
-    # honored; the run itself should finish in a few minutes (build + 60s).
-    timeout-minutes: 15
+    # honored; the run itself should finish in a few minutes (build + 8 x 60s).
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -704,6 +704,24 @@ jobs:
           mkdir -p fuzz/corpus/roundtrip
           cargo fuzz run --target x86_64-unknown-linux-gnu roundtrip \
             fuzz/corpus/roundtrip \
+            -- -max_total_time=60 -timeout=10 -rss_limit_mb=2048
+
+      # qpdf_fuzzer's testWrite: the four qpdf writer configurations.
+      - name: Short fuzz (writer, 60s)
+        run: |
+          set -euo pipefail
+          mkdir -p fuzz/corpus/writer
+          cargo fuzz run --target x86_64-unknown-linux-gnu writer \
+            fuzz/corpus/writer \
+            -- -max_total_time=60 -timeout=10 -rss_limit_mb=2048
+
+      # qpdf_fuzzer's testPages and testOutlines.
+      - name: Short fuzz (pages and outlines, 60s)
+        run: |
+          set -euo pipefail
+          mkdir -p fuzz/corpus/pages
+          cargo fuzz run --target x86_64-unknown-linux-gnu pages \
+            fuzz/corpus/pages \
             -- -max_total_time=60 -timeout=10 -rss_limit_mb=2048
 
       # Exercise the existing strict/repair xref target with the committed

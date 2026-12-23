@@ -329,6 +329,7 @@ impl<R: Read + Seek> Pdf<R> {
     }
 
     /// PDF version header as written in the first line of the file (e.g. `"1.7"`).
+    #[doc(alias = "getPDFVersion")]
     pub fn version(&self) -> &str {
         &self.version
     }
@@ -529,6 +530,7 @@ impl<R: Read + Seek> Pdf<R> {
     }
 
     /// The live trailer dictionary as an [`ObjectHandle`].
+    #[doc(alias = "getTrailer")]
     pub fn trailer(&mut self) -> ObjectHandle {
         if let Some(handle) = &self.trailer_handle_memo {
             return handle.clone();
@@ -576,6 +578,7 @@ impl<R: Read + Seek> Pdf<R> {
     /// new trailer via `update_from_json()`, after an earlier call already
     /// populated `root_handle_memo` — trusting that memo unconditionally
     /// would keep returning the old catalog after such a replacement.
+    #[doc(alias = "getRoot")]
     pub fn root_handle(&mut self) -> Result<ObjectHandle> {
         let candidate = self
             .trailer_handle_memo

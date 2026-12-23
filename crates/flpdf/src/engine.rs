@@ -103,6 +103,7 @@ impl<R: Read + Seek> Pdf<R> {
     /// [`Error::Missing`] from loading the cross-reference and trailer, and
     /// [`Error::Encrypted`] when the document is encrypted and cannot be
     /// authenticated.
+    #[doc(alias = "processInputSource")]
     pub fn open(reader: R) -> Result<Self> {
         Self::open_with_options(reader, PdfOpenOptions::default())
     }
@@ -650,6 +651,7 @@ impl Pdf<Cursor<Vec<u8>>> {
     /// assert_eq!(pdf.version(), "1.3");
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
+    #[doc(alias = "emptyPDF")]
     pub fn empty() -> crate::Result<Self> {
         // qpdf's QPDF::emptyPDF() reads the canonical bytes through
         // processMemoryFile("empty PDF", ...), so warnings raised by this

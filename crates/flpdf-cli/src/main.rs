@@ -1969,13 +1969,26 @@ fn path_description(input: &Path) -> Vec<u8> {
 
 /// Program name used in qpdf-parity diagnostic prefixes.
 ///
-/// `FLPDF_PROGNAME` overrides the default so the qpdf qtest harness shim can
-/// present flpdf as `qpdf`; unset or empty, the prefix is always `flpdf`.
+/// Like qpdf's `QUtil::getWhoami(argv[0])` (`qpdf/qpdf.cc`), the name is the
+/// final path component of argv[0], with a trailing `.exe` removed.
+/// `FLPDF_PROGNAME` overrides it so the qpdf qtest harness shim can
+/// present flpdf as `qpdf`, the same override [`run_qpdf_job`] applies.
 fn progname() -> String {
     std::env::var("FLPDF_PROGNAME")
         .ok()
         .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| "flpdf".to_string())
+        .unwrap_or_else(|| progname_from_argv0(std::env::args_os().next()))
+}
+
+/// The argv[0] half of [`progname`]: `flpdf` when the OS passed no argv[0].
+fn progname_from_argv0(argv0: Option<OsString>) -> String {
+    match argv0 {
+        Some(argv0) => {
+            String::from_utf8_lossy(flpdf::qutil::get_whoami(&arg_parser::os_bytes(&argv0)))
+                .into_owned()
+        }
+        None => "flpdf".to_string(),
+    }
 }
 
 /// Finish a successful operation after all requested output has been emitted.
@@ -2234,6 +2247,16 @@ mod tests {
             chunks.lock().unwrap().concat(),
             b"flpdf: WARNING: supplied password looks like a Unicode password with characters not allowed in passwords for 40-bit and 128-bit encryption; most readers will not be able to open this file with the supplied password. (Use --password-mode=bytes to suppress this warning and use the password anyway.)\n"
         );
+    }
+
+    #[test]
+    fn progname_from_argv0_takes_the_last_path_component() {
+        assert_eq!(
+            progname_from_argv0(Some(OsString::from("/usr/local/bin/myname"))),
+            "myname"
+        );
+        assert_eq!(progname_from_argv0(Some(OsString::from("flpdf"))), "flpdf");
+        assert_eq!(progname_from_argv0(None), "flpdf");
     }
 
     fn strs(v: &[&str]) -> Vec<String> {
