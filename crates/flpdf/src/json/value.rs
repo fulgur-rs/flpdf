@@ -338,10 +338,12 @@ impl Json {
         }
     }
 
+    #[doc(alias = "getStart")]
     pub fn start(&self) -> i64 {
         self.0.as_ref().map_or(0, |members| members.borrow().start)
     }
 
+    #[doc(alias = "getEnd")]
     pub fn end(&self) -> i64 {
         self.0.as_ref().map_or(0, |members| members.borrow().end)
     }

@@ -293,6 +293,18 @@ qpdf の識別子に寄せるかで両者が対立するとき、このクレー
   対象とする（このルール自体を根拠に一括リネームを今すぐ強制はしない —
   3 の「前例は qpdf 対応を確認してから根拠にする」と同様、この不一致自体を
   新しい前例の論拠にしない）。
+- **既存の公開名のドリフトはリネームせず `#[doc(alias)]` で grep 可能性を担保する**
+  （2026-12-23 決定、FLPDF-24）。公開 API 名は変えない方針のため、
+  `ObjectHandle` の `try_*`（`Result` を返す版。qpdf の `getX`/`isX` は例外を投げる
+  ので、`try_` は「qpdf の throw を `Err` で返す」印として許容）、配列操作
+  （`insert_array_item`→`insertItem` 等）、`set_array_items`→`setArrayFromVector`、
+  `try_get_stream_dict`→`getDict`、`try_array_items`/`try_dict_items`→`aitems`/`ditems`、
+  `null`/`boolean`→`newNull`/`newBool`、nntree の `as_map`/`min`/`max`、JSON の
+  `start`/`end`、`Pdf::version`/`trailer`/`root_handle`/`empty`/`open`、
+  `get_object_handle`/`make_indirect_object_handle` には qpdf 名の `doc(alias)` を
+  付けた（alias は pinned 11.9.0 と 12.4.3 のヘッダで実在確認済み）。linearization の
+  check/show が `Pdf` メソッドでなく free 関数である点も同じく許容として記録する。
+  新規コードはこの前例を根拠に qpdf 名から離れた名前を作らない。
 - **qpdf の `doX()`（`QPDFJob` のコマンドディスパッチ）は `do` を落として
   `x()` に写す**。`do` 自体に意味はなく、動作を表すのは残りの語だけ
   だから: `doCheck`→`check`、`doInspection`→`inspect`、

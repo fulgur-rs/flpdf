@@ -621,6 +621,7 @@ impl NameTree {
     /// # Errors
     ///
     /// Returns an error when the tree cannot be resolved or traversed.
+    #[doc(alias = "getAsMap")]
     pub fn as_map<R: Read + Seek>(
         &mut self,
         pdf: &mut Pdf<R>,
@@ -939,6 +940,7 @@ impl NumberTree {
     /// # Errors
     ///
     /// Returns an error when the tree cannot be resolved or traversed.
+    #[doc(alias = "getMin")]
     pub fn min<R: Read + Seek>(&mut self, pdf: &mut Pdf<R>) -> Result<i64> {
         Ok(self
             .inner
@@ -952,6 +954,7 @@ impl NumberTree {
     /// # Errors
     ///
     /// Returns an error when the tree cannot be resolved or traversed.
+    #[doc(alias = "getMax")]
     pub fn max<R: Read + Seek>(&mut self, pdf: &mut Pdf<R>) -> Result<i64> {
         Ok(self
             .inner
@@ -1009,6 +1012,7 @@ impl NumberTree {
     /// # Errors
     ///
     /// Returns an error when the tree cannot be resolved or traversed.
+    #[doc(alias = "getAsMap")]
     pub fn as_map<R: Read + Seek>(
         &mut self,
         pdf: &mut Pdf<R>,

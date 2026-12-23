@@ -1078,6 +1078,7 @@ impl<R: Read + Seek> Pdf<R> {
     ///
     /// This does not perform file I/O or force object-body parsing: the
     /// returned handle's value is not read or resolved by this call.
+    #[doc(alias = "getObjectByObjGen")]
     pub fn get_object_handle(&mut self, object_ref: ObjectRef) -> ObjectHandle {
         // The registry itself lives on the resolver, which is also what mints
         // the handle: it holds both halves `new_indirect_for_pdf_with_resolver`
@@ -1400,6 +1401,7 @@ impl<R: Read + Seek> Pdf<R> {
     ///
     /// Returns [`Error::Internal`] for an uninitialized handle, or propagates
     /// cache preparation and object-number exhaustion errors.
+    #[doc(alias = "makeIndirectObject")]
     pub fn make_indirect_object_handle(&mut self, handle: ObjectHandle) -> Result<ObjectHandle> {
         self.resolver.make_indirect_from_object_handle(handle)
     }

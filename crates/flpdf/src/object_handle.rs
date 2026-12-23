@@ -3165,6 +3165,7 @@ impl ObjectHandle {
     ///
     /// qpdf correspondence: `isNull`'s `dereference() && ...` implementation
     /// (`libqpdf/QPDFObjectHandle.cc:353-356`).
+    #[doc(alias = "isNull")]
     pub fn try_is_null(&self) -> Result<bool> {
         if !self.is_initialized() {
             return Ok(false);
@@ -3209,6 +3210,7 @@ impl ObjectHandle {
     /// # Errors
     ///
     /// Propagates resolution failures.
+    #[doc(alias = "getKeys")]
     pub fn try_get_keys(&self) -> Result<BTreeSet<Vec<u8>>> {
         self.try_dereference()?;
         self.resolved_get_keys()
@@ -3299,6 +3301,7 @@ impl ObjectHandle {
     /// includes its leading slash; the internal name representation follows
     /// this crate's existing convention and stores the same decoded bytes
     /// without it.
+    #[doc(alias = "isNameAndEquals")]
     pub fn try_is_name_and_equals(&self, name: &[u8]) -> Result<bool> {
         self.try_dereference()?;
         Ok(self.with_value(
@@ -3313,6 +3316,7 @@ impl ObjectHandle {
     /// inspect the holder as a name first, then inspect array items one at a
     /// time (`libqpdf/QPDFObjectHandle.cc:1027-1039`). Each array borrow ends
     /// before the selected child is resolved.
+    #[doc(alias = "isOrHasName")]
     pub fn try_is_or_has_name(&self, name: &[u8]) -> Result<bool> {
         if self.try_is_name_and_equals(name)? {
             return Ok(true);
@@ -3341,6 +3345,7 @@ impl ObjectHandle {
     /// keys use qpdf's canonical leading slash; the requested type names
     /// remain decoded name bytes without it, such as
     /// `CryptFilterDecodeParms`.
+    #[doc(alias = "isDictionaryOfType")]
     pub fn try_is_dictionary_of_type(&self, type_name: &[u8]) -> Result<bool> {
         self.try_is_dictionary_of_type_with_subtype(type_name, b"")
     }
@@ -3420,11 +3425,13 @@ impl ObjectHandle {
     /// dictionary value, this matches a stream's *nested* dictionary --
     /// the shape every `/Type /ObjStm` or `/Type /XRef` object actually
     /// has, since both are required to carry stream data.
+    #[doc(alias = "isStreamOfType")]
     pub fn try_is_stream_of_type(&self, type_name: &[u8]) -> Result<bool> {
         self.try_is_stream_of_type_with_subtype(type_name, b"")
     }
 
     /// Test a stream's dictionary type with an explicit subtype.
+    #[doc(alias = "isStreamOfType")]
     pub fn try_is_stream_of_type_with_subtype(
         &self,
         type_name: &[u8],
@@ -3449,6 +3456,7 @@ impl ObjectHandle {
 
     /// Test whether the resolved value is an integer. An uninitialized qpdf
     /// handle has no value and therefore returns false without a warning.
+    #[doc(alias = "isInteger")]
     pub fn try_is_integer(&self) -> Result<bool> {
         if !self.is_initialized() {
             return Ok(false);
@@ -3460,6 +3468,7 @@ impl ObjectHandle {
     /// Test whether the resolved value is an array without snapshotting its
     /// children. This mirrors qpdf's `isArray`, which dereferences and checks
     /// only the value type code (`libqpdf/QPDFObjectHandle.cc:426-428`).
+    #[doc(alias = "isArray")]
     pub fn try_is_array(&self) -> Result<bool> {
         if !self.is_initialized() {
             return Ok(false);
@@ -3472,6 +3481,7 @@ impl ObjectHandle {
     /// its entries. This mirrors qpdf's `isDictionary`, which dereferences
     /// and checks only the value type code
     /// (`libqpdf/QPDFObjectHandle.cc:432-434`).
+    #[doc(alias = "isDictionary")]
     pub fn try_is_dictionary(&self) -> Result<bool> {
         if !self.is_initialized() {
             return Ok(false);
@@ -3481,6 +3491,7 @@ impl ObjectHandle {
     }
 
     /// Test whether the resolved value is a name.
+    #[doc(alias = "isName")]
     pub fn try_is_name(&self) -> Result<bool> {
         if !self.is_initialized() {
             return Ok(false);
@@ -3492,6 +3503,7 @@ impl ObjectHandle {
     /// Test whether the resolved value is a string without copying its bytes.
     /// This mirrors qpdf's `isString`, which dereferences and checks only the
     /// value type code (`libqpdf/QPDFObjectHandle.cc:327-330,408-410`).
+    #[doc(alias = "isString")]
     pub fn try_is_string(&self) -> Result<bool> {
         if !self.is_initialized() {
             return Ok(false);
@@ -3503,6 +3515,7 @@ impl ObjectHandle {
     /// Test whether the resolved value is a scalar in qpdf's sense: boolean,
     /// integer, name, null, real, or string
     /// (`libqpdf/QPDFObjectHandle.cc:449-453`).
+    #[doc(alias = "isScalar")]
     pub fn try_is_scalar(&self) -> Result<bool> {
         if !self.is_initialized() {
             return Ok(false);
@@ -3511,6 +3524,7 @@ impl ObjectHandle {
     }
 
     /// Test whether the resolved value is an integer or real number.
+    #[doc(alias = "isNumber")]
     pub fn try_is_number(&self) -> Result<bool> {
         if !self.is_initialized() {
             return Ok(false);
@@ -3528,6 +3542,7 @@ impl ObjectHandle {
     /// # Errors
     ///
     /// Returns an error when resolving an indirect handle fails.
+    #[doc(alias = "isBool")]
     pub fn try_is_bool(&self) -> Result<bool> {
         self.try_is_value(|value| matches!(value, ObjectValue::Boolean(_)))
     }
@@ -3540,6 +3555,7 @@ impl ObjectHandle {
     /// # Errors
     ///
     /// Returns an error when resolving an indirect handle fails.
+    #[doc(alias = "isReal")]
     pub fn try_is_real(&self) -> Result<bool> {
         self.try_is_value(|value| matches!(value, ObjectValue::Real(_)))
     }
@@ -3552,6 +3568,7 @@ impl ObjectHandle {
     /// # Errors
     ///
     /// Returns an error when resolving an indirect handle fails.
+    #[doc(alias = "isOperator")]
     pub fn try_is_operator(&self) -> Result<bool> {
         self.try_is_value(|value| matches!(value, ObjectValue::Operator(_)))
     }
@@ -3564,6 +3581,7 @@ impl ObjectHandle {
     /// # Errors
     ///
     /// Returns an error when resolving an indirect handle fails.
+    #[doc(alias = "isInlineImage")]
     pub fn try_is_inline_image(&self) -> Result<bool> {
         self.try_is_value(|value| matches!(value, ObjectValue::InlineImage(_)))
     }
@@ -3576,6 +3594,7 @@ impl ObjectHandle {
     /// # Errors
     ///
     /// Returns an error when resolving an indirect handle fails.
+    #[doc(alias = "isStream")]
     pub fn try_is_stream(&self) -> Result<bool> {
         self.try_is_value(|value| matches!(value, ObjectValue::Stream(_)))
     }
@@ -3608,6 +3627,7 @@ impl ObjectHandle {
     /// # Errors
     ///
     /// Returns an error when resolving an indirect handle fails.
+    #[doc(alias = "hasObjectDescription")]
     pub fn try_has_object_description(&self) -> Result<bool> {
         if !self.is_initialized() {
             return Ok(false);
@@ -3626,6 +3646,7 @@ impl ObjectHandle {
     /// # Errors
     ///
     /// Returns an error when resolving an indirect handle fails.
+    #[doc(alias = "wrapInArray")]
     pub fn try_wrap_in_array(&self) -> Result<ObjectHandle> {
         if self.try_is_array()? {
             return Ok(self.clone());
@@ -3634,6 +3655,7 @@ impl ObjectHandle {
     }
 
     /// Create a cursor view over this array after resolving the receiver.
+    #[doc(alias = "aitems")]
     pub fn try_array_items(&self) -> Result<ArrayItems> {
         self.try_dereference()?;
         Ok(ArrayItems {
@@ -3643,6 +3665,7 @@ impl ObjectHandle {
 
     /// Create a cursor view over this dictionary after resolving the
     /// receiver.
+    #[doc(alias = "ditems")]
     pub fn try_dict_items(&self) -> Result<DictItems> {
         self.try_dereference()?;
         let mut keys = Vec::new();
@@ -3726,6 +3749,7 @@ impl ObjectHandle {
     /// uninitialized or wrong-type handle returns `None` without a warning
     /// (`include/qpdf/QPDFObjectHandle.hh:601-606`;
     /// `libqpdf/QPDFObjectHandle.cc:484-498`).
+    #[doc(alias = "getValueAsBool")]
     pub fn try_get_value_as_bool(&self) -> Result<Option<bool>> {
         if !self.is_initialized() {
             return Ok(None);
@@ -3739,6 +3763,7 @@ impl ObjectHandle {
     /// `None` represents qpdf's false return for a wrong type; it is not a
     /// zero fallback and does not emit a type warning
     /// (`libqpdf/QPDFObjectHandle.cc:516-524`).
+    #[doc(alias = "getValueAsInt")]
     pub fn try_get_value_as_int(&self) -> Result<Option<i64>> {
         if !self.is_initialized() {
             return Ok(None);
@@ -3750,6 +3775,7 @@ impl ObjectHandle {
     /// Return qpdf's `getValueAsInt(int&)` result, including its saturation
     /// warning for values outside the i32 range
     /// (`libqpdf/QPDFObjectHandle.cc:535-553`).
+    #[doc(alias = "getValueAsInt")]
     pub fn try_get_value_as_int_as_int(&self) -> Result<Option<i32>> {
         let Some(value) = self.try_get_value_as_int()? else {
             return Ok(None);
@@ -3768,6 +3794,7 @@ impl ObjectHandle {
     /// Return qpdf's warning-free `getValueAsUInt(unsigned long long&)`
     /// result. Negative integers use qpdf's zero conversion and warning
     /// (`libqpdf/QPDFObjectHandle.cc:563-577`).
+    #[doc(alias = "getValueAsUInt")]
     pub fn try_get_value_as_uint(&self) -> Result<Option<u64>> {
         let Some(value) = self.try_get_value_as_int()? else {
             return Ok(None);
@@ -3783,6 +3810,7 @@ impl ObjectHandle {
     /// Return qpdf's `getValueAsUInt(unsigned int&)` result, including its
     /// negative and upper-bound warnings
     /// (`libqpdf/QPDFObjectHandle.cc:588-606`).
+    #[doc(alias = "getValueAsUInt")]
     pub fn try_get_value_as_uint_as_uint(&self) -> Result<Option<u32>> {
         let Some(value) = self.try_get_value_as_int()? else {
             return Ok(None);
@@ -3804,6 +3832,7 @@ impl ObjectHandle {
 
     /// Return qpdf's warning-free `getValueAsReal` source spelling
     /// (`libqpdf/QPDFObjectHandle.cc:623-630`).
+    #[doc(alias = "getValueAsReal")]
     pub fn try_get_value_as_real(&self) -> Result<Option<Vec<u8>>> {
         if !self.is_initialized() {
             return Ok(None);
@@ -3817,6 +3846,7 @@ impl ObjectHandle {
 
     /// Return qpdf's warning-free `getValueAsNumber` result
     /// (`libqpdf/QPDFObjectHandle.cc:391-399`).
+    #[doc(alias = "getValueAsNumber")]
     pub fn try_get_value_as_number(&self) -> Result<Option<f64>> {
         if !self.is_initialized() {
             return Ok(None);
@@ -3831,6 +3861,7 @@ impl ObjectHandle {
 
     /// Return qpdf's canonical warning-free name string, including its
     /// leading slash (`libqpdf/QPDFObjectHandle.cc:647-654`).
+    #[doc(alias = "getValueAsName")]
     pub fn try_get_value_as_name(&self) -> Result<Option<Vec<u8>>> {
         if !self.is_initialized() {
             return Ok(None);
@@ -3846,6 +3877,7 @@ impl ObjectHandle {
 
     /// Return qpdf's warning-free raw string bytes
     /// (`libqpdf/QPDFObjectHandle.cc:671-678`).
+    #[doc(alias = "getValueAsString")]
     pub fn try_get_value_as_string(&self) -> Result<Option<Vec<u8>>> {
         if !self.is_initialized() {
             return Ok(None);
@@ -3856,12 +3888,14 @@ impl ObjectHandle {
 
     /// Return qpdf's warning-free UTF-8 string view
     /// (`libqpdf/QPDFObjectHandle.cc:694-702`).
+    #[doc(alias = "getValueAsUTF8")]
     pub fn try_get_value_as_utf8(&self) -> Result<Option<Vec<u8>>> {
         Ok(self.try_as_string()?.map(|value| utf8_value(&value)))
     }
 
     /// Return qpdf's warning-free operator bytes
     /// (`libqpdf/QPDFObjectHandle.cc:719-726`).
+    #[doc(alias = "getValueAsOperator")]
     pub fn try_get_value_as_operator(&self) -> Result<Option<Vec<u8>>> {
         if !self.is_initialized() {
             return Ok(None);
@@ -3872,6 +3906,7 @@ impl ObjectHandle {
 
     /// Return qpdf's warning-free inline-image bytes
     /// (`libqpdf/QPDFObjectHandle.cc:741-748`).
+    #[doc(alias = "getValueAsInlineImage")]
     pub fn try_get_value_as_inline_image(&self) -> Result<Option<Vec<u8>>> {
         if !self.is_initialized() {
             return Ok(None);
@@ -3897,6 +3932,7 @@ impl ObjectHandle {
     /// Short arrays inspect their available slots before the first missing
     /// slot fails; oversized arrays resolve all four before length rejection.
     /// Preserve this order for lazy child resolution and parser diagnostics.
+    #[doc(alias = "isRectangle")]
     pub fn try_is_rectangle(&self) -> Result<bool> {
         let Some(items) = self.try_as_array()? else {
             return Ok(false);
@@ -3915,6 +3951,7 @@ impl ObjectHandle {
     /// Convert a four-number array to qpdf's normalized rectangle, returning
     /// the zero rectangle for an invalid shape
     /// (`libqpdf/QPDFObjectHandle.cc:801-824`).
+    #[doc(alias = "getArrayAsRectangle")]
     pub fn try_get_array_as_rectangle(&self) -> Result<Rectangle> {
         let Some(items) = self.try_as_array()? else {
             return Ok(Rectangle::default());
@@ -3971,6 +4008,7 @@ impl ObjectHandle {
     /// Short arrays inspect their available slots before the first missing
     /// slot fails; oversized arrays resolve all six before length rejection.
     /// Preserve this order for lazy child resolution and parser diagnostics.
+    #[doc(alias = "isMatrix")]
     pub fn try_is_matrix(&self) -> Result<bool> {
         let Some(items) = self.try_as_array()? else {
             return Ok(false);
@@ -3989,6 +4027,7 @@ impl ObjectHandle {
     /// Convert a six-number array to the qpdf nested matrix type, returning
     /// its all-zero default for an invalid shape
     /// (`libqpdf/QPDFObjectHandle.cc:826-853`).
+    #[doc(alias = "getArrayAsMatrix")]
     pub fn try_get_array_as_matrix(&self) -> Result<ObjectHandleMatrix> {
         let Some(items) = self.try_as_array()? else {
             return Ok(ObjectHandleMatrix::default());
@@ -4062,6 +4101,7 @@ impl ObjectHandle {
 
     /// Return qpdf's array length, warning and treating a non-array as empty
     /// (`libqpdf/QPDFObjectHandle.cc:758-768`).
+    #[doc(alias = "getArrayNItems")]
     pub fn try_get_array_n_items(&self) -> Result<usize> {
         self.try_dereference()?;
         match self.with_value(|value| match value {
@@ -4080,6 +4120,7 @@ impl ObjectHandle {
     /// warns with the array fallback; an invalid index on an array warns at
     /// the object boundary and returns a contextual null
     /// (`libqpdf/QPDFObjectHandle.cc:770-785`).
+    #[doc(alias = "getArrayItem")]
     pub fn try_get_array_item(&self, index: i64) -> Result<ObjectHandle> {
         self.try_dereference()?;
         let item = self.with_value(|value| {
@@ -4110,6 +4151,7 @@ impl ObjectHandle {
 
     /// Return the array children, warning and treating a non-array as an
     /// empty vector (`libqpdf/QPDFObjectHandle.cc:787-801`).
+    #[doc(alias = "getArrayAsVector")]
     pub fn try_get_array_as_vector(&self) -> Result<Vec<ObjectHandle>> {
         self.try_dereference()?;
         match self.peek_as_array() {
@@ -4176,6 +4218,7 @@ impl ObjectHandle {
     /// Propagates resolution failures, and — for a receiver with no reachable
     /// document — the error reported by the internal type-warning boundary
     /// appears in place of the warning.
+    #[doc(alias = "getIntValue")]
     pub fn try_get_int_value(&self) -> Result<i64> {
         match self.try_as_integer()? {
             Some(value) => Ok(value),
@@ -4188,6 +4231,7 @@ impl ObjectHandle {
 
     /// Return qpdf's boolean value, warning and yielding `false` on any
     /// other type (`libqpdf/QPDFObjectHandle.cc:474-487`).
+    #[doc(alias = "getBoolValue")]
     pub fn try_get_bool_value(&self) -> Result<bool> {
         self.try_dereference()?;
         match self.peek_as_boolean() {
@@ -4201,6 +4245,7 @@ impl ObjectHandle {
 
     /// Return qpdf's source spelling for a real, warning and yielding `0.0`
     /// for any other type (`libqpdf/QPDFObjectHandle.cc:542-560`).
+    #[doc(alias = "getRealValue")]
     pub fn try_get_real_value(&self) -> Result<Vec<u8>> {
         self.try_dereference()?;
         let value = self.with_value(|value| match value {
@@ -4218,6 +4263,7 @@ impl ObjectHandle {
 
     /// Return qpdf's numeric value for an integer or real, warning and
     /// yielding `0.0` for any other type (`libqpdf/QPDFObjectHandle.cc:371-389`).
+    #[doc(alias = "getNumericValue")]
     pub fn try_get_numeric_value(&self) -> Result<f64> {
         self.try_dereference()?;
         let value = self.with_value(|value| match value {
@@ -4236,6 +4282,7 @@ impl ObjectHandle {
 
     /// Return qpdf's canonical slash-prefixed name, warning and yielding
     /// `/QPDFFakeName` for any other type (`libqpdf/QPDFObjectHandle.cc:542-584`).
+    #[doc(alias = "getName")]
     pub fn try_get_name(&self) -> Result<Vec<u8>> {
         self.try_dereference()?;
         match self.peek_as_name() {
@@ -4254,6 +4301,7 @@ impl ObjectHandle {
 
     /// Return stored string bytes, warning and yielding an empty string for
     /// any other type (`libqpdf/QPDFObjectHandle.cc:587-611`).
+    #[doc(alias = "getStringValue")]
     pub fn try_get_string_value(&self) -> Result<Vec<u8>> {
         self.try_dereference()?;
         match self.peek_as_string() {
@@ -4267,6 +4315,7 @@ impl ObjectHandle {
 
     /// Return qpdf's UTF-8 string view, warning and yielding an empty string
     /// for any other type (`libqpdf/QPDFObjectHandle.cc:613-640`).
+    #[doc(alias = "getUTF8Value")]
     pub fn try_get_utf8_value(&self) -> Result<Vec<u8>> {
         match self.try_as_string()? {
             Some(value) => Ok(utf8_value(&value)),
@@ -4279,6 +4328,7 @@ impl ObjectHandle {
 
     /// Return an operator's bytes, warning and yielding qpdf's fake value for
     /// any other type (`libqpdf/QPDFObjectHandle.cc:642-666`).
+    #[doc(alias = "getOperatorValue")]
     pub fn try_get_operator_value(&self) -> Result<Vec<u8>> {
         self.try_dereference()?;
         match self.as_operator() {
@@ -4292,6 +4342,7 @@ impl ObjectHandle {
 
     /// Return inline-image bytes, warning and yielding an empty buffer for
     /// any other type (`libqpdf/QPDFObjectHandle.cc:668-690`).
+    #[doc(alias = "getInlineImageValue")]
     pub fn try_get_inline_image_value(&self) -> Result<Vec<u8>> {
         self.try_dereference()?;
         match self.as_inline_image() {
@@ -4318,6 +4369,7 @@ impl ObjectHandle {
     /// warning sink itself fails (no default logger sink, a resolver with no
     /// warn receiver) still propagates that failure here, and the saturated
     /// value is not returned in that case.
+    #[doc(alias = "getIntValueAsInt")]
     pub fn try_get_int_value_as_int(&self) -> Result<i32> {
         let value = self.try_get_int_value()?;
         if value < i64::from(i32::MIN) {
@@ -4335,6 +4387,7 @@ impl ObjectHandle {
     /// `0` for a negative integer (`libqpdf/QPDFObjectHandle.cc:556-575`).
     /// Non-integer values use [`Self::try_get_int_value`]'s zero fallback,
     /// so they emit only that type warning.
+    #[doc(alias = "getUIntValue")]
     pub fn try_get_uint_value(&self) -> Result<u64> {
         let value = self.try_get_int_value()?;
         if value < 0 {
@@ -4352,6 +4405,7 @@ impl ObjectHandle {
     /// (`libqpdf/QPDFObjectHandle.cc:580-604`).
     /// Non-integer values use [`Self::try_get_int_value`]'s zero fallback,
     /// so they emit only that type warning.
+    #[doc(alias = "getUIntValueAsUInt")]
     pub fn try_get_uint_value_as_uint(&self) -> Result<u32> {
         let value = self.try_get_int_value()?;
         if value < 0 {
@@ -4386,6 +4440,7 @@ impl ObjectHandle {
     /// # Errors
     ///
     /// Propagates resolution failures.
+    #[doc(alias = "getKey")]
     pub fn try_get_key(&self, key: &[u8]) -> Result<ObjectHandle> {
         self.try_dereference()?;
         self.resolved_get_key(key)
@@ -4434,6 +4489,7 @@ impl ObjectHandle {
     /// absent.
     ///
     /// qpdf correspondence: `QPDF_Dictionary::hasKey`.
+    #[doc(alias = "hasKey")]
     pub fn try_has_key(&self, key: &[u8]) -> Result<bool> {
         self.try_dereference()?;
         let (is_dictionary, child) = self.with_value(|value| match value {
@@ -4456,6 +4512,7 @@ impl ObjectHandle {
     /// Return a child only when this handle is a non-null dictionary. qpdf's
     /// `getKeyIfDict` short-circuits null values before invoking `getKey`, so
     /// null receivers do not emit a warning (`libqpdf/QPDFObjectHandle.cc:1008-1014`).
+    #[doc(alias = "getKeyIfDict")]
     pub fn try_get_key_if_dict(&self, key: &[u8]) -> Result<ObjectHandle> {
         if self.try_is_null()? {
             return Ok(ObjectHandle::null());
@@ -4465,6 +4522,7 @@ impl ObjectHandle {
 
     /// Return qpdf's dictionary snapshot, warning and treating a non-dict as
     /// empty (`libqpdf/QPDFObjectHandle.cc:1010-1021`).
+    #[doc(alias = "getDictAsMap")]
     pub fn try_get_dict_as_map(&self) -> Result<BTreeMap<Vec<u8>, ObjectHandle>> {
         self.try_dereference()?;
         match self.peek_as_dictionary() {
@@ -4495,6 +4553,7 @@ impl ObjectHandle {
     /// `QPDFObjectHandle::getParsedOffset` exactly; keep using this bare
     /// accessor only where the handle is already known to be resolved (a
     /// direct value, or an indirect one already dereferenced by the caller).
+    #[doc(alias = "getParsedOffset")]
     pub fn get_parsed_offset(&self) -> i64 {
         let shared = self.0.borrow().shared.clone();
         let parsed_offset = shared.borrow().parsed_offset;
@@ -4516,6 +4575,7 @@ impl ObjectHandle {
     /// # Errors
     /// Returns `Err` if the handle is initialized but its owning document
     /// has been dropped while this reference was still unresolved.
+    #[doc(alias = "getParsedOffset")]
     pub fn try_get_parsed_offset(&self) -> Result<i64> {
         if !self.is_initialized() {
             return Ok(NO_PARSED_OFFSET);
@@ -4597,11 +4657,13 @@ impl ObjectHandle {
     }
 
     /// Construct a direct null value.
+    #[doc(alias = "newNull")]
     pub fn null() -> Self {
         Self::new_direct(ObjectValue::Null, NO_PARSED_OFFSET)
     }
 
     /// Construct a direct boolean value.
+    #[doc(alias = "newBool")]
     pub fn boolean(value: bool) -> Self {
         Self::new_direct(ObjectValue::Boolean(value), NO_PARSED_OFFSET)
     }
@@ -5095,6 +5157,7 @@ impl ObjectHandle {
     /// qpdf's non-transactional `resize(0)` plus `push_back` loop.
     /// Self references are accepted; each item is checked for ownership only.
     /// The canonical writer observes this live mutation directly.
+    #[doc(alias = "setArrayFromVector")]
     pub fn set_array_items(&self, items: Vec<ObjectHandle>) -> Result<()> {
         if !self.prepare_array_mutation("ignoring attempt to replace items")? {
             return Ok(());
@@ -5131,6 +5194,7 @@ impl ObjectHandle {
     /// is the append position; larger positions warn without checking item
     /// ownership or changing the array. Direct self references are accepted.
     /// The canonical writer observes this live mutation directly.
+    #[doc(alias = "insertItem")]
     pub fn insert_array_item(&self, index: usize, value: ObjectHandle) -> Result<()> {
         if !self.prepare_array_mutation("ignoring attempt to insert item")? {
             return Ok(());
@@ -5168,6 +5232,7 @@ impl ObjectHandle {
     /// [`Self::insert_array_item`], including resolution and ownership errors.
     ///
     /// qpdf correspondence: `insertItemAndGetNew`.
+    #[doc(alias = "insertItemAndGetNew")]
     pub fn insert_array_item_and_get_new(
         &self,
         index: usize,
@@ -5181,6 +5246,7 @@ impl ObjectHandle {
     /// (`libqpdf/QPDFObjectHandle.cc:916-925`, `libqpdf/QPDF_Array.cc:300-313`).
     /// Direct self references are accepted; qpdf's `push_back` checks ownership.
     /// The canonical writer observes this live mutation directly.
+    #[doc(alias = "appendItem")]
     pub fn append_array_item(&self, value: ObjectHandle) -> Result<()> {
         if !self.prepare_array_mutation("ignoring attempt to append item")? {
             return Ok(());
@@ -5207,6 +5273,7 @@ impl ObjectHandle {
     /// [`Self::append_array_item`], including resolution and ownership errors.
     ///
     /// qpdf correspondence: `appendItemAndGetNew`.
+    #[doc(alias = "appendItemAndGetNew")]
     pub fn append_array_item_and_get_new(&self, value: ObjectHandle) -> Result<ObjectHandle> {
         self.append_array_item(value.clone())?;
         Ok(value)
@@ -5215,6 +5282,7 @@ impl ObjectHandle {
     /// Erase one live array item, porting qpdf's `eraseItem`
     /// (`libqpdf/QPDFObjectHandle.cc:934-946`).
     /// The canonical writer observes this live mutation directly.
+    #[doc(alias = "eraseItem")]
     pub fn erase_array_item(&self, index: usize) -> Result<()> {
         self.erase_array_item_and_get_old(index).map(|_| ())
     }
@@ -5226,6 +5294,7 @@ impl ObjectHandle {
     /// warning context. A direct/contextless handle cannot route that warning
     /// and therefore returns the existing `Error::System` boundary instead.
     /// The canonical writer observes this live mutation directly.
+    #[doc(alias = "eraseItemAndGetOld")]
     pub fn erase_array_item_and_get_old(&self, index: usize) -> Result<ObjectHandle> {
         if !self.prepare_array_mutation("ignoring attempt to erase item")? {
             return Ok(ObjectHandle::null());
@@ -5255,6 +5324,7 @@ impl ObjectHandle {
     ///
     /// Preserves the existing canonical mutation path in
     /// [`Self::append_array_item`].
+    #[doc(alias = "appendItem")]
     pub fn try_append_array_item(&self, value: ObjectHandle) -> Result<()> {
         self.append_array_item(value)
     }
@@ -5263,6 +5333,7 @@ impl ObjectHandle {
     ///
     /// Preserves qpdf's non-transactional prefix mutation behavior through
     /// [`Self::set_array_items`].
+    #[doc(alias = "setArrayFromVector")]
     pub fn try_set_array_items(&self, items: Vec<ObjectHandle>) -> Result<()> {
         self.set_array_items(items)
     }
@@ -5270,6 +5341,7 @@ impl ObjectHandle {
     /// Set an array item using qpdf's signed index domain. Negative and
     /// oversized indexes produce an object warning on arrays; a non-array
     /// receiver produces the type warning and is left unchanged.
+    #[doc(alias = "setArrayItem")]
     pub fn try_set_array_item_at(&self, index: i64, value: ObjectHandle) -> Result<()> {
         self.try_dereference()?;
         let Some(index) = usize::try_from(index).ok() else {
@@ -5296,6 +5368,7 @@ impl ObjectHandle {
 
     /// Insert an array item using qpdf's signed index domain. The valid range
     /// is inclusive of the current length.
+    #[doc(alias = "insertItem")]
     pub fn try_insert_array_item_at(&self, index: i64, value: ObjectHandle) -> Result<()> {
         self.try_dereference()?;
         let Some(index) = usize::try_from(index).ok() else {
@@ -5321,6 +5394,7 @@ impl ObjectHandle {
     }
 
     /// Erase an array item using qpdf's signed index domain.
+    #[doc(alias = "eraseItem")]
     pub fn try_erase_array_item_at(&self, index: i64) -> Result<()> {
         self.try_dereference()?;
         let Some(index) = usize::try_from(index).ok() else {
@@ -6837,6 +6911,7 @@ impl ObjectHandle {
     /// Returns [`Error::System`] for a non-stream or uninitialized handle and
     /// propagates any resolver error encountered while dereferencing an
     /// indirect handle.
+    #[doc(alias = "getDict")]
     pub fn try_get_stream_dict(&self) -> Result<ObjectHandle> {
         if !self.is_initialized() {
             return Err(Error::System(
