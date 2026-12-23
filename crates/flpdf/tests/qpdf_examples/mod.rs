@@ -1,7 +1,12 @@
 use std::path::PathBuf;
 
 mod bookmarks;
+mod count_strings;
+mod double_page_size;
+mod filter_tokens;
+mod split_pages;
 mod name_number_tree;
+mod parse_content;
 
 /// A fixture from qpdf's `examples/qtest/<suite>/` directory.
 pub fn fixture(suite: &str, name: &str) -> PathBuf {
@@ -33,4 +38,24 @@ pub fn write_to_vec<R: std::io::Read + std::io::Seek + 'static>(
 /// `unparse()` as a `String`.
 pub fn unparse(object: &flpdf::ObjectHandle) -> String {
     String::from_utf8(object.unparse().unwrap()).unwrap()
+}
+
+/// A pipeline that collects everything written to it, standing in for
+/// qpdf's `Pl_StdioFile` on stdout.
+#[derive(Default)]
+pub struct Collect(pub Vec<u8>);
+
+impl flpdf::pipeline::Pipeline for Collect {
+    fn identifier(&self) -> &str {
+        "stdout"
+    }
+
+    fn write(&mut self, data: &[u8]) -> flpdf::pipeline::PipelineResult<()> {
+        self.0.extend_from_slice(data);
+        Ok(())
+    }
+
+    fn finish(&mut self) -> flpdf::pipeline::PipelineResult<()> {
+        Ok(())
+    }
 }

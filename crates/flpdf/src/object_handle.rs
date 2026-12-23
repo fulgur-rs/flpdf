@@ -7956,6 +7956,7 @@ impl ObjectHandle {
     /// delegates to `QPDFObject::getTypeName`
     /// (`libqpdf/QPDFObjectHandle.cc:247-250`), which reads the value-layer
     /// `type_name` field.
+    #[doc(alias = "getTypeName")]
     pub fn type_name(&self) -> Result<&'static str> {
         if !self.is_initialized() {
             return Ok("uninitialized");
