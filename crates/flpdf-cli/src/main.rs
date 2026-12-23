@@ -1983,10 +1983,10 @@ fn progname() -> String {
 /// The argv[0] half of [`progname`]: `flpdf` when the OS passed no argv[0].
 fn progname_from_argv0(argv0: Option<OsString>) -> String {
     match argv0 {
-        Some(argv0) => String::from_utf8_lossy(flpdf::qutil::get_whoami(&arg_parser::os_bytes(
-            &argv0,
-        )))
-        .into_owned(),
+        Some(argv0) => {
+            String::from_utf8_lossy(flpdf::qutil::get_whoami(&arg_parser::os_bytes(&argv0)))
+                .into_owned()
+        }
         None => "flpdf".to_string(),
     }
 }
