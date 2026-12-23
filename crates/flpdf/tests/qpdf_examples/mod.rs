@@ -1,14 +1,18 @@
 use std::path::PathBuf;
 
+mod attach_file;
 mod bookmarks;
 mod count_strings;
 mod double_page_size;
 mod filter_tokens;
 mod split_pages;
+mod mod_info;
 mod name_number_tree;
 #[cfg(feature = "qpdf-zlib-compat")]
 mod overlay_page;
 mod parse_content;
+#[cfg(feature = "qpdf-zlib-compat")]
+mod set_form_values;
 
 /// A fixture from qpdf's `examples/qtest/<suite>/` directory.
 pub fn fixture(suite: &str, name: &str) -> PathBuf {

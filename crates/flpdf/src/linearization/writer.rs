@@ -1576,8 +1576,14 @@ fn canonical_linearization_trailer_entries(
     let entries = trailer.try_as_dictionary()?.unwrap_or_default();
     let mut serialized = Vec::with_capacity(entries.len());
     for (key, value) in entries {
+        // An indirect `/Info` is written by the caller from its renumbered
+        // reference; a direct one stays here, so it is written inline in its
+        // sorted place, as qpdf's `writeTrailer` writes every trimmed
+        // trailer key.
+        let indirect_info = key.as_slice() == b"/Info" && value.qpdf_obj_gen().is_some();
         if crate::writer::object::TRIMMED_TRAILER_KEYS.contains(&key.as_slice())
-            || matches!(key.as_slice(), b"/Info" | b"/Root" | b"/Size")
+            || indirect_info
+            || matches!(key.as_slice(), b"/Root" | b"/Size")
         {
             continue;
         }
@@ -6380,6 +6386,13 @@ mod tests {
             (b"/Removed".to_vec(), removed),
             (b"/Null".to_vec(), ObjectHandle::null()),
             (b"/Size".to_vec(), ObjectHandle::integer(99)),
+            (
+                b"/Info".to_vec(),
+                ObjectHandle::dictionary(vec![(
+                    b"/Producer".to_vec(),
+                    ObjectHandle::string(b"P".to_vec()),
+                )]),
+            ),
         ]);
         let map = |object_gen: ObjGen| {
             assert_eq!(object_gen.to_object_ref(), Some(indirect_ref));
@@ -6400,6 +6413,7 @@ mod tests {
             vec![
                 (b"/Direct".to_vec(), b"<< /Name /Value >>".to_vec()),
                 (b"/Indirect".to_vec(), b"21 0 R".to_vec()),
+                (b"/Info".to_vec(), b"<< /Producer (P) >>".to_vec()),
             ]
         );
     }
