@@ -1266,6 +1266,15 @@ inflate 側の内部的な対応物）。`pipeline/flate.rs` は 2 つの codec 
 （上記の `setCompressionLevel` / lazy failure retry を参照）で、
 置き換えているのは codec の実体だけ。
 
+2026-12-23: 既定ビルド（zlib-rs）では、正常に `finish` した inflate codec を
+スレッドごとに 1 つ保持し、次の inflate で `Inflate::reset`（zlib の
+`inflateReset` 相当）してから再利用する。zlib の `inflateInit` は window を
+遅延確保するため qpdf の `Pl_Flate`（`Pl_Flate.cc:97-125`）は毎回 init しても
+安価だが、zlib-rs の `Inflate::new` は 32 KiB の window を毎回ゼロ埋めし、
+典型的なページ content stream の展開本体の十数倍かかる。reset 後の状態は init
+直後と同じで、展開結果のバイトは変わらない。compat ビルド（libz）は従来どおり
+毎回 `Decompress::new`。
+
 進捗計測の準備境界は `writer.rs:538-563` に固定する。QDF/content-normalization
 または non-none decode level の `PageDocumentHelper::get_all_pages()` による page-tree
 修復を先に実行してから `get_object_count()` を取得し、qpdf の

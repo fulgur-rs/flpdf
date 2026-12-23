@@ -85,6 +85,27 @@ enum FlateCodec {
     Deflate(Compress),
 }
 
+// zlib-rs zero-fills its 32 KiB window and builds its whole state on every
+// `Inflate::new`, which costs an order of magnitude more than decoding a
+// typical page content stream. zlib's own `inflateInit` allocates the window
+// lazily, so qpdf, which runs `inflateInit` per `Pl_Flate`
+// (`libqpdf/Pl_Flate.cc:97-125`), never pays this. One finished codec per
+// thread is therefore kept and `inflateReset` to a fresh raw-deflate state
+// (zlib-rs `Inflate::reset`, the same reset `inflateInit` ends with) before
+// reuse. The decoded bytes are the codec's either way.
+#[cfg(not(feature = "qpdf-zlib-compat"))]
+thread_local! {
+    static SPARE_INFLATE: std::cell::RefCell<Option<zlib_rs::Inflate>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(not(feature = "qpdf-zlib-compat"))]
+fn take_spare_inflate() -> Option<zlib_rs::Inflate> {
+    let mut codec = SPARE_INFLATE.with(|spare| spare.borrow_mut().take())?;
+    codec.reset(false);
+    Some(codec)
+}
+
 enum InflateCodec {
     #[cfg(not(feature = "qpdf-zlib-compat"))]
     ZlibRs(zlib_rs::Inflate),
@@ -100,7 +121,18 @@ impl InflateCodec {
         }
         #[cfg(not(feature = "qpdf-zlib-compat"))]
         {
-            Self::ZlibRs(zlib_rs::Inflate::new(false, 15))
+            Self::ZlibRs(take_spare_inflate().unwrap_or_else(|| zlib_rs::Inflate::new(false, 15)))
+        }
+    }
+
+    /// Keep a codec whose stream finished cleanly for the next inflate on
+    /// this thread.
+    fn recycle(self) {
+        match self {
+            #[cfg(not(feature = "qpdf-zlib-compat"))]
+            Self::ZlibRs(codec) => SPARE_INFLATE.with(|spare| *spare.borrow_mut() = Some(codec)),
+            #[cfg(feature = "qpdf-zlib-compat")]
+            Self::Flate2(_) => {}
         }
     }
 
@@ -629,7 +661,9 @@ impl Pipeline for FlateStage<'_> {
         match self.finish_codec() {
             Ok(()) => {
                 self.finished = true;
-                self.codec = None;
+                if let Some(FlateCodec::Inflate(codec)) = self.codec.take() {
+                    codec.recycle();
+                }
                 self.next.finish()
             }
             Err(first) => {
@@ -753,6 +787,47 @@ mod tests {
             flate.finish().expect("finish inflate probe");
         }
         assert_eq!(sink.get_buffer().expect("decoded probe output"), b"backend");
+    }
+
+    fn inflate_all(encoded: &[u8]) -> PipelineResult<Vec<u8>> {
+        let mut sink = Buffer::new("sink", None);
+        {
+            let mut flate = FlateStage::new("flate", &mut sink, FlateAction::Inflate, 64)?;
+            flate.write(encoded)?;
+            flate.finish()?;
+        }
+        sink.get_buffer()
+    }
+
+    #[cfg(not(feature = "qpdf-zlib-compat"))]
+    #[test]
+    fn a_finished_inflate_codec_is_reset_and_reused_for_the_next_stream() {
+        let first = deflate_chunks(&[b"first stream"], 64).expect("encode first");
+        let second = deflate_chunks(&[b"second, longer stream"], 64).expect("encode second");
+        super::SPARE_INFLATE.with(|spare| *spare.borrow_mut() = None);
+
+        assert_eq!(inflate_all(&first).expect("decode first"), b"first stream");
+        assert!(
+            super::SPARE_INFLATE.with(|spare| spare.borrow().is_some()),
+            "a cleanly finished stream leaves its codec for reuse"
+        );
+        assert_eq!(
+            inflate_all(&second).expect("decode second with the reused codec"),
+            b"second, longer stream"
+        );
+    }
+
+    #[test]
+    fn a_failed_inflate_does_not_affect_the_next_stream() {
+        let good = deflate_chunks(&[b"after the failure"], 64).expect("encode");
+        // A zlib header followed by an invalid block type.
+        let bad = [0x78, 0x9c, 0xff, 0xff, 0xff, 0xff];
+        assert!(inflate_all(&bad).is_err());
+        assert_eq!(
+            inflate_all(&good).expect("decode after a failed stream"),
+            b"after the failure"
+        );
+        assert_eq!(inflate_all(&good).expect("decode again"), b"after the failure");
     }
 
     fn deflate_chunks(chunks: &[&[u8]], out_buffer_size: usize) -> PipelineResult<Vec<u8>> {
