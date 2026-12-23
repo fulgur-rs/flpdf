@@ -94,6 +94,12 @@ impl<'a, R: Read + Seek> PageDocumentHelper<'a, R> {
     /// first applying qpdf-compatible page-tree repair, then pushing
     /// `/CropBox`, `/MediaBox`, `/Resources`, and `/Rotate` onto leaf pages.
     pub fn push_inherited_attributes_to_pages(&mut self) -> Result<()> {
+        // qpdf checks its push record before calling getAllPages
+        // (`QPDF_optimization.cc:132-140`); repeated foreign-page inserts
+        // must not rebuild the page snapshot each time.
+        if self.pdf.pushed_inherited_attributes_to_pages {
+            return Ok(());
+        }
         self.pdf.mark_get_all_pages_called();
         if let Some(prepared) = crate::pages::repair::prepare_for_optimization(self.pdf)? {
             crate::optimization::inherited_attrs::push(self.pdf, &prepared, true, false)?;
