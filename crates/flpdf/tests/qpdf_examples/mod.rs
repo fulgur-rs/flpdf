@@ -1,3 +1,13 @@
+//! Ports of qpdf 11.9.0's `examples/*.cc` programs, each checked against
+//! the expected output of its `examples/qtest/*.test` suite.
+//!
+//! Every C++ example is ported; `pdf-create` skips its DCT pages until a
+//! DCT encoder is public. The C examples (`pdf-c-objects.c`,
+//! `extend-c-api*`, `pdf-linearize.c`, `pdf-npages.c`, `qpdfjob-c.c`,
+//! `qpdfjob-c-save-attachment.c`) exercise qpdf's C ABI and are excluded;
+//! their library behavior is covered by the C++ ports above and by the CLI
+//! qtest suites.
+
 use std::path::PathBuf;
 
 mod attach_file;
@@ -16,6 +26,10 @@ mod npages;
 #[cfg(feature = "qpdf-zlib-compat")]
 mod overlay_page;
 mod parse_content;
+mod qpdf_job;
+#[cfg(feature = "qpdf-zlib-compat")]
+mod qpdfjob_remove_annotations;
+mod qpdfjob_save_attachment;
 #[cfg(feature = "qpdf-zlib-compat")]
 mod set_form_values;
 mod split_pages;
