@@ -827,7 +827,10 @@ mod tests {
             inflate_all(&good).expect("decode after a failed stream"),
             b"after the failure"
         );
-        assert_eq!(inflate_all(&good).expect("decode again"), b"after the failure");
+        assert_eq!(
+            inflate_all(&good).expect("decode again"),
+            b"after the failure"
+        );
     }
 
     fn deflate_chunks(chunks: &[&[u8]], out_buffer_size: usize) -> PipelineResult<Vec<u8>> {
