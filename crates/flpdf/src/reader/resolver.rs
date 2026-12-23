@@ -196,7 +196,29 @@ struct StreamInput<R: Read + Seek + 'static> {
     header_offset: Cell<usize>,
     last_offset: Cell<u64>,
     description: Vec<u8>,
+    /// The physical cursor of this input source, when known.
+    ///
+    /// qpdf's `FileInputSource` reads through a stdio `FILE*`, whose
+    /// `ftell`/`fseek`/`fread` are served from the stream's own buffer
+    /// without a system call while the position stays inside it
+    /// (`libqpdf/FileInputSource.cc:83-132`). A Rust `Read + Seek` reader
+    /// offers no such guarantee — `BufReader::stream_position` and
+    /// `BufReader::seek` each reach the operating system and the latter
+    /// discards the buffer — so this source keeps the cursor and a read
+    /// window itself. Only the container differs: every observable
+    /// position, byte, and error is the underlying reader's.
+    position: Cell<Option<u64>>,
+    /// Where the underlying reader's own cursor is, when known. It differs
+    /// from `position` after a read or seek served from the window.
+    underlying_position: Cell<Option<u64>>,
+    /// Bytes most recently read from the underlying reader, starting at
+    /// physical offset `window_start`. See [`Self::position`].
+    window: RefCell<Vec<u8>>,
+    window_start: Cell<u64>,
 }
+
+/// Size of [`StreamInput`]'s read window (glibc's stdio `BUFSIZ`).
+const SOURCE_WINDOW: usize = 8192;
 
 impl<R: Read + Seek + 'static> StreamInput<R> {
     fn new(reader: R, header_offset: usize, description: Vec<u8>) -> Self {
@@ -205,6 +227,10 @@ impl<R: Read + Seek + 'static> StreamInput<R> {
             header_offset: Cell::new(header_offset),
             last_offset: Cell::new(0),
             description,
+            position: Cell::new(None),
+            underlying_position: Cell::new(None),
+            window: RefCell::new(Vec::new()),
+            window_start: Cell::new(0),
         }
     }
 
@@ -214,6 +240,10 @@ impl<R: Read + Seek + 'static> StreamInput<R> {
             header_offset: Cell::new(0),
             last_offset: Cell::new(0),
             description: Vec::new(),
+            position: Cell::new(None),
+            underlying_position: Cell::new(None),
+            window: RefCell::new(Vec::new()),
+            window_start: Cell::new(0),
         }
     }
 
@@ -240,10 +270,17 @@ impl<R: Read + Seek + 'static> StreamInput<R> {
                 "seeking to {offset} offset by {header_offset} would cause an overflow of the offset type"
             ))
         })?;
-        let seek_result = self
-            .active_reader()?
-            .borrow_mut()
-            .seek(SeekFrom::Start(physical as u64));
+        let reader = self.active_reader()?;
+        let seek_result = if physical >= 0 && self.window_contains(physical as u64) {
+            // Inside the read window the underlying seek is known to succeed
+            // (the bytes were just read from there), so only the cursor moves.
+            self.position.set(Some(physical as u64));
+            Ok(physical as u64)
+        } else {
+            let result = reader.borrow_mut().seek(SeekFrom::Start(physical as u64));
+            self.record_underlying_seek(&result);
+            result
+        };
 
         if physical < 0 {
             return match seek_result {
@@ -276,43 +313,112 @@ impl<R: Read + Seek + 'static> StreamInput<R> {
         Ok(())
     }
 
+    /// Record the outcome of a seek issued directly on the underlying reader:
+    /// on success both cursors are at the result, on failure neither is known.
+    fn record_underlying_seek(&self, result: &std::io::Result<u64>) {
+        let position = result.as_ref().ok().copied();
+        self.position.set(position);
+        self.underlying_position.set(position);
+    }
+
+    /// Whether `physical` lies inside the read window (its end included).
+    fn window_contains(&self, physical: u64) -> bool {
+        let window = self.window.borrow();
+        let start = self.window_start.get();
+        !window.is_empty() && physical >= start && physical - start <= window.len() as u64
+    }
+
+    /// The physical cursor, asking the underlying reader only when it is not
+    /// already known.
+    fn physical_position(&self, reader: &mut R) -> std::io::Result<u64> {
+        if let Some(position) = self.position.get() {
+            return Ok(position);
+        }
+        let position = reader.stream_position()?;
+        self.position.set(Some(position));
+        self.underlying_position.set(Some(position));
+        Ok(position)
+    }
+
+    /// Move the underlying reader to the physical cursor if a window-only
+    /// seek or read left it elsewhere.
+    fn sync_underlying(&self, reader: &mut R, position: u64) -> std::io::Result<()> {
+        if self.underlying_position.get() != Some(position) {
+            let result = reader.seek(SeekFrom::Start(position));
+            self.underlying_position.set(result.as_ref().ok().copied());
+            result?;
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    /// Forget every cached position and window byte, so that the next
+    /// operation asks the underlying reader again.
+    fn forget_cached_state(&self) {
+        self.position.set(None);
+        self.underlying_position.set(None);
+        self.window.borrow_mut().clear();
+        self.window_start.set(0);
+    }
+
     fn seek_end(&self) -> Result<u64> {
-        Ok(self
-            .active_reader()?
-            .borrow_mut()
-            .seek(SeekFrom::End(0))?
-            .saturating_sub(self.header_offset.get() as u64))
+        let result = self.active_reader()?.borrow_mut().seek(SeekFrom::End(0));
+        self.record_underlying_seek(&result);
+        Ok(result?.saturating_sub(self.header_offset.get() as u64))
     }
 
     pub(crate) fn tell(&self) -> Result<u64> {
+        let mut reader = self.active_reader()?.borrow_mut();
         Ok(self
-            .active_reader()?
-            .borrow_mut()
-            .stream_position()?
+            .physical_position(&mut reader)?
             .saturating_sub(self.header_offset.get() as u64))
     }
 
     fn source_length(&self) -> Result<u64> {
         let mut reader = self.active_reader()?.borrow_mut();
-        let position = reader.stream_position()?;
-        let end = reader.seek(SeekFrom::End(0))?;
-        reader.seek(SeekFrom::Start(position))?;
-        Ok(end.saturating_sub(self.header_offset.get() as u64))
+        self.physical_position(&mut reader)?;
+        // The cursor is kept here, so the underlying reader need not be moved
+        // back; the next read re-synchronizes it.
+        let result = reader.seek(SeekFrom::End(0));
+        self.underlying_position.set(result.as_ref().ok().copied());
+        Ok(result?.saturating_sub(self.header_offset.get() as u64))
     }
 
     fn seek_relative(&self, delta: u64) -> Result<()> {
         const MAX_OFFSET: u64 = i64::MAX as u64;
 
         let mut reader = self.active_reader()?.borrow_mut();
-        let position = reader.stream_position()?;
+        let position = self.physical_position(&mut reader)?;
         if delta > MAX_OFFSET.saturating_sub(position) {
             return Err(Error::parse(
                 position as usize,
                 format!("adding {delta} to {position} would cause an integer overflow"),
             ));
         }
-        reader.seek(SeekFrom::Current(delta as i64))?;
+        let target = position + delta;
+        if self.window_contains(target) {
+            self.position.set(Some(target));
+            return Ok(());
+        }
+        self.sync_underlying(&mut reader, position)?;
+        let result = reader.seek(SeekFrom::Current(delta as i64));
+        self.record_underlying_seek(&result);
+        result?;
         Ok(())
+    }
+
+    /// Copy window bytes at `position` into `buf`, returning how many were
+    /// copied (zero when `position` is outside the window or at its end).
+    fn copy_from_window(&self, position: u64, buf: &mut [u8]) -> usize {
+        let window = self.window.borrow();
+        let start = self.window_start.get();
+        if position < start || position - start >= window.len() as u64 {
+            return 0;
+        }
+        let from = (position - start) as usize;
+        let count = buf.len().min(window.len() - from);
+        buf[..count].copy_from_slice(&window[from..from + count]);
+        count
     }
 
     fn read(&self, buf: &mut [u8]) -> std::result::Result<usize, StreamReadError> {
@@ -324,11 +430,56 @@ impl<R: Read + Seek + 'static> StreamInput<R> {
             .borrow_mut();
         let mut filled = 0;
         while filled < buf.len() {
-            match reader.read(&mut buf[filled..]) {
+            let position = self
+                .physical_position(&mut reader)
+                .map_err(|error| StreamReadError::Operation(error.into()))?;
+            let copied = self.copy_from_window(position, &mut buf[filled..]);
+            if copied != 0 {
+                filled += copied;
+                self.position.set(Some(position + copied as u64));
+                continue;
+            }
+            self.sync_underlying(&mut reader, position)
+                .map_err(|error| StreamReadError::Operation(error.into()))?;
+            let remaining = buf.len() - filled;
+            let result = if remaining >= SOURCE_WINDOW {
+                reader.read(&mut buf[filled..])
+            } else {
+                let mut window = self.window.borrow_mut();
+                window.resize(SOURCE_WINDOW, 0);
+                match reader.read(&mut window[..]) {
+                    Ok(read) => {
+                        window.truncate(read);
+                        self.window_start.set(position);
+                        // Served from the window on the next iteration.
+                        self.underlying_position.set(Some(position + read as u64));
+                        if read == 0 {
+                            Ok(0)
+                        } else {
+                            continue;
+                        }
+                    }
+                    Err(error) => {
+                        window.clear();
+                        Err(error)
+                    }
+                }
+            };
+            match result {
                 Ok(0) => break,
-                Ok(read) => filled += read,
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(StreamReadError::UnderlyingRead(error.into())),
+                Ok(read) => {
+                    filled += read;
+                    let next = Some(position + read as u64);
+                    self.position.set(next);
+                    self.underlying_position.set(next);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {
+                    self.underlying_position.set(None);
+                }
+                Err(error) => {
+                    self.underlying_position.set(None);
+                    return Err(StreamReadError::UnderlyingRead(error.into()));
+                }
             }
         }
         if filled == 0 && !buf.is_empty() {
@@ -337,9 +488,9 @@ impl<R: Read + Seek + 'static> StreamInput<R> {
             // (libqpdf/FileInputSource.cc:115-132). A seekable Rust reader
             // may retain an attempted position beyond EOF, so reproduce that
             // observable InputSource contract explicitly.
-            let end = reader
-                .seek(SeekFrom::End(0))
-                .map_err(|error| StreamReadError::Operation(error.into()))?;
+            let result = reader.seek(SeekFrom::End(0));
+            self.record_underlying_seek(&result);
+            let end = result.map_err(|error| StreamReadError::Operation(error.into()))?;
             self.last_offset
                 .set(end.saturating_sub(self.header_offset.get() as u64));
         }
@@ -347,9 +498,9 @@ impl<R: Read + Seek + 'static> StreamInput<R> {
     }
 
     fn rewind_underlying_source(&self) -> Result<()> {
-        self.active_reader()?
-            .borrow_mut()
-            .seek(SeekFrom::Start(0))?;
+        let result = self.active_reader()?.borrow_mut().seek(SeekFrom::Start(0));
+        self.record_underlying_seek(&result);
+        result?;
         Ok(())
     }
 
@@ -357,6 +508,8 @@ impl<R: Read + Seek + 'static> StreamInput<R> {
         let pos = self.tell()?;
         self.rewind_underlying_source()?;
         let mut bytes = Vec::new();
+        self.underlying_position.set(None);
+        self.position.set(None);
         self.active_reader()?.borrow_mut().read_to_end(&mut bytes)?;
         self.seek(pos)?;
         Ok(bytes)
@@ -405,7 +558,7 @@ pub(crate) struct ResolverCore<R: Read + Seek + 'static> {
     /// Generation of the shared input cursor. Every seek/read that can move
     /// qpdf's `m->file` increments it so nested resolver reads invalidate any
     /// outer `ResolverLiveInput` fast-read buffer.
-    input_generation: Cell<u64>,
+    input_generation: Rc<Cell<u64>>,
     /// Also qpdf `m->file`: when repair finds a valid header after leading
     /// material, qpdf does not keep the offset beside the input source, it
     /// *wraps* the source so the shift is invisible to every later read —
@@ -1038,7 +1191,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                     header_offset,
                     description.clone(),
                 ))),
-                input_generation: Cell::new(0),
+                input_generation: Rc::new(Cell::new(0)),
                 header_offset,
                 xref_registration: XrefRegistration::from_effective_entries(initial_entries),
                 trailer: None,
@@ -1090,7 +1243,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         Rc::new_cyclic(|self_weak| Self {
             core: RefCell::new(ResolverCore {
                 input: RefCell::new(Rc::new(StreamInput::invalid())),
-                input_generation: Cell::new(0),
+                input_generation: Rc::new(Cell::new(0)),
                 header_offset: 0,
                 xref_registration: XrefRegistration::default(),
                 trailer: None,
@@ -3288,7 +3441,12 @@ impl<R: Read + Seek> ResolverHandle<R> {
             .as_ref()
             .expect("with_reader_mut requires an active input source");
         let mut guard = reader.borrow_mut();
-        f(&mut *guard)
+        if let Some(position) = input.position.get() {
+            let _ = input.sync_underlying(&mut guard, position);
+        }
+        let result = f(&mut *guard);
+        input.forget_cached_state();
+        result
     }
 
     /// Install a source xref row for a document-owned merge artifact.
@@ -3404,8 +3562,12 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 return Err(Error::parse(offset, "EOF after endobj"));
             }
             if !byte[0].is_ascii_whitespace() {
+                // The input source advances its own cursor by the byte just
+                // read, so the subtraction cannot underflow; the check stays
+                // as a guard rather than an arithmetic panic.
                 let position = self.tell()?.checked_sub(1).ok_or_else(|| {
                     Error::parse(0, "object end offset is before the input start")
+                    // cov:ignore: unreachable after a successful one-byte read
                 })?;
                 self.seek(position)?;
                 break i64::try_from(position)
@@ -3613,7 +3775,15 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// do not accumulate the source prefix.
     fn refill(&self, bytes: &mut Vec<u8>) -> Result<bool> {
         let filled = bytes.len();
-        let want = filled.max(INPUT_CHUNK);
+        // A framing token is a short keyword, so the first pull is small;
+        // `scan_forward` re-attempts against more input whenever a result may
+        // have been cut short, which makes the outcome independent of how
+        // much each pull reads.
+        let want = if filled == 0 {
+            FRAMING_FIRST_CHUNK
+        } else {
+            filled.max(INPUT_CHUNK)
+        };
         bytes.resize(filled + want, 0);
         let read = self.read(&mut bytes[filled..])?;
         bytes.truncate(filled + read);
@@ -3744,6 +3914,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
             buffer_len: 0,
             buffer_index: 0,
             generation: self.input_generation(),
+            generation_source: Rc::clone(&self.core.borrow().input_generation),
         }
     }
 
@@ -4804,6 +4975,9 @@ impl<R: Read + Seek> ResolverHandle<R> {
 /// Bytes pulled from the input source per [`ResolverHandle::refill`].
 const INPUT_CHUNK: usize = 4096;
 
+/// First pull of [`ResolverHandle::refill`] for a framing token.
+const FRAMING_FIRST_CHUNK: usize = 64;
+
 /// What qpdf's `pipeStreamData` `try` block would have thrown
 /// (`libqpdf/QPDF.cc:2495-2504`), carrying the position each exception is
 /// attributed to. The two variants are qpdf's two `catch` arms.
@@ -5248,6 +5422,9 @@ struct ResolverLiveInput<'a, R: Read + Seek + 'static> {
     buffer_len: usize,
     buffer_index: usize,
     generation: u64,
+    /// The resolver's shared input generation counter, read once per byte by
+    /// [`Self::sync_generation`] without borrowing the resolver core.
+    generation_source: Rc<Cell<u64>>,
 }
 
 impl<R: Read + Seek> LiveInput for ResolverLiveInput<'_, R> {
@@ -5319,7 +5496,7 @@ impl<R: Read + Seek> ResolverLiveInput<'_, R> {
     /// and one buffer; keeping a per-parser buffer without this generation
     /// check would replay stale outer bytes after `readObjectAtOffset` seeks.
     fn sync_generation(&mut self) -> Result<()> {
-        let generation = self.resolver.input_generation();
+        let generation = self.generation_source.get();
         if generation != self.generation {
             self.buffer_len = 0;
             self.buffer_index = 0;
@@ -12838,7 +13015,7 @@ mod tests {
     }
 
     #[test]
-    fn object_end_offsets_rejects_a_nonadvancing_reader() {
+    fn object_end_offsets_keeps_its_own_cursor_over_a_nonadvancing_reader() {
         struct NonAdvancingReader;
 
         impl std::io::Read for NonAdvancingReader {
@@ -12875,11 +13052,15 @@ mod tests {
             ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
             0,
         );
-        assert!(matches!(
-            resolver.object_end_offsets(),
-            Err(Error::Parse { message, .. })
-                if message == "object end offset is before the input start"
-        ));
+        // The reader claims to stay at 0 whatever it reads, but the input
+        // source tracks the cursor itself: one non-whitespace byte is read
+        // and given back, leaving both offsets at the start.
+        assert_eq!(
+            resolver
+                .object_end_offsets()
+                .expect("the input source's own cursor advances past the byte"),
+            (0, 0)
+        );
     }
 
     /// Differential check against the pinned qpdf binary. `--json-object=2`
@@ -16769,14 +16950,14 @@ mod tests {
     /// discriminating.
     #[test]
     fn trailing_token_read_failure_flushes_the_cursor_like_the_other_error_arms() {
-        // `ResolverCore::read` loops a short underlying `Read::read` until its
-        // 128-byte (`LIVE_INPUT_BUFFER`) request is fully served or the
-        // source errors, so a single logical `read_byte()` refill can drive
-        // many calls to this reader. Count refill *calls*, not bytes: the
-        // first refill (covering the object's header, value, and most of a
-        // padding comment placed between the value and `endobj`) is allowed
-        // to succeed in full; only the second refill -- needed to read past
-        // the padding and reach `endobj` -- fails.
+        // The input source fills its `SOURCE_WINDOW`-byte read window with
+        // one underlying `Read::read`, and every `LIVE_INPUT_BUFFER` refill
+        // inside that window is served without reaching this reader. Count
+        // underlying *calls*, not bytes: the first window fill (covering the
+        // object's header, value, and the start of a padding comment longer
+        // than the window, placed between the value and `endobj`) is allowed
+        // to succeed in full; only the second -- needed to read past the
+        // padding and reach `endobj` -- fails.
         struct Breakable {
             inner: std::io::Cursor<Vec<u8>>,
             enabled: bool,
@@ -16806,7 +16987,7 @@ mod tests {
         bytes.extend_from_slice(b"%PDF-1.4\n");
         let object_offset = bytes.len() as u64;
         bytes.extend_from_slice(b"1 0 obj\n42\n%");
-        bytes.extend(std::iter::repeat_n(b'X', 200));
+        bytes.extend(std::iter::repeat_n(b'X', super::SOURCE_WINDOW + 200));
         bytes.extend_from_slice(b"\nendobj\n");
         let xref_offset = bytes.len() as u64;
         bytes.extend_from_slice(
