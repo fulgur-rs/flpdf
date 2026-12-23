@@ -3220,17 +3220,28 @@ impl ObjectHandle {
     /// caller. This keeps the qpdf `getKeys` child-null filtering and warning
     /// boundary while avoiding a second receiver dereference.
     pub(crate) fn resolved_get_keys(&self) -> Result<BTreeSet<Vec<u8>>> {
-        let Some(entries) = self.peek_as_dictionary() else {
+        // Snapshot the (key, child) pairs in sorted order instead of cloning
+        // the whole map; children are resolved after the borrow ends.
+        let Some(entries) = self.with_value(|value| match value {
+            Some(ObjectValue::Dictionary(entries)) => Some(
+                entries
+                    .iter()
+                    .map(|(key, child)| (key.clone(), child.clone()))
+                    .collect::<Vec<_>>(),
+            ),
+            _ => None,
+        }) else {
             self.type_warning("dictionary", "treating as empty")?;
             return Ok(BTreeSet::new());
         };
-        let mut result = BTreeSet::new();
+        let mut visible = Vec::with_capacity(entries.len());
         for (key, child) in entries {
             if !child.try_is_null()? {
-                result.insert(key);
+                visible.push(key);
             }
         }
-        Ok(result)
+        // Already sorted, so the set is bulk-built.
+        Ok(visible.into_iter().collect())
     }
 
     /// Return visible dictionary keys from a resolved receiver without

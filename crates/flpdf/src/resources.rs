@@ -105,7 +105,7 @@ fn remove_unreferenced_resources_helper<R: Read + Seek>(
     let resources_is_dictionary = resources.try_is_dictionary()?;
     let categories = [b"/Font".as_slice(), b"/XObject".as_slice()];
     let mut dictionaries = Vec::new();
-    let mut known_names = BTreeSet::new();
+    let mut known_names: Vec<BTreeSet<Vec<u8>>> = Vec::new();
     if resources_is_dictionary {
         for category in categories {
             let value = resources.try_get_key(category)?;
@@ -117,12 +117,9 @@ fn remove_unreferenced_resources_helper<R: Read + Seek>(
             // before mutating it: `resources.replaceKeyAndGetNew(iter,
             // dict.shallowCopy())` (`QPDFPageObjectHelper.cc:576-585`).
             let dictionary = resources.replace_key_and_get_new(category, value.shallow_copy()?)?;
-            known_names.extend(
-                dictionary
-                    .try_get_keys()?
-                    .into_iter()
-                    .map(|key| key.strip_prefix(b"/").unwrap_or(key.as_slice()).to_vec()),
-            );
+            // qpdf's `known_names` is the union of these key sets; keep
+            // the sets and probe them instead of re-allocating every key.
+            known_names.push(dictionary.try_get_keys()?);
             dictionaries.push(dictionary);
         }
     }
@@ -131,7 +128,8 @@ fn remove_unreferenced_resources_helper<R: Read + Seek>(
     for category in categories {
         if let Some(names) = finder.names_by_resource_type().get(&category[1..]) {
             for name in names.keys() {
-                if !known_names.contains(name) {
+                let key = [b"/".as_slice(), name].concat();
+                if !known_names.iter().any(|keys| keys.contains(&key)) {
                     unresolved.insert(name.clone());
                     local_unresolved = true;
                 }
