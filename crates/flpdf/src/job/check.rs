@@ -1210,11 +1210,14 @@ mod tests {
         }
     }
 
+    /// Fails every read once the armed check rewinds the underlying reader
+    /// to byte 0, which only the whole-source linearization snapshot does:
+    /// ordinary seeks inside the input source's read window never reach the
+    /// reader.
     struct SnapshotFailReader {
         reader: Cursor<Vec<u8>>,
         armed: Arc<AtomicBool>,
         snapshot: Arc<AtomicBool>,
-        start_zero_seeks: Arc<std::sync::atomic::AtomicUsize>,
     }
 
     impl Read for SnapshotFailReader {
@@ -1229,10 +1232,7 @@ mod tests {
     impl Seek for SnapshotFailReader {
         fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
             if self.armed.load(Ordering::Relaxed) && position == SeekFrom::Start(0) {
-                let previous = self.start_zero_seeks.fetch_add(1, Ordering::Relaxed);
-                if previous >= 1 {
-                    self.snapshot.store(true, Ordering::Relaxed);
-                }
+                self.snapshot.store(true, Ordering::Relaxed);
             }
             self.reader.seek(position)
         }
@@ -2513,7 +2513,6 @@ mod tests {
     fn document_check_turns_linearization_source_read_failure_into_a_warning() {
         let armed = Arc::new(AtomicBool::new(false));
         let snapshot = Arc::new(AtomicBool::new(false));
-        let start_zero_seeks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let mut pdf = Pdf::open(SnapshotFailReader {
             reader: Cursor::new(
                 include_bytes!(concat!(
@@ -2524,7 +2523,6 @@ mod tests {
             ),
             armed: Arc::clone(&armed),
             snapshot: Arc::clone(&snapshot),
-            start_zero_seeks: Arc::clone(&start_zero_seeks),
         })
         .expect("linearized fixture should open");
         armed.store(true, Ordering::Relaxed);
@@ -3128,7 +3126,6 @@ mod tests {
     fn linearization_check_warning_sink_failure_uses_do_check_catch_framing() {
         let armed = Arc::new(AtomicBool::new(false));
         let snapshot = Arc::new(AtomicBool::new(false));
-        let start_zero_seeks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let mut pdf = Pdf::open(SnapshotFailReader {
             reader: Cursor::new(
                 include_bytes!(concat!(
@@ -3139,7 +3136,6 @@ mod tests {
             ),
             armed: Arc::clone(&armed),
             snapshot: Arc::clone(&snapshot),
-            start_zero_seeks: Arc::clone(&start_zero_seeks),
         })
         .expect("linearized fixture should open");
         pdf.root_handle().expect("Catalog should resolve");

@@ -39,7 +39,10 @@ id = "input-source"
 title = "InputSource hierarchy replaced by Read + Seek generics"
 class = "B"
 status = "pending"
-locations = ["crates/flpdf/src/reader/resolver.rs (ResolverCore)"]
+locations = [
+  "crates/flpdf/src/reader/resolver.rs (ResolverCore)",
+  "crates/flpdf/src/reader/resolver.rs (StreamInput cursor and read window)",
+]
 gate = []
 
 [[deviation]]
