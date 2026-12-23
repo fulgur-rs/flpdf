@@ -14,7 +14,10 @@ fn double_box_size<R: Read + Seek>(
     if r#box.try_is_null()? {
         return Ok(());
     }
-    assert!(r#box.try_is_rectangle()?, "box is not an array of four elements");
+    assert!(
+        r#box.try_is_rectangle()?,
+        "box is not an array of four elements"
+    );
     let mut doubled = Vec::new();
     let mut items = r#box.try_array_items()?.begin();
     while !items.is_end() {

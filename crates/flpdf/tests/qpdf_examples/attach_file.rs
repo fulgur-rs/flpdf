@@ -41,7 +41,8 @@ fn process(
     let resources = q.make_indirect_object_handle(resources).unwrap();
     let key = attachment.rsplit('/').next().unwrap().to_string();
     let out = format!("pdf-attach-file: attaching {attachment} as {key}\n");
-    let ef_stream = EmbeddedFileStream::create_ef_stream_from_path(&mut q, attachment_path).unwrap();
+    let ef_stream =
+        EmbeddedFileStream::create_ef_stream_from_path(&mut q, attachment_path).unwrap();
     let fs = FileSpec::create_file_spec(&mut q, key.as_bytes(), ef_stream).unwrap();
     if let Some(mimetype) = mimetype {
         let stream = FileSpec::new(fs.clone(), &mut q)
@@ -121,7 +122,10 @@ fn attach_file_matches_qpdf() {
         &fixture("attach-file", "potato.png"),
         Some("image/png"),
     );
-    assert_eq!(out, "pdf-attach-file: attaching ./potato.png as potato.png\n");
+    assert_eq!(
+        out,
+        "pdf-attach-file: attaching ./potato.png as potato.png\n"
+    );
     assert!(
         bytes == std::fs::read(fixture("attach-file", "output.pdf")).unwrap(),
         "a.pdf differs from qpdf's output.pdf"

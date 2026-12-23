@@ -33,11 +33,9 @@ impl TokenFilter for StringCounter {
 
 fn run(infilename: &str) -> String {
     let mut out = String::new();
-    let mut pdf = Pdf::open_file_with_options(
-        fixture("count-strings", infilename),
-        Default::default(),
-    )
-    .unwrap();
+    let mut pdf =
+        Pdf::open_file_with_options(fixture("count-strings", infilename), Default::default())
+            .unwrap();
     let pages = PageDocumentHelper::new(&mut pdf).get_all_pages().unwrap();
     let mut pageno = 0;
     for page in pages {

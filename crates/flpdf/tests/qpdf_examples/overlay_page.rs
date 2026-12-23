@@ -9,7 +9,11 @@ use std::rc::Rc;
 
 fn fill(stream: &ObjectHandle, data: Vec<u8>) {
     stream
-        .replace_stream_data(Rc::new(data), Some(ObjectHandle::null()), Some(ObjectHandle::null()))
+        .replace_stream_data(
+            Rc::new(data),
+            Some(ObjectHandle::null()),
+            Some(ObjectHandle::null()),
+        )
         .unwrap();
 }
 
@@ -19,7 +23,10 @@ fn stamp_page(infile: &str, stampfile: &str) -> Vec<u8> {
     let mut stamppdf =
         Pdf::open_file_with_options(fixture("overlay-page", stampfile), Default::default())
             .unwrap();
-    let stamp_page_1 = PageDocumentHelper::new(&mut stamppdf).get_all_pages().unwrap()[0].clone();
+    let stamp_page_1 = PageDocumentHelper::new(&mut stamppdf)
+        .get_all_pages()
+        .unwrap()[0]
+        .clone();
     let foreign_fo = PageObjectHelper::from_object_handle(stamp_page_1.clone(), &mut stamppdf)
         .get_form_xobject_for_page()
         .unwrap();
@@ -69,7 +76,10 @@ fn stamp_page(infile: &str, stampfile: &str) -> Vec<u8> {
 
 #[test]
 fn overlay_page_matches_qpdf() {
-    for (stamp, expected) in [("stamp.pdf", "out.pdf"), ("annotations.pdf", "annotations-out.pdf")] {
+    for (stamp, expected) in [
+        ("stamp.pdf", "out.pdf"),
+        ("annotations.pdf", "annotations-out.pdf"),
+    ] {
         let bytes = stamp_page("in.pdf", stamp);
         assert!(
             bytes == std::fs::read(fixture("overlay-page", expected)).unwrap(),

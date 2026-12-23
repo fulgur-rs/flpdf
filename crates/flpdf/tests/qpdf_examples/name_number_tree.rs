@@ -37,8 +37,16 @@ fn run() -> (String, Vec<u8>) {
     root.replace_key(b"/Example", example.clone()).unwrap();
     let mut name_tree = NameTree::new_empty(&mut qpdf).unwrap();
     let name_tree_oh = name_tree.get_object_handle();
-    example.replace_key(b"/NameTree", name_tree_oh.clone()).unwrap();
-    for (k, v) in [("K", "king"), ("Q", "queen"), ("R", "rook"), ("B", "bishop"), ("N", "knight")] {
+    example
+        .replace_key(b"/NameTree", name_tree_oh.clone())
+        .unwrap();
+    for (k, v) in [
+        ("K", "king"),
+        ("Q", "queen"),
+        ("R", "rook"),
+        ("B", "bishop"),
+        ("N", "knight"),
+    ] {
         name_tree
             .insert(&mut qpdf, k, ObjectHandle::unicode_string(v.as_bytes()))
             .unwrap();
@@ -79,8 +87,18 @@ fn run() -> (String, Vec<u8>) {
         writeln!(out, "  {}", unparse(&items.current())).unwrap();
         items.next();
     }
-    writeln!(out, "Has Q?: {}", b(name_tree.has_name(&mut qpdf, "Q").unwrap())).unwrap();
-    writeln!(out, "Has W?: {}", b(name_tree.has_name(&mut qpdf, "W").unwrap())).unwrap();
+    writeln!(
+        out,
+        "Has Q?: {}",
+        b(name_tree.has_name(&mut qpdf, "Q").unwrap())
+    )
+    .unwrap();
+    writeln!(
+        out,
+        "Has W?: {}",
+        b(name_tree.has_name(&mut qpdf, "W").unwrap())
+    )
+    .unwrap();
     let w = name_tree.find_object(&mut qpdf, "W").unwrap();
     writeln!(out, "Found W?: {}", b(w.is_some())).unwrap();
     let q = name_tree.find_object(&mut qpdf, "Q").unwrap();
@@ -95,12 +113,22 @@ fn run() -> (String, Vec<u8>) {
     let removed = name_tree.remove(&mut qpdf, "P").unwrap();
     writeln!(out, "Remove P: {}", b(removed.is_some())).unwrap();
     writeln!(out, "Value removed: {}", unparse(&removed.unwrap())).unwrap();
-    writeln!(out, "Has P?: {}", b(name_tree.has_name(&mut qpdf, "P").unwrap())).unwrap();
+    writeln!(
+        out,
+        "Has P?: {}",
+        b(name_tree.has_name(&mut qpdf, "P").unwrap())
+    )
+    .unwrap();
     let mut iter = name_tree.find(&mut qpdf, "K").unwrap();
     writeln!(out, "Find K: {}", unparse(&iter.current().unwrap().1)).unwrap();
     iter.remove(&mut name_tree, &mut qpdf).unwrap();
     writeln!(out, "Iter after removing K: {}", show(&iter)).unwrap();
-    writeln!(out, "Has K?: {}", b(name_tree.has_name(&mut qpdf, "K").unwrap())).unwrap();
+    writeln!(
+        out,
+        "Has K?: {}",
+        b(name_tree.has_name(&mut qpdf, "K").unwrap())
+    )
+    .unwrap();
 
     let mut number_tree = NumberTree::new_empty(&mut qpdf).unwrap();
     let number_tree_oh = number_tree.get_object_handle();

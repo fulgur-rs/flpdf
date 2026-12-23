@@ -5,7 +5,8 @@ mod bookmarks;
 mod count_strings;
 mod double_page_size;
 mod filter_tokens;
-mod split_pages;
+#[cfg(feature = "qpdf-zlib-compat")]
+mod invert_images;
 mod mod_info;
 mod name_number_tree;
 #[cfg(feature = "qpdf-zlib-compat")]
@@ -13,6 +14,7 @@ mod overlay_page;
 mod parse_content;
 #[cfg(feature = "qpdf-zlib-compat")]
 mod set_form_values;
+mod split_pages;
 
 /// A fixture from qpdf's `examples/qtest/<suite>/` directory.
 pub fn fixture(suite: &str, name: &str) -> PathBuf {

@@ -35,11 +35,17 @@ struct ColorToGray {
 }
 
 fn is_numeric(token_type: ContentTokenType) -> bool {
-    matches!(token_type, ContentTokenType::Integer | ContentTokenType::Real)
+    matches!(
+        token_type,
+        ContentTokenType::Integer | ContentTokenType::Real
+    )
 }
 
 fn is_ignorable(token_type: ContentTokenType) -> bool {
-    matches!(token_type, ContentTokenType::Space | ContentTokenType::Comment)
+    matches!(
+        token_type,
+        ContentTokenType::Space | ContentTokenType::Comment
+    )
 }
 
 fn numeric_value(token: &ContentToken) -> f64 {

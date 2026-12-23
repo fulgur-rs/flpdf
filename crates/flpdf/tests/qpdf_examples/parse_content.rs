@@ -2,8 +2,8 @@
 
 use super::{expected_text, fixture, unparse};
 use flpdf::{
-    ObjectHandle, ObjectHandleParserCallbacks, PageDocumentHelper, PageObjectHelper,
-    ParseControl, Pdf,
+    ObjectHandle, ObjectHandleParserCallbacks, PageDocumentHelper, PageObjectHelper, ParseControl,
+    Pdf,
 };
 use std::fmt::Write as _;
 
@@ -58,5 +58,8 @@ fn run(filename: &str, pageno: usize) -> String {
 
 #[test]
 fn parse_content_matches_qpdf() {
-    assert_eq!(run("input.pdf", 1), expected_text("parse-content", "content.out"));
+    assert_eq!(
+        run("input.pdf", 1),
+        expected_text("parse-content", "content.out")
+    );
 }

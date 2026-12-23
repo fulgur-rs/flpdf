@@ -1,10 +1,8 @@
 //! `examples/pdf-bookmarks.cc` and `examples/qtest/bookmarks.test`.
 
 use super::{expected_text, fixture};
-use flpdf::{
-    ObjGen, OutlineDocumentHelper, PageDocumentHelper, Pdf, PdfOpenOptions,
-};
 use flpdf::outline_object_helper::{OutlineId, OutlineTree};
+use flpdf::{ObjGen, OutlineDocumentHelper, PageDocumentHelper, Pdf, PdfOpenOptions};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -174,7 +172,10 @@ fn no_bookmarks() {
 #[test]
 fn bad_file_reports_missing_trailer() {
     let error = run(&options(Style::None, false, false), "3.pdf", "").unwrap_err();
-    assert!(error.starts_with("pdf-bookmarks processing file 3.pdf: "), "{error}");
+    assert!(
+        error.starts_with("pdf-bookmarks processing file 3.pdf: "),
+        "{error}"
+    );
     assert!(error.contains("unable to find trailer"), "{error}");
 }
 

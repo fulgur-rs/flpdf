@@ -153,13 +153,18 @@ fn run(args: &[&str], files: &BTreeMap<&str, Vec<u8>>) -> Outcome {
 }
 
 fn files() -> BTreeMap<&'static str, Vec<u8>> {
-    ["source1.pdf", "source2.pdf", "empty-info.pdf", "no-info.pdf"]
-        .into_iter()
-        .map(|name| {
-            let bytes = std::fs::read(fixture("mod-info", &format!("files/{name}"))).unwrap();
-            (name, bytes)
-        })
-        .collect()
+    [
+        "source1.pdf",
+        "source2.pdf",
+        "empty-info.pdf",
+        "no-info.pdf",
+    ]
+    .into_iter()
+    .map(|name| {
+        let bytes = std::fs::read(fixture("mod-info", &format!("files/{name}"))).unwrap();
+        (name, bytes)
+    })
+    .collect()
 }
 
 /// qtest's `qpdf --static-id --no-original-object-ids -qdf <out> -`.
@@ -179,11 +184,24 @@ fn usage_errors() {
         &["--in", "target.pdf"][..],
         &["--key", "abc", "--val", "def"],
         &["--key", "abc", "--val", "def", "abc"],
-        &["--in", "source1.pdf", "--key", "date", "--val", "01/01/01", "--val", "12/12/12"],
+        &[
+            "--in",
+            "source1.pdf",
+            "--key",
+            "date",
+            "--val",
+            "01/01/01",
+            "--val",
+            "12/12/12",
+        ],
     ] {
         let outcome = run(args, &files);
         assert_eq!(outcome.status, 2, "{args:?}");
-        assert_eq!(outcome.stderr, expected_text("mod-info", "usage.out"), "{args:?}");
+        assert_eq!(
+            outcome.stderr,
+            expected_text("mod-info", "usage.out"),
+            "{args:?}"
+        );
     }
 }
 
@@ -203,28 +221,69 @@ fn modifications_match_qpdf() {
     let files = files();
     for (args, expected) in [
         (
-            &["--in", "source1.pdf", "--out", "out.pdf", "--key", "Subject", "--val",
-              "Export Business"][..],
+            &[
+                "--in",
+                "source1.pdf",
+                "--out",
+                "out.pdf",
+                "--key",
+                "Subject",
+                "--val",
+                "Export Business",
+            ][..],
             "1.qdf",
         ),
         (
-            &["--in", "source2.pdf", "--out", "out.pdf", "--key", "Subject", "--val",
-              "Tammlin", "--key", "Producer", "--key", "CreationDate", "--val", "12/12"],
+            &[
+                "--in",
+                "source2.pdf",
+                "--out",
+                "out.pdf",
+                "--key",
+                "Subject",
+                "--val",
+                "Tammlin",
+                "--key",
+                "Producer",
+                "--key",
+                "CreationDate",
+                "--val",
+                "12/12",
+            ],
             "2.qdf",
         ),
         (
-            &["--in", "empty-info.pdf", "--out", "out.pdf", "--key", "Subject", "--val",
-              "Tammlin"],
+            &[
+                "--in",
+                "empty-info.pdf",
+                "--out",
+                "out.pdf",
+                "--key",
+                "Subject",
+                "--val",
+                "Tammlin",
+            ],
             "3.qdf",
         ),
         (
-            &["--in", "no-info.pdf", "--key", "Producer", "--val", "Obivan Kinobi"],
+            &[
+                "--in",
+                "no-info.pdf",
+                "--key",
+                "Producer",
+                "--val",
+                "Obivan Kinobi",
+            ],
             "4.qdf",
         ),
     ] {
         let args = [args, &["--static-id"]].concat();
         let outcome = run(&args, &files);
-        assert_eq!((outcome.status, outcome.stdout.as_str()), (0, ""), "{args:?}");
+        assert_eq!(
+            (outcome.status, outcome.stdout.as_str()),
+            (0, ""),
+            "{args:?}"
+        );
         let linearized = outcome.output.unwrap();
         #[cfg(feature = "qpdf-zlib-compat")]
         {
