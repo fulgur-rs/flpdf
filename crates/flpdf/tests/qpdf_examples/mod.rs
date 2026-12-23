@@ -3,12 +3,16 @@ use std::path::PathBuf;
 mod attach_file;
 mod bookmarks;
 mod count_strings;
+mod create;
+#[cfg(feature = "qpdf-zlib-compat")]
+mod custom_filter;
 mod double_page_size;
 mod filter_tokens;
 #[cfg(feature = "qpdf-zlib-compat")]
 mod invert_images;
 mod mod_info;
 mod name_number_tree;
+mod npages;
 #[cfg(feature = "qpdf-zlib-compat")]
 mod overlay_page;
 mod parse_content;
