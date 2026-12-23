@@ -439,9 +439,13 @@ impl<'a> Tokenizer<'a> {
             | TokenType::Real
             | TokenType::String
             | TokenType::Word => {
+                // Copy out rather than `mem::take`, so the buffers keep their
+                // capacity for the next token (`reset` clears them), as qpdf's
+                // tokenizer reuses `val`/`raw_val`; the copy is one exact-size
+                // allocation instead of regrowing an empty buffer byte by byte.
                 let value = match token_type {
-                    TokenType::Name | TokenType::String => std::mem::take(&mut self.value),
-                    TokenType::Real | TokenType::Word => std::mem::take(&mut self.raw),
+                    TokenType::Name | TokenType::String => self.value.as_slice().to_vec(),
+                    TokenType::Real | TokenType::Word => self.raw.as_slice().to_vec(),
                     TokenType::Bad => Vec::new(),
                     _ => unreachable!("checked"), // cov:ignore: outer token match proves this variant
                 };
