@@ -55,6 +55,12 @@ pub(crate) fn push<R: Read + Seek>(
     allow_changes: bool,
     warn_skipped_keys: bool,
 ) -> Result<()> {
+    // qpdf skips the walk once it has pushed for the current page cache,
+    // unless the caller asks for skipped-key warnings
+    // (`QPDF_optimization.cc:132-136`).
+    if pdf.pushed_inherited_attributes_to_pages && !warn_skipped_keys {
+        return Ok(());
+    }
     let mut key_ancestors: BTreeMap<&'static [u8], Vec<ObjectHandle>> = BTreeMap::new();
     let mut visited = BTreeSet::new();
     match &prepared.root {
@@ -92,6 +98,7 @@ pub(crate) fn push<R: Read + Seek>(
         key_ancestors.values().all(Vec::is_empty),
         "key_ancestors not empty after pushing inherited attributes to pages"
     );
+    pdf.pushed_inherited_attributes_to_pages = true;
     Ok(())
 }
 

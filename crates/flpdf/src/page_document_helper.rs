@@ -595,3 +595,89 @@ mod job_flattened_page_tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod push_inherited_attribute_tests {
+    use super::*;
+    use std::io::Cursor;
+
+    fn three_page_pdf() -> Pdf<Cursor<Vec<u8>>> {
+        Pdf::open_mem_owned(
+            include_bytes!("../../../tests/fixtures/compat/three-page.pdf").to_vec(),
+        )
+        .expect("open three-page fixture")
+    }
+
+    fn first_page_crop_box(pdf: &mut Pdf<Cursor<Vec<u8>>>) -> ObjectHandle {
+        let page = PageDocumentHelper::new(pdf).get_all_pages().expect("pages")[0].clone();
+        page.try_get_key(b"/CropBox").expect("page /CropBox")
+    }
+
+    fn add_root_crop_box(pdf: &mut Pdf<Cursor<Vec<u8>>>) {
+        pdf.root_handle()
+            .expect("catalog")
+            .try_get_key(b"/Pages")
+            .expect("Pages root")
+            .replace_key(
+                b"/CropBox",
+                ObjectHandle::array(vec![ObjectHandle::integer(0); 4]),
+            )
+            .expect("add inheritable /CropBox");
+    }
+
+    #[test]
+    fn repeated_push_skips_the_walk_until_the_page_cache_is_updated() {
+        // qpdf returns early from pushInheritedAttributesToPage once it has
+        // pushed for the current page cache, and only updateAllPagesCache
+        // clears that record (QPDF_optimization.cc:132-136,
+        // QPDF_pages.cc:149).
+        let mut pdf = three_page_pdf();
+        PageDocumentHelper::new(&mut pdf)
+            .push_inherited_attributes_to_pages()
+            .expect("first push");
+        assert!(pdf.pushed_inherited_attributes_to_pages);
+
+        add_root_crop_box(&mut pdf);
+        PageDocumentHelper::new(&mut pdf)
+            .push_inherited_attributes_to_pages()
+            .expect("memoized push");
+        assert!(first_page_crop_box(&mut pdf)
+            .try_is_null()
+            .expect("null check"));
+
+        pdf.update_all_pages_cache().expect("update page cache");
+        assert!(!pdf.pushed_inherited_attributes_to_pages);
+        PageDocumentHelper::new(&mut pdf)
+            .push_inherited_attributes_to_pages()
+            .expect("push after cache update");
+        assert_eq!(
+            first_page_crop_box(&mut pdf)
+                .try_get_array_n_items()
+                .expect("crop box"),
+            4
+        );
+        assert!(pdf.pushed_inherited_attributes_to_pages);
+    }
+
+    #[test]
+    fn warning_push_ignores_the_memo() {
+        // warn_skipped_keys forces qpdf to re-traverse unconditionally
+        // (QPDF_optimization.cc:132-134).
+        let mut pdf = three_page_pdf();
+        PageDocumentHelper::new(&mut pdf)
+            .push_inherited_attributes_to_pages()
+            .expect("first push");
+        add_root_crop_box(&mut pdf);
+        let prepared = crate::pages::repair::prepare_for_optimization(&mut pdf)
+            .expect("prepare")
+            .expect("page tree");
+        crate::optimization::inherited_attrs::push(&mut pdf, &prepared, true, true)
+            .expect("warning push");
+        assert_eq!(
+            first_page_crop_box(&mut pdf)
+                .try_get_array_n_items()
+                .expect("crop box"),
+            4
+        );
+    }
+}
