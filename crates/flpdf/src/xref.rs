@@ -5897,7 +5897,7 @@ mod final_handle_tests {
 
     #[test]
     fn reconstructed_read_trailer_attributes_empty_candidate_to_trailer() {
-        let bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\ntrailer\nendobj\ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n";
+        let bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\nendobj\ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n";
         let (owner, result) = load_xref_snapshot(std::io::Cursor::new(bytes.to_vec()), true, 31);
         result.expect("the later dictionary candidate is recoverable");
         let owner_diagnostics = owner.repair_diagnostics();

@@ -1342,7 +1342,7 @@ mod tests {
         let xref_offset = bytes.len();
         bytes.extend_from_slice(
             format!(
-                "xref\n0 2\n0000000000 65535 f \n{object_offset:010} 00000 n \ntrailer\n<< /Size 2 >>\nstartxref\n{xref_offset}\n%%EOF\n"
+                "xref\n0 2\n0000000000 65535 f \n{object_offset:010} 00000 n \ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n"
             )
             .as_bytes(),
         );
@@ -1352,6 +1352,8 @@ mod tests {
     #[test]
     fn set_attachment_page_mode_rejects_a_pdf_without_catalog_root() {
         let mut pdf = Pdf::open(Cursor::new(rootless_fixture_bytes())).expect("open fixture");
+        // qpdf 12.4.3 cannot open a rootless file, so remove /Root after opening.
+        pdf.trailer().remove_key(b"/Root").expect("remove /Root");
         assert!(
             pdf.root_ref().is_none(),
             "fixture must have no catalog root"
@@ -1370,6 +1372,8 @@ mod tests {
         std::fs::write(&attachment, b"payload").expect("write payload");
         let (mut job, _, _) = job_with_captures();
         let mut pdf = Pdf::open(Cursor::new(rootless_fixture_bytes())).expect("open fixture");
+        // qpdf 12.4.3 cannot open a rootless file, so remove /Root after opening.
+        pdf.trailer().remove_key(b"/Root").expect("remove /Root");
 
         let error = job
             .add_attachment(&mut pdf, add_options(attachment, b"payload-key"))

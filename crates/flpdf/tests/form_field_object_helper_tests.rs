@@ -12,6 +12,14 @@ fn open(bytes: Vec<u8>) -> Pdf<Cursor<Vec<u8>>> {
     Pdf::open(Cursor::new(bytes)).expect("PDF should parse")
 }
 
+/// Open `bytes` and drop the trailer `/Root`: qpdf 12.4.3 refuses to open a
+/// rootless file, so the damage is applied in memory.
+fn open_without_root(bytes: Vec<u8>) -> Pdf<Cursor<Vec<u8>>> {
+    let mut pdf = open(bytes);
+    pdf.trailer().remove_key(b"/Root").expect("remove /Root");
+    pdf
+}
+
 fn doc(mut objects: Vec<(u32, String)>) -> Vec<u8> {
     let mut base = vec![
         (1, "<< /Type /Catalog /Pages 2 0 R >>".to_string()),
@@ -1925,13 +1933,9 @@ fn clear_need_appearances_leaves_non_true_and_malformed_acroforms_unchanged() {
 
 #[test]
 fn form_field_operations_are_noops_without_a_catalog_root() {
-    // The public parser accepts a trailer without /Root. qpdf's document
-    // helpers treat that shape as a no-op for document-level AcroForm work.
-    let bytes = String::from_utf8(doc(vec![(10, "<< /FT /Tx >>".into())]))
-        .unwrap()
-        .replace(" /Root 1 0 R", "")
-        .into_bytes();
-    let mut pdf = open(bytes);
+    // qpdf's document helpers treat a trailer without /Root as a no-op for
+    // document-level AcroForm work.
+    let mut pdf = open_without_root(doc(vec![(10, "<< /FT /Tx >>".into())]));
     assert_eq!(pdf.root_ref(), None);
 
     FormFieldObjectHelper::new(ObjectRef::new(10, 0), &mut pdf)
@@ -2108,9 +2112,11 @@ fn clear_need_appearances_handles_direct_and_non_dictionary_catalog_values() {
     let acroform = resolved_key(&catalog, b"/AcroForm");
     assert!(!has_entry(&acroform, b"/NeedAppearances"));
 
-    let bytes = doc_with_root("null", vec![(10, "<< >>".into())]);
-    let mut pdf = open(bytes);
+    // qpdf 12.4.3 refuses to open a null Catalog, so null it after opening.
+    let mut pdf = open(doc(vec![(10, "<< >>".into())]));
     let root = pdf.root_ref().unwrap();
+    pdf.replace_object(root, ObjectHandle::null())
+        .expect("null the Catalog");
     assert!(resolved_handle(&mut pdf, root).is_null());
     FormFieldObjectHelper::clear_need_appearances_after_generation(&mut pdf).unwrap();
 }
@@ -2229,11 +2235,7 @@ fn raw_value_reference_skips_null_cycles_and_non_dictionary_fields() {
         None
     );
 
-    let bytes = String::from_utf8(doc(vec![(10, "<< >>".into())]))
-        .unwrap()
-        .replace(" /Root 1 0 R", "")
-        .into_bytes();
-    let mut pdf = open(bytes);
+    let mut pdf = open_without_root(doc(vec![(10, "<< >>".into())]));
     assert!(FormFieldObjectHelper::new(ObjectRef::new(10, 0), &mut pdf)
         .get_default_resources()
         .unwrap()

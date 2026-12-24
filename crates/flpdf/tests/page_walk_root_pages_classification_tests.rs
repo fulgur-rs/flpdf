@@ -8,9 +8,10 @@
 //! indirect null enumerate no pages; an explicit direct null yields qpdf's
 //! type error.
 //!
-//! So a presence pre-check at this boundary may only reject a *directly*
-//! absent entry; resolving an indirect one here would preempt qpdf's own
-//! classification.
+//! qpdf 12.4.3 runs the same `getRoot` and a `/Pages` dictionary check at the
+//! end of parsing (`QPDF_objects.cc:280-283`), so every one of these files
+//! now fails to open: a bad `/Root` with `unable to find /Root dictionary`,
+//! and a `/Pages` that is not a dictionary with `unable to find page tree`.
 
 use flpdf::{PageDocumentHelper, Pdf};
 use std::collections::BTreeMap;
@@ -53,7 +54,7 @@ fn indirect_root_resolving_to_null_reports_the_qpdf_root_error() {
     );
     assert_eq!(
         page_count_result(bytes),
-        Err("unable to find /Root dictionary".to_owned())
+        Err("open: unable to find /Root dictionary".to_owned())
     );
 }
 
@@ -67,7 +68,7 @@ fn indirect_root_resolving_to_a_non_dictionary_reports_the_qpdf_root_error() {
     );
     assert_eq!(
         page_count_result(bytes),
-        Err("unable to find /Root dictionary".to_owned())
+        Err("open: unable to find /Root dictionary".to_owned())
     );
 }
 
@@ -79,24 +80,27 @@ fn absent_root_reports_the_qpdf_root_error() {
     let bytes = build("", &[(1, "<< /Type /Pages /Kids [] /Count 0 >>")]);
     assert_eq!(
         page_count_result(bytes),
-        Err("unable to find /Root dictionary".to_owned())
+        Err("open: unable to find /Root dictionary".to_owned())
     );
 }
 
-/// An indirect `/Pages` resolving to null enumerates zero pages, matching
-/// `getAllPages`' `hasKey("/Kids")` gate rather than raising an error.
+/// An indirect `/Pages` resolving to null is not a dictionary, so the file
+/// does not open.
 #[test]
-fn indirect_pages_resolving_to_null_enumerates_no_pages() {
+fn indirect_pages_resolving_to_null_fails_the_open_time_page_tree_check() {
     let bytes = build("/Root 1 0 R", &[(1, "<< /Type /Catalog /Pages 9 0 R >>")]);
-    assert_eq!(page_count_result(bytes), Ok(0));
+    assert_eq!(
+        page_count_result(bytes),
+        Err("open: unable to find page tree".to_owned())
+    );
 }
 
-/// An explicit direct null `/Pages` reaches qpdf's `/Kids` type-error boundary.
+/// A direct null `/Pages` fails the same check.
 #[test]
-fn direct_null_pages_reports_the_qpdf_type_error() {
+fn direct_null_pages_fails_the_open_time_page_tree_check() {
     let bytes = build("/Root 1 0 R", &[(1, "<< /Type /Catalog /Pages null >>")]);
     assert_eq!(
         page_count_result(bytes),
-        Err("operation for dictionary attempted on object of type null: returning false for a key containment request".to_owned())
+        Err("open: unable to find page tree".to_owned())
     );
 }

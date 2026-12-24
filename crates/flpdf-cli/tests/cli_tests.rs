@@ -3007,68 +3007,38 @@ fn json_metadata_tracks_page_enumeration_without_pushing_inherited_resources() {
 }
 
 #[test]
-fn json_missing_catalog_pages_matches_qpdf_warning_contract() {
-    if !qpdf_11_9_available() {
-        return;
-    }
-
+fn json_missing_catalog_pages_fails_the_open_like_qpdf_12_4_3() {
+    // qpdf 12.4.3 checks /Root /Pages at the end of parsing, so every JSON
+    // key selection fails before any JSON is written (verified against the
+    // qpdf 12.4.3 binary).
     let mut fixture = tempfile::NamedTempFile::new().unwrap();
     fixture.write_all(&catalog_without_pages_pdf()).unwrap();
 
-    let cases: [(&[&str], usize); 6] = [
-        (&["--json=2", "--json-key=pages"], 1),
-        (&["--json=2", "--json-key=pagelabels"], 1),
-        (&["--json=2", "--json-key=outlines"], 1),
-        (&["--json=2", "--json-key=acroform"], 1),
-        (&["--json=2"], 4),
-        (&["--json=2", "--json-key=qpdf"], 0),
-    ];
-
-    for (args, expected_warning_count) in cases {
-        let qpdf = std::process::Command::new("qpdf")
-            .args(args)
-            .arg(fixture.path())
-            .output()
-            .unwrap();
-        assert_eq!(
-            qpdf.status.code(),
-            Some(if expected_warning_count == 0 { 0 } else { 3 }),
-            "qpdf status for {args:?}: {}",
-            String::from_utf8_lossy(&qpdf.stderr)
-        );
-        let qpdf_json: serde_json::Value = serde_json::from_slice(&qpdf.stdout)
-            .unwrap_or_else(|error| panic!("qpdf JSON for {args:?} was invalid: {error}"));
-
+    for args in [
+        &["--json=2", "--json-key=pages"][..],
+        &["--json=2", "--json-key=pagelabels"],
+        &["--json=2", "--json-key=outlines"],
+        &["--json=2", "--json-key=acroform"],
+        &["--json=2"],
+        &["--json=2", "--json-key=qpdf"],
+    ] {
         let flpdf = Command::cargo_bin("flpdf")
             .unwrap()
+            .env("FLPDF_PROGNAME", "qpdf")
             .args(args)
             .arg(fixture.path())
             .output()
             .unwrap();
+        assert_eq!(flpdf.status.code(), Some(2), "flpdf status for {args:?}");
+        assert!(flpdf.stdout.is_empty(), "flpdf stdout for {args:?}");
         assert_eq!(
-            flpdf.status.code(),
-            Some(if expected_warning_count == 0 { 0 } else { 3 }),
-            "flpdf status for {args:?}: {}",
-            String::from_utf8_lossy(&flpdf.stderr)
+            String::from_utf8_lossy(&flpdf.stderr),
+            format!(
+                "qpdf: {}: unable to find page tree\n",
+                fixture.path().display()
+            ),
+            "flpdf stderr for {args:?}"
         );
-        let flpdf_json: serde_json::Value = serde_json::from_slice(&flpdf.stdout)
-            .unwrap_or_else(|error| panic!("flpdf JSON for {args:?} was invalid: {error}"));
-
-        assert_eq!(flpdf_json, qpdf_json, "JSON mismatch for {args:?}");
-        let warning = "operation for dictionary attempted on object of type null: \
-                       returning false for a key containment request";
-        assert_eq!(
-            String::from_utf8_lossy(&flpdf.stderr)
-                .matches(warning)
-                .count(),
-            expected_warning_count,
-            "warning count for {args:?}: {}",
-            String::from_utf8_lossy(&flpdf.stderr)
-        );
-        assert!(!flpdf
-            .stderr
-            .windows(b"missing required PDF entry: /Pages".len())
-            .any(|window| window == b"missing required PDF entry: /Pages"));
     }
 }
 
@@ -5277,9 +5247,7 @@ fn empty_object_json_pdf() -> Vec<u8> {
 }
 
 fn catalog_without_pages_pdf() -> Vec<u8> {
-    build_classic_pdf(&[
-        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
-    ])
+    build_classic_pdf(&[b"1 0 obj\n<< /Type /Catalog >>\nendobj\n"])
 }
 
 fn top_level_bare_reference_json_pdf() -> Vec<u8> {

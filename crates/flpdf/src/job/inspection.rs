@@ -312,7 +312,8 @@ mod tests {
         bytes.extend_from_slice(
             format!("trailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
         );
-        Pdf::open_mem_owned(bytes).expect("recovered stream fixture should open")
+        Pdf::open_mem_owned(crate::test_catalog::with_separate_catalog(&bytes))
+            .expect("recovered stream fixture should open")
     }
 
     #[test]

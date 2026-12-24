@@ -319,10 +319,16 @@ mod tests {
 
     #[test]
     fn page_refs_returns_an_empty_list_when_catalog_has_no_pages_entry() {
+        // qpdf 12.4.3 cannot open a Catalog without /Pages, so remove it
+        // after opening.
         let mut pdf = Pdf::open_mem_owned(pdf_with_catalog(
             "<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>",
         ))
-        .expect("open Catalog without /Pages");
+        .expect("open fixture");
+        pdf.root_handle()
+            .expect("root")
+            .remove_key(b"/Pages")
+            .expect("remove /Pages");
 
         let actual = page_refs(&mut pdf).expect("qpdf returns an empty page list");
 
@@ -337,8 +343,17 @@ mod tests {
 
     #[test]
     fn page_refs_preserves_qpdf_type_error_for_a_direct_null_pages_entry() {
-        let mut pdf = Pdf::open_mem_owned(pdf_with_catalog("<< /Type /Catalog /Pages null >>"))
-            .expect("open Catalog with direct null /Pages");
+        // qpdf 12.4.3 cannot open a Catalog whose /Pages is null, so set it
+        // after opening.
+        let mut pdf = Pdf::open_mem_owned(pdf_with_catalog(
+            "<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>",
+        ))
+        .expect("open fixture");
+        pdf.replace_object(
+            ObjectRef::new(1, 0),
+            ObjectHandle::parse(b"<< /Type /Catalog /Pages null >>").expect("parse Catalog"),
+        )
+        .expect("replace the Catalog");
 
         let error = page_refs(&mut pdf).expect_err("qpdf rejects direct null /Pages");
 

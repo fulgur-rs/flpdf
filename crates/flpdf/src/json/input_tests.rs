@@ -1137,7 +1137,9 @@ fn json_reactor_reports_a_lazy_source_object_resolution_error() {
     }"#;
     let fail = Rc::new(Cell::new(false));
     let reader = ToggleReader {
-        cursor: Cursor::new(malformed_object_pdf_bytes()),
+        cursor: Cursor::new(crate::test_catalog::with_separate_catalog(
+            &malformed_object_pdf_bytes(),
+        )),
         fail: Rc::clone(&fail),
     };
     let mut pdf = Pdf::open(reader).expect("PDF xref");

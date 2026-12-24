@@ -992,12 +992,18 @@ mod tests {
             suppress_warnings: true,
             ..PdfOpenOptions::default()
         };
-        Pdf::open_mem_owned_with_options(
-            b"%PDF-1.3\n1 0 obj\n7\nendobj\ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n"
-                .to_vec(),
-            options,
-        )
-        .expect("malformed root fixture should be recoverable")
+        // qpdf 12.4.3 cannot open a file whose /Root is not a dictionary, so
+        // replace the Catalog after opening. A bad startxref keeps the
+        // recovery warnings that test 93 must drain.
+        let bytes =
+            String::from_utf8(include_bytes!("../../../../tests/fixtures/minimal.pdf").to_vec())
+                .unwrap()
+                .replace("startxref\n110\n", "startxref\n0\n");
+        let mut pdf = Pdf::open_mem_owned_with_options(bytes.into_bytes(), options)
+            .expect("the damaged minimal fixture is recoverable");
+        pdf.replace_object(ObjectRef::new(1, 0), ObjectHandle::integer(7))
+            .expect("replace the Catalog");
+        pdf
     }
 
     fn minimal_pdf() -> Pdf<std::io::Cursor<Vec<u8>>> {

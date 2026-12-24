@@ -706,7 +706,9 @@ fn unknown_xref_entry_type_is_ignored_like_qpdf() {
 #[test]
 fn reconstruction_orders_a_live_candidate_discovery_warning_after_the_trio() {
     let (logger, output) = recording_logger();
-    let mut pdf = Pdf::open_with_options(
+    // qpdf 12.4.3 resolves /Root at the end of parsing, so the rootless
+    // recovered candidate fails the open itself.
+    let error = Pdf::open_with_options(
         Cursor::new(candidate_discovery_live_warning_bytes()),
         PdfOpenOptions {
             repair: true,
@@ -715,15 +717,16 @@ fn reconstruction_orders_a_live_candidate_discovery_warning_after_the_trio() {
             ..PdfOpenOptions::default()
         },
     )
-    .expect("qpdf-compatible reconstruction should return the xref-stream candidate");
-
-    let error = pdf
-        .root_handle()
-        .expect_err("the recovered candidate has no /Root dictionary");
-    assert!(matches!(
-        error,
-        Error::Exc(warning) if warning.get_message_detail() == b"unable to find /Root dictionary"
-    ));
+    .err()
+    .expect("the recovered candidate has no /Root dictionary");
+    assert_eq!(
+        error
+            .open_failure()
+            .expect("open diagnostics")
+            .0
+            .to_string(),
+        "input.pdf: unable to find /Root dictionary"
+    );
     assert_eq!(
         output.lock().unwrap().as_slice(),
         b"WARNING: input.pdf: file is damaged\n\
@@ -923,7 +926,8 @@ fn candidate_reentry_orders_its_own_read_warning_before_its_build_diagnostic() {
             ..PdfOpenOptions::default()
         },
     )
-    .expect("qpdf 12.4.3 ignores the unknown entry type in the candidate");
+    .err()
+    .expect("qpdf 12.4.3 finds no /Root dictionary in the recovered trailer");
 
     // The qpdf 12.4.3 binary prints these lines in this order, then its
     // object-count line, whose highest object number depends on the
@@ -947,7 +951,9 @@ fn candidate_reentry_orders_its_own_read_warning_before_its_build_diagnostic() {
 #[test]
 fn previous_xref_section_defers_a_live_read_warning_through_the_prev_walk() {
     let (logger, output) = recording_logger();
-    let mut pdf = Pdf::open_with_options(
+    // qpdf 12.4.3 resolves /Root at the end of parsing, so the rootless
+    // recovered candidate fails the open itself.
+    let error = Pdf::open_with_options(
         Cursor::new(previous_xref_section_live_warning_bytes()),
         PdfOpenOptions {
             repair: true,
@@ -956,15 +962,16 @@ fn previous_xref_section_defers_a_live_read_warning_through_the_prev_walk() {
             ..PdfOpenOptions::default()
         },
     )
-    .expect("qpdf-compatible reconstruction should return the candidate trailer");
-
-    let error = pdf
-        .root_handle()
-        .expect_err("the recovered candidate has no /Root dictionary");
-    assert!(matches!(
-        error,
-        Error::Exc(warning) if warning.get_message_detail() == b"unable to find /Root dictionary"
-    ));
+    .err()
+    .expect("the recovered candidate has no /Root dictionary");
+    assert_eq!(
+        error
+            .open_failure()
+            .expect("open diagnostics")
+            .0
+            .to_string(),
+        "input.pdf: unable to find /Root dictionary"
+    );
     assert_eq!(
         output.lock().unwrap().as_slice(),
         b"WARNING: input.pdf: file is damaged\n\
@@ -983,7 +990,9 @@ fn previous_xref_section_defers_a_live_read_warning_through_the_prev_walk() {
 fn previous_trailer_warning_precedes_a_hybrid_live_warning_within_one_hop() {
     let (logger, output) = recording_logger();
     let bytes = previous_classic_trailer_then_hybrid_live_warning_bytes();
-    let _pdf = Pdf::open_with_options(
+    // The recovered trailer has no /Root, so qpdf 12.4.3 fails the open
+    // after these warnings.
+    let _error = Pdf::open_with_options(
         Cursor::new(bytes),
         PdfOpenOptions {
             repair: true,
@@ -992,7 +1001,8 @@ fn previous_trailer_warning_precedes_a_hybrid_live_warning_within_one_hop() {
             ..PdfOpenOptions::default()
         },
     )
-    .expect("the synthetic classic and hybrid xref chain is recoverable");
+    .err()
+    .expect("the recovered trailer has no /Root dictionary");
 
     let output = output.lock().unwrap().clone();
     let trailer_warning = output

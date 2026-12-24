@@ -2986,7 +2986,9 @@ fn missing_reference_resolves_to_null() {
 fn resolves_compressed_entry_from_xref_stream() {
     let mut bytes = b"%PDF-1.7\n".to_vec();
 
-    let catalog = b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec();
+    let catalog =
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n"
+            .to_vec();
     let obj1_offset = bytes.len();
     bytes.extend_from_slice(&catalog);
 
@@ -3061,7 +3063,7 @@ fn malformed_objstm_header_pair_matches_qpdf_token_read_order_and_offset() {
     }
 
     for repair in [true, false] {
-        let mut pdf = Pdf::open_with_options(
+        let error = Pdf::open_with_options(
             std::io::Cursor::new(fixture.to_vec()),
             PdfOpenOptions {
                 description: b"input.pdf".to_vec(),
@@ -3070,16 +3072,15 @@ fn malformed_objstm_header_pair_matches_qpdf_token_read_order_and_offset() {
                 ..PdfOpenOptions::default()
             },
         )
-        .expect("the malformed ObjStm fixture should open");
-        let member = pdf.get_object_handle(ObjectRef::new(2, 0));
-        assert!(
-            member
-                .try_is_null()
-                .expect("resolve malformed compressed member"),
-            "qpdf resolves the malformed compressed member to null"
-        );
-
-        let diagnostics = pdf.repair_diagnostics();
+        .err()
+        .expect("qpdf 12.4.3 finds no page tree behind the malformed member");
+        let (source, diagnostics) = error
+            .open_failure()
+            .expect("the open failure keeps its diagnostics");
+        // qpdf 12.4.3 resolves the malformed compressed member to null while
+        // checking /Root /Pages at the end of parsing (verified against the
+        // qpdf 12.4.3 binary).
+        assert_eq!(source.to_string(), "input.pdf: unable to find page tree");
         let warning = diagnostics
             .entries()
             .iter()
@@ -3244,7 +3245,9 @@ fn objstm_direct_container_rejects_effective_xref_source_mismatch() {
 fn compressed_entry_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.7\n".to_vec();
 
-    let catalog = b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec();
+    let catalog =
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n"
+            .to_vec();
     let obj1_offset = bytes.len();
     bytes.extend_from_slice(&catalog);
 

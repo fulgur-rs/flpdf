@@ -1,5 +1,5 @@
 use flpdf::pipeline::{Pipeline, PipelineError, PipelineHandle, PipelineResult};
-use flpdf::{Error, Logger, Pdf, PdfWriter};
+use flpdf::{Logger, Pdf, PdfWriter};
 use std::collections::BTreeMap;
 use std::io::Cursor;
 
@@ -72,8 +72,33 @@ fn malformed_extensions_pdf() -> Vec<u8> {
     bytes
 }
 
+/// qpdf 12.4.3 resolves the Catalog while opening, so the first warning the
+/// writer delivers is the Extensions object's own `expected endobj`. qpdf's
+/// `QPDF::resolve` catches the sink failure, warns again, and caches null,
+/// so the write itself succeeds.
+fn assert_extensions_read_failure_was_recorded(pdf: &mut Pdf<Cursor<Vec<u8>>>) {
+    let messages: Vec<Vec<u8>> = pdf
+        .repair_diagnostics()
+        .entries()
+        .iter()
+        .map(|warning| warning.what_bytes().to_vec())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            b"object 1 0, offset 69: expected endobj".to_vec(),
+            b"object 4 0, offset 259: expected endobj".to_vec(),
+            b"object 4/0: error reading object: sink write failure 1".to_vec(),
+        ]
+    );
+    assert!(pdf
+        .get_object_handle(flpdf::ObjectRef::new(4, 0))
+        .try_is_null()
+        .unwrap());
+}
+
 #[test]
-fn full_rewrite_propagates_extension_preflight_logger_failure() {
+fn full_rewrite_caches_null_after_an_extensions_logger_failure() {
     let mut pdf = Pdf::open(Cursor::new(malformed_extensions_pdf()))
         .expect("malformed extension fixture should open lazily");
     let logger = Logger::create();
@@ -82,15 +107,14 @@ fn full_rewrite_propagates_extension_preflight_logger_failure() {
 
     let mut writer = PdfWriter::new(&mut pdf);
     writer.set_output_memory().expect("memory output");
-    let result = writer.write();
+    writer.write().expect("qpdf caches null and keeps writing");
+    drop(writer);
 
-    assert!(
-        matches!(&result, Err(Error::Exc(warning)) if warning.get_message_detail() == b"unable to find /Root dictionary")
-    );
+    assert_extensions_read_failure_was_recorded(&mut pdf);
 }
 
 #[test]
-fn linearized_rewrite_propagates_extension_preflight_logger_failure() {
+fn linearized_rewrite_caches_null_after_an_extensions_logger_failure() {
     let mut pdf = Pdf::open(Cursor::new(malformed_extensions_pdf()))
         .expect("malformed extension fixture should open lazily");
     let logger = Logger::create();
@@ -100,9 +124,8 @@ fn linearized_rewrite_propagates_extension_preflight_logger_failure() {
     let mut writer = PdfWriter::new(&mut pdf);
     writer.set_linearization(true);
     writer.set_output_memory().expect("memory output");
-    let result = writer.write();
+    writer.write().expect("qpdf caches null and keeps writing");
+    drop(writer);
 
-    assert!(
-        matches!(&result, Err(Error::Exc(warning)) if warning.get_message_detail() == b"unable to find /Root dictionary")
-    );
+    assert_extensions_read_failure_was_recorded(&mut pdf);
 }

@@ -151,7 +151,9 @@ fn test_parsedoffset_walks_direct_children_and_formats_qpdf_offsets() {
 fn test_parsedoffset_attributes_empty_object_warnings_to_the_object() {
     let mut input_bytes = b"%PDF-1.7\n".to_vec();
     let object1_offset = input_bytes.len();
-    input_bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    input_bytes.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
     let object2_offset = input_bytes.len();
     input_bytes.extend_from_slice(b"2 0 obj\nendobj\n");
     let empty_offset = object2_offset + b"2 0 obj\n".len();

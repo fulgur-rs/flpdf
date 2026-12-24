@@ -128,8 +128,13 @@ fn swap_objects_resolves_an_unknown_generation_to_null() {
 
 #[test]
 fn swapping_an_object_with_itself_still_resolves_the_canonical_slot() {
-    let mut pdf = Pdf::empty().expect("empty PDF");
-    let object_ref = ObjectRef::new(1, 0);
+    // Opening resolves the Catalog and the page tree root, so use the page,
+    // which stays unresolved.
+    let mut pdf = Pdf::open_mem_owned(
+        include_bytes!("../../../tests/fixtures/qpdf-examples/npages/minimal.pdf").to_vec(),
+    )
+    .expect("open document");
+    let object_ref = ObjectRef::new(3, 0);
     let object = pdf.get_object_handle(object_ref);
     assert!(!object.is_resolved());
 

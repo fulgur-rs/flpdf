@@ -603,17 +603,25 @@ mod tests {
     }
 
     fn pdf_with_indirect_null_dictionary_value() -> Pdf<std::io::Cursor<Vec<u8>>> {
+        // Object 1 is the walked dictionary. qpdf 12.4.3 needs a Catalog with
+        // a page tree to open the file, so the document root is object 3.
         let mut bytes = b"%PDF-1.4\n".to_vec();
-        let root_offset = bytes.len();
-        bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Child 2 0 R >>\nendobj\n");
-        let null_offset = bytes.len();
-        bytes.extend_from_slice(b"2 0 obj\nnull\nendobj\n");
+        let mut offsets = Vec::new();
+        for body in [
+            &b"1 0 obj\n<< /Type /Catalog /Child 2 0 R >>\nendobj\n"[..],
+            b"2 0 obj\nnull\nendobj\n",
+            b"3 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        ] {
+            offsets.push(bytes.len());
+            bytes.extend_from_slice(body);
+        }
         let xref_offset = bytes.len();
-        bytes.extend_from_slice(b"xref\n0 3\n0000000000 65535 f \n");
-        bytes.extend_from_slice(format!("{root_offset:010} 00000 n \n").as_bytes());
-        bytes.extend_from_slice(format!("{null_offset:010} 00000 n \n").as_bytes());
+        bytes.extend_from_slice(b"xref\n0 4\n0000000000 65535 f \n");
+        for offset in offsets {
+            bytes.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
         bytes.extend_from_slice(
-            format!("trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n")
+            format!("trailer\n<< /Size 4 /Root 3 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n")
                 .as_bytes(),
         );
         Pdf::open_mem_owned(bytes).expect("open indirect-null dictionary fixture")

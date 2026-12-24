@@ -767,9 +767,15 @@ mod tests {
 
     #[test]
     fn direct_null_pages_json_error_uses_raw_qpdf_exception_text() {
-        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tests/fixtures/compat/direct-null-pages.pdf");
-        let mut pdf = Pdf::open(BufReader::new(File::open(fixture).unwrap())).unwrap();
+        // qpdf 12.4.3 cannot open a Catalog whose /Pages is null, so set it
+        // after opening.
+        let mut pdf = Pdf::open(BufReader::new(File::open(fixture()).unwrap())).unwrap();
+        let root = pdf.root_ref().unwrap();
+        pdf.replace_object(
+            root,
+            crate::ObjectHandle::parse(b"<< /Type /Catalog /Pages null >>").unwrap(),
+        )
+        .unwrap();
         let mut stdout = Vec::new();
 
         let error = write_json_default(
@@ -817,9 +823,19 @@ mod tests {
 
     #[test]
     fn json_v1_object_maps_omit_object_zero_from_an_object_stream_header() {
+        // The fixture's Catalog points /Pages at a null object, which qpdf
+        // 12.4.3 rejects while opening. Give it a direct, same-length page
+        // tree so the object stream offsets stay valid.
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/compat/xref-default-object-zero-in-objstm.pdf");
-        let mut pdf = Pdf::open(BufReader::new(File::open(fixture).unwrap())).unwrap();
+        let bytes = std::fs::read(fixture).unwrap();
+        let at = bytes
+            .windows(18)
+            .position(|window| window == b"<< /Pages 2 0 R >>")
+            .unwrap();
+        let mut bytes = bytes;
+        bytes[at..at + 18].copy_from_slice(b"<< /Pages << >> >>");
+        let mut pdf = Pdf::open_mem_owned(bytes).unwrap();
         let mut output = Vec::new();
 
         write_json_with_version_with_logger(

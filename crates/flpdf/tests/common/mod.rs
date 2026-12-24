@@ -6,6 +6,7 @@
 #![allow(dead_code)]
 
 mod catalog;
+#[allow(unused_imports)]
 pub use catalog::with_separate_catalog;
 
 use flpdf::job::{CheckError, Job};

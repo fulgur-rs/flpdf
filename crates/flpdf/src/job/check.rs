@@ -1433,7 +1433,8 @@ mod tests {
                 .as_bytes(),
         );
         pdf.extend_from_slice(
-            format!("trailer\n<< /Size 3 >>\nstartxref\n{xref_start}\n%%EOF\n").as_bytes(),
+            format!("trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n{xref_start}\n%%EOF\n")
+                .as_bytes(),
         );
         pdf
     }
@@ -1757,8 +1758,11 @@ mod tests {
     fn document_check_reports_rootless_input_before_banner() {
         let output = Arc::new(Mutex::new(Vec::new()));
         let logger = logger_with_capture(Arc::clone(&output));
+        // qpdf 12.4.3 cannot open a rootless file, so remove /Root after
+        // opening to reach doCheck's own report.
         let mut pdf =
             Pdf::open(Cursor::new(missing_root_pdf_bytes())).expect("fixture should open");
+        pdf.trailer().remove_key(b"/Root").expect("remove /Root");
 
         let result = check_document(&mut pdf, &logger, "qpdf", "rootless.pdf");
 
@@ -1887,23 +1891,28 @@ mod tests {
         let outcome = check_document(&mut pdf, &logger, "qpdf", "invalid-catalog.pdf")
             .expect("invalid Catalog type is a check warning");
         assert!(outcome.warnings);
-        let root = pdf.root_handle().expect("check mode keeps a live Catalog");
+        let root = pdf
+            .root_handle()
+            .expect("the open repaired the live Catalog");
         assert!(root
             .try_get_key(b"/Type")
             .expect("Catalog type lookup")
             .try_is_name_and_equals(b"Catalog")
             .expect("Catalog type inspection"));
-        let output = String::from_utf8(output.lock().expect("capture output").clone()).unwrap();
+        // qpdf 12.4.3 repairs the type once, while opening.
         assert_eq!(
-            output
-                .matches("catalog /Type entry missing or invalid")
+            pdf.repair_diagnostics()
+                .entries()
+                .iter()
+                .filter(|warning| warning.get_message_detail()
+                    == b"Catalog: setting missing or invalid /Type entry to /Catalog")
                 .count(),
             1
         );
     }
 
     #[test]
-    fn job_check_emits_catalog_warning_after_the_checking_banner() {
+    fn job_check_emits_catalog_warning_before_the_checking_banner() {
         let mut bytes = include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../tests/fixtures/compat/one-page.pdf"
@@ -1926,7 +1935,7 @@ mod tests {
                 "invalid-catalog.pdf",
                 PdfOpenOptions::default(),
             )
-            .expect("invalid Catalog type should open before check mode");
+            .expect("invalid Catalog type should open");
 
         assert_eq!(
             job.check(&mut pdf)
@@ -1935,8 +1944,8 @@ mod tests {
         );
         assert_eq!(
             output.lock().expect("capture output").as_slice(),
-            b"checking invalid-catalog.pdf\n\
-              WARNING: invalid-catalog.pdf: catalog /Type entry missing or invalid\n\
+            b"WARNING: invalid-catalog.pdf: Catalog: setting missing or invalid /Type entry to /Catalog\n\
+              checking invalid-catalog.pdf\n\
               PDF Version: 1.3\n\
               File is not encrypted\n\
               File is not linearized\n\
@@ -1950,7 +1959,7 @@ mod tests {
         let logger = logger_with_capture(Arc::clone(&output));
         let mut job = Job::new();
         job.set_logger(logger);
-        let mut pdf = job
+        let error = job
             .open(
                 Cursor::new(include_bytes!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
@@ -1959,20 +1968,21 @@ mod tests {
                 "xref-default-object-zero-in-objstm.pdf",
                 PdfOpenOptions::default(),
             )
-            .expect("the synthetic xref/ObjStm fixture should open");
-
-        assert_eq!(
-            job.check(&mut pdf)
-                .expect("malformed Catalog and /Pages are warnings"),
-            JobExitCode::Warning
+            .err()
+            .expect("qpdf 12.4.3 finds no page tree in this fixture");
+        assert!(
+            error.to_string().contains("unable to find page tree"),
+            "{error}"
         );
         let output = String::from_utf8(output.lock().expect("capture output").clone())
             .expect("check output should be UTF-8");
         // qpdf 12.4.3 rejects the header's object 0 while reading the object
-        // stream and never creates a default xref row for it.
-        assert!(output.contains(
-            "WARNING: xref-default-object-zero-in-objstm.pdf object stream 4 (object 0 0, offset 0): object id is invalid\n"
-        ));
+        // stream and never creates a default xref row for it (verified
+        // against the qpdf 12.4.3 binary).
+        assert!(output.starts_with(
+            "WARNING: xref-default-object-zero-in-objstm.pdf object stream 4 (object 0 0, offset 0): object id is invalid\n\
+             WARNING: xref-default-object-zero-in-objstm.pdf: Catalog: setting missing or invalid /Type entry to /Catalog\n"
+        ), "{output}");
         assert!(!output.contains("object 0/0 has unexpected xref entry type"));
     }
 
@@ -2400,9 +2410,13 @@ mod tests {
             format!("xref\n0 2\n0000000000 65535 f \n{object_offset:010} 00000 n \n").as_bytes(),
         );
         bytes.extend_from_slice(
-            format!("trailer\n<< /Size 2 >>\nstartxref\n{xref_offset}\n%%EOF\n").as_bytes(),
+            format!("trailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n")
+                .as_bytes(),
         );
-        let mut pdf = Pdf::open(Cursor::new(bytes)).expect("fixture should open");
+        let mut pdf = Pdf::open(Cursor::new(crate::test_catalog::with_separate_catalog(
+            &bytes,
+        )))
+        .expect("fixture should open");
 
         assert_eq!(
             check_linearization_parameters(&mut pdf).expect("preflight should complete"),

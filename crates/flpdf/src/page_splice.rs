@@ -662,16 +662,37 @@ mod tests {
         build_pdf(parts)
     }
 
-    fn build_catalog_not_dictionary_pdf() -> Vec<u8> {
-        build_pdf(&[(1, "[]")])
+    // qpdf 12.4.3 refuses to open a file whose Catalog or page tree is not a
+    // dictionary (`QPDF_objects.cc:280-283`), so these documents open valid
+    // and are then damaged in memory to reach the splice checks.
+    fn open_catalog_not_dictionary() -> Pdf<Cursor<Vec<u8>>> {
+        let mut pdf = open(build_valid_pages_pdf());
+        pdf.replace_object(ObjectRef::new(1, 0), ObjectHandle::array(Vec::new()))
+            .expect("replace the Catalog");
+        pdf
     }
 
-    fn build_catalog_with_direct_pages_not_dictionary_pdf() -> Vec<u8> {
-        build_pdf(&[(1, "<< /Type /Catalog /Pages [] >>")])
+    fn open_catalog_with_direct_pages_not_dictionary() -> Pdf<Cursor<Vec<u8>>> {
+        let mut pdf = open(build_valid_pages_pdf());
+        pdf.root_handle()
+            .expect("valid Catalog")
+            .replace_key(b"/Pages", ObjectHandle::array(Vec::new()))
+            .expect("replace /Pages");
+        pdf
     }
 
-    fn build_pages_not_dictionary_pdf() -> Vec<u8> {
-        build_pdf(&[(1, "<< /Type /Catalog /Pages 2 0 R >>"), (2, "[]")])
+    fn open_pages_not_dictionary() -> Pdf<Cursor<Vec<u8>>> {
+        let mut pdf = open(build_valid_pages_pdf());
+        pdf.replace_object(ObjectRef::new(2, 0), ObjectHandle::array(Vec::new()))
+            .expect("replace the page tree root");
+        pdf
+    }
+
+    fn build_valid_pages_pdf() -> Vec<u8> {
+        build_pdf(&[
+            (1, "<< /Type /Catalog /Pages 2 0 R >>"),
+            (2, "<< /Type /Pages /Kids [] /Count 0 >>"),
+        ])
     }
 
     fn build_pages_with_count_pdf(count: &str) -> Vec<u8> {
@@ -1323,7 +1344,7 @@ mod tests {
 
     #[test]
     fn malformed_catalog_is_rejected_before_page_count() {
-        let mut pdf = open(build_catalog_not_dictionary_pdf());
+        let mut pdf = open_catalog_not_dictionary();
         let err = splice_pages(&mut pdf, 0..1, &[]).unwrap_err();
         assert!(
             matches!(err, Error::Missing("/Catalog dict")),
@@ -1333,14 +1354,14 @@ mod tests {
 
     #[test]
     fn direct_pages_entry_that_is_not_a_dictionary_is_rejected() {
-        let mut pdf = open(build_catalog_with_direct_pages_not_dictionary_pdf());
+        let mut pdf = open_catalog_with_direct_pages_not_dictionary();
         let err = splice_pages(&mut pdf, 0..1, &[]).unwrap_err();
         assert!(matches!(err, Error::Missing("/Pages")), "got {err:?}");
     }
 
     #[test]
     fn non_dictionary_pages_root_is_rejected() {
-        let mut pdf = open(build_pages_not_dictionary_pdf());
+        let mut pdf = open_pages_not_dictionary();
         let err = splice_pages(&mut pdf, 0..1, &[]).unwrap_err();
         assert!(matches!(err, Error::Unsupported(_)), "got {err:?}");
     }
@@ -1363,7 +1384,7 @@ mod tests {
 
     #[test]
     fn splice_subtree_rejects_a_non_dictionary_node() {
-        let mut pdf = open(build_pages_not_dictionary_pdf());
+        let mut pdf = open_pages_not_dictionary();
         let pages = pdf.get_object_handle(ObjectRef::new(2, 0));
         let mut insert_done = false;
         let err = splice_subtree(
@@ -1460,7 +1481,7 @@ mod tests {
 
     #[test]
     fn leaf_count_of_rejects_a_non_dictionary_node() {
-        let mut pdf = open(build_pages_not_dictionary_pdf());
+        let mut pdf = open_pages_not_dictionary();
         let pages = pdf.get_object_handle(ObjectRef::new(2, 0));
         let err = leaf_count_of(&pages).unwrap_err();
         assert!(matches!(err, Error::Unsupported(_)), "got {err:?}");

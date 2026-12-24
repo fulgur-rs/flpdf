@@ -338,7 +338,7 @@ fn qpdf_ctest_2_replays_open_warnings_before_writer_open_failure() {
 }
 
 #[test]
-fn qpdf_ctest_2_reports_writer_failure_through_the_c_api_error_surface() {
+fn qpdf_ctest_2_reports_a_rootless_read_failure_through_the_c_api_error_surface() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let input = missing_root_fixture(directory.path());
     let output = directory.path().join("partial-output.pdf");
@@ -359,11 +359,12 @@ fn qpdf_ctest_2_reports_writer_failure_through_the_c_api_error_surface() {
         )
     );
     assert!(result.stderr.is_empty());
+    // qpdf 12.4.3 resolves /Root while reading, so qpdf_read fails and
+    // test02 never reaches qpdf_init_write.
     assert!(
-        output.is_file(),
-        "qpdf creates the output at init_write time"
+        !output.exists(),
+        "qpdf creates the output only at init_write time"
     );
-    assert_eq!(fs::metadata(output).unwrap().len(), 0);
 }
 
 #[test]

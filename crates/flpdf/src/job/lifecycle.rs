@@ -6132,11 +6132,13 @@ mod tests {
         let xref = bytes.len() as u64;
         bytes.extend_from_slice(
             format!(
-                "xref\n0 2\n0000000000 65535 f \n{off1:010} 00000 n \ntrailer\n<< /Size 2 >>\nstartxref\n{xref}\n%%EOF\n"
+                "xref\n0 2\n0000000000 65535 f \n{off1:010} 00000 n \ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
             )
             .as_bytes(),
         );
-        let mut pdf = Pdf::open(Cursor::new(bytes)).expect("rootless trailer still opens");
+        // qpdf 12.4.3 cannot open a rootless file, so remove /Root after opening.
+        let mut pdf = Pdf::open(Cursor::new(bytes)).expect("open fixture");
+        pdf.trailer().remove_key(b"/Root").expect("remove /Root");
         let mut job = Job::new();
         job.configuration.set_page_labels = Some(Vec::new());
         let configuration = job.configuration.clone();
