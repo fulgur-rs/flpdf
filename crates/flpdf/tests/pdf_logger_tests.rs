@@ -503,7 +503,13 @@ fn missing_xref_stream_size_keeps_prior_open_diagnostics() {
     let (source, diagnostics) = error
         .open_failure()
         .expect("load failure must retain prior diagnostics");
-    assert!(matches!(source, Error::Missing("XRef stream /Size")));
+    // qpdf 12.4.3 `processXRefSize` reports the missing key as damage.
+    assert!(matches!(
+        source,
+        Error::Exc(exception)
+            if exception.get_message_detail()
+                == b"Cross-reference stream does not have a proper /Size key"
+    ));
     assert!(diagnostics
         .entries()
         .iter()
@@ -660,7 +666,7 @@ fn strict_open_retains_qpdf_header_warning_before_startxref_error() {
 }
 
 #[test]
-fn unknown_xref_entry_type_matches_qpdf_after_reconstruction() {
+fn unknown_xref_entry_type_is_ignored_like_qpdf() {
     let (logger, output) = recording_logger();
     let mut pdf = Pdf::open_with_options(
         Cursor::new(unknown_xref_entry_type_bytes()),
@@ -680,20 +686,18 @@ fn unknown_xref_entry_type_matches_qpdf_after_reconstruction() {
         error,
         Error::Exc(warning) if warning.get_message_detail() == b"unable to find /Root dictionary"
     ));
+    // qpdf 12.4.3 ignores the unknown entry type, so the oversized payload
+    // only warns and the file needs no reconstruction (verified against the
+    // qpdf 12.4.3 binary).
     let diagnostics = pdf.repair_diagnostics();
-    assert_eq!(diagnostics.entries().len(), 6);
-    assert!(diagnostics
-        .entries()
-        .iter()
-        .all(|warning| warning.get_error_code() == ErrorCode::DamagedPdf));
+    assert_eq!(diagnostics.entries().len(), 1);
+    assert_eq!(
+        diagnostics.entries()[0].get_error_code(),
+        ErrorCode::DamagedPdf
+    );
     assert_eq!(
         output.lock().unwrap().as_slice(),
-        b"WARNING: input.pdf (xref stream, offset 9): Cross-reference stream data has the wrong size; expected = 2; actual = 4\n\
-         WARNING: input.pdf: file is damaged\n\
-         WARNING: input.pdf (xref stream, offset 71): unknown xref stream entry type 97\n\
-         WARNING: input.pdf: Attempting to reconstruct cross-reference table\n\
-         WARNING: input.pdf (xref stream, offset 9): Cross-reference stream data has the wrong size; expected = 2; actual = 4\n\
-         WARNING: input.pdf: reported number of objects (1) is not one plus the highest object number (1)\n"
+        b"WARNING: input.pdf (xref stream, offset 9): Cross-reference stream data has the wrong size; expected = 2; actual = 4\n"
     );
 }
 
@@ -731,11 +735,7 @@ fn reconstruction_orders_a_live_candidate_discovery_warning_after_the_trio() {
 }
 
 #[test]
-fn unknown_second_xref_entry_type_reports_the_payload_offset_like_qpdf() {
-    // qpdf's `damagedPDF("xref stream", ...)` reports the input's last read
-    // offset, which is the stream payload start after `pipeStreamData`'s
-    // single read (QPDF.cc:2496-2498, 2625-2628), so the second malformed
-    // entry is still reported at offset 71, not 73.
+fn unknown_second_xref_entry_type_is_ignored_like_qpdf() {
     let (logger, output) = recording_logger();
     let mut pdf = Pdf::open_with_options(
         Cursor::new(unknown_second_xref_entry_type_bytes()),
@@ -755,11 +755,11 @@ fn unknown_second_xref_entry_type_reports_the_payload_offset_like_qpdf() {
         error,
         Error::Exc(warning) if warning.get_message_detail() == b"unable to find /Root dictionary"
     ));
+    // qpdf 12.4.3 ignores both unknown entry types; only the /Size check on
+    // the missing self entry warns (verified against the qpdf 12.4.3 binary).
     assert_eq!(
         output.lock().unwrap().as_slice(),
-        b"WARNING: input.pdf: file is damaged\n\
-         WARNING: input.pdf (xref stream, offset 71): unknown xref stream entry type 97\n\
-         WARNING: input.pdf: Attempting to reconstruct cross-reference table\n"
+        b"WARNING: input.pdf: xref entry for the xref stream itself is missing - a common error handled correctly by qpdf and most other applications\n"
     );
 }
 
@@ -785,12 +785,9 @@ fn indirect_xref_filter_keeps_cached_null_through_reconstruction() {
             error,
             Error::Exc(warning) if warning.get_message_detail() == b"unable to find /Root dictionary"
         ));
-        let expected = b"WARNING: input.pdf (xref stream, offset 9): Cross-reference stream data has the wrong size; expected = 2; actual = 9\n\
-             WARNING: input.pdf: file is damaged\n\
-             WARNING: input.pdf (xref stream, offset 85): unknown xref stream entry type 48\n\
-             WARNING: input.pdf: Attempting to reconstruct cross-reference table\n\
-             WARNING: input.pdf (xref stream, offset 9): Cross-reference stream data has the wrong size; expected = 2; actual = 9\n\
-             WARNING: input.pdf: reported number of objects (1) is not one plus the highest object number (2)\n";
+        // qpdf 12.4.3 ignores the unknown entry type, so only the size
+        // warning remains (verified against the qpdf 12.4.3 binary).
+        let expected = b"WARNING: input.pdf (xref stream, offset 9): Cross-reference stream data has the wrong size; expected = 2; actual = 9\n";
         assert_eq!(
             output.lock().unwrap().as_slice(),
             expected,
@@ -915,7 +912,7 @@ fn live_suppression_toggle_only_changes_delivery_not_collection() {
 #[test]
 fn candidate_reentry_orders_its_own_read_warning_before_its_build_diagnostic() {
     let (logger, output) = recording_logger();
-    let error = match Pdf::open_with_options(
+    Pdf::open_with_options(
         Cursor::new(candidate_reentry_build_failure_after_live_warning_bytes()),
         PdfOpenOptions {
             repair: true,
@@ -923,22 +920,25 @@ fn candidate_reentry_orders_its_own_read_warning_before_its_build_diagnostic() {
             description: b"input.pdf".to_vec(),
             ..PdfOpenOptions::default()
         },
-    ) {
-        Ok(_) => panic!("an unrecognized xref stream entry type must fail the candidate re-entry"),
-        Err(error) => error,
-    };
+    )
+    .expect("qpdf 12.4.3 ignores the unknown entry type in the candidate");
 
-    assert!(error.open_failure().is_some());
-    assert_eq!(
-        output.lock().unwrap().as_slice(),
-        b"WARNING: input.pdf: file is damaged\n\
+    // The qpdf 12.4.3 binary prints these lines in this order, then its
+    // object-count line, whose highest object number depends on the
+    // reconstruction scan.
+    let output = output.lock().unwrap();
+    assert!(
+        output.starts_with(
+            b"WARNING: input.pdf: file is damaged\n\
          WARNING: input.pdf: can't find startxref\n\
          WARNING: input.pdf: Attempting to reconstruct cross-reference table\n\
          WARNING: input.pdf (object 1 0, offset 102): expected endobj\n\
          WARNING: input.pdf (xref stream: object 1 0, offset 102): expected endobj\n\
-         WARNING: input.pdf (xref stream, offset 9): Cross-reference stream data has the wrong size; expected = 4; actual = 5\n",
+         WARNING: input.pdf (xref stream, offset 9): Cross-reference stream data has the wrong size; expected = 4; actual = 5\n"
+        ),
         "the re-entry's read warning must print before its build diagnostic, \
-         since the read happens first in qpdf's call order"
+         since the read happens first in qpdf's call order: {}",
+        String::from_utf8_lossy(&output)
     );
 }
 

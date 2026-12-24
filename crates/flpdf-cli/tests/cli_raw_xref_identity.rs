@@ -723,46 +723,25 @@ fn xref_stm_free_row_then_unknown_type_pdf() -> Vec<u8> {
 }
 
 #[test]
-fn show_xref_suppresses_a_committed_free_row_like_qpdf() {
-    if !qpdf_available() {
-        if std::env::var_os("CI").is_some() {
-            panic!("{EXPECTED_QPDF_VERSION} is required for this parity test on CI");
-        }
-        eprintln!("skipping: {EXPECTED_QPDF_VERSION} is not available");
-        return;
-    }
-
+fn show_xref_keeps_an_xref_stm_free_row_out_like_qpdf_12() {
     let temp = tempfile::tempdir().expect("temporary directory");
     let input = temp.path().join("xref-stm-free-row-then-unknown-type.pdf");
     std::fs::write(&input, xref_stm_free_row_then_unknown_type_pdf()).expect("write fixture");
 
-    let qpdf = run_qpdf(&input);
     let flpdf = run_flpdf(&input);
 
-    assert_eq!(flpdf.status.code(), qpdf.status.code());
+    // qpdf 12.4.3 ignores the unknown type-3 row, so the /XRefStm read
+    // succeeds without warnings and the free row keeps object 4 out. This is
+    // the qpdf 12.4.3 binary's output; the 11.9.0 oracle reconstructed.
+    assert_eq!(flpdf.status.code(), Some(0));
     assert_eq!(
         String::from_utf8_lossy(&flpdf.stdout),
-        String::from_utf8_lossy(&qpdf.stdout)
+        "1/0: uncompressed; offset = 9\n\
+         2/0: uncompressed; offset = 58\n\
+         3/0: uncompressed; offset = 115\n\
+         5/0: uncompressed; offset = 222\n"
     );
-    assert_eq!(flpdf.stdout, qpdf.stdout);
-    assert_eq!(flpdf.stderr, qpdf.stderr);
-    // Guard the fixture itself: the tombstone only exists because the
-    // `/XRefStm` read fails after the free row, and object 4 is only missing
-    // because that tombstone survived into reconstruction.
-    assert!(
-        String::from_utf8_lossy(&qpdf.stderr).contains("unknown xref stream entry type 3"),
-        "the fixture must fail the /XRefStm read: {}",
-        String::from_utf8_lossy(&qpdf.stderr)
-    );
-    let shown = String::from_utf8_lossy(&qpdf.stdout);
-    assert!(
-        shown.contains("6/0: uncompressed"),
-        "reconstruction must have run: {shown}"
-    );
-    assert!(
-        !shown.contains("4/0:"),
-        "the committed free row must suppress object 4: {shown}"
-    );
+    assert!(flpdf.stderr.is_empty());
 }
 
 /// qpdf's recovery scan reads the generation and `obj` tokens from the file,

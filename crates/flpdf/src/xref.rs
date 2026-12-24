@@ -86,6 +86,8 @@ pub(crate) trait CanonicalTrailerOwner {
     /// Record qpdf's `xref_table_max_offset` (the logical source length) and
     /// cap `xref_table_max_id` at a third of it (`QPDF_objects.cc:234-241`).
     fn set_xref_table_max_offset(&self, max_offset: u64);
+    /// qpdf's `m->xref_table_max_id`.
+    fn xref_table_max_id(&self) -> u32;
     fn source_last_offset(&self) -> u64;
     fn set_source_last_offset(&self, offset: u64);
     /// Arm qpdf's per-document xref reconstruction guard at reconstruction
@@ -253,6 +255,10 @@ impl<R: Read + Seek + 'static> CanonicalTrailerOwner for ResolverHandle<R> {
 
     fn set_xref_table_max_offset(&self, max_offset: u64) {
         ResolverHandle::set_xref_table_max_offset(self, max_offset);
+    }
+
+    fn xref_table_max_id(&self) -> u32 {
+        ResolverHandle::xref_table_max_id(self)
     }
 
     fn source_last_offset(&self) -> u64 {
@@ -463,10 +469,6 @@ impl XrefRegistration {
             .map(|key| i64::from(key.get_obj()))
             .max()
             .unwrap_or(0)
-    }
-
-    pub(crate) fn contains_raw_key(&self, key: ObjGen) -> bool {
-        self.state.borrow().raw_entries.contains_key(&key)
     }
 
     #[cfg(test)]
@@ -755,6 +757,8 @@ trait XrefObjectContext {
     fn take_reconstruction_trigger(&mut self) -> Option<Error>;
     fn push_diagnostic(&mut self, diagnostic: Exc);
     fn description(&self) -> &[u8];
+    /// qpdf's `m->xref_table_max_id`.
+    fn xref_table_max_id(&self) -> u32;
 }
 
 struct CanonicalXrefContext<'owner> {
@@ -803,6 +807,10 @@ impl<'owner> CanonicalXrefContext<'owner> {
 
 impl XrefObjectContext for CanonicalXrefContext<'_> {
     fn ensure_source_for_resolution(&self, _handle: &ObjectHandle) {}
+
+    fn xref_table_max_id(&self) -> u32 {
+        self.owner.xref_table_max_id()
+    }
 
     fn resolve_dictionary_value(
         &mut self,
@@ -4174,37 +4182,21 @@ fn build_xref_stream(
     }
 
     let trailer = handle_stream_dict.clone();
-    let size_value = handle_stream_dict
-        .peek_as_dictionary()
-        .and_then(|entries| entries.get(b"/Size".as_slice()).cloned())
-        .ok_or(Error::Missing("XRef stream /Size"))?;
-    context.ensure_source_for_resolution(&size_value);
-    let size = parse_non_negative_u64_handle(&size_value, "/Size")?;
-    let size = u32::try_from(size).map_err(|_| Error::parse(0, "/Size does not fit u32"))?;
-
-    let widths = parse_xref_widths_handle(context, &handle_stream_dict)?;
-    // qpdf validates the summed `/W` entry size before reading `/Index` or
-    // asking the stream for decoded bytes (`QPDF.cc:986-1018`). A zero sum is
-    // a `damagedPDF("xref stream", xref_offset, message)` exception, not an
-    // internal parser error, so preserve its description and offset through
-    // recovery (`QPDF.cc:1003-1005`).
-    let entry_size = widths
-        .0
-        .checked_add(widths.1)
-        .and_then(|size| size.checked_add(widths.2))
-        .ok_or_else(|| Error::parse(xref_pos, "xref stream entry size overflow"))?;
-    if entry_size == 0 {
-        return Err(Error::Exc(Exc::new(
+    context.ensure_source_for_resolution(&handle_stream_dict);
+    let damaged = |context: &dyn XrefObjectContext, message: String| {
+        Error::Exc(Exc::new_with_zero_offset_valid(
             ErrorCode::DamagedPdf,
             context.description(),
             b"xref stream",
             i64::try_from(xref_pos).unwrap_or(i64::MAX),
-            b"Cross-reference stream's /W indicates entry size of 0",
-        )));
-    }
-    let index = parse_xref_index_handle(context, &handle_stream_dict, size)?;
-    let ranges = build_xref_ranges(index)?;
-    let has_first_xref_item = ranges.iter().any(|&(start, count)| start == 0 && count > 0);
+            message,
+            true,
+        ))
+    };
+    let (entry_size, widths) = process_xref_w(context, &handle_stream_dict, &damaged)?;
+    let max_num_entries = process_xref_size(context, &handle_stream_dict, &damaged)?;
+    let (num_entries, index) =
+        process_xref_index(context, &handle_stream_dict, max_num_entries, &damaged)?;
     // `ensure_source_for_resolution` is a no-op for the canonical-owner
     // context: its resolver reads indirect `/Filter`/`/DecodeParms` values
     // live through `get_stream_data`.
@@ -4227,52 +4219,33 @@ fn build_xref_stream(
         &handle_object,
         xref_pos,
     )?;
-    let expected_size = ranges.iter().try_fold(0usize, |total, &(_, count)| {
-        let count = usize::try_from(count)
-            .map_err(|_| Error::parse(xref_pos, "xref stream entry count overflow"))?;
-        let range_size = entry_size.checked_mul(count).ok_or_else(|| {
-            // cov:ignore-start: 32-bit oversized xref stream arithmetic requires an unrepresentable input
-            Error::parse(xref_pos, "xref stream data size calculation overflow")
-        })?; // cov:ignore-end
-        total.checked_add(range_size).ok_or_else(|| {
-            // cov:ignore-start: 32-bit oversized xref stream arithmetic requires an unrepresentable input
-            Error::parse(xref_pos, "xref stream data size calculation overflow")
-        }) // cov:ignore-end
-    })?;
-    if stream_data.len() < expected_size {
-        return Err(Error::parse(
-            xref_pos,
-            format!(
-                "Cross-reference stream data has the wrong size; expected = {expected_size}; actual = {}",
-                stream_data.len()
-            ),
-        ));
+    // Both factors are bounded by `process_xref_w` and `process_xref_index`.
+    let expected_size = entry_size * num_entries;
+    if expected_size != stream_data.len() {
+        let message = format!(
+            "Cross-reference stream data has the wrong size; expected = {expected_size}; actual = {}",
+            stream_data.len()
+        );
+        if expected_size > stream_data.len() {
+            return Err(damaged(context, message));
+        }
+        // qpdf warns as soon as the decoded payload size is known, before
+        // parsing the entries, so a later entry failure keeps this warning.
+        let Error::Exc(warning) = damaged(context, message) else {
+            unreachable!("damaged builds an Exc") // cov:ignore: the closure above always builds Error::Exc
+        };
+        context.push_diagnostic(warning);
     }
-    if stream_data.len() > expected_size {
-        // qpdf calls warn() as soon as the decoded payload size is known,
-        // before parsing the entries (`QPDF.cc:1051-1065`), so a later
-        // entry-decoding error must not discard this diagnostic.
-        context.push_diagnostic(Exc::new(
-            ErrorCode::DamagedPdf,
-            context.description(),
-            b"xref stream",
-            i64::try_from(xref_pos).unwrap_or(i64::MAX),
-            format!(
-                "Cross-reference stream data has the wrong size; expected = {expected_size}; actual = {}",
-                stream_data.len()
-            )
-            .into_bytes(),
-        ));
-    }
-    let mut cursor = ByteCursor::new(&stream_data, 0);
-    let (entries, uncompressed_after_compressed) = parse_xref_entries(
-        &mut cursor,
-        &ranges,
+    let (has_first_xref_item, uncompressed_after_compressed) = parse_xref_entries(
+        context,
+        &stream_data,
+        &index,
         widths,
         stream_data_offset,
         registration,
         uncompressed_after_compressed_sink,
     )?;
+    let entries = Vec::new();
     let trailer_references = collect_trailer_references(&trailer);
 
     Ok((
@@ -4399,71 +4372,6 @@ fn is_xref_stream_handle(
     Ok(type_value.try_as_name()?.as_deref() == Some(b"XRef"))
 }
 
-fn parse_xref_widths_handle(
-    context: &mut dyn XrefObjectContext,
-    stream_dict: &ObjectHandle,
-) -> Result<XrefWidths> {
-    context.ensure_source_for_resolution(stream_dict);
-    let value = stream_dict
-        .peek_as_dictionary()
-        .and_then(|entries| entries.get(b"/W".as_slice()).cloned())
-        .ok_or(Error::Missing("XRef stream /W"))?;
-    context.ensure_source_for_resolution(&value);
-    let values = value
-        .try_as_array()?
-        .ok_or_else(|| Error::parse(0, "/W must be array"))?;
-    if values.len() != 3 {
-        return Err(Error::parse(0, "/W must contain three integers"));
-    }
-
-    for value in &values {
-        context.ensure_source_for_resolution(value);
-    }
-    let w0 = parse_usize(parse_non_negative_u64_handle(&values[0], "/W[0]")?, "/W[0]")?;
-    let w1 = parse_usize(parse_non_negative_u64_handle(&values[1], "/W[1]")?, "/W[1]")?;
-    let w2 = parse_usize(parse_non_negative_u64_handle(&values[2], "/W[2]")?, "/W[2]")?;
-    if w0 > MAX_XREF_FIELD_WIDTH || w1 > MAX_XREF_FIELD_WIDTH || w2 > MAX_XREF_FIELD_WIDTH {
-        return Err(Error::parse(
-            0,
-            "Cross-reference stream's /W contains impossibly large values",
-        ));
-    }
-    Ok((w0, w1, w2))
-}
-
-fn parse_xref_index_handle(
-    context: &mut dyn XrefObjectContext,
-    stream_dict: &ObjectHandle,
-    size: u32,
-) -> Result<Vec<u32>> {
-    context.ensure_source_for_resolution(stream_dict);
-    let value = stream_dict.try_get_key(b"/Index")?;
-    context.ensure_source_for_resolution(&value);
-    if value.try_is_null()? {
-        return Ok(vec![0, size]);
-    }
-    let values = value
-        .try_as_array()?
-        .ok_or_else(|| Error::parse(0, "/Index must be array"))?;
-    if values.len() % 2 != 0 {
-        return Err(Error::parse(
-            0,
-            "/Index must contain an even number of integers",
-        ));
-    }
-    values
-        .iter()
-        .map(|value| {
-            context.ensure_source_for_resolution(value);
-            parse_non_negative_u64_handle(value, "/Index").and_then(|integer| {
-                integer
-                    .try_into()
-                    .map_err(|_| Error::parse(0, "xref /Index value must fit u32"))
-            })
-        })
-        .collect()
-}
-
 fn parse_non_negative_u64_handle(value: &ObjectHandle, name: &str) -> Result<u64> {
     let integer = value
         .try_as_integer()?
@@ -4474,145 +4382,308 @@ fn parse_non_negative_u64_handle(value: &ObjectHandle, name: &str) -> Result<u64
     Ok(integer as u64)
 }
 
-fn build_xref_ranges(index: Vec<u32>) -> Result<Vec<(u32, u32)>> {
-    let mut ranges = Vec::with_capacity(index.len() / 2);
-    for chunk in index.chunks_exact(2) {
-        if chunk[1] == 0 {
-            continue;
-        }
-        ranges.push((chunk[0], chunk[1]));
+type XrefDamaged<'a> = dyn Fn(&dyn XrefObjectContext, String) -> Error + 'a;
+
+/// qpdf 12.4.3 `Objects::processXRefW`: validate `/W` and return the entry
+/// size with the three field widths.
+fn process_xref_w(
+    context: &mut dyn XrefObjectContext,
+    dict: &ObjectHandle,
+    damaged: &XrefDamaged<'_>,
+) -> Result<(usize, XrefWidths)> {
+    let w_obj = dict.try_get_key(b"/W")?;
+    context.ensure_source_for_resolution(&w_obj);
+    let items = w_obj.try_as_array()?.unwrap_or_default();
+    let proper = items.len() >= 3
+        && items[0].try_is_integer()?
+        && items[1].try_is_integer()?
+        && items[2].try_is_integer()?;
+    if !proper {
+        return Err(damaged(
+            context,
+            "Cross-reference stream does not have a proper /W key".to_owned(),
+        ));
     }
-    Ok(ranges)
+    let mut w = [0usize; 3];
+    let mut entry_size = 0usize;
+    for (slot, item) in w.iter_mut().zip(&items) {
+        let value = item.try_get_value_as_int_as_int()?.unwrap_or_default();
+        if value > MAX_XREF_FIELD_WIDTH as i32 {
+            return Err(damaged(
+                context,
+                "Cross-reference stream's /W contains impossibly large values".to_owned(),
+            ));
+        }
+        if value < 0 {
+            return Err(damaged(
+                context,
+                "Cross-reference stream's /W contains negative values".to_owned(),
+            ));
+        }
+        *slot = value as usize;
+        entry_size += *slot;
+    }
+    if entry_size == 0 {
+        return Err(damaged(
+            context,
+            "Cross-reference stream's /W indicates entry size of 0".to_owned(),
+        ));
+    }
+    Ok((entry_size, (w[0], w[1], w[2])))
 }
 
+/// qpdf 12.4.3 `Objects::processXRefSize`: validate `/Size` and return the
+/// maximum number of entries. Entry sizes are at most 24 bytes, so qpdf's
+/// `qpdf_offset_t` bound never lowers the `INT_MAX` limit.
+fn process_xref_size(
+    context: &mut dyn XrefObjectContext,
+    dict: &ObjectHandle,
+    damaged: &XrefDamaged<'_>,
+) -> Result<i64> {
+    let max_num_entries = i64::from(i32::MAX);
+    let size_obj = dict.try_get_key(b"/Size")?;
+    context.ensure_source_for_resolution(&size_obj);
+    match size_obj.try_get_value_as_int()? {
+        None => Err(damaged(
+            context,
+            "Cross-reference stream does not have a proper /Size key".to_owned(),
+        )),
+        Some(size) if size < 0 => Err(damaged(
+            context,
+            "Cross-reference stream has a negative /Size key".to_owned(),
+        )),
+        Some(size) if size >= max_num_entries => Err(damaged(
+            context,
+            "Cross-reference stream has an impossibly large /Size key".to_owned(),
+        )),
+        Some(_) => Ok(max_num_entries),
+    }
+}
+
+/// qpdf 12.4.3 `Objects::processXRefIndex`: return the number of entries and
+/// the `(first object, count)` subsections.
+fn process_xref_index(
+    context: &mut dyn XrefObjectContext,
+    dict: &ObjectHandle,
+    max_num_entries: i64,
+    damaged: &XrefDamaged<'_>,
+) -> Result<(usize, Vec<(i64, i64)>)> {
+    let size = dict
+        .try_get_key(b"/Size")?
+        .try_get_value_as_int_as_int()?
+        .unwrap_or_default();
+    let index_obj = dict.try_get_key(b"/Index")?;
+    context.ensure_source_for_resolution(&index_obj);
+    if let Some(index_vec) = index_obj.try_as_array()? {
+        if index_vec.len() % 2 != 0 || index_vec.len() < 2 {
+            return Err(damaged(
+                context,
+                "Cross-reference stream's /Index has an invalid number of values".to_owned(),
+            ));
+        }
+        let mut index = Vec::with_capacity(index_vec.len() / 2);
+        let mut num_entries = 0i64;
+        let mut first = 0i64;
+        for (i, value) in index_vec.iter().enumerate() {
+            context.ensure_source_for_resolution(value);
+            let Some(value) = value.try_get_value_as_int()? else {
+                return Err(damaged(
+                    context,
+                    format!("Cross-reference stream's /Index's item {i} is not an integer"),
+                ));
+            };
+            if i % 2 == 1 {
+                let count = value;
+                if count <= 0 {
+                    return Err(damaged(
+                        context,
+                        format!("Cross-reference stream section claims to contain {count} entries"),
+                    ));
+                }
+                if first > max_num_entries - count || count > max_num_entries - num_entries {
+                    return Err(damaged(
+                        context,
+                        format!(
+                            "Cross-reference stream claims to contain too many entries: {first} {max_num_entries} {num_entries}"
+                        ),
+                    ));
+                }
+                index.push((first, count));
+                num_entries += count;
+            } else {
+                first = value;
+                if first < 0 {
+                    return Err(damaged(
+                        context,
+                        "Cross-reference stream's /Index contains a negative object id".to_owned(),
+                    ));
+                } else if first > max_num_entries {
+                    return Err(damaged(
+                        context,
+                        "Cross-reference stream's /Index contains an impossibly large object id"
+                            .to_owned(),
+                    ));
+                }
+            }
+        }
+        Ok((num_entries as usize, index))
+    } else if index_obj.try_is_null()? {
+        Ok((size.max(0) as usize, vec![(0, i64::from(size))]))
+    } else {
+        Err(damaged(
+            context,
+            "Cross-reference stream does not have a proper /Index key".to_owned(),
+        ))
+    }
+}
+
+/// The entry loop of qpdf 12.4.3 `Objects::processXRefStream`. Returns
+/// whether an entry for object 0 was seen (qpdf's
+/// `first_xref_item_offset_` assignment) and the section's
+/// uncompressed-after-compressed flag.
 fn parse_xref_entries(
-    cursor: &mut ByteCursor<'_>,
-    ranges: &[(u32, u32)],
+    context: &mut dyn XrefObjectContext,
+    data: &[u8],
+    index: &[(i64, i64)],
     widths: XrefWidths,
     stream_data_offset: Option<usize>,
     registration: &mut XrefRegistration,
     mut uncompressed_after_compressed_sink: Option<&mut bool>,
-) -> Result<(Vec<ParsedXrefEntry>, bool)> {
-    let (w0, w1, w2) = widths;
-    let entry_width = w0 + w1 + w2;
-    if entry_width == 0 {
-        return Err(Error::parse(0, "invalid cross-reference stream widths"));
-    }
-
-    let mut entries = Vec::new();
-    // qpdf's `saw_first_compressed_object` (`QPDF.cc:1070`): local to one
-    // xref stream section, feeding the sticky `m->uncompressed_after_compressed`
-    // the caller ORs into the document-wide flag. qpdf mutates `m` directly as
-    // soon as an entry trips this (`QPDF.cc:1112`), before a later entry in
-    // the same section can throw (`insertXrefEntry`'s unknown-type arm,
-    // `QPDF.cc:1181`); the member survives that exception. Rust's `Result::Err`
-    // cannot carry a successful prefix, so this sink is the explicit side
-    // channel that plays the same role as `first_xref_item_offset_sink`.
+) -> Result<(bool, bool)> {
+    let w = [widths.0, widths.1, widths.2];
+    let mut has_first_xref_item = false;
     let mut saw_first_compressed_object = false;
     let mut uncompressed_after_compressed = false;
-    for &(start, count) in ranges {
-        let start =
-            usize::try_from(start).map_err(|_| Error::parse(0, "object number too large"))?;
-        let count = usize::try_from(count).map_err(|_| Error::parse(0, "range count too large"))?;
-
-        for index in 0..count {
-            if cursor.pos + entry_width > cursor.bytes.len() {
-                return Err(Error::parse(cursor.pos, "xref stream data truncated"));
+    let mut p = 0usize;
+    for &(first, count) in index {
+        let mut obj = first;
+        for _ in 0..count {
+            let mut fields = [0i64; 3];
+            if w[0] == 0 {
+                fields[0] = 1;
             }
-
-            let object_type = if w0 == 0 {
-                1
-            } else {
-                let value = cursor.read_be_u64(w0)?;
-                u8::try_from(value).map_err(|_| {
-                    Error::parse(cursor.pos, "xref stream object type does not fit u8")
-                })?
-            };
-            let field1 = if w1 == 0 { 0 } else { cursor.read_be_u64(w1)? };
-            let field2 = if w2 == 0 { 0 } else { cursor.read_be_u64(w2)? };
-
-            // qpdf's numbering check (`QPDF.cc:1110-1116`): once a type-2
-            // (compressed) entry has been seen in this section, any later
-            // entry whose type is not 2 trips the sticky document-wide flag.
+            for (field, &width) in fields.iter_mut().zip(&w) {
+                for _ in 0..width {
+                    *field = (*field << 8) | i64::from(data[p]);
+                    p += 1;
+                }
+            }
+            // qpdf's `saw_first_compressed_object`: once a type-2 entry has
+            // been seen in this section, any later non-type-2 entry trips the
+            // sticky document-wide flag, even if a later entry fails.
             if saw_first_compressed_object {
-                if object_type != 2 {
+                if fields[0] != 2 {
                     uncompressed_after_compressed = true;
                     if let Some(sink) = uncompressed_after_compressed_sink.as_deref_mut() {
                         *sink = true;
                     }
                 }
-            } else if object_type == 2 {
+            } else if fields[0] == 2 {
                 saw_first_compressed_object = true;
             }
-
-            let object_number = (start + index) as u32;
-            let object_ref = ObjGen::new(
-                i32::try_from(object_number)
-                    .map_err(|_| Error::parse(0, "object number does not fit i32"))?,
-                match object_type {
-                    0 | 2 => 0,
-                    _ => i32::try_from(field2)
-                        .map_err(|_| Error::parse(0, "generation does not fit i32"))?,
-                },
-            );
-            // qpdf's insertXrefEntry checks deleted object numbers and the
-            // exact object-generation slot before it switches on the entry
-            // type (`QPDF.cc:1158-1169`). This matters on a failed first
-            // pass: try_emplace leaves a default type-0 slot behind, so the
-            // reconstruction re-entry skips the same malformed entry.
-            if registration.deleted_objects_contains(object_number)
-                || registration.contains_raw_key(object_ref)
-            {
-                continue;
+            if obj == 0 {
+                // This is needed by checkLinearization().
+                has_first_xref_item = true;
+            } else if fields[0] == 0 {
+                // qpdf ignores fields[2] for a free entry.
+                insert_free_xref_entry(context, registration, ObjGen::new(qpdf_to_int(obj)?, 0));
+            } else {
+                insert_xref_entry(
+                    context,
+                    registration,
+                    qpdf_to_int(obj)?,
+                    qpdf_to_int(fields[0])?,
+                    fields[1],
+                    qpdf_to_int(fields[2])?,
+                    stream_data_offset,
+                )?;
             }
-            match object_type {
-                0 => {
-                    let _next = field1;
-                    let _generation = field2;
-                    registration.insert_free_xref_entry(object_ref);
-                    entries.push(ParsedXrefEntry::Free { object_ref });
-                }
-                1 => {
-                    let entry = XrefEntry::Uncompressed { offset: field1 };
-                    registration.insert_xref_entry(object_ref, entry);
-                    entries.push(ParsedXrefEntry::Live);
-                }
-                2 => {
-                    let stream = u32::try_from(field1).map_err(|_| {
-                        Error::parse(0, "xref stream object number does not fit u32")
-                    })?;
-                    let index = u32::try_from(field2)
-                        .map_err(|_| Error::parse(0, "xref stream index does not fit u32"))?;
-                    let entry = XrefEntry::Compressed { stream, index };
-                    registration.insert_xref_entry(object_ref, entry);
-                    entries.push(ParsedXrefEntry::Live);
-                }
-                _ => {
-                    // qpdf's `try_emplace` has already inserted its default
-                    // type-0 entry before the unknown-type exception. Keep
-                    // the same partial registration for reconstruction.
-                    registration.insert_xref_entry(object_ref, XrefEntry::Free { next: 0 });
-                    // qpdf reports this through `damagedPDF("xref stream",
-                    // ...)`, which uses the input's last read offset
-                    // (`QPDF.cc:2625-2628`): `pipeStreamData` reads the whole
-                    // payload with one `read` from its start
-                    // (`QPDF.cc:2496-2498`), so the offset is the stream
-                    // payload start regardless of which entry is malformed.
-                    let offset = stream_data_offset.unwrap_or_default();
-                    return Err(Error::parse(
-                        offset,
-                        format!("unknown xref stream entry type {object_type}"),
-                    ));
-                }
-            }
+            obj += 1;
         }
     }
-
-    Ok((entries, uncompressed_after_compressed))
+    Ok((has_first_xref_item, uncompressed_after_compressed))
 }
 
-fn parse_usize(value: u64, name: &str) -> Result<usize> {
-    usize::try_from(value).map_err(|_| Error::parse(0, format!("{name} does not fit usize")))
+/// qpdf's `QIntC::to_int`, which throws `std::range_error` when the value
+/// does not fit an `int`.
+fn qpdf_to_int(value: i64) -> Result<i32> {
+    crate::qutil::qpdf_i64_to_int_checked(value).map_err(Error::System)
+}
+
+/// qpdf 12.4.3 `Objects::insertXrefEntry`.
+fn insert_xref_entry(
+    context: &mut dyn XrefObjectContext,
+    registration: &mut XrefRegistration,
+    obj: i32,
+    f0: i32,
+    f1: i64,
+    f2: i32,
+    stream_data_offset: Option<usize>,
+) -> Result<()> {
+    let new_gen = if f0 == 2 { 0 } else { f2 };
+    if !(f0 == 1 || f0 == 2) {
+        return Ok(());
+    }
+    let max_id = i64::from(context.xref_table_max_id());
+    if !(obj > 0 && i64::from(obj) <= max_id && 0 <= f2 && new_gen < 65535) {
+        // qpdf silently ignores invalid or impossibly large object ids.
+        return Ok(());
+    }
+    if registration.deleted_objects_contains(obj as u32) {
+        return Ok(());
+    }
+    // qpdf's `damagedPDF("xref stream", message)` uses the input's last
+    // offset, which `getStreamData` left at the stream payload start.
+    let warn = |context: &mut dyn XrefObjectContext, message: String| {
+        let offset = stream_data_offset.unwrap_or_default();
+        context.push_diagnostic(Exc::new_with_zero_offset_valid(
+            ErrorCode::DamagedPdf,
+            context.description(),
+            b"xref stream",
+            i64::try_from(offset).unwrap_or(i64::MAX),
+            message,
+            true,
+        ));
+    };
+    if f0 == 2 {
+        if f1 == i64::from(obj) {
+            warn(context, format!("self-referential object stream {obj}"));
+            return Ok(());
+        }
+        if f1 > max_id {
+            warn(
+                context,
+                format!("object stream id {f1} for object {obj} is impossibly large"),
+            );
+            return Ok(());
+        }
+    }
+    let key = ObjGen::new(obj, new_gen);
+    let entry = if f0 == 1 {
+        // A negative qpdf_offset_t row cannot be represented as a source
+        // offset; it reads as an unreachable position, like qpdf's failed seek.
+        XrefEntry::Uncompressed {
+            offset: u64::try_from(f1).unwrap_or(u64::MAX),
+        }
+    } else {
+        XrefEntry::Compressed {
+            stream: f1 as u32,
+            index: f2 as u32,
+        }
+    };
+    registration.insert_xref_entry(key, entry);
+    Ok(())
+}
+
+/// qpdf 12.4.3 `Objects::insertFreeXrefEntry`.
+fn insert_free_xref_entry(
+    context: &mut dyn XrefObjectContext,
+    registration: &mut XrefRegistration,
+    key: ObjGen,
+) {
+    if i64::from(key.get_obj()) <= i64::from(context.xref_table_max_id()) {
+        registration.insert_free_xref_entry(key);
+    }
 }
 
 fn read_qpdf_input_block(
@@ -4854,22 +4925,6 @@ impl<'a> ByteCursor<'a> {
         token.end = token.end.saturating_add(self.base);
         token.error_offset = token.error_offset.saturating_add(self.base);
         Ok(token)
-    }
-
-    fn read_be_u64(&mut self, width: usize) -> Result<u64> {
-        let Some(local) = self.local_pos() else {
-            return Err(Error::parse(self.pos, "unexpected end of stream field"));
-        };
-        if local + width > self.bytes.len() {
-            return Err(Error::parse(self.pos, "unexpected end of stream field"));
-        }
-
-        let mut value = 0u64;
-        for index in local..local + width {
-            value = (value << 8) | u64::from(self.bytes[index]);
-        }
-        self.pos = self.pos.saturating_add(width);
-        Ok(value)
     }
 
     fn read_line(&mut self, max_len: usize) -> Vec<u8> {
@@ -5557,12 +5612,25 @@ mod final_handle_tests {
         ));
     }
 
+    fn test_canonical_owner() -> FailingCanonicalOwner {
+        FailingCanonicalOwner {
+            transport_error: false,
+            diagnostics: RefCell::new(Diagnostics::default()),
+            source: RefCell::new(std::io::Cursor::new(Vec::new())),
+            declared_source_length: None,
+            source_read_failure: false,
+            accept_warnings: None,
+        }
+    }
+
     #[test]
     fn xref_stream_index_rows_are_not_rejected_only_for_exceeding_size() {
-        let mut cursor = ByteCursor::new(&[1, 0], 0);
+        let owner = test_canonical_owner();
+        let mut context = CanonicalXrefContext::new(&owner, Vec::new());
         let mut registration = XrefRegistration::default();
         let (entries, uncompressed_after_compressed) = parse_xref_entries(
-            &mut cursor,
+            &mut context,
+            &[1, 0],
             &[(35, 1)],
             (1, 0, 1),
             None,
@@ -5572,7 +5640,7 @@ mod final_handle_tests {
         .expect("qpdf accepts an /Index row beyond the reported /Size");
 
         assert!(!uncompressed_after_compressed);
-        assert!(matches!(entries.as_slice(), [ParsedXrefEntry::Live]));
+        assert!(!entries, "the section has no object 0 entry");
         assert_eq!(
             registration.raw_entry(ObjGen::new(35, 0)),
             Some(XrefEntry::Uncompressed { offset: 0 })
@@ -5587,10 +5655,12 @@ mod final_handle_tests {
         // byte, no field1, one field2 byte.
 
         // type 2, then type 1: trips.
-        let mut cursor = ByteCursor::new(&[2, 0, 1, 0], 0);
+        let owner = test_canonical_owner();
+        let mut context = CanonicalXrefContext::new(&owner, Vec::new());
         let mut registration = XrefRegistration::default();
         let (_, flagged) = parse_xref_entries(
-            &mut cursor,
+            &mut context,
+            &[2, 0, 1, 0],
             &[(0, 2)],
             (1, 0, 1),
             None,
@@ -5604,10 +5674,12 @@ mod final_handle_tests {
         );
 
         // type 1, then type 2: qpdf's own layout convention, never trips.
-        let mut cursor = ByteCursor::new(&[1, 0, 2, 0], 0);
+        let owner = test_canonical_owner();
+        let mut context = CanonicalXrefContext::new(&owner, Vec::new());
         let mut registration = XrefRegistration::default();
         let (_, flagged) = parse_xref_entries(
-            &mut cursor,
+            &mut context,
+            &[1, 0, 2, 0],
             &[(10, 2)],
             (1, 0, 1),
             None,
@@ -5621,10 +5693,12 @@ mod final_handle_tests {
         );
 
         // type 2, then type 2: no uncompressed entry at all, never trips.
-        let mut cursor = ByteCursor::new(&[2, 0, 2, 0], 0);
+        let owner = test_canonical_owner();
+        let mut context = CanonicalXrefContext::new(&owner, Vec::new());
         let mut registration = XrefRegistration::default();
         let (_, flagged) = parse_xref_entries(
-            &mut cursor,
+            &mut context,
+            &[2, 0, 2, 0],
             &[(20, 2)],
             (1, 0, 1),
             None,
@@ -6119,24 +6193,15 @@ mod final_handle_tests {
     }
 
     #[test]
-    fn candidate_xref_stream_wrong_size_warning_survives_later_decode_failure() {
+    fn candidate_xref_stream_wrong_size_only_warns() {
         let bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /XRef /W [1 0 1] /Size 1 /Length 4 >>\nstream\nabcd\nendstream\nendobj\n%%EOF\n";
-        let (_owner, result) = load_xref_snapshot(std::io::Cursor::new(bytes.to_vec()), true, 34);
-        let error = result.expect_err("the malformed candidate must fail after warning");
-        let (source, diagnostics) = error
-            .open_failure()
-            .expect("permissive candidate failure carries repair diagnostics");
-        // cov:ignore-start: the preceding qpdf candidate assertion makes this defensive arm unreachable
-        let Error::Exc(source_warning) = source else {
-            panic!("candidate recovery must preserve qpdf's structured terminal error");
-        };
-        // cov:ignore-end
-        assert_eq!(
-            source_warning.message_string(),
-            "error decoding candidate xref stream while recovering damaged file"
-        );
-        assert_eq!(source_warning.get_file_position(), 0);
-        let messages: Vec<_> = diagnostics
+        let (owner, result) = load_xref_snapshot(std::io::Cursor::new(bytes.to_vec()), true, 34);
+        // qpdf 12.4.3 ignores the unknown entry type, so the oversized
+        // candidate only warns and recovery continues (verified against the
+        // qpdf 12.4.3 binary: the run later fails for lack of /Root).
+        result.expect("the oversized candidate only warns");
+        let messages: Vec<_> = owner
+            .repair_diagnostics()
             .entries()
             .iter()
             .map(|diagnostic| String::from_utf8_lossy(diagnostic.what_bytes()).into_owned())
@@ -6148,6 +6213,7 @@ mod final_handle_tests {
                 "can't find startxref",
                 "Attempting to reconstruct cross-reference table",
                 "xref stream, offset 9: Cross-reference stream data has the wrong size; expected = 2; actual = 4",
+                "reported number of objects (1) is not one plus the highest object number (1)",
             ]
         );
     }
@@ -6156,7 +6222,7 @@ mod final_handle_tests {
     fn nonzero_xref_stream_decode_warning_is_kept_before_recovery() {
         let bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /XRef /W [1 0 1] /Size 1 /Length 4 >>\nstream\nabcd\nendstream\nendobj\nstartxref\n9\n%%EOF\n";
         let (owner, result) = load_xref_snapshot(std::io::Cursor::new(bytes.to_vec()), true, 35);
-        result.expect("the reconstruction re-entry must skip the already-registered entry");
+        result.expect("the oversized xref stream only warns");
         let owner_diagnostics = owner.repair_diagnostics();
         let messages: Vec<_> = owner_diagnostics
             .entries()
@@ -6166,12 +6232,9 @@ mod final_handle_tests {
         assert_eq!(
             messages,
             vec![
+                // qpdf 12.4.3 ignores the unknown entry type, so the file
+                // needs no reconstruction.
                 "xref stream, offset 9: Cross-reference stream data has the wrong size; expected = 2; actual = 4",
-                "file is damaged",
-                "xref stream, offset 71: unknown xref stream entry type 97",
-                "Attempting to reconstruct cross-reference table",
-                "xref stream, offset 9: Cross-reference stream data has the wrong size; expected = 2; actual = 4",
-                "reported number of objects (1) is not one plus the highest object number (1)",
             ]
         );
     }
@@ -6418,7 +6481,7 @@ mod final_handle_tests {
         let previous_xref = 5usize;
         let mut bytes = b"%pad\n".to_vec();
         bytes.extend_from_slice(
-            b"1 0 obj\n<< /Type /XRef /W [1 0 1] /Size 1 /Length 4 >>\nstream\nabcd\nendstream\nendobj\n%tail\n",
+            b"1 0 obj\n<< /Type /XRef /W [5 0 0] /Index [1 1] /Size 2 /Length 6 >>\nstream\n\xff\xff\xff\xff\xff\0\nendstream\nendobj\n%tail\n",
         );
         let mut loaded = loaded_state_with_trailer(ObjectHandle::dictionary(vec![(
             b"/Prev".to_vec(),
@@ -6438,8 +6501,9 @@ mod final_handle_tests {
             resolver.as_ref(),
         )
         .expect_err("the malformed previous xref stream must fail");
+        // The type field does not fit qpdf's `QIntC::to_int`.
         assert!(
-            matches!(&error, Error::Parse { .. }),
+            matches!(&error, Error::System(_)),
             "unexpected error: {error:?}"
         );
         assert!(resolver
@@ -6739,6 +6803,10 @@ mod final_handle_tests {
         fn set_header_offset(&self, _offset: usize) {}
 
         fn set_xref_table_max_offset(&self, _max_offset: u64) {}
+
+        fn xref_table_max_id(&self) -> u32 {
+            i32::MAX as u32 - 1
+        }
 
         fn source_last_offset(&self) -> u64 {
             0
@@ -7441,12 +7509,6 @@ mod final_handle_tests {
         );
         assert!(strict.is_err());
 
-        let mut cursor = ByteCursor::with_base(&[], 10, 0);
-        assert!(matches!(
-            cursor.read_be_u64(1),
-            Err(Error::Parse { message, .. }) if message == "unexpected end of stream field"
-        ));
-
         let (_owner, result) = load_xref_state_through_canonical_owner(
             std::io::Cursor::new(b"%PDF-1.4\n%%EOF\n".to_vec()),
             false,
@@ -7464,9 +7526,12 @@ mod final_handle_tests {
 
     #[test]
     fn canonical_xref_builder_failure_delivers_payload_warning_to_owner() {
+        // A five-byte type field that does not fit an int makes qpdf's
+        // `QIntC::to_int` throw after the oversized-payload warning.
         let mut bytes =
-            b"1 0 obj\n<< /Type /XRef /W [1 0 0] /Size 1 /Length 2 >>\nstream\n".to_vec();
-        bytes.extend_from_slice(&[9, 0]);
+            b"1 0 obj\n<< /Type /XRef /W [5 0 0] /Index [1 1] /Size 2 /Length 6 >>\nstream\n"
+                .to_vec();
+        bytes.extend_from_slice(&[0xff, 0xff, 0xff, 0xff, 0xff, 0]);
         bytes.extend_from_slice(b"\nendstream\nendobj\n%tail\n");
         let resolver = canonical_test_resolver(bytes, BTreeMap::new(), false, 7);
         let mut registration = XrefRegistration::default();
@@ -7479,12 +7544,15 @@ mod final_handle_tests {
             None,
             resolver.as_ref(),
         )
-        .expect_err("an unknown xref entry type must fail the canonical build");
+        .expect_err("an out-of-range entry type must fail the canonical build");
 
-        assert!(matches!(
-            error,
-            Error::Parse { message, .. } if message == "unknown xref stream entry type 9"
-        ));
+        assert!(
+            matches!(
+                &error,
+                Error::System(message) if message.starts_with("integer out of range converting 1099511627775")
+            ),
+            "{error:?}"
+        );
         let owner_diagnostics = resolver.repair_diagnostics();
         assert_eq!(owner_diagnostics.entries().len(), 1);
         assert!(owner_diagnostics.entries()[0]
