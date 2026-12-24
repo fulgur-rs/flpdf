@@ -133,7 +133,7 @@ class QtestBaselineMetadata(unittest.TestCase):
     def test_checked_in_baseline_is_fully_classified(self) -> None:
         result = run(ROOT, ROOT / ".github" / "qtest-baseline.jsonl")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertIn("49 rows; 33 represented, 13 excluded, 3 applicable", result.stdout)
+        self.assertIn("50 rows; 33 represented, 14 excluded, 3 applicable", result.stdout)
 
     def test_rejects_a_represented_row_without_exact_test_reference(self) -> None:
         self.records[1]["rationale"] = "represented: Portable behavior is covered."
