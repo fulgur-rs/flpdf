@@ -4249,7 +4249,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
             Vec::new()
         };
         self.seek(offset).map_err(ReadObjectAtOffsetError::Body)?;
-        let (found_raw, parsed, trailing, trailing_start, object_header_offset) = {
+        let (found_raw, parsed, trailing, trailing_start, object_header_offset, parse_description) = {
             let mut input = self.live_input();
             let header_tokens = {
                 let mut tokenizer = LiveTokenSource::new(&mut input);
@@ -4318,6 +4318,10 @@ impl<R: Read + Seek> ResolverHandle<R> {
             // resolver read may overwrite it; that clobber is observable in
             // the trailing expected-endobj warning.
             self.set_last_qpdf_obj_gen_description(found_raw, read_description.as_deref());
+            // qpdf's parser renders its warnings with
+            // `m->last_object_description` (`QPDF_objects.cc:1315-1326`), so a
+            // caller description such as "xref stream" prefixes them.
+            let parse_description = self.core.borrow().last_object_description_bytes.clone();
             // qpdf parses with sanity checks once the xref was reconstructed
             // and while an xref stream is being read
             // (`QPDF_objects.cc:1320-1326`).
@@ -4405,6 +4409,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 trailing,
                 trailing_start,
                 object_header_offset,
+                parse_description,
             )
         };
 
@@ -4431,7 +4436,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
             self.push_qpdf_warning(Exc::new(
                 ErrorCode::DamagedPdf,
                 &warning_filename,
-                format!("object {} {}", found_raw.get_obj(), found_raw.get_gen()),
+                parse_description.clone(),
                 i64::try_from(warning_offset).unwrap_or(i64::MAX),
                 warning.message,
             ))

@@ -1057,3 +1057,57 @@ fn indirect_previous_offset_keeps_the_trio_first() {
         }
     }
 }
+
+/// A catalog, an empty page tree, and an xref stream (object 3) whose
+/// dictionary holds the bad reference `0 0 R`.
+fn xref_stream_with_bad_reference_bytes() -> Vec<u8> {
+    let mut bytes = b"%PDF-1.5\n".to_vec();
+    let catalog = bytes.len();
+    bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+    let pages = bytes.len();
+    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n");
+    let xref = bytes.len();
+    let mut rows = Vec::new();
+    for (kind, offset, generation) in [
+        (0u8, 0usize, 255u8),
+        (1, catalog, 0),
+        (1, pages, 0),
+        (1, xref, 0),
+    ] {
+        rows.push(kind);
+        rows.extend_from_slice(&u16::try_from(offset).unwrap().to_be_bytes());
+        rows.push(generation);
+    }
+    bytes.extend_from_slice(
+        format!(
+            "3 0 obj\n<< /Type /XRef /W [1 2 1] /Size 4 /Root 1 0 R /Bad 0 0 R /Length {} >>\nstream\n",
+            rows.len()
+        )
+        .as_bytes(),
+    );
+    bytes.extend_from_slice(&rows);
+    bytes.extend_from_slice(format!("\nendstream\nendobj\nstartxref\n{xref}\n%%EOF\n").as_bytes());
+    bytes
+}
+
+#[test]
+fn xref_stream_parse_warnings_carry_the_xref_stream_description() {
+    let (logger, output) = recording_logger();
+    Pdf::open_with_options(
+        Cursor::new(xref_stream_with_bad_reference_bytes()),
+        PdfOpenOptions {
+            logger: Some(logger),
+            description: b"x.pdf".to_vec(),
+            ..PdfOpenOptions::default()
+        },
+    )
+    .expect("the bad reference only warns");
+
+    // qpdf 12.4.3's parser renders `m->last_object_description`, which
+    // `readObject` set from the "xref stream" caller description (verified
+    // against the qpdf 12.4.3 binary).
+    assert_eq!(
+        output.lock().unwrap().as_slice(),
+        b"WARNING: x.pdf (xref stream: object 3 0, offset 173): treating bad indirect reference (0 0 R) as null\n"
+    );
+}
