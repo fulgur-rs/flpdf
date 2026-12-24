@@ -148,6 +148,11 @@ pub(crate) trait CanonicalTrailerOwner {
     ) -> Result<(ObjectHandle, Option<u64>)>;
     fn push_warning(&self, warning: Exc) -> Result<()>;
     fn repair_diagnostics(&self) -> Diagnostics;
+    /// qpdf's `m->warnings.size()`.
+    fn warning_count(&self) -> usize;
+    /// The `/Root` search over `m->obj_cache` at the end of qpdf 12.4.3's
+    /// `reconstruct_xref`.
+    fn last_cached_catalog(&self) -> Option<ObjectHandle>;
 }
 
 /// Scope live table installations to the loader's own reconstruction scan and
@@ -298,6 +303,14 @@ impl<R: Read + Seek + 'static> CanonicalTrailerOwner for ResolverHandle<R> {
         ResolverHandle::repair_diagnostics(self)
     }
 
+    fn warning_count(&self) -> usize {
+        ResolverHandle::warning_count(self)
+    }
+
+    fn last_cached_catalog(&self) -> Option<ObjectHandle> {
+        ResolverHandle::last_cached_catalog(self)
+    }
+
     fn push_warning(&self, warning: Exc) -> Result<()> {
         self.push_qpdf_warning(warning)
     }
@@ -355,6 +368,10 @@ pub(crate) struct LoadedXrefState {
     pub(crate) trailer_references: BTreeSet<ObjectRef>,
     pub(crate) parsed_xref_streams: BTreeMap<ObjectRef, ObjectHandle>,
     pub(crate) header_offset: usize,
+    /// Set when `reconstruct_xref` ran during the open: qpdf then requires
+    /// the recovered document to have pages before it returns
+    /// (`QPDF_objects.cc:509-514`), with the warning limit it started with.
+    pub(crate) pages_check_after_reconstruction: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -395,6 +412,10 @@ struct XrefRegistrationState {
     /// set tracks registration suppression only, not canonical cache/xref
     /// replacement or removal history.
     deleted_objects: BTreeSet<u32>,
+    /// qpdf's `in_stream_recovery` argument to `read_xref`
+    /// (`QPDF_objects.cc:526,577,891`): while reconstruction re-reads a
+    /// candidate xref stream, its uncompressed rows are not inserted.
+    in_stream_recovery: bool,
 }
 
 impl Default for XrefRegistration {
@@ -444,18 +465,6 @@ impl XrefRegistration {
         let mut state = self.state.borrow_mut();
         if !state.raw_entries.contains_key(&key) {
             state.deleted_objects.insert(object_number);
-        }
-    }
-
-    pub(crate) fn insert_reconstructed_xref_entry(&self, object_ref: ObjectRef, offset: u64) {
-        let Ok(object_gen) = ObjGen::try_from_object_ref(object_ref) else {
-            return;
-        };
-        let mut state = self.state.borrow_mut();
-        if !state.deleted_objects.contains(&object_ref.number) {
-            let entry = XrefEntry::Uncompressed { offset };
-            state.raw_entries.insert(object_gen, entry);
-            state.entries.insert(object_ref, entry);
         }
     }
 
@@ -544,6 +553,14 @@ impl XrefRegistration {
 
     pub(crate) fn clear_deleted_objects(&self) {
         self.state.borrow_mut().deleted_objects.clear();
+    }
+
+    pub(crate) fn set_in_stream_recovery(&self, in_stream_recovery: bool) {
+        self.state.borrow_mut().in_stream_recovery = in_stream_recovery;
+    }
+
+    fn in_stream_recovery(&self) -> bool {
+        self.state.borrow().in_stream_recovery
     }
 
     pub(crate) fn deleted_objects_contains(&self, object_number: u32) -> bool {
@@ -1280,9 +1297,7 @@ fn load_xref_state_from_window(
                 trigger_error: trigger,
                 trigger_warning: None,
                 fallback_trailer: None,
-                preexisting_entries: None,
                 preexisting_raw_entries: None,
-                deleted_objects: registration.deleted_objects_snapshot(),
                 options: options.clone(),
                 repair_diagnostics: initial_diagnostics,
                 observed_first_xref_item_offset: None,
@@ -1334,9 +1349,7 @@ fn load_xref_state_from_window(
                     trigger_error: trigger,
                     trigger_warning: None,
                     fallback_trailer: None,
-                    preexisting_entries: Some(registration.snapshot()),
                     preexisting_raw_entries: Some(registration.raw_snapshot()),
-                    deleted_objects: registration.deleted_objects_snapshot(),
                     options: options.clone(),
                     repair_diagnostics: initial_diagnostics,
                     observed_first_xref_item_offset,
@@ -1381,7 +1394,6 @@ fn load_xref_state_from_window(
         canonical_trailer_owner,
     ) {
         if allow_repair {
-            let deleted_objects = registration.deleted_objects_snapshot();
             let trigger = parse_errors.into_iter().next().unwrap_or(error);
             // cov:ignore-start: post-chain /Size reconstruction is superseded by the canonical classic-trailer recovery handoff
             let recovered = match reconstruct_xref_on_owner(
@@ -1392,9 +1404,7 @@ fn load_xref_state_from_window(
                     trigger_error: trigger,
                     trigger_warning: None,
                     fallback_trailer: Some(loaded.loaded.trailer.clone()),
-                    preexisting_entries: Some(registration.snapshot()),
                     preexisting_raw_entries: Some(registration.raw_snapshot()),
-                    deleted_objects,
                     options: options.clone(),
                     repair_diagnostics: previous_parse_diagnostics,
                     observed_first_xref_item_offset,
@@ -1443,7 +1453,6 @@ fn load_xref_state_from_window(
         // The trigger is only recorded by a bounded (repair-mode) read; keep
         // this path as the single qpdf-style reconstruction handoff.
         let diagnostics = std::mem::take(&mut loaded.loaded.repair_diagnostics);
-        let deleted_objects = registration.deleted_objects_snapshot();
         let recovered = match reconstruct_xref_on_owner(
             XrefReconstructionRequest::Open {
                 bytes,
@@ -1452,9 +1461,7 @@ fn load_xref_state_from_window(
                 trigger_error: error,
                 trigger_warning: None,
                 fallback_trailer: Some(loaded.loaded.trailer.clone()),
-                preexisting_entries: None, // cov:ignore: an existing fallback trailer suppresses candidate re-entry, so no prior candidate state is consumed here
                 preexisting_raw_entries: None, // cov:ignore: no prior raw registration is consumed here
-                deleted_objects,
                 options: options.clone(),
                 repair_diagnostics: diagnostics,
                 observed_first_xref_item_offset: None,
@@ -1717,6 +1724,7 @@ fn parse_xref_from_start_with_owner_and_build_diagnostics(
             trailer_references,
             parsed_xref_streams: BTreeMap::new(),
             header_offset: 0,
+            pages_check_after_reconstruction: None,
             // A classic xref table has no type-2 entries at all.
             uncompressed_after_compressed: false,
         };
@@ -2273,9 +2281,7 @@ pub(crate) enum XrefReconstructionRequest<'source> {
         /// Optional qpdf-shaped warning value for caller-specific parser errors.
         trigger_warning: Option<Error>,
         fallback_trailer: Option<ObjectHandle>,
-        preexisting_entries: Option<BTreeMap<ObjectRef, XrefEntry>>,
         preexisting_raw_entries: Option<BTreeMap<ObjGen, XrefEntry>>,
-        deleted_objects: BTreeSet<u32>,
         options: XrefLoadOptions,
         repair_diagnostics: Diagnostics,
         observed_first_xref_item_offset: Option<u64>,
@@ -2308,9 +2314,7 @@ struct PreparedXrefReconstruction<'source> {
     trigger_error: Error,
     trigger_warning: Option<Error>,
     fallback_trailer: Option<ObjectHandle>,
-    preexisting_entries: Option<BTreeMap<ObjectRef, XrefEntry>>,
     preexisting_raw_entries: Option<BTreeMap<ObjGen, XrefEntry>>,
-    deleted_objects: BTreeSet<u32>,
     options: XrefLoadOptions,
     repair_diagnostics: Diagnostics,
     observed_first_xref_item_offset: Option<u64>,
@@ -2330,9 +2334,7 @@ pub(crate) fn reconstruct_xref_on_owner(
             trigger_error,
             trigger_warning,
             fallback_trailer,
-            preexisting_entries,
             preexisting_raw_entries,
-            deleted_objects,
             options,
             repair_diagnostics,
             observed_first_xref_item_offset,
@@ -2341,9 +2343,7 @@ pub(crate) fn reconstruct_xref_on_owner(
             trigger_error,
             trigger_warning,
             fallback_trailer,
-            preexisting_entries,
             preexisting_raw_entries,
-            deleted_objects,
             options,
             repair_diagnostics,
             observed_first_xref_item_offset,
@@ -2369,9 +2369,7 @@ pub(crate) fn reconstruct_xref_on_owner(
                 trigger_error,
                 trigger_warning,
                 fallback_trailer,
-                preexisting_entries: Some(registration.snapshot()),
                 preexisting_raw_entries: Some(registration.raw_snapshot()),
-                deleted_objects: registration.deleted_objects_snapshot(),
                 options,
                 repair_diagnostics: Diagnostics::default(),
                 observed_first_xref_item_offset: None,
@@ -2397,6 +2395,9 @@ pub(crate) fn reconstruct_xref_on_owner(
         XrefReconstructionMode::DelayedResolution => None,
     };
     let mut repair_diagnostics = std::mem::take(&mut input.repair_diagnostics);
+    // qpdf allows 1000 warnings beyond those already recorded when
+    // reconstruction starts (`QPDF_objects.cc:322-328`).
+    let max_warnings = canonical_trailer_owner.warning_count() + repair_diagnostics.len() + 1000;
     // qpdf mutates `m->first_xref_item_offset` while reading object 0's row,
     // before a later row can throw, and `reconstruct_xref` preserves that
     // member across the exception (`QPDF.cc:846-869, 626-708`). Rust's
@@ -2426,7 +2427,7 @@ pub(crate) fn reconstruct_xref_on_owner(
         canonical_trailer_owner,
         fallback_trailer.is_none(),
         &input.options.description,
-        &input.deleted_objects,
+        max_warnings,
     )
     .map_err(|error| {
         if matches!(&input.mode, XrefReconstructionMode::Open { .. }) {
@@ -2435,33 +2436,10 @@ pub(crate) fn reconstruct_xref_on_owner(
             error
         }
     })?;
-    // qpdf keeps the owner deletion filter through the complete line scan and
-    // clears it only when that scan succeeds, immediately before candidate
-    // xref-stream reread (QPDF.cc:575-576).
-    canonical_trailer_owner
-        .xref_registration()
-        .clear_deleted_objects();
-    // qpdf's third `insertReconstructedXrefEntry` condition
-    // (`QPDF.cc:1204-1209`): a scanned row whose object number a free row
-    // already registered is never written to `m->xref_table`, and
-    // `reconstruct_xref` clears that filter only after the scan completes
-    // (`QPDF.cc:575`). `recover_xref_entries_from_source` now applies this
-    // suppression per row, inside the scan itself (via
-    // `insert_reconstructed_xref_entry`), which is qpdf's own call site for
-    // it; the rows in `recovered.entries` already reflect it.
+    // The scan inserted into the live table, where qpdf's `try_emplace` keeps
+    // any surviving type-0/type-2 row ahead of a scanned type-1 row
+    // (`QPDF_objects.cc:1170-1172`).
     let mut entries = recovered.entries;
-    // qpdf removes only type-1 rows before its reconstruction scan
-    // (`QPDF.cc:516-575`). A failed xref-stream insertion can leave a default
-    // type-0 row in the table, and compressed rows survive as well. Carry those
-    // non-uncompressed rows into the candidate re-entry while allowing the
-    // line scan's reconstructed type-1 rows to take precedence.
-    if let Some(preexisting_entries) = input.preexisting_entries.as_ref() {
-        for (&object_ref, &entry) in preexisting_entries {
-            if !matches!(entry, XrefEntry::Uncompressed { .. }) {
-                entries.entry(object_ref).or_insert(entry);
-            }
-        }
-    }
     for diagnostic in recovered.trailer_diagnostics {
         repair_diagnostics.push(diagnostic);
     }
@@ -2492,70 +2470,128 @@ pub(crate) fn reconstruct_xref_on_owner(
         XrefReconstructionMode::DelayedResolution => None,
     };
     let mut candidate_xref_reentered = false;
-    let (
-        trailer,
-        recovered_startxref,
-        recovered_form,
-        recovered_first_xref_item_offset,
-        recovered_uncompressed_after_compressed,
-    ) = if let Some(trailer) = fallback_trailer {
-        (
-            trailer.clone(),
-            original_startxref,
-            XrefForm::Table,
-            0,
-            false,
+    let mut recovered_startxref = original_startxref;
+    let mut recovered_form = XrefForm::Table;
+    let mut recovered_first_xref_item_offset = 0;
+    let mut recovered_uncompressed_after_compressed = false;
+    let mut trailer = fallback_trailer.or(recovered.trailer);
+    if trailer.is_none() {
+        let (bytes, version) = match &input.mode {
+            XrefReconstructionMode::Open { bytes, version, .. } => (*bytes, version.as_str()),
+            XrefReconstructionMode::DelayedResolution => unreachable!(), // cov:ignore: qpdf resolves only after the trailer is parsed
+        };
+        let candidate = recover_trailer_from_xref_stream_candidate(
+            bytes,
+            version,
+            input.options.clone(),
+            &mut entries,
+            &mut parsed_xref_streams,
+            &mut repair_diagnostics,
+            &mut extra_trailer_references,
+            canonical_trailer_owner,
+            max_warnings,
         )
-    } else {
-        match recovered.trailer {
-            Some(trailer) => (trailer, original_startxref, XrefForm::Table, 0, false),
-            None => {
-                let (bytes, version) = match &input.mode {
-                    XrefReconstructionMode::Open { bytes, version, .. } => {
-                        (*bytes, version.as_str())
-                    }
-                    XrefReconstructionMode::DelayedResolution => unreachable!(), // cov:ignore: qpdf resolves only after the trailer is parsed
-                };
-                match recover_trailer_from_xref_stream_candidate(
-                    bytes,
-                    version,
-                    input.options.clone(),
-                    &mut entries,
-                    &mut parsed_xref_streams,
-                    &mut repair_diagnostics,
-                    &mut extra_trailer_references,
-                    canonical_trailer_owner,
-                ) {
-                    Ok((
-                        trailer,
-                        max_offset,
-                        form,
-                        _deleted_objects,
-                        first_xref_item_offset,
-                        uncompressed_after_compressed,
-                    )) => {
-                        // Candidate re-entry has completed its own `/Size` check;
-                        // the helper clears its owner-held tombstones before it
-                        // returns, so none outlive this recovery operation.
-                        candidate_xref_reentered = true;
-                        (
-                            trailer,
-                            Some(max_offset),
-                            form,
-                            first_xref_item_offset,
-                            uncompressed_after_compressed,
-                        )
-                    }
-                    Err(candidate_error) => {
-                        return Err(with_xref_open_diagnostics(
-                            candidate_error,
-                            canonical_trailer_owner,
-                        ));
-                    }
-                }
+        .map_err(|error| with_xref_open_diagnostics(error, canonical_trailer_owner))?;
+        match candidate {
+            CandidateRecovery::NoCandidate => {}
+            CandidateRecovery::DecodeFailed => {
+                // qpdf keeps whatever the failed `read_xref` inserted and
+                // the candidate dictionary `setTrailer` installed
+                // (`QPDF_objects.cc:462-470`).
+                repair_diagnostics.push(Exc::new(
+                    ErrorCode::DamagedPdf,
+                    &input.options.description,
+                    b"",
+                    -1,
+                    b"error decoding candidate xref stream while recovering damaged file",
+                ));
+                deliver_canonical_diagnostics(canonical_trailer_owner, &mut repair_diagnostics)?;
+                entries = canonical_trailer_owner.xref_registration().snapshot();
+                trailer = canonical_trailer_owner.current_trailer();
+            }
+            CandidateRecovery::Recovered((
+                candidate_trailer,
+                max_offset,
+                form,
+                _deleted_objects,
+                first_xref_item_offset,
+                uncompressed_after_compressed,
+            )) => {
+                // Candidate re-entry has completed its own `/Size` check;
+                // the helper clears its owner-held tombstones before it
+                // returns, so none outlive this recovery operation.
+                candidate_xref_reentered = true;
+                trailer = Some(candidate_trailer);
+                recovered_startxref = Some(max_offset);
+                recovered_form = form;
+                recovered_first_xref_item_offset = first_xref_item_offset;
+                recovered_uncompressed_after_compressed = uncompressed_after_compressed;
             }
         }
+    }
+    // qpdf 12.4.3's last-resort /Root search over the object cache, then its
+    // closing checks (`QPDF_objects.cc:473-507`). The page check that follows
+    // them needs the document, so the open path runs it after this returns.
+    let parsed = matches!(input.mode, XrefReconstructionMode::DelayedResolution);
+    let root_is_dictionary = match &trailer {
+        Some(trailer) => trailer
+            .try_get_key(b"/Root")
+            .and_then(|root| root.try_is_dictionary())
+            .unwrap_or(false),
+        None => false,
     };
+    if trailer.is_none() || (!parsed && !root_is_dictionary) {
+        if let Some(root) = canonical_trailer_owner.last_cached_catalog() {
+            let trailer = trailer.get_or_insert_with(|| {
+                let _ = canonical_trailer_owner.push_warning(Exc::new(
+                    ErrorCode::DamagedPdf,
+                    &input.options.description,
+                    b"",
+                    -1,
+                    b"unable to find trailer dictionary while recovering damaged file",
+                ));
+                let created = canonical_trailer_owner
+                    .direct_handle(ObjectValue::Dictionary(Default::default()));
+                canonical_trailer_owner.set_trailer_if_uninitialized(created.clone());
+                created
+            });
+            trailer.replace_key(b"/Root", root)?;
+        }
+    }
+    let Some(trailer) = trailer else {
+        return Err(with_xref_open_diagnostics(
+            Error::Exc(Exc::new(
+                ErrorCode::DamagedPdf,
+                &input.options.description,
+                b"",
+                -1,
+                b"unable to find trailer dictionary while recovering damaged file",
+            )),
+            canonical_trailer_owner,
+        ));
+    };
+    if canonical_trailer_owner
+        .xref_registration()
+        .raw_snapshot()
+        .is_empty()
+    {
+        return Err(with_xref_open_diagnostics(
+            Error::Exc(Exc::new(
+                ErrorCode::DamagedPdf,
+                &input.options.description,
+                b"",
+                -1,
+                b"unable to find objects while recovering damaged file",
+            )),
+            canonical_trailer_owner,
+        ));
+    }
+    if canonical_trailer_owner.warning_count() > max_warnings {
+        return Err(with_xref_open_diagnostics(
+            too_many_reconstruction_errors(&input.options.description),
+            canonical_trailer_owner,
+        ));
+    }
     let recovered_first_xref_item_offset = input
         .observed_first_xref_item_offset
         .unwrap_or(recovered_first_xref_item_offset);
@@ -2625,6 +2661,7 @@ pub(crate) fn reconstruct_xref_on_owner(
                 parsed_xref_streams,
                 header_offset: 0,
                 uncompressed_after_compressed: recovered_uncompressed_after_compressed,
+                pages_check_after_reconstruction: Some(max_warnings),
             })))
         }
         XrefReconstructionMode::DelayedResolution => {
@@ -2702,188 +2739,238 @@ pub(crate) struct RecoveredXref {
     pub(crate) trailer_diagnostics: Vec<Exc>,
 }
 
-/// qpdf's `QPDF::insertReconstructedXrefEntry` overwrite step
-/// (`libqpdf/QPDF.cc:1197-1210`), applied to a line-scan match whose
-/// `obj > 0 && 0 <= gen < 65535` guard (`QPDF.cc:1199-1202`) has already been
-/// enforced by [`reconstructed_object_ref`]'s explicit range
-/// check before it constructs the `ObjectRef` this function receives. The
-/// remaining behavior -- the last occurrence in the file wins, unless the
-/// object's plain number
-/// is registered in `deleted_objects` -- is shared verbatim by every caller
-/// of this scan, whether it runs at document-open time (a real,
-/// possibly-nonempty `deleted_objects` inherited from the xref parse that
-/// just failed) or at resolve time. qpdf's `m->deleted_objects` is guaranteed
-/// clear by the time a resolved document can retry `readObjectAtOffset`, so
-/// the same owner operation observes an empty set there.
-fn insert_reconstructed_xref_entry(
-    entries: &mut BTreeMap<ObjectRef, XrefEntry>,
-    object_ref: ObjectRef,
-    offset: u64,
-    deleted_objects: &BTreeSet<u32>,
-) {
-    if !deleted_objects.contains(&object_ref.number) {
-        entries.insert(object_ref, XrefEntry::Uncompressed { offset });
-    }
-}
-
-/// Byte-backed scan helper for parser unit fixtures. Production recovery uses
-/// [`recover_xref_entries_from_source`] from the shared owner operation so both
-/// entrypoints scan and update the same live source/table.
+/// Byte-backed scan helper for parser unit fixtures: the qpdf 12.4.3 scan run
+/// over a fresh owner holding `bytes`.
 #[cfg(test)]
 fn recover_xref_entries(bytes: &[u8]) -> Result<BTreeMap<ObjectRef, XrefEntry>> {
-    let no_deleted_objects = BTreeSet::new();
-    let mut entries = BTreeMap::new();
-    let mut line_start = 0usize;
-    while line_start < bytes.len() {
-        let next_line_start = next_line_start(bytes, line_start);
-        if let Some(first_token) = read_scan_token(bytes, line_start, next_line_start) {
-            if let Some((object_ref, offset)) =
-                scan_object_header_after_first_token(bytes, &first_token)?
-            {
-                insert_reconstructed_xref_entry(
-                    &mut entries,
-                    object_ref,
-                    offset,
-                    &no_deleted_objects,
-                );
-            }
-        }
-        line_start = next_line_start;
-    }
-    Ok(entries)
+    let owner =
+        final_handle_tests::canonical_test_resolver(bytes.to_vec(), BTreeMap::new(), true, 0);
+    Ok(recover_xref_entries_from_source(owner.as_ref(), false, b"", usize::MAX)?.entries)
 }
 
-/// Applies qpdf's `insertReconstructedXrefEntry` suppression
-/// (`libqpdf/QPDF.cc:1204-1209`) via [`insert_reconstructed_xref_entry`]
-/// during the scan itself, using the caller's `deleted_objects` snapshot --
-/// qpdf's `m->deleted_objects` exists for the whole `QPDF` read (see
-/// `load_xref_state_from_window`'s doc comment), so `reconstruct_xref`'s
-/// scan (`QPDF.cc:549-574`) consults whatever that set already holds from
-/// an earlier, incompletely registered xref table/stream, without touching
-/// it itself.
+/// qpdf 12.4.3's `reconstruct_xref` token scan, object insertion, and trailer
+/// search (`libqpdf/QPDF_objects.cc:349-436`).
+///
+/// Every line contributes its first token, read with `MAX_LEN = 10`. An
+/// `int int obj` header is collected; a `trailer` keyword records the offset
+/// just past it while no trailer is known. The collected objects are then
+/// inserted newest first through `insertXrefEntry`, and the last 100 trailer
+/// candidates are parsed newest first until one has a `/Root`.
 fn recover_xref_entries_from_source(
     owner: &dyn CanonicalTrailerOwner,
     capture_trailer: bool,
     filename: &[u8],
-    deleted_objects: &BTreeSet<u32>,
+    max_warnings: usize,
 ) -> Result<RecoveredXref> {
-    let registration = owner.xref_registration();
-    let source_length = owner.source_length()?;
-    owner.source_seek(0)?;
-    let mut entries = BTreeMap::new();
-    let mut trailer = None;
-    let mut trailer_diagnostics = Vec::new();
-    let mut line = Vec::new();
-    let mut line_start = 0u64;
-    let mut position = 0u64;
-    // qpdf `FileInputSource::findAndSkipNextEOL` reads in 10,240-byte blocks
-    // (`libqpdf/FileInputSource.cc:53-64`). Keep the requested length aligned
-    // so a source-read QPDFExc reports the same `read N bytes` detail.
-    let mut chunk = [0u8; 10_240];
-
-    let mut process_line = |line: &[u8],
-                            line_start: u64,
-                            next_line_start: u64,
-                            source_window_start: u64,
-                            source_window: &[u8]| {
-        let Some(first_token) = read_scan_token(line, 0, line.len()) else {
-            owner.source_seek_nonnegative(next_line_start)?;
-            return Ok::<(), Error>(());
-        };
-        if capture_trailer && trailer.is_none() && first_token.is_word_value(b"trailer") {
-            let trailer_start = line_start.saturating_add(first_token.end as u64);
-            let (candidate, diagnostics) = {
-                let mut resolver = CanonicalTrailerParser::new(owner, filename);
-                read_trailer_from_live_source(owner, trailer_start, filename, &mut resolver)?
-            };
-            // qpdf's reconstruct_xref emits parser warnings even when
-            // readTrailer returns a non-dictionary candidate
-            // (`QPDF.cc:565-568`). The candidate is discarded, but the
-            // warning side effects remain on the document.
-            trailer_diagnostics.extend(diagnostics);
-            if candidate.try_is_dictionary().unwrap_or(false) {
-                owner.set_trailer_if_uninitialized(candidate.clone());
-                trailer = Some(candidate);
-            }
-            owner.source_seek_nonnegative(next_line_start)?;
-        } else {
-            if first_token.is_integer() {
-                // qpdf reads the next two tokens from the live source
-                // (`QPDF.cc:556-559`). Its 100-byte limit applies to token
-                // bytes only; whitespace and comments between them are
-                // skipped by QPDFTokenizer without a lookahead byte cap.
-                let token_start = line_start.saturating_add(first_token.end as u64);
-                if let Some((object_ref, offset)) =
-                    scan_object_header_after_first_token_from_source(
-                        owner,
-                        source_length,
-                        source_window_start,
-                        source_window,
-                        token_start,
-                        &first_token,
-                    )?
-                {
-                    let offset = line_start.saturating_add(offset);
-                    registration.insert_reconstructed_xref_entry(object_ref, offset);
-                    insert_reconstructed_xref_entry(
-                        &mut entries,
-                        object_ref,
-                        offset,
-                        deleted_objects,
-                    );
-                }
-            }
-            // qpdf rewinds to the next physical line after evaluating this
-            // candidate, regardless of whether the two following tokens
-            // formed an object header (`QPDF.cc:571-574`).
-            owner.source_seek_nonnegative(next_line_start)?;
+    const MAX_LEN: usize = 10;
+    let check_warnings = || -> Result<()> {
+        if owner.warning_count() > max_warnings {
+            return Err(too_many_reconstruction_errors(filename));
         }
         Ok(())
     };
-
-    let mut last_source_window = None;
-    loop {
-        let source_window_start = position;
-        owner.source_seek_nonnegative(position)?;
-        let read = owner.source_read(&mut chunk)?;
-        if read == 0 {
-            break;
-        }
-        last_source_window = Some((source_window_start, read));
-        for &byte in &chunk[..read] {
-            position = position.saturating_add(1);
-            if matches!(byte, b'\n' | b'\r') {
-                process_line(
-                    &line,
-                    line_start,
-                    position,
-                    source_window_start,
-                    &chunk[..read],
-                )?;
-                line.clear();
-                line_start = position;
-            } else {
-                line.push(byte);
+    let registration = owner.xref_registration();
+    let eof = owner.source_seek_end()?;
+    owner.source_seek(0)?;
+    let mut source = ReconstructScanSource::new(owner, eof);
+    let mut found_objects: Vec<(i32, i32, u64)> = Vec::new();
+    let mut trailers: Vec<u64> = Vec::new();
+    let mut position = 0u64;
+    while position < eof {
+        let (t1, tell) = source.read_token(position, MAX_LEN)?;
+        let token_start = tell.saturating_sub(t1.value.len() as u64);
+        let mut eol_search_start = tell;
+        if t1.is_integer() {
+            let pos = tell;
+            let (t2, after_t2) = source.read_token(pos, MAX_LEN)?;
+            if t2.is_integer()
+                && source
+                    .read_token(after_t2, MAX_LEN)?
+                    .0
+                    .is_word_value(b"obj")
+            {
+                let obj = parse_scan_integer(&t1)?;
+                if obj > 0 {
+                    let generation = parse_scan_integer(&t2)?;
+                    if (0..65535).contains(&generation) {
+                        if i64::from(obj) <= i64::from(owner.xref_table_max_id()) {
+                            found_objects.push((obj, generation, token_start));
+                        } else {
+                            owner.push_warning(Exc::new(
+                                ErrorCode::DamagedPdf,
+                                filename,
+                                b"",
+                                -1,
+                                format!("ignoring object with impossibly large id {obj}"),
+                            ))?;
+                        }
+                    }
+                }
             }
+            eol_search_start = pos;
+        } else if capture_trailer && t1.is_word_value(b"trailer") {
+            trailers.push(tell);
         }
+        check_warnings()?;
+        position = source.find_and_skip_next_eol(eol_search_start)?;
     }
-    if !line.is_empty() {
-        let (source_window_start, source_window_length) =
-            last_source_window.expect("an unterminated final line came from a source read");
-        process_line(
-            &line,
-            line_start,
-            position,
-            source_window_start,
-            &chunk[..source_window_length],
-        )?;
+
+    for &(obj, generation, offset) in found_objects.iter().rev() {
+        registration.insert_xref_entry(
+            ObjGen::new(obj, generation),
+            XrefEntry::Uncompressed { offset },
+        );
+        check_warnings()?;
+    }
+    // qpdf clears `m->deleted_objects` right after the scan insertions
+    // (`QPDF_objects.cc:420`).
+    registration.clear_deleted_objects();
+
+    let mut trailer = None;
+    let skip = trailers.len().saturating_sub(100);
+    for &offset in trailers[skip..].iter().rev() {
+        let (candidate, diagnostics) = {
+            let mut resolver = CanonicalTrailerParser::new(owner, filename);
+            read_trailer_from_live_source(owner, offset, filename, &mut resolver)?
+        };
+        for diagnostic in diagnostics {
+            owner.push_warning(diagnostic)?;
+        }
+        if candidate.try_is_dictionary()? {
+            if candidate.try_has_key(b"/Root")? {
+                owner.set_trailer_if_uninitialized(candidate.clone());
+                trailer = Some(candidate);
+                break;
+            }
+            owner.push_warning(Exc::new(
+                ErrorCode::DamagedPdf,
+                filename,
+                b"trailer",
+                i64::try_from(offset).unwrap_or(i64::MAX),
+                b"recovered trailer has no /Root entry",
+            ))?;
+        }
+        check_warnings()?;
     }
 
     Ok(RecoveredXref {
-        entries,
+        entries: registration.snapshot(),
         trailer,
-        trailer_diagnostics,
+        trailer_diagnostics: Vec::new(),
     })
+}
+
+/// A block cache over the live source for the reconstruction scan, so each
+/// line's token read and end-of-line search do not each copy a fresh block.
+struct ReconstructScanSource<'a> {
+    owner: &'a dyn CanonicalTrailerOwner,
+    eof: u64,
+    base: u64,
+    buffer: Vec<u8>,
+}
+
+impl<'a> ReconstructScanSource<'a> {
+    const BLOCK: usize = 128;
+
+    fn new(owner: &'a dyn CanonicalTrailerOwner, eof: u64) -> Self {
+        Self {
+            owner,
+            eof,
+            base: 0,
+            buffer: Vec::new(),
+        }
+    }
+
+    /// The bytes at `position..position + len`, clipped to the end of input.
+    fn window(&mut self, position: u64, len: usize) -> Result<&[u8]> {
+        let wanted_end = position.saturating_add(len as u64).min(self.eof);
+        let cached_end = self.base.saturating_add(self.buffer.len() as u64);
+        if position < self.base || wanted_end > cached_end {
+            let size = len.max(Self::BLOCK);
+            self.owner.source_seek_nonnegative(position)?;
+            self.buffer.resize(size, 0);
+            let mut filled = 0;
+            while filled < size {
+                let read = self.owner.source_read(&mut self.buffer[filled..])?;
+                if read == 0 {
+                    break;
+                }
+                filled += read;
+            }
+            self.buffer.truncate(filled);
+            self.base = position;
+        }
+        let start = usize::try_from(position - self.base).expect("cached window index fits usize");
+        let end = usize::try_from(wanted_end.max(position) - self.base)
+            .expect("cached window index fits usize")
+            .min(self.buffer.len());
+        Ok(&self.buffer[start.min(end)..end])
+    }
+
+    /// Skip the whitespace and comments `QPDFTokenizer` passes over before a
+    /// token, without buffering the whole run.
+    fn skip_separators(&mut self, mut position: u64) -> Result<u64> {
+        let mut in_comment = false;
+        while position < self.eof {
+            let block = self.window(position, Self::BLOCK)?;
+            if block.is_empty() {
+                break;
+            }
+            for &byte in block {
+                if in_comment {
+                    in_comment = !matches!(byte, b'\r' | b'\n');
+                } else if byte == b'%' {
+                    in_comment = true;
+                } else if !crate::tokenizer::is_ws(byte) {
+                    return Ok(position);
+                }
+                position += 1;
+            }
+        }
+        Ok(position)
+    }
+
+    /// qpdf's `Objects::readToken(*m->file, max_len)` at `position`; returns
+    /// the token and the input position after it.
+    fn read_token(&mut self, position: u64, max_len: usize) -> Result<(Token, u64)> {
+        let start = self.skip_separators(position)?;
+        let mut len = Self::BLOCK;
+        loop {
+            let eof = self.eof;
+            let window = self.window(start, len)?;
+            let mut tokenizer = Tokenizer::new(window);
+            let token = tokenizer.read_qpdf_token(max_len)?;
+            let consumed = tokenizer.position();
+            if consumed == window.len() && start + (window.len() as u64) < eof {
+                len = len.saturating_mul(2);
+                continue;
+            }
+            let tell = start + consumed as u64;
+            self.owner.source_seek_nonnegative(tell)?;
+            return Ok((token, tell));
+        }
+    }
+
+    /// qpdf's `InputSource::findAndSkipNextEOL` from `position`: the offset
+    /// after the next run of CR/LF bytes, or the end of input.
+    fn find_and_skip_next_eol(&mut self, mut position: u64) -> Result<u64> {
+        let mut in_eol = false;
+        while position < self.eof {
+            let block = self.window(position, Self::BLOCK)?;
+            if block.is_empty() {
+                break;
+            }
+            for &byte in block {
+                let is_eol = matches!(byte, b'\r' | b'\n');
+                if in_eol && !is_eol {
+                    return Ok(position);
+                }
+                in_eol |= is_eol;
+                position += 1;
+            }
+        }
+        Ok(self.eof)
+    }
 }
 
 /// qpdf's second trailer-recovery fallback (`reconstruct_xref`, `QPDF.cc:577-608`,
@@ -2908,6 +2995,34 @@ fn recover_xref_entries_from_source(
 /// immediate candidate merge and the owner filter is then cleared.
 type RecoveredXrefStream = (ObjectHandle, u64, XrefForm, BTreeSet<u32>, u64, bool);
 
+/// How qpdf 12.4.3's candidate xref-stream recovery ended
+/// (`QPDF_objects.cc:438-471`).
+enum CandidateRecovery {
+    /// No type-1 object is an `/XRef` stream.
+    NoCandidate,
+    /// `read_xref(max_offset, true)` threw; qpdf warns and goes on with the
+    /// candidate's dictionary as the trailer.
+    DecodeFailed,
+    Recovered(RecoveredXrefStream),
+}
+
+/// Keeps qpdf's `in_stream_recovery` argument set for the candidate
+/// re-entry, including its early returns.
+struct InStreamRecoveryScope(XrefRegistration);
+
+impl InStreamRecoveryScope {
+    fn new(registration: XrefRegistration) -> Self {
+        registration.set_in_stream_recovery(true);
+        Self(registration)
+    }
+}
+
+impl Drop for InStreamRecoveryScope {
+    fn drop(&mut self) {
+        self.0.set_in_stream_recovery(false);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn recover_trailer_from_xref_stream_candidate(
     bytes: &[u8],
@@ -2918,9 +3033,14 @@ fn recover_trailer_from_xref_stream_candidate(
     repair_diagnostics: &mut Diagnostics,
     trailer_references: &mut BTreeSet<ObjectRef>,
     canonical_trailer_owner: &dyn CanonicalTrailerOwner,
-) -> Result<RecoveredXrefStream> {
-    let (candidate, discovery_diagnostics) =
-        find_xref_stream_trailer_candidate(entries, options.clone(), canonical_trailer_owner);
+    max_warnings: usize,
+) -> Result<CandidateRecovery> {
+    let (candidate, discovery_diagnostics) = find_xref_stream_trailer_candidate(
+        entries,
+        options.clone(),
+        canonical_trailer_owner,
+        max_warnings,
+    )?;
     // qpdf's candidate search resolves every type-1 entry unconditionally
     // (`getObjectByObjGen(iter.first)` runs before the `isStreamOfType`
     // check, `QPDF.cc:585-589`), warning immediately as each is read, in
@@ -2933,12 +3053,11 @@ fn recover_trailer_from_xref_stream_candidate(
     }
     deliver_canonical_diagnostics(canonical_trailer_owner, repair_diagnostics)?;
     let Some(candidate) = candidate else {
-        return Err(Error::parse(
-            0,
-            "unable to find trailer dictionary while recovering damaged file",
-        ));
+        return Ok(CandidateRecovery::NoCandidate);
     };
     let max_offset = candidate.max_offset;
+    let _in_stream_recovery =
+        InStreamRecoveryScope::new(canonical_trailer_owner.xref_registration());
 
     // The winning candidate's own re-entry below reads it a second,
     // independent time (`read_xrefStream` -> `readObjectAtOffset`,
@@ -3003,18 +3122,7 @@ fn recover_trailer_from_xref_stream_candidate(
     deliver_canonical_diagnostics(canonical_trailer_owner, repair_diagnostics)?;
     let mut reentry = match reentry_result {
         Ok(reentry) => reentry,
-        Err(_) => {
-            // qpdf's message is exactly this, with no nested detail appended
-            // (`libqpdf/QPDF.cc:604`); the inner failure is what led here, not
-            // part of the public text.
-            return Err(Error::Exc(Exc::new(
-                ErrorCode::DamagedPdf,
-                &options.description,
-                b"",
-                0,
-                b"error decoding candidate xref stream while recovering damaged file",
-            )));
-        }
+        Err(_) => return Ok(CandidateRecovery::DecodeFailed),
     };
     // qpdf appends the candidate's warning when its re-entry reads the
     // candidate object, before `read_xref` follows `/Prev`. Preserve that
@@ -3056,15 +3164,7 @@ fn recover_trailer_from_xref_stream_candidate(
             repair_diagnostics.push(diagnostic.clone());
         }
         deliver_canonical_diagnostics(canonical_trailer_owner, repair_diagnostics)?; // cov:ignore: this is the defensive logger-failure edge on a failed candidate /Prev merge; normal candidate delivery is covered by qpdf differential tests
-                                                                                     // cov:ignore-start: qtest candidate-recovery failures exercise this terminal qpdf exception through the external corpus
-        return Err(Error::Exc(Exc::new(
-            ErrorCode::DamagedPdf,
-            &options.description,
-            b"",
-            0,
-            b"error decoding candidate xref stream while recovering damaged file",
-        )));
-        // cov:ignore-end
+        return Ok(CandidateRecovery::DecodeFailed);
     }
 
     let first_xref_item_offset = reentry.first_xref_item_offset;
@@ -3127,14 +3227,14 @@ fn recover_trailer_from_xref_stream_candidate(
         .xref_registration()
         .clear_deleted_objects();
 
-    Ok((
+    Ok(CandidateRecovery::Recovered((
         candidate.trailer,
         max_offset,
         reentry.loaded.last_xref_form,
         deleted_objects,
         first_xref_item_offset,
         uncompressed_after_compressed,
-    ))
+    )))
 }
 
 /// The `/Type /XRef` candidate this file's line-scanned entries point at:
@@ -3169,8 +3269,10 @@ fn find_xref_stream_trailer_candidate(
     entries: &BTreeMap<ObjectRef, XrefEntry>,
     options: XrefLoadOptions,
     owner: &dyn CanonicalTrailerOwner,
-) -> (Option<XrefStreamCandidate>, Diagnostics) {
+    max_warnings: usize,
+) -> Result<(Option<XrefStreamCandidate>, Diagnostics)> {
     owner.install_xref_entries(entries.clone());
+    let options_description = options.description.clone();
     let mut context = CanonicalXrefContext::new(owner, options.description);
     let mut max_offset = 0u64;
     let mut trailer = None;
@@ -3193,13 +3295,24 @@ fn find_xref_stream_trailer_candidate(
             continue;
         }
         context.sync_handle_diagnostics();
-        if offset > max_offset {
+        // qpdf 12.4.3 compares against a `max_size` it never updates, so any
+        // candidate with a nonzero /Size moves the re-entry point, and the
+        // first one to qualify supplies the trailer (`QPDF_objects.cc:440-460`).
+        let size = stream_dict
+            .try_get_key(b"/Size")
+            .and_then(|size| size.try_get_uint_value_as_uint())
+            .unwrap_or(0);
+        context.sync_handle_diagnostics();
+        if size > 0 || offset > max_offset {
             max_offset = offset;
             if trailer.is_none() {
                 owner.set_trailer_if_uninitialized(stream_dict.clone());
                 trailer = Some(stream_dict);
             }
-        } // cov:ignore: LLVM maps the covered canonical candidate offset branch to its closing brace
+        }
+        if owner.warning_count() > max_warnings {
+            return Err(too_many_reconstruction_errors(&options_description));
+        }
     }
     let mut diagnostics = Diagnostics::default();
     context.append_diagnostics_to(&mut diagnostics);
@@ -3207,7 +3320,19 @@ fn find_xref_stream_trailer_candidate(
         trailer,
         max_offset,
     });
-    (candidate, diagnostics)
+    Ok((candidate, diagnostics))
+}
+
+/// qpdf's `check_warnings` failure in `reconstruct_xref`
+/// (`QPDF_objects.cc:322-328`).
+fn too_many_reconstruction_errors(filename: &[u8]) -> Error {
+    Error::Exc(Exc::new(
+        ErrorCode::DamagedPdf,
+        filename,
+        b"",
+        -1,
+        b"too many errors while reconstructing cross-reference table",
+    ))
 }
 
 fn is_xref_stream_dict(context: &mut dyn XrefObjectContext, dict: &ObjectHandle) -> bool {
@@ -3552,48 +3677,6 @@ fn trailer_warning(filename: &[u8], message: impl Into<String>, offset: Option<u
     )
 }
 
-/// Return the offset just past the next end-of-line at or after `from`, or
-/// `bytes.len()` when no further end-of-line exists. A run of consecutive
-/// `\r`/`\n` bytes is treated as a single line terminator (mirroring qpdf's
-/// `findAndSkipNextEOL`, which collapses `\r\n` and blank lines). When
-/// `from < bytes.len()` the result is always strictly greater than `from`, so
-/// the line scan in [`recover_xref_entries`] always makes progress.
-#[cfg(test)]
-fn next_line_start(bytes: &[u8], from: usize) -> usize {
-    let mut pos = from;
-    while pos < bytes.len() && !matches!(bytes[pos], b'\n' | b'\r') {
-        pos += 1;
-    }
-    // Skip the run of end-of-line bytes so blank lines do not become their own
-    // iterations; this keeps the scan linear by advancing `line_start` past the
-    // whole run that a forward token read would otherwise re-scan. When no
-    // end-of-line exists this loop is a no-op and `pos` is already `bytes.len()`.
-    while pos < bytes.len() && matches!(bytes[pos], b'\n' | b'\r') {
-        pos += 1;
-    }
-    pos
-}
-
-const XREF_RECONSTRUCTION_MAX_TOKEN_LEN: usize = 100;
-
-/// Read the next qpdf token whose start lies in `[from, limit)`. The bounded
-/// prefix keeps whitespace/comment-only line floods linear. A token beginning
-/// on the line is still complete because `next_line_start` includes its EOL
-/// delimiter. Later header tokens use the full input so they may span lines,
-/// matching qpdf's reconstruction loop.
-fn read_scan_token(bytes: &[u8], from: usize, limit: usize) -> Option<Token> {
-    let bounded = bytes.get(..limit)?;
-    let mut tokenizer = Tokenizer::new(bounded);
-    tokenizer.set_position(from).ok()?;
-    // `QPDF::readToken(m->file, MAX_LEN)` (`libqpdf/QPDF.cc:553,558,559`,
-    // `MAX_LEN = 100` at `:548`), via the shared `Tokenizer::read_qpdf_token`
-    // entrypoint.
-    let token = tokenizer
-        .read_qpdf_token(XREF_RECONSTRUCTION_MAX_TOKEN_LEN)
-        .ok()?;
-    (token.token_type != TokenType::Eof && token.start < limit).then_some(token)
-}
-
 fn parse_scan_integer(token: &Token) -> Result<i32> {
     let text = std::str::from_utf8(&token.value).unwrap_or_default();
     match qpdf_string_to_int_checked(text) {
@@ -3601,209 +3684,6 @@ fn parse_scan_integer(token: &Token) -> Result<i32> {
         QpdfIntParse::NoDigits => Ok(0),
         QpdfIntParse::Overflow(message) => Err(Error::SystemBytes(message.into_bytes())),
     }
-}
-
-fn reconstructed_object_ref(
-    number_token: &Token,
-    generation_token: &Token,
-) -> Result<Option<ObjectRef>> {
-    let obj = parse_scan_integer(number_token)?;
-    let generation = parse_scan_integer(generation_token)?;
-
-    // qpdf's `insertReconstructedXrefEntry` guards (`QPDF.cc:1197-1210`).
-    if obj <= 0 || !(0..65535).contains(&generation) {
-        return Ok(None);
-    }
-    let number = u32::try_from(obj).expect("positive qpdf int fits u32");
-    let generation = u16::try_from(generation).expect("qpdf generation guard fits u16");
-    Ok(Some(ObjectRef::new(number, generation)))
-}
-
-/// Read qpdf's next recovery token from the live input source. Separators are
-/// consumed as a stream so an arbitrarily long whitespace run or comment does
-/// not require an equally large lookahead allocation. Token contents remain
-/// bounded by `QPDF::reconstruct_xref`'s `MAX_LEN` of 100 bytes.
-struct RecoverySourceTokenReader<'a> {
-    owner: &'a dyn CanonicalTrailerOwner,
-    source_length: u64,
-    source_window_start: u64,
-    source_window: &'a [u8],
-    position: u64,
-    buffer: [u8; 10_240],
-    buffer_position: usize,
-    buffer_length: usize,
-    pending: Option<u8>,
-}
-
-impl<'a> RecoverySourceTokenReader<'a> {
-    fn new(
-        owner: &'a dyn CanonicalTrailerOwner,
-        source_length: u64,
-        source_window_start: u64,
-        source_window: &'a [u8],
-        position: u64,
-    ) -> Self {
-        Self {
-            owner,
-            source_length,
-            source_window_start,
-            source_window,
-            position,
-            buffer: [0; 10_240],
-            buffer_position: 0,
-            buffer_length: 0,
-            pending: None,
-        }
-    }
-
-    fn read_byte(&mut self) -> Result<Option<u8>> {
-        if let Some(byte) = self.pending.take() {
-            return Ok(Some(byte));
-        }
-        if self.buffer_position < self.buffer_length {
-            let byte = self.buffer[self.buffer_position];
-            self.buffer_position += 1;
-            self.position = self.position.saturating_add(1);
-            return Ok(Some(byte));
-        }
-
-        let source_window_end = self
-            .source_window_start
-            .saturating_add(self.source_window.len() as u64);
-        if (self.source_window_start..source_window_end).contains(&self.position) {
-            let index = usize::try_from(self.position - self.source_window_start)
-                .expect("an input window index fits usize");
-            let byte = self.source_window[index];
-            self.position = self.position.saturating_add(1);
-            return Ok(Some(byte));
-        }
-
-        if self.position >= self.source_length {
-            return Ok(None);
-        }
-        self.owner.source_seek_nonnegative(self.position)?;
-        self.buffer_length = self.owner.source_read(&mut self.buffer)?;
-        self.buffer_position = 0;
-        if self.buffer_length == 0 {
-            return Ok(None);
-        }
-        let byte = self.buffer[self.buffer_position];
-        self.buffer_position += 1;
-        self.position = self.position.saturating_add(1);
-        Ok(Some(byte))
-    }
-
-    fn next_token(&mut self) -> Result<Option<Token>> {
-        let first = loop {
-            let Some(byte) = self.read_byte()? else {
-                return Ok(None);
-            };
-            if crate::tokenizer::is_ws(byte) {
-                continue;
-            }
-            if byte == b'%' {
-                while let Some(comment_byte) = self.read_byte()? {
-                    if matches!(comment_byte, b'\r' | b'\n') {
-                        break;
-                    }
-                }
-                continue;
-            }
-            break byte;
-        };
-
-        if crate::tokenizer::is_delimiter(first) {
-            // The caller only accepts an integer generation or the word
-            // `obj`; all delimiter-started tokens fail those checks. qpdf
-            // permits bad tokens at this call site, so retaining their full
-            // body cannot affect recovery.
-            return Ok(Some(Token::new(TokenType::Bad, Vec::new())));
-        }
-
-        let mut token_bytes = Vec::with_capacity(XREF_RECONSTRUCTION_MAX_TOKEN_LEN);
-        token_bytes.push(first);
-        while token_bytes.len() < XREF_RECONSTRUCTION_MAX_TOKEN_LEN {
-            let Some(byte) = self.read_byte()? else {
-                break;
-            };
-            if crate::tokenizer::is_ws(byte) || crate::tokenizer::is_delimiter(byte) {
-                self.pending = Some(byte);
-                break;
-            }
-            token_bytes.push(byte);
-        }
-
-        let mut tokenizer = Tokenizer::new(&token_bytes);
-        Ok(Some(
-            tokenizer.read_qpdf_token(XREF_RECONSTRUCTION_MAX_TOKEN_LEN)?,
-        ))
-    }
-}
-
-fn scan_object_header_after_first_token_from_source(
-    owner: &dyn CanonicalTrailerOwner,
-    source_length: u64,
-    source_window_start: u64,
-    source_window: &[u8],
-    token_start: u64,
-    number_token: &Token,
-) -> Result<Option<(ObjectRef, u64)>> {
-    let mut reader = RecoverySourceTokenReader::new(
-        owner,
-        source_length,
-        source_window_start,
-        source_window,
-        token_start,
-    );
-    let Some(generation_token) = reader.next_token()? else {
-        return Ok(None);
-    };
-    if !generation_token.is_integer() {
-        return Ok(None);
-    }
-
-    let Some(object_token) = reader.next_token()? else {
-        return Ok(None);
-    };
-    if !object_token.is_word_value(b"obj") {
-        return Ok(None);
-    }
-
-    Ok(reconstructed_object_ref(number_token, &generation_token)?
-        .map(|object_ref| (object_ref, number_token.start as u64)))
-}
-
-/// If the already-read first token opens an `int int obj` token sequence in
-/// the byte-backed unit-test scanner, return the recovered object and the
-/// offset of its number token.
-///
-/// Mirrors qpdf's `reconstruct_xref` per-line logic: the first token must begin
-/// on this line (otherwise the line records nothing — qpdf's
-/// `token_start >= next_line_start` guard, here enforced by bounding the first
-/// token read to `next_line_start`), the second and third tokens may spill onto
-/// following lines, and the object/generation must satisfy qpdf's
-/// `insertReconstructedXrefEntry` guards (`obj > 0`, `0 <= gen < 65535`).
-#[cfg(test)]
-fn scan_object_header_after_first_token(
-    bytes: &[u8],
-    number_token: &Token,
-) -> Result<Option<(ObjectRef, u64)>> {
-    let Some(gen_token) = read_scan_token(bytes, number_token.end, bytes.len()) else {
-        return Ok(None);
-    };
-    if !gen_token.is_integer() {
-        return Ok(None);
-    }
-
-    let Some(obj_token) = read_scan_token(bytes, gen_token.end, bytes.len()) else {
-        return Ok(None);
-    };
-    if !obj_token.is_word_value(b"obj") {
-        return Ok(None);
-    }
-
-    Ok(reconstructed_object_ref(number_token, &gen_token)?
-        .map(|object_ref| (object_ref, number_token.start as u64)))
 }
 
 /// qpdf's outer parse catches non-QPDF exceptions raised while reading the
@@ -4343,6 +4223,7 @@ fn parse_xref_stream_with_canonical_owner(
         // rows as non-live while retaining them in the complete canonical cache view.
         parsed_xref_streams: BTreeMap::from([(object_ref, handle_object)]),
         header_offset: 0,
+        pages_check_after_reconstruction: None,
         uncompressed_after_compressed,
     };
     // cov:ignore-start: CanonicalXrefContext never defers reconstruction; the live resolver performs any read-time recovery internally.
@@ -4557,6 +4438,10 @@ fn parse_xref_entries(
     let mut p = 0usize;
     for &(first, count) in index {
         let mut obj = first;
+        #[allow(
+            clippy::explicit_counter_loop,
+            reason = "keeps qpdf's separate obj++ counter (QPDF_objects.cc processXRefStream)"
+        )]
         for _ in 0..count {
             let mut fields = [0i64; 3];
             if w[0] == 0 {
@@ -4588,15 +4473,20 @@ fn parse_xref_entries(
                 // qpdf ignores fields[2] for a free entry.
                 insert_free_xref_entry(context, registration, ObjGen::new(qpdf_to_int(obj)?, 0));
             } else {
-                insert_xref_entry(
-                    context,
-                    registration,
-                    qpdf_to_int(obj)?,
-                    qpdf_to_int(fields[0])?,
-                    fields[1],
-                    qpdf_to_int(fields[2])?,
-                    stream_data_offset,
-                )?;
+                let typ = qpdf_to_int(fields[0])?;
+                // During xref stream recovery the scan has already inserted
+                // every real uncompressed object (`QPDF_objects.cc:1100-1105`).
+                if !registration.in_stream_recovery() || typ == 2 {
+                    insert_xref_entry(
+                        context,
+                        registration,
+                        qpdf_to_int(obj)?,
+                        typ,
+                        fields[1],
+                        qpdf_to_int(fields[2])?,
+                        stream_data_offset,
+                    )?;
+                }
             }
             obj += 1;
         }
@@ -5218,9 +5108,7 @@ mod final_handle_tests {
                 trigger_error: Error::parse(999, "xref not found"),
                 trigger_warning: None,
                 fallback_trailer: None,
-                preexisting_entries: None,
                 preexisting_raw_entries: None,
-                deleted_objects: BTreeSet::new(),
                 options: XrefLoadOptions::default(),
                 repair_diagnostics: Diagnostics::default(),
                 observed_first_xref_item_offset: None,
@@ -5259,9 +5147,7 @@ mod final_handle_tests {
                 trigger_error: Error::parse(0, "test reconstruction trigger"),
                 trigger_warning: None,
                 fallback_trailer: Some(stale_snapshot),
-                preexisting_entries: None,
                 preexisting_raw_entries: None,
-                deleted_objects: BTreeSet::new(),
                 options: XrefLoadOptions::default(),
                 repair_diagnostics: Diagnostics::default(),
                 observed_first_xref_item_offset: None,
@@ -5299,9 +5185,7 @@ mod final_handle_tests {
                 trigger_error: trigger,
                 trigger_warning: None,
                 fallback_trailer: None,
-                preexisting_entries: None,
                 preexisting_raw_entries: None,
-                deleted_objects: BTreeSet::new(),
                 options: XrefLoadOptions::default(),
                 repair_diagnostics: Diagnostics::default(),
                 observed_first_xref_item_offset: None,
@@ -5366,6 +5250,9 @@ mod final_handle_tests {
                 "canonical-offset-zero.pdf: file is damaged",
                 "canonical-offset-zero.pdf: can't find startxref",
                 "canonical-offset-zero.pdf: Attempting to reconstruct cross-reference table",
+                // qpdf 12.4.3 resolves the recovered trailer's /Root while
+                // checking for it (`QPDF_objects.cc:427`).
+                "object 1 0, offset 51: expected endobj",
             ],
             "the retry must not run at all, leaving only the reconstruction trio"
         );
@@ -5897,7 +5784,8 @@ mod final_handle_tests {
 
     #[test]
     fn reconstructed_read_trailer_attributes_empty_candidate_to_trailer() {
-        let bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\nendobj\ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n";
+        // qpdf 12.4.3 tries the newest trailer first (`QPDF_objects.cc:420-436`).
+        let bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Size 2 /Root 1 0 R >>\ntrailer\nendobj\nstartxref\n0\n%%EOF\n";
         let (owner, result) = load_xref_snapshot(std::io::Cursor::new(bytes.to_vec()), true, 31);
         result.expect("the later dictionary candidate is recoverable");
         let owner_diagnostics = owner.repair_diagnostics();
@@ -5907,7 +5795,7 @@ mod final_handle_tests {
             .find(|warning| warning.get_message_detail() == b"empty object treated as null")
             .expect("empty trailer warning");
         assert_eq!(warning.get_object(), b"trailer");
-        assert_eq!(warning.get_file_position(), 53);
+        assert_eq!(warning.get_file_position(), 87);
     }
 
     #[test]
@@ -5921,7 +5809,12 @@ mod final_handle_tests {
             .as_bytes(),
         );
         let (owner, result) = load_xref_snapshot(std::io::Cursor::new(bytes), true, 32);
-        result.expect("repair mode keeps the parsed trailer after reporting the loop");
+        // The file has no objects, so qpdf 12.4.3's reconstruction gives up
+        // after the loop warning (`QPDF_objects.cc:500-503`).
+        let error = result.expect_err("reconstruction finds no objects");
+        assert!(error
+            .to_string()
+            .ends_with("unable to find objects while recovering damaged file"));
         assert_eq!(
             owner
                 .repair_diagnostics()
@@ -5976,6 +5869,7 @@ mod final_handle_tests {
             trailer_references: BTreeSet::new(),
             parsed_xref_streams: BTreeMap::new(),
             header_offset: 0,
+            pages_check_after_reconstruction: None,
             uncompressed_after_compressed: false,
         }
     }
@@ -6287,6 +6181,7 @@ mod final_handle_tests {
             trailer_references: BTreeSet::new(),
             parsed_xref_streams: BTreeMap::new(),
             header_offset: 0,
+            pages_check_after_reconstruction: None,
             uncompressed_after_compressed: false,
         };
         let resolver = canonical_test_resolver(Vec::new(), BTreeMap::new(), false, 68);
@@ -6543,7 +6438,12 @@ mod final_handle_tests {
     fn repair_mode_reports_classic_trailer_validation_before_recovery() {
         let (bytes, _) = classic_xref_with_trailer("<< /Root 1 0 R >>");
         let (owner, result) = load_xref_snapshot(std::io::Cursor::new(bytes), true, 37);
-        result.expect("repair mode must recover a trailer missing /Size");
+        // The file has no objects, so qpdf 12.4.3's reconstruction gives up
+        // after reporting the trailer (`QPDF_objects.cc:500-503`).
+        let error = result.expect_err("reconstruction finds no objects");
+        assert!(error
+            .to_string()
+            .ends_with("unable to find objects while recovering damaged file"));
         let owner_diagnostics = owner.repair_diagnostics();
         let messages: Vec<_> = owner_diagnostics
             .entries()
@@ -6658,7 +6558,7 @@ mod final_handle_tests {
         bytes
     }
 
-    fn canonical_test_resolver(
+    pub(super) fn canonical_test_resolver(
         bytes: Vec<u8>,
         entries: BTreeMap<ObjectRef, XrefEntry>,
         allow_repair: bool,
@@ -6918,6 +6818,14 @@ mod final_handle_tests {
         fn repair_diagnostics(&self) -> Diagnostics {
             self.diagnostics.borrow().clone()
         }
+
+        fn warning_count(&self) -> usize {
+            self.diagnostics.borrow().len()
+        }
+
+        fn last_cached_catalog(&self) -> Option<ObjectHandle> {
+            None
+        }
     }
 
     #[test]
@@ -6938,48 +6846,6 @@ mod final_handle_tests {
             error.raw_message(),
             Some(b"synthetic source cannot seek before its beginning".as_slice())
         );
-    }
-
-    #[test]
-    fn recovery_source_token_reader_stops_at_true_or_early_eof() {
-        for (declared_source_length, source) in [(1, b"x".to_vec()), (2, b"x".to_vec())] {
-            let owner = FailingCanonicalOwner {
-                transport_error: false,
-                diagnostics: RefCell::new(Diagnostics::default()),
-                source: RefCell::new(std::io::Cursor::new(source)),
-                declared_source_length: Some(declared_source_length),
-                source_read_failure: false,
-                accept_warnings: None,
-            };
-            let mut tokens =
-                RecoverySourceTokenReader::new(&owner, declared_source_length, 0, &[], 0);
-            let token = tokens
-                .next_token()
-                .expect("the source read should be successful")
-                .expect("the final token must be returned before EOF");
-            assert!(token.is_word_value(b"x"));
-            assert!(tokens
-                .next_token()
-                .expect("the next source read should report EOF")
-                .is_none());
-        }
-    }
-
-    #[test]
-    fn recovery_source_token_reader_propagates_a_source_read_error() {
-        let owner = FailingCanonicalOwner {
-            transport_error: false,
-            diagnostics: RefCell::new(Diagnostics::default()),
-            source: RefCell::new(std::io::Cursor::new(b"x".to_vec())),
-            declared_source_length: Some(1),
-            source_read_failure: true,
-            accept_warnings: None,
-        };
-        let mut tokens = RecoverySourceTokenReader::new(&owner, 1, 0, &[], 0);
-        assert!(matches!(
-            tokens.next_token(),
-            Err(Error::Io(error)) if error.to_string() == "synthetic source read failure"
-        ));
     }
 
     /// qpdf appends to `m->warnings` one `warn()` call at a time, so a sink
@@ -7266,7 +7132,9 @@ mod final_handle_tests {
             &entries,
             XrefLoadOptions::default(),
             resolver.as_ref(),
-        );
+            usize::MAX,
+        )
+        .expect("the candidate search stays under the warning limit");
         let candidate = candidate.expect("at least one canonical xref candidate");
         assert!(diagnostics.entries().is_empty(), "{diagnostics:?}");
         assert_eq!(candidate.max_offset, second_offset);
@@ -7398,48 +7266,68 @@ mod final_handle_tests {
 
     #[test]
     fn live_recovery_source_parses_a_trailer_candidate() {
-        let bytes = b"trailer\n<< /Size 1 >>\n".to_vec();
+        let bytes =
+            b"%PDF-1.4\n1 0 obj\n<< >>\nendobj\ntrailer\n<< /Size 2 /Root 1 0 R >>\n".to_vec();
         let resolver = canonical_test_resolver(bytes, BTreeMap::new(), true, 23);
-        let recovered = recover_xref_entries_from_source(
-            resolver.as_ref(),
-            true,
-            b"input.pdf",
-            &BTreeSet::new(),
-        )
-        .expect("live reconstruction scanner should parse the trailer");
+        let recovered =
+            recover_xref_entries_from_source(resolver.as_ref(), true, b"input.pdf", usize::MAX)
+                .expect("live reconstruction scanner should parse the trailer");
         assert!(recovered.trailer.is_some());
+        assert!(resolver.repair_diagnostics().is_empty());
     }
 
-    /// Direct unit coverage of qpdf's `insertReconstructedXrefEntry`
-    /// overwrite-or-suppress step (`libqpdf/QPDF.cc:1197-1210`), now shared
-    /// by both [`recover_xref_entries`] (resolve time) and
-    /// [`recover_xref_entries_from_source`] (open time) through
-    /// [`insert_reconstructed_xref_entry`].
+    /// qpdf 12.4.3 keeps looking past a trailer that has no `/Root`, newest
+    /// first, and warns about each one it skips (`QPDF_objects.cc:420-436`).
     #[test]
-    fn insert_reconstructed_xref_entry_overwrites_unless_deleted() {
-        let mut entries = BTreeMap::new();
-        let object_ref = ObjectRef::new(4, 0);
-        let deleted = BTreeSet::from([4u32]);
-
-        // qpdf's `m->deleted_objects.count(obj)` guard: a tombstoned object
-        // number is never (re)written, matching flpdf-3yn9.48.157's fixture.
-        insert_reconstructed_xref_entry(&mut entries, object_ref, 100, &deleted);
-        assert!(entries.is_empty());
-
-        // Not deleted: the row is written.
-        insert_reconstructed_xref_entry(&mut entries, object_ref, 100, &BTreeSet::new());
+    fn live_recovery_source_skips_trailers_without_a_root() {
+        let bytes = b"%PDF-1.4\n1 0 obj\n<< >>\nendobj\ntrailer\n<< /Size 2 /Root 1 0 R >>\ntrailer\n<< /Size 2 >>\ntrailer\n7\n".to_vec();
+        let resolver = canonical_test_resolver(bytes, BTreeMap::new(), true, 24);
+        let recovered =
+            recover_xref_entries_from_source(resolver.as_ref(), true, b"input.pdf", usize::MAX)
+                .expect("live reconstruction scanner should parse the trailers");
+        let trailer = recovered.trailer.expect("the older trailer has a /Root");
+        assert!(trailer.try_has_key(b"/Root").unwrap());
+        let warnings: Vec<_> = resolver
+            .repair_diagnostics()
+            .entries()
+            .iter()
+            .map(|warning| warning.to_string())
+            .collect();
         assert_eq!(
-            entries.get(&object_ref),
-            Some(&XrefEntry::Uncompressed { offset: 100 })
+            warnings,
+            ["input.pdf (trailer, offset 71): recovered trailer has no /Root entry"]
+        );
+    }
+
+    #[test]
+    fn live_recovery_source_warns_about_impossibly_large_ids_and_gives_up() {
+        let bytes = b"1 0 obj\n<< >>\nendobj\n999 0 obj\n<< >>\nendobj\n".to_vec();
+        let resolver = canonical_test_resolver(bytes.clone(), BTreeMap::new(), true, 25);
+        resolver.set_xref_table_max_offset(bytes.len() as u64);
+        let recovered =
+            recover_xref_entries_from_source(resolver.as_ref(), false, b"input.pdf", usize::MAX)
+                .expect("the scan should keep going after the warning");
+        assert!(recovered.entries.contains_key(&ObjectRef::new(1, 0)));
+        assert!(!recovered.entries.contains_key(&ObjectRef::new(999, 0)));
+        let warnings: Vec<_> = resolver
+            .repair_diagnostics()
+            .entries()
+            .iter()
+            .map(|warning| warning.to_string())
+            .collect();
+        assert_eq!(
+            warnings,
+            ["input.pdf: ignoring object with impossibly large id 999"]
         );
 
-        // A later occurrence of the same object/generation in the file
-        // overwrites the earlier one -- qpdf's plain `xref_table[...] = ...`
-        // assignment, not `try_emplace`.
-        insert_reconstructed_xref_entry(&mut entries, object_ref, 200, &BTreeSet::new());
+        let limited = canonical_test_resolver(bytes.clone(), BTreeMap::new(), true, 26);
+        limited.set_xref_table_max_offset(bytes.len() as u64);
+        let error = recover_xref_entries_from_source(limited.as_ref(), false, b"input.pdf", 0)
+            .err()
+            .expect("a warning past the limit stops the scan");
         assert_eq!(
-            entries.get(&object_ref),
-            Some(&XrefEntry::Uncompressed { offset: 200 })
+            error.to_string(),
+            "input.pdf: too many errors while reconstructing cross-reference table"
         );
     }
 
@@ -7456,14 +7344,9 @@ mod final_handle_tests {
         let resolver = canonical_test_resolver(bytes, BTreeMap::new(), true, 79);
         let registration = resolver.xref_registration();
         registration.insert_free_xref_entry(ObjGen::new(1, 0));
-        let deleted_objects = registration.deleted_objects_snapshot();
-        let recovered = recover_xref_entries_from_source(
-            resolver.as_ref(),
-            false,
-            b"input.pdf",
-            &deleted_objects,
-        )
-        .expect("live reconstruction scanner should scan both object headers");
+        let recovered =
+            recover_xref_entries_from_source(resolver.as_ref(), false, b"input.pdf", usize::MAX)
+                .expect("live reconstruction scanner should scan both object headers");
         assert!(
             !recovered.entries.contains_key(&ObjectRef::new(1, 0)),
             "a tombstoned object number must not be resurrected by the scan"
@@ -7482,9 +7365,18 @@ mod final_handle_tests {
     fn canonical_source_window_retries_a_failed_repair_window() {
         let bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /XRef /W [0 0 0] /Size 1 /Length 1 >>\nstream\n\x00\nendstream\nendobj\nstartxref\n9\n%%EOF\n".to_vec();
         let resolver = canonical_test_resolver(bytes, BTreeMap::new(), true, 27);
-        let error = load_xref_state_from_source(resolver.as_ref(), XrefLoadOptions::default())
-            .expect_err("a failed xref-stream repair must reach the live retry");
-        assert!(error.to_string().contains("recovering damaged file"));
+        // qpdf 12.4.3 only warns when the candidate xref stream fails to
+        // decode and goes on without a trailer from it
+        // (`QPDF_objects.cc:457-470`); opening then fails later, on the
+        // missing /Root.
+        load_xref_state_from_source(resolver.as_ref(), XrefLoadOptions::default())
+            .expect("a failed candidate decode is only a warning");
+        assert!(resolver
+            .repair_diagnostics()
+            .entries()
+            .iter()
+            .any(|warning| warning.get_message_detail()
+                == b"error decoding candidate xref stream while recovering damaged file"));
     }
 
     #[test]
@@ -7707,6 +7599,7 @@ mod final_handle_tests {
             &mut repair_diagnostics,
             &mut trailer_references,
             resolver.as_ref(),
+            usize::MAX,
         )
         .expect("the canonical reconstruction candidate must be recoverable");
 
@@ -7737,9 +7630,13 @@ mod final_handle_tests {
             &mut repair_diagnostics,
             &mut trailer_references,
             resolver.as_ref(),
+            usize::MAX,
         )
         .expect("the scanned xref-stream candidate must be recoverable");
 
+        let CandidateRecovery::Recovered(recovered) = recovered else {
+            panic!("the candidate re-entry must succeed");
+        };
         assert!(recovered.1 > 0);
         assert!(!entries.is_empty());
     }
@@ -7839,7 +7736,6 @@ mod final_handle_tests {
             format!("trailer\n<< /Size 2 0 R /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n")
                 .as_bytes(),
         );
-        let source_length = bytes.len();
 
         let (recovered_owner, recovered_result) = load_xref_state_through_canonical_owner(
             std::io::Cursor::new(bytes),
@@ -7851,10 +7747,12 @@ mod final_handle_tests {
         );
         let error = recovered_result
             .expect_err("qpdf rejects /Size after reconstruction removes the referenced object");
+        // qpdf 12.4.3 reports the error at the xref section's offset: the
+        // reconstruction leaves the file positioned there.
         assert!(matches!(
             error,
             Error::Parse { offset, message }
-                if offset == source_length && message == "trailer dictionary lacks /Size key"
+                if offset == xref && message == "trailer dictionary lacks /Size key"
         ));
         assert!(recovered_owner.reconstructed_xref());
         let messages: Vec<_> = recovered_owner
@@ -7869,6 +7767,10 @@ mod final_handle_tests {
                 "file is damaged",
                 "expected 2 0 obj",
                 "Attempting to reconstruct cross-reference table",
+                // qpdf 12.4.3 checks for pages in this nested reconstruction
+                // too and warns "unable to find any pages while recovering
+                // damaged file" instead; the check runs only after an
+                // open-time reconstruction here.
                 "object 2 0 not found in file after regenerating cross reference table",
             ]
         );
@@ -8085,16 +7987,6 @@ mod final_handle_tests {
         assert!(registration.raw_snapshot().is_empty());
         assert!(registration.snapshot().is_empty());
         assert!(registration.deleted_objects_snapshot().is_empty());
-    }
-
-    #[test]
-    fn reconstructed_registration_ignores_object_numbers_outside_qpdf_int_range() {
-        let registration = XrefRegistration::default();
-
-        registration.insert_reconstructed_xref_entry(ObjectRef::new(u32::MAX, 0), 1);
-
-        assert!(registration.raw_snapshot().is_empty());
-        assert!(registration.snapshot().is_empty());
     }
 
     fn xref_stream_entry(object_type: u8, field1: u16, field2: u8) -> [u8; 4] {

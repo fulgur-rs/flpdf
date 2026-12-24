@@ -260,6 +260,7 @@ impl<R: Read + Seek> Pdf<R> {
         let first_xref_item_offset = loaded_state.first_xref_item_offset;
         let uncompressed_after_compressed = loaded_state.uncompressed_after_compressed;
         let classic_trailer_offset = loaded_state.classic_trailer_offset;
+        let pages_check_after_reconstruction = loaded_state.pages_check_after_reconstruction;
         let loaded = loaded_state.loaded;
         // QPDF's parser registers indirect references while reading every
         // trailer, including historical /Prev sections (QPDFParser.cc:168-175).
@@ -315,6 +316,12 @@ impl<R: Read + Seek> Pdf<R> {
             encryption_inspection: Rc::new(RefCell::new(None)),
         };
         pdf.install_parsed_xref_stream_handles(parsed_xref_streams)?;
+        if let Some(max_warnings) = pages_check_after_reconstruction {
+            if let Err(error) = pdf.check_pages_after_reconstruction(max_warnings) {
+                let diagnostics = pdf.repair_diagnostics();
+                return Err(Error::with_open_diagnostics(error, diagnostics));
+            }
+        }
         let encryption_inspection = match pdf.initialize_encryption_inspection() {
             Ok(inspection) => inspection,
             Err(error) => {
@@ -351,6 +358,34 @@ impl<R: Read + Seek> Pdf<R> {
             return Err(Error::with_open_diagnostics(error, diagnostics));
         }
         Ok(pdf)
+    }
+
+    /// The end of qpdf 12.4.3's `reconstruct_xref` during an open: the
+    /// recovered document counts as parsed only if it has pages, and the
+    /// page walk is held to the same warning limit as the rest of the
+    /// reconstruction (`QPDF_objects.cc:506-514`).
+    fn check_pages_after_reconstruction(&mut self, max_warnings: usize) -> Result<()> {
+        let pages = crate::PageDocumentHelper::new(self).get_all_pages()?;
+        let damaged = |message: &[u8]| {
+            Error::Exc(Exc::new(
+                ErrorCode::DamagedPdf,
+                self.resolver.input_description(),
+                b"",
+                -1,
+                message,
+            ))
+        };
+        if pages.is_empty() {
+            return Err(damaged(
+                b"unable to find any pages while recovering damaged file",
+            ));
+        }
+        if self.resolver.warning_count() > max_warnings {
+            return Err(damaged(
+                b"too many errors while reconstructing cross-reference table",
+            ));
+        }
+        Ok(())
     }
 
     /// qpdf's closing check in `Objects::parse`: a parsed document must have a

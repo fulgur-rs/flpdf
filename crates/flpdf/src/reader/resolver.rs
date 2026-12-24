@@ -228,6 +228,8 @@ fn push_object_generation(out: &mut Vec<u8>, prefix: &[u8], object_gen: ObjGen) 
 
 /// Size of [`StreamInput`]'s read window (glibc's stdio `BUFSIZ`).
 const SOURCE_WINDOW: usize = 8192;
+const ZERO_OFFSET_WARNING: &[u8] =
+    b"object has offset 0 - a common error handled correctly by qpdf and most other applications";
 
 impl<R: Read + Seek + 'static> StreamInput<R> {
     fn new(reader: R, header_offset: usize, description: Vec<u8>) -> Self {
@@ -1926,6 +1928,43 @@ impl<R: Read + Seek> ResolverHandle<R> {
         }
     }
 
+    /// qpdf 12.4.3's last-resort `/Root` search in `reconstruct_xref`: the
+    /// last `/Catalog` dictionary in `m->obj_cache` order, resolving each
+    /// entry as it goes (`QPDF_objects.cc:473-485`). Entries that resolving
+    /// adds to the cache are visited too, as qpdf's map iteration does.
+    pub(crate) fn last_cached_catalog(&self) -> Option<ObjectHandle> {
+        use std::ops::Bound::{Excluded, Unbounded};
+        let mut root = None;
+        let mut last: Option<ObjGen> = None;
+        loop {
+            let next = {
+                let core = self.core.borrow();
+                match last {
+                    None => core.object_cache.keys().next().copied(),
+                    Some(last) => core
+                        .object_cache
+                        .range((Excluded(last), Unbounded))
+                        .next()
+                        .map(|(key, _)| *key),
+                }
+            };
+            let Some(key) = next else {
+                return root;
+            };
+            last = Some(key);
+            let Some(object_ref) = key.to_object_ref() else {
+                continue;
+            };
+            let handle = self.get_object_handle(object_ref);
+            if handle
+                .try_is_dictionary_of_type(b"/Catalog")
+                .unwrap_or(false)
+            {
+                root = Some(handle);
+            }
+        }
+    }
+
     /// The largest object *number* any canonical handle occupies.
     pub(crate) fn max_object_number(&self) -> Option<u32> {
         max_object_number_from_ordered_keys(self.core.borrow().object_cache.keys())
@@ -2003,7 +2042,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     fn resolve_raw_xref_entry(&self, object_gen: ObjGen, offset: u64) -> Result<()> {
         if offset == 0 {
             self.set_last_qpdf_obj_gen_description(object_gen, None);
-            self.push_warning_at_with_last_object_description(0, "object has offset 0")?;
+            self.push_zero_offset_warning()?;
             return Ok(());
         }
         // qpdf uses expected object number zero as the xref-stream or
@@ -2536,6 +2575,22 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// zero-offset warning its `object N G` context while still omitting
     /// `offset 0` from the rendered location (`QPDF.cc:1561-1574`; qpdf's
     /// formatter is `QPDFExc.cc:19-49`).
+    /// qpdf 12.4.3's warning for a type-1 xref row at offset 0
+    /// (`QPDF_objects.cc:1542-1551`): it carries no file position.
+    fn push_zero_offset_warning(&self) -> Result<()> {
+        let warning = {
+            let core = self.core.borrow();
+            Exc::new(
+                ErrorCode::DamagedPdf,
+                core.description.clone(),
+                core.last_object_description_bytes.clone(),
+                -1,
+                ZERO_OFFSET_WARNING,
+            )
+        };
+        self.push_qpdf_warning(warning)
+    }
+
     fn push_warning_at_with_last_object_description(
         &self,
         offset: u64,
@@ -2663,6 +2718,11 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// snapshot index after the drain.
     pub(crate) fn repair_diagnostics(&self) -> Diagnostics {
         self.core.borrow().repair_diagnostics.clone()
+    }
+
+    /// qpdf's `m->warnings.size()`, without copying the warnings.
+    pub(crate) fn warning_count(&self) -> usize {
+        self.core.borrow().repair_diagnostics.len()
     }
 
     /// Drain the document warning collection without re-emitting logger output.
@@ -6101,7 +6161,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 // into a resolution-time xref-recovery trigger.
                 if offset == 0 {
                     self.set_last_qpdf_obj_gen_description(object_gen, None);
-                    self.push_warning_at_with_last_object_description(0, "object has offset 0")?;
+                    self.push_zero_offset_warning()?;
                     handle.set_resolved(ObjectValue::Null);
                     return Ok(());
                 }
@@ -15056,7 +15116,7 @@ mod tests {
                 "file is damaged",
                 "read 128 bytes",
                 "Attempting to reconstruct cross-reference table",
-                "read 10240 bytes",
+                "read 128 bytes",
             ],
             "qpdf warns the trigger, then propagates the live scan read failure"
         );
@@ -16050,7 +16110,7 @@ mod tests {
         assert!(
             pdf.repair_diagnostics().entries().iter().any(|diagnostic| {
                 diagnostic.get_file_position() == 0
-                    && diagnostic.message_string() == "object has offset 0"
+                    && diagnostic.message_string().as_bytes() == super::ZERO_OFFSET_WARNING
             }),
             "offset-zero resolution must emit qpdf's warning"
         );
@@ -16058,7 +16118,7 @@ mod tests {
         let warning = diagnostics
             .entries()
             .iter()
-            .find(|diagnostic| diagnostic.message_string() == "object has offset 0")
+            .find(|diagnostic| diagnostic.message_string().as_bytes() == super::ZERO_OFFSET_WARNING)
             .expect("the offset-zero warning must be retained");
         assert_eq!(
             warning.get_object(),
@@ -16173,7 +16233,7 @@ mod tests {
             .repair_diagnostics()
             .entries()
             .iter()
-            .any(|entry| entry.message_string() == "object has offset 0"));
+            .any(|entry| entry.message_string().as_bytes() == super::ZERO_OFFSET_WARNING));
     }
 
     #[test]
@@ -16919,7 +16979,9 @@ mod tests {
                 "file is damaged",
                 "expected n n obj",
                 "Attempting to reconstruct cross-reference table",
-                "object 1 0 not found in file after regenerating cross reference table",
+                // qpdf 12.4.3 gives up when the scan finds no objects; resolve
+                // catches the error as a warning (`QPDF_objects.cc:500-503,1700-1701`).
+                "unable to find objects while recovering damaged file",
             ],
             "reconstruction reads the same truncated live source instead of a pre-open snapshot"
         );
