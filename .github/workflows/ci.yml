@@ -826,3 +826,41 @@ jobs:
           # above keeps it off the merge path. Reporting green regardless
           # would make the check something nobody reads.
           fail-on: regression
+
+  # The same survey against the qpdf 12.4.3 corpus, the oracle flpdf is moving
+  # to (flpdf-qtest vendor-v12.4.3/). flpdf is byte-identical to qpdf 11.9.0,
+  # not 12.4.3, so the baseline lists every row still to be ported, each
+  # labelled with its Phase 2 stream and Plane work item (FLPDF-61..67). A
+  # pull request that ports 12.4.3 behaviour shows up here as improvements;
+  # refresh the baseline from the job's qtest-baseline.jsonl artifact.
+  # scripts/check-qtest-baseline.py checks only the 11.9.0 baseline.
+  qtest-target:
+    name: qtest survey (qpdf 12.4.3)
+    needs: quality
+    if: needs.quality.outputs.full_ci == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8
+        with:
+          toolchain: 1.97.1
+
+      # Same build as the qtest job above, so it shares that job's cache.
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
+        with:
+          shared-key: ubuntu-latest-flpdf-qtest
+          save-if: false
+
+      - name: Run the qtest survey on the qpdf 12.4.3 corpus
+        uses: fulgur-rs/flpdf-qtest@72d3039e95667fce828a00f84ce51f8d93096631 # vendor-v12.4.3 (branch; re-pin after merge)
+        with:
+          upstream: v12.4.3
+          baseline: .github/qtest-baseline-v12.4.3.jsonl
+          fail-on: regression
+          artifact-name: qtest-results-v12.4.3

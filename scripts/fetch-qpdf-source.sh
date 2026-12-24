@@ -30,6 +30,7 @@
 #   ${XDG_CACHE_HOME:-$HOME/.cache}/flpdf/qpdf.git       mirror (history, ~43 MB)
 #   ${XDG_CACHE_HOME:-$HOME/.cache}/flpdf/qpdf-11.9.0    worktree ($FLPDF_QPDF_SRC
 #                                                        overrides this path)
+#   ${XDG_CACHE_HOME:-$HOME/.cache}/flpdf/qpdf-12.4.3    worktree (--version 12.4.3)
 #
 # Three properties follow from that split, and each one matters here:
 #
@@ -46,6 +47,13 @@
 #
 # Moving the pin (e.g. to v12) is a three-constant edit below; a re-run fetches
 # the new commit into the existing mirror and adds a second worktree.
+#
+# While flpdf moves from the 11.9.0 oracle to qpdf 12.4.3, `--version 12.4.3`
+# installs that release as a second worktree from the same mirror. Only the
+# versions listed in pin_for_version are accepted, each pinned by commit. The
+# default stays 11.9.0 until the oracle itself moves, so `--print-path` with no
+# `--version` keeps answering with the tree today's citations are written
+# against.
 #
 # `git log`/`git blame` over libqpdf are the point of keeping full history: they
 # are what tells us *why* qpdf does something. Inspect other revisions with
@@ -65,25 +73,79 @@
 #                                              already present. The only way to
 #                                              discard local edits to the tree.
 #
+#   scripts/fetch-qpdf-source.sh --version 12.4.3 [--print-path|--force]
+#                                              Same, for the migration target
+#                                              instead of the oracle pin. Its
+#                                              worktree sits beside the pinned
+#                                              one; $FLPDF_QPDF_SRC never
+#                                              redirects it.
+#
 # Both of the first two forms refuse to hand back a tree whose tracked files
 # have been edited, and warn when the qpdf on PATH is a different version.
 # Installation takes a lock under the cache root so that concurrent runs — one
 # per agent or checkout on a shared $HOME — queue instead of colliding.
 set -euo pipefail
 
-QPDF_VERSION="11.9.0"
-QPDF_TAG="v${QPDF_VERSION}"
-QPDF_COMMIT="3b97c9bd266b7c32ea36d3536e22dab77412886d"
+# The oracle pin: the release flpdf is byte-identical to today.
+PINNED_VERSION="11.9.0"
 QPDF_REPO="https://github.com/qpdf/qpdf.git"
+
+# Every release this script may install, by commit. 12.4.3 is the migration
+# target (see docs/qpdf-correspondence.md); it is not the oracle yet.
+pin_for_version() {
+  case "$1" in
+    11.9.0) printf '%s' "3b97c9bd266b7c32ea36d3536e22dab77412886d" ;;
+    12.4.3) printf '%s' "ef1d5e746fff340928cbc8ee4dffe82074abbbc7" ;;
+    *) return 1 ;;
+  esac
+}
 
 # Any file that must exist for the tree to be usable.
 SENTINEL="libqpdf/QPDFWriter.cc"
+
+PRINT_PATH=0
+FORCE=0
+QPDF_VERSION="$PINNED_VERSION"
+
+# Reprint this file's header comment: drop the shebang, stop at the first line
+# that is not a comment, strip the leading "# ".
+usage() {
+  sed -e '1d' -e '/^[^#]/,$d' "$0" | sed 's|^# \{0,1\}||'
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --print-path) PRINT_PATH=1; shift ;;
+    --force)      FORCE=1; shift ;;
+    --version)
+      if [[ $# -lt 2 ]]; then
+        echo "fetch-qpdf-source.sh: --version needs a value" >&2; exit 2
+      fi
+      QPDF_VERSION="$2"; shift 2 ;;
+    --version=*)  QPDF_VERSION="${1#--version=}"; shift ;;
+    -h|--help)    usage; exit 0 ;;
+    *) echo "fetch-qpdf-source.sh: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+if ! QPDF_COMMIT="$(pin_for_version "$QPDF_VERSION")"; then
+  echo "fetch-qpdf-source.sh: no pin for qpdf ${QPDF_VERSION} (known: 11.9.0, 12.4.3)" >&2
+  exit 2
+fi
+QPDF_TAG="v${QPDF_VERSION}"
 
 CACHE_ROOT="${XDG_CACHE_HOME:-$HOME/.cache}/flpdf"
 # The mirror stays in the cache even when $FLPDF_QPDF_SRC redirects the
 # worktree: it is shared by every pinned version.
 MIRROR="${CACHE_ROOT}/qpdf.git"
-DEST="${FLPDF_QPDF_SRC:-${CACHE_ROOT}/qpdf-${QPDF_VERSION}}"
+# $FLPDF_QPDF_SRC names the oracle tree only. Letting it redirect the
+# migration target too would hand the two versions the same directory, and
+# each run would replace the other's tree.
+if [[ "$QPDF_VERSION" == "$PINNED_VERSION" ]]; then
+  DEST="${FLPDF_QPDF_SRC:-${CACHE_ROOT}/qpdf-${QPDF_VERSION}}"
+else
+  DEST="${CACHE_ROOT}/qpdf-${QPDF_VERSION}"
+fi
 # `git -C "$MIRROR" worktree add "$DEST"` runs as if started in the mirror, so a
 # relative $FLPDF_QPDF_SRC would land the worktree inside the mirror while every
 # other check here reads it relative to the caller. Anchor it once, up front.
@@ -98,24 +160,6 @@ esac
 LOCK="${CACHE_ROOT}/.lock"
 LOCK_HELD=0
 SCRATCH=""
-
-PRINT_PATH=0
-FORCE=0
-
-# Reprint this file's header comment: drop the shebang, stop at the first line
-# that is not a comment, strip the leading "# ".
-usage() {
-  sed -e '1d' -e '/^[^#]/,$d' "$0" | sed 's|^# \{0,1\}||'
-}
-
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --print-path) PRINT_PATH=1; shift ;;
-    --force)      FORCE=1; shift ;;
-    -h|--help)    usage; exit 0 ;;
-    *) echo "fetch-qpdf-source.sh: unknown argument: $1" >&2; usage >&2; exit 2 ;;
-  esac
-done
 
 # A tree counts as installed only when git reports the pinned commit AND the
 # sentinel is there — so an interrupted install is never mistaken for a good
