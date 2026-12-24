@@ -31,9 +31,10 @@
 //! `H_length` added before display (qpdf's `adjusted_offset`).
 //!
 //! The count-driven hint vectors intentionally follow qpdf's incremental
-//! push/read order. There is no count-vs-remaining-bits resource preflight;
-//! malformed input therefore has qpdf's proportional resource exposure when
-//! preceding columns have zero width (`QPDF_linearization.cc:19-60`).
+//! push/read order. There is no count-vs-remaining-bits resource preflight.
+//! As in qpdf, the shared object group counts are bounded by the number of
+//! objects in the file, because a zero-width column consumes no bits and the
+//! stream's size therefore cannot limit them.
 
 use super::check::{
     check_linearization_parameters, check_linearization_warnings_with_hint_data,
@@ -124,6 +125,31 @@ impl From<BitStreamError> for ShowLinearizationError {
 
 /// Shorthand result type for the decoder.
 pub(crate) type ShowResult<T> = std::result::Result<T, ShowLinearizationError>;
+
+/// Failure while decoding the page offset or shared object hint table.
+///
+/// qpdf's `readHPageOffset` / `readHSharedObject` fail in two distinct ways:
+/// `BitStream` throws a plain `std::runtime_error`, and the object-count
+/// bounds throw `damagedPDF("linearization hint table", ...)`
+/// (`QPDF_linearization.cc:717-727,767-773` in qpdf 12.4.3). The callers
+/// report the two differently, so the decoder keeps them apart.
+#[derive(Debug)]
+pub(crate) enum HintTableError {
+    /// The bit stream ran out, or another plain runtime failure.
+    Show(ShowLinearizationError),
+    /// qpdf's `damagedPDF("linearization hint table", detail)`; the caller
+    /// supplies the input description and the source's last offset.
+    Damaged(String),
+}
+
+impl From<BitStreamError> for HintTableError {
+    fn from(error: BitStreamError) -> Self {
+        Self::Show(error.into())
+    }
+}
+
+/// Result type of the page offset and shared object hint table decoders.
+pub(crate) type HintTableResult<T> = std::result::Result<T, HintTableError>;
 
 /// Return a [`ShowLinearizationError::Malformed`] error with a formatted message.
 macro_rules! malformed {
@@ -268,7 +294,14 @@ pub(crate) struct HGeneric {
 // Page Offset Hint Table decoder — mirrors qpdf readHPageOffset
 // ---------------------------------------------------------------------------
 
-pub(crate) fn read_h_page_offset(buf: &[u8], npages: u32) -> ShowResult<HPageOffset> {
+///
+/// `nobjects` is the size of qpdf's raw `m->xref_table`: a page cannot refer
+/// to more shared object groups than the file has objects.
+pub(crate) fn read_h_page_offset(
+    buf: &[u8],
+    npages: u32,
+    nobjects: usize,
+) -> HintTableResult<HPageOffset> {
     let mut bits = BitStream::new(buf);
 
     // 13 header fields (5×32 + 8×16 = 288 bits = 36 bytes, leaving the reader
@@ -312,9 +345,18 @@ pub(crate) fn read_h_page_offset(buf: &[u8], npages: u32) -> ShowResult<HPageOff
         e.nshared_objects = bits.get_bits_i32(nbits_nshared_objects as usize)? as u32;
     }
     bits.skip_to_next_byte()?;
-    // qpdf enters both nested columns directly. In particular, a zero-width
-    // read intentionally consumes no bits, so do not add a count-vs-stream
-    // resource guard here (`QPDF_linearization.cc:353-366`).
+    // A zero-width field consumes nothing from the bit stream, so the
+    // stream's size does not limit these counts. qpdf bounds each one by the
+    // number of objects in the file before entering the nested columns
+    // (`QPDF_linearization.cc:717-727` in qpdf 12.4.3); there is no
+    // count-vs-stream guard beyond that.
+    for (index, entry) in entries.iter().enumerate() {
+        if entry.nshared_objects as usize > nobjects {
+            return Err(HintTableError::Damaged(format!(
+                "page {index}: number of shared objects exceeds number of objects in file"
+            )));
+        }
+    }
     // (d) shared_identifiers — nested: per page, read that page's count
     for e in entries.iter_mut() {
         for _ in 0..e.nshared_objects {
@@ -366,7 +408,10 @@ pub(crate) fn read_h_page_offset(buf: &[u8], npages: u32) -> ShowResult<HPageOff
 // Shared Object Hint Table decoder — mirrors qpdf readHSharedObject
 // ---------------------------------------------------------------------------
 
-pub(crate) fn read_h_shared_object(buf: &[u8]) -> ShowResult<HSharedObject> {
+///
+/// `nobjects` is the size of qpdf's raw `m->xref_table`: the shared object
+/// groups are disjoint and each holds at least one object.
+pub(crate) fn read_h_shared_object(buf: &[u8], nobjects: usize) -> HintTableResult<HSharedObject> {
     let mut bits = BitStream::new(buf);
 
     // 7 header fields.
@@ -378,7 +423,15 @@ pub(crate) fn read_h_shared_object(buf: &[u8]) -> ShowResult<HSharedObject> {
     let min_group_length = bits.get_bits_i32(32)? as u32 as u64;
     let nbits_delta_group_length = bits.get_bits_i32(16)? as u32;
 
+    // A zero-width field consumes nothing from the bit stream, so the
+    // stream's size does not limit nshared_total (`QPDF_linearization.cc:
+    // 767-773` in qpdf 12.4.3).
     let n = nshared_total as usize;
+    if n > nobjects {
+        return Err(HintTableError::Damaged(
+            "number of shared object groups exceeds number of objects in file".to_owned(),
+        ));
+    }
     let mut entries: Vec<HSharedObjectEntry> = Vec::new();
 
     // (a) delta_group_length
@@ -885,8 +938,19 @@ fn show_with_pdf<R: Read + Seek>(
             }
 
             // 4. Decode each table from a fresh reader at its offset.
-            let page_offset = read_h_page_offset(&decompressed, params.npages)?;
-            let shared_object = read_h_shared_object(&decompressed[s_offset..])?;
+            let nobjects = pdf.get_raw_xref_table().len();
+            let hint_table_error = |error: HintTableError, pdf: &Pdf<R>| match error {
+                HintTableError::Show(error) => ShowTablesError::Other(error),
+                HintTableError::Damaged(detail) => ShowTablesError::QpdfDamage {
+                    object: "linearization hint table",
+                    offset: pdf.source_last_offset(),
+                    detail,
+                },
+            };
+            let page_offset = read_h_page_offset(&decompressed, params.npages, nobjects)
+                .map_err(|error| hint_table_error(error, pdf))?;
+            let shared_object = read_h_shared_object(&decompressed[s_offset..], nobjects)
+                .map_err(|error| hint_table_error(error, pdf))?;
             let outline = match outline_offset {
                 Some(off) => {
                     if off >= decompressed.len() {
@@ -1336,8 +1400,9 @@ mod tests {
         let so = rich_shared_object_table();
         let encoded = encode_hint_stream(&po, &so, None).expect("encode");
 
-        let decoded = read_h_page_offset(&encoded.uncompressed, po.entries.len() as u32)
-            .expect("decode page offset");
+        let decoded =
+            read_h_page_offset(&encoded.uncompressed, po.entries.len() as u32, usize::MAX)
+                .expect("decode page offset");
 
         assert_eq!(decoded.min_nobjects, po.header.least_object_count);
         assert_eq!(decoded.first_page_offset, po.header.location_of_first_page);
@@ -1403,6 +1468,7 @@ mod tests {
 
         let decoded = read_h_shared_object(
             &encoded.uncompressed[encoded.shared_section_offset_in_uncompressed..],
+            usize::MAX,
         )
         .expect("decode shared object");
 
@@ -1646,7 +1712,7 @@ mod tests {
             writer.flush()
         });
 
-        let decoded = read_h_shared_object(&buf).expect("decode");
+        let decoded = read_h_shared_object(&buf, usize::MAX).expect("decode");
         assert!(decoded.entries[0].signature_present);
         assert_eq!(decoded.entries[0].delta_group_length, 3);
         assert_eq!(decoded.entries[0].nobjects_minus_one, 5);
@@ -1674,8 +1740,8 @@ mod tests {
         assert_eq!(buf.len(), 24, "header is exactly 24 bytes, no column data");
 
         assert!(matches!(
-            read_h_shared_object(&buf),
-            Err(ShowLinearizationError::Malformed { message })
+            read_h_shared_object(&buf, usize::MAX),
+            Err(HintTableError::Show(ShowLinearizationError::Malformed { message }))
                 if message == "overflow reading bit stream: wanted = 12556; available = 0"
         ));
     }
@@ -1696,9 +1762,11 @@ mod tests {
         });
         assert_eq!(buf.len(), 24, "header is exactly 24 bytes, no column data");
 
-        let result = read_h_shared_object(&buf);
+        let result = read_h_shared_object(&buf, usize::MAX);
         assert!(result.is_err(), "signature column must exhaust input");
-        let error = result.err().unwrap();
+        let Some(HintTableError::Show(error)) = result.err() else {
+            panic!("a bit-stream overflow is a plain runtime failure");
+        };
         assert_eq!(
             error.to_string(),
             "malformed linearization data: overflow reading bit stream: wanted = 1; available = 0"
@@ -1737,8 +1805,8 @@ mod tests {
         );
 
         assert!(matches!(
-            read_h_page_offset(&buf, 1),
-            Err(ShowLinearizationError::Malformed { message })
+            read_h_page_offset(&buf, 1, usize::MAX),
+            Err(HintTableError::Show(ShowLinearizationError::Malformed { message }))
                 if message == "overflow reading bit stream: wanted = 1; available = 0"
         ));
     }
@@ -1774,10 +1842,87 @@ mod tests {
             "36-byte header + 4-byte nshared_objects column"
         );
 
-        let decoded = read_h_page_offset(&buf, 1).expect("zero-width columns are qpdf-valid");
+        let decoded =
+            read_h_page_offset(&buf, 1, usize::MAX).expect("zero-width columns are qpdf-valid");
         assert_eq!(decoded.entries[0].nshared_objects, 32);
         assert_eq!(decoded.entries[0].shared_identifiers, vec![0; 32]);
         assert_eq!(decoded.entries[0].shared_numerators, vec![0; 32]);
+    }
+
+    /// A two-page page offset table whose shared object counts are `counts`,
+    /// with zero-width identifier and numerator columns.
+    fn page_offset_with_shared_counts(counts: [u32; 2]) -> Vec<u8> {
+        bit_writer_bytes(|writer| {
+            writer.write_bits(0, 32)?; // min_nobjects
+            writer.write_bits(0, 32)?; // first_page_offset
+            writer.write_bits(0, 16)?; // nbits_delta_nobjects = 0
+            writer.write_bits(0, 32)?; // min_page_length
+            writer.write_bits(0, 16)?; // nbits_delta_page_length = 0
+            writer.write_bits(0, 32)?; // min_content_offset
+            writer.write_bits(0, 16)?; // nbits_delta_content_offset = 0
+            writer.write_bits(0, 32)?; // min_content_length
+            writer.write_bits(0, 16)?; // nbits_delta_content_length = 0
+            writer.write_bits(32, 16)?; // nbits_nshared_objects = 32
+            writer.write_bits(0, 16)?; // nbits_shared_identifier = 0
+            writer.write_bits(0, 16)?; // nbits_shared_numerator = 0
+            writer.write_bits(1, 16)?; // shared_denominator
+            for count in counts {
+                writer.write_bits(u64::from(count), 32)?;
+            }
+            writer.flush()
+        })
+    }
+
+    #[test]
+    fn page_offset_shared_count_may_equal_the_object_count() {
+        let buf = page_offset_with_shared_counts([3, 2]);
+        let decoded = read_h_page_offset(&buf, 2, 3).expect("a count of nobjects is in bounds");
+        assert_eq!(decoded.entries[0].shared_identifiers, vec![0; 3]);
+        assert_eq!(decoded.entries[1].shared_identifiers, vec![0; 2]);
+    }
+
+    #[test]
+    fn page_offset_shared_count_above_the_object_count_names_the_page() {
+        // qpdf checks every page's count before reading any identifier, so a
+        // later page's count is rejected even though page 0 is in bounds.
+        let buf = page_offset_with_shared_counts([3, 4]);
+        assert!(matches!(
+            read_h_page_offset(&buf, 2, 3),
+            Err(HintTableError::Damaged(detail))
+                if detail == "page 1: number of shared objects exceeds number of objects in file"
+        ));
+    }
+
+    /// A shared object table header claiming `nshared_total` groups with
+    /// zero-width columns, followed by one byte per one-bit column.
+    fn shared_object_with_total(nshared_total: u32) -> Vec<u8> {
+        bit_writer_bytes(|writer| {
+            writer.write_bits(0, 32)?; // first_shared_obj
+            writer.write_bits(0, 32)?; // first_shared_offset
+            writer.write_bits(0, 32)?; // nshared_first_page
+            writer.write_bits(u64::from(nshared_total), 32)?; // nshared_total
+            writer.write_bits(0, 16)?; // nbits_nobjects
+            writer.write_bits(0, 32)?; // min_group_length
+            writer.write_bits(0, 16)?; // nbits_delta_group_length
+            writer.write_bits(0, 8)?; // signature_present column, all clear
+            writer.flush()
+        })
+    }
+
+    #[test]
+    fn shared_object_total_may_equal_the_object_count() {
+        let decoded =
+            read_h_shared_object(&shared_object_with_total(5), 5).expect("5 groups in 5 objects");
+        assert_eq!(decoded.entries.len(), 5);
+    }
+
+    #[test]
+    fn shared_object_total_above_the_object_count_is_damage() {
+        assert!(matches!(
+            read_h_shared_object(&shared_object_with_total(6), 5),
+            Err(HintTableError::Damaged(detail))
+                if detail == "number of shared object groups exceeds number of objects in file"
+        ));
     }
 
     // -----------------------------------------------------------------------
@@ -1786,9 +1931,10 @@ mod tests {
 
     #[test]
     fn truncated_hint_uses_bit_stream_error_text() {
-        let err = read_h_page_offset(&[0xff], 1)
-            .err()
-            .expect("truncated hint must fail");
+        let Some(HintTableError::Show(err)) = read_h_page_offset(&[0xff], 1, usize::MAX).err()
+        else {
+            panic!("truncated hint must fail in the bit stream");
+        };
         assert!(err.to_string().contains("overflow reading bit stream"));
     }
 

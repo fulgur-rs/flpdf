@@ -846,6 +846,7 @@ mod tests {
         let encoded = encode_hint_stream(&page_offset, &shared_object, None).expect("encode");
         let decoded = crate::linearization::show::read_h_shared_object(
             &encoded.uncompressed[encoded.shared_section_offset_in_uncompressed..],
+            usize::MAX,
         )
         .expect("decode qpdf-shaped shared section");
         let entry = &decoded.entries[0];

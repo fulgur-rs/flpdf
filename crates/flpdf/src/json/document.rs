@@ -11,7 +11,7 @@ use super::{parse_reader, JsonError};
 use crate::{Error, Pdf, PdfOpenOptions, Result};
 use std::cell::RefCell;
 use std::fs::File;
-use std::io::{Cursor, Read, Seek};
+use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -175,12 +175,14 @@ where
         )
         .with_stream_data_base_offset(base_offset);
 
-        // Drop the source borrow before inspecting the reactor. Providers keep
-        // the Rc alive after this scope, but never run while registration is
-        // taking place (`QPDF_json.cc:212-230`).
+        // The parser borrows the shared source for one buffer refill at a
+        // time. A reactor callback can resolve an object whose stream data
+        // provider reads an earlier inline stream from this same source
+        // (for example an object stream replaced by the update), so the
+        // source must not stay borrowed across callbacks.
         let parsed = {
-            let mut source = source.borrow_mut();
-            parse_reader(&mut *source, Some(&mut reactor))
+            let mut input = SharedJsonInput::new(Rc::clone(&source), base_offset);
+            parse_reader(&mut input, Some(&mut reactor))
         };
 
         // qpdf's reactor throws immediately at the fatal condition
@@ -204,6 +206,50 @@ where
             return Err(raw_system_error(&input_name, b"errors found in JSON"));
         }
         Ok(())
+    }
+}
+
+/// The JSON parser's reader over the source that inline stream data
+/// providers share.
+///
+/// qpdf's `JSONParser` refills its 16 KiB buffer from `InputSource& is`, and
+/// a reactor may read an earlier inline stream from that same input while it
+/// handles a token. Before each refill after the first, qpdf therefore seeks
+/// back to the end of its buffer if the input has moved
+/// (`libqpdf/JSON.cc:816-824` in qpdf 12.4.3). This reader does the same, and
+/// borrows the source only for the duration of one read.
+struct SharedJsonInput<S> {
+    source: Rc<RefCell<S>>,
+    /// qpdf's `input_start`: the source position when parsing began.
+    input_start: u64,
+    /// qpdf's `offset` at a refill: every byte read so far.
+    offset: u64,
+    /// qpdf's `bytes`: the size of the previous read.
+    bytes: usize,
+}
+
+impl<S> SharedJsonInput<S> {
+    fn new(source: Rc<RefCell<S>>, input_start: u64) -> Self {
+        Self {
+            source,
+            input_start,
+            offset: 0,
+            bytes: 0,
+        }
+    }
+}
+
+impl<S: Read + Seek> Read for SharedJsonInput<S> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let mut source = self.source.borrow_mut();
+        let resume = self.input_start + self.offset;
+        if self.bytes != 0 && source.stream_position()? != resume {
+            source.seek(SeekFrom::Start(resume))?;
+        }
+        let bytes = source.read(buf)?;
+        self.bytes = bytes;
+        self.offset += bytes as u64;
+        Ok(bytes)
     }
 }
 
