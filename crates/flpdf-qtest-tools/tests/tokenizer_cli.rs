@@ -652,8 +652,7 @@ fn build_pdf_with_non_dictionary_page_leaf() -> Vec<u8> {
         &mut offsets,
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     );
-    // qpdf still retains this leaf in getAllPages() and calls getKey("/Contents")
-    // when its test tokenizer pipes the page content.
+    // A page leaf that is not a dictionary.
     push_obj(&mut out, &mut offsets, b"42");
 
     let xref_start = out.len() as u64;
@@ -702,8 +701,10 @@ fn tokenizer_repairs_page_tree_and_clones_duplicate_leaf() {
     );
 }
 
+/// qpdf 12.4.3's getAllPages ignores a page leaf that is not a dictionary
+/// (`QPDF_pages.cc:163-167`), so the tokenizer has no page to read.
 #[test]
-fn tokenizer_reads_contents_for_non_dictionary_page_leaf() {
+fn tokenizer_skips_a_non_dictionary_page_leaf() {
     let dir = tempfile::tempdir().expect("create tempdir");
     fs::write(
         dir.path().join("non_dictionary_page.pdf"),
@@ -715,27 +716,19 @@ fn tokenizer_reads_contents_for_non_dictionary_page_leaf() {
 
     assert!(
         output.status.success(),
-        "qpdf retains the repaired page leaf: status={:?}; stderr={:?}",
+        "status={:?}; stderr={:?}",
         output.status,
         String::from_utf8_lossy(&output.stderr),
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.contains("--- BEGIN PAGE 1 ---"),
-        "page output: {stdout}"
-    );
-    assert!(
-        stdout.contains("--- END PAGE 1 ---"),
-        "page output: {stdout}"
-    );
-
+    assert!(!stdout.contains("--- BEGIN PAGE"), "page output: {stdout}");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let key_lookup_warning =
-        "operation for dictionary attempted on object of type integer: returning null for attempted key retrieval";
     assert_eq!(
-        stderr.matches(key_lookup_warning).count(),
-        2,
-        "qpdf 11.9.0 warns for the malformed page's /MediaBox and unconditional /Contents getKey: {stderr}"
+        stderr
+            .matches("Pages tree includes non-dictionary object; ignoring")
+            .count(),
+        1,
+        "{stderr}"
     );
 }
 

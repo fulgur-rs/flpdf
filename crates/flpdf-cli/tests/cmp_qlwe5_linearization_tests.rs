@@ -145,7 +145,24 @@ fn filter_on_write_empty_pages_preserves_qpdf_stop_offset() {
     );
 }
 
+/// qpdf 12.4.3 names the repeated `/Pages` node (`QPDF_pages.cc:120-127`)
+/// rather than the last parsed object as qpdf 11.9.0 did.
 #[test]
-fn pages_loop_preserves_qpdf_last_object_description() {
-    assert_linearization_diagnostics_match("pages-loop", pages_loop_pdf());
+fn pages_loop_names_the_repeated_node_like_qpdf_12() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let input = directory.path().join("pages-loop.pdf");
+    let output = directory.path().join("flpdf.pdf");
+    std::fs::write(&input, pages_loop_pdf()).expect("write fixture");
+
+    let flpdf = run_flpdf(&input, &output);
+
+    assert_eq!(flpdf.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8_lossy(&flpdf.stderr),
+        format!(
+            "qpdf: {} (object 2 0): Loop detected in /Pages structure (getAllPages)\n",
+            input.display()
+        )
+    );
+    assert_eq!(std::fs::metadata(&output).unwrap().len(), 0);
 }

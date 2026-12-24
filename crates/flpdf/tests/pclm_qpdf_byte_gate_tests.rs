@@ -69,7 +69,7 @@ fn assert_matches_golden(actual: &[u8], golden: &[u8], label: &str) {
         .unwrap_or_else(|| actual.len().min(golden.len()));
     let start = first_diff.saturating_sub(120);
     panic!(
-        "{label} must be byte-identical to qpdf 11.9.0\n\
+        "{label} must be byte-identical to qpdf\n\
          actual len {} golden len {} first diff at {first_diff}\n\
          actual  : {:?}\n\
          expected: {:?}",
@@ -151,12 +151,12 @@ fn pclm_direct_root_matches_qpdf_11_9() {
     );
 }
 
-/// qpdf's `getAllPagesInternal` treats any `/Kids` entry without `/Kids` of
-/// its own as a page leaf even when it is not a dictionary, and promotes a
-/// direct kid to an indirect page object (`libqpdf/QPDF_pages.cc:91-131`).
-/// The first kid here is the direct integer `42`.
+/// qpdf 12.4.3's `getAllPagesInternal` ignores a `/Kids` entry that is not a
+/// dictionary and then flattens the page tree (`libqpdf/QPDF_pages.cc:94-97,
+/// 163-167`). The first kid here is the direct integer `42`. The golden is
+/// qpdf 12.4.3 output (see `tests/fixtures/pclm/generate.sh`).
 #[test]
-fn pclm_non_dictionary_kid_matches_qpdf_11_9() {
+fn pclm_non_dictionary_kid_matches_qpdf_12() {
     let actual = write_pclm(MINI_NONDICT_KID_INPUT, |_| {});
     assert_matches_golden(
         &actual,
@@ -165,16 +165,10 @@ fn pclm_non_dictionary_kid_matches_qpdf_11_9() {
     );
 }
 
-/// A `/Kids` leaf that is not a dictionary stays in the page list.
-///
-/// `QPDF::getAllPagesInternal` classifies a kid by `kid.hasKey("/Kids")`
-/// (`libqpdf/QPDF_pages.cc:100-103`), so an integer leaf takes the leaf arm and
-/// is pushed into `all_pages` unchanged — the `/MediaBox` default and the
-/// `/Type` override it attempts are both "ignoring key replacement request"
-/// no-ops on a non-dictionary receiver. `enqueueObjectsPCLm` then numbers it
-/// as the first PCLm object (`1 0 obj\n42\nendobj`).
+/// The same with the integer in the object `/Kids` points at, so the ignored
+/// leaf is indirect from the start.
 #[test]
-fn pclm_non_dictionary_page_leaf_matches_qpdf_11_9() {
+fn pclm_non_dictionary_page_leaf_matches_qpdf_12() {
     let actual = write_pclm(MINI_NONDICT_PAGE_INPUT, |_| {});
     assert_matches_golden(
         &actual,

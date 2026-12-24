@@ -50,24 +50,6 @@ fn flpdf_linearized_at(path: &Path) -> Vec<u8> {
     write_linearized_with_settings(&mut pdf, &opts).unwrap()
 }
 
-/// As [`flpdf_linearized`], but opens the fixture with `open_with_repair` so an
-/// input whose xref must be reconstructed still parses. The repaired `Pdf`
-/// handle is passed directly to the canonical writer route.
-fn flpdf_linearized_repair(fixture: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/compat")
-        .join(fixture);
-
-    let file = std::fs::File::open(&path).unwrap_or_else(|e| panic!("open {path:?}: {e}"));
-    let mut pdf = Pdf::open_with_repair(std::io::BufReader::new(file)).unwrap();
-    let opts = WriterTestSettings {
-        deterministic_id: true,
-        newline_before_endstream: NewlineBeforeEndstream::Never,
-        ..WriterTestSettings::default()
-    };
-    write_linearized_with_settings(&mut pdf, &opts).unwrap()
-}
-
 fn golden(fixture_stem: &str) -> Vec<u8> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/golden/references")
@@ -100,25 +82,6 @@ fn first_diff(a: &[u8], b: &[u8]) -> Option<usize> {
 
 fn assert_linearize_byte_identical(fixture: &str, stem: &str) {
     let actual = flpdf_linearized(fixture);
-    let expected = golden(stem);
-    if let Some(off) = first_diff(&actual, &expected) {
-        let lo = off.saturating_sub(16);
-        panic!(
-            "{fixture}: not byte-identical to qpdf --linearize --deterministic-id golden \
-             (flpdf={} bytes, golden={} bytes, first diff at byte {off})\n\
-             flpdf : {:?}\ngolden: {:?}",
-            actual.len(),
-            expected.len(),
-            &actual[lo..(off + 16).min(actual.len())],
-            &expected[lo..(off + 16).min(expected.len())],
-        );
-    }
-}
-
-/// As [`assert_linearize_byte_identical`], but drives the writer via
-/// [`flpdf_linearized_repair`] for a fixture whose xref must be reconstructed.
-fn assert_linearize_byte_identical_repair(fixture: &str, stem: &str) {
-    let actual = flpdf_linearized_repair(fixture);
     let expected = golden(stem);
     if let Some(off) = first_diff(&actual, &expected) {
         let lo = off.saturating_sub(16);
@@ -406,16 +369,23 @@ fn shared_page_two_parents_pushmint_byte_identical_to_qpdf() {
 }
 
 // The shared-leaf fixture with a damaged startxref, forcing xref reconstruction
-// on open. qpdf 11.9.0's getAllPagesInternal has no reconstruction gate
-// (QPDF_pages.cc:77-138), so it STILL clones the duplicate leaf into a distinct
-// page object; flpdf mirrors this unconditionally (the `!reconstructed` gate was
-// removed from the reconstructed-xref path. Pins this path to the qpdf
-// 11.9.0 golden.
+// on open. qpdf 12.4.3's getAllPagesInternal drops the duplicate leaf of a
+// reconstructed file as a null kid (QPDF_pages.cc:215-222); flattening then
+// pushes the inherited attributes onto that null, which throws, so the file
+// cannot be opened.
 #[test]
-fn shared_page_two_parents_reconstructed_byte_identical_to_qpdf() {
-    assert_linearize_byte_identical_repair(
-        "shared-page-two-parents-reconstructed.pdf",
-        "shared-page-two-parents-reconstructed",
+fn shared_page_two_parents_reconstructed_fails_to_open_like_qpdf() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/compat/shared-page-two-parents-reconstructed.pdf");
+    let file = std::fs::File::open(&path).unwrap_or_else(|e| panic!("open {path:?}: {e}"));
+    let error = Pdf::open_with_repair(std::io::BufReader::new(file))
+        .err()
+        .expect("qpdf 12.4.3 rejects the reconstructed shared leaf");
+    assert!(
+        error
+            .to_string()
+            .ends_with("operation for dictionary attempted on object of type null: ignoring key replacement request"),
+        "{error}"
     );
 }
 

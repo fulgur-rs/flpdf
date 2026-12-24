@@ -344,14 +344,10 @@ fn repeated_page_removal_reuses_the_flattened_kids_array() {
 }
 
 #[test]
-fn page_tree_cycle_description_follows_the_last_parsed_kid_not_the_first() {
-    // A single-page cycle cannot tell the two candidate semantics apart: the
-    // last parsed kid and the first kid are the same object. qpdf reports
-    // `m->last_object_description`, which `setLastObjectDescription` updates
-    // only while parsing (`QPDF.cc:1298-1310`), so a second page must move the
-    // description to `object 4 0`. Real qpdf 11.9.0 prints
-    // `ERROR: pages-loop-two.pdf (object 4 0): Loop detected in /Pages
-    // structure (getAllPages)` for this shape.
+fn page_tree_cycle_description_names_the_repeated_pages_node() {
+    // qpdf 12.4.3 names the node whose repeat it detected
+    // (`QPDF_pages.cc:120-127`), not the last parsed object as qpdf 11.9.0
+    // did.
     let bytes = build_pdf(
         &[
             (1, "<< /Type /Catalog /Pages 2 0 R >>".to_owned()),
@@ -387,15 +383,15 @@ fn page_tree_cycle_description_follows_the_last_parsed_kid_not_the_first() {
         panic!("expected structured QPDFExc, got {error:?}");
     };
 
-    assert_eq!(exception.get_object(), b"object 4 0");
+    assert_eq!(exception.get_object(), b"object 2 0");
     assert_eq!(
         exception.what_bytes(),
-        b"pages-loop-two.pdf (object 4 0): Loop detected in /Pages structure (getAllPages)"
+        b"pages-loop-two.pdf (object 2 0): Loop detected in /Pages structure (getAllPages)"
     );
 }
 
 #[test]
-fn page_tree_cycle_raises_qpdf_pages_exception_with_last_object_description() {
+fn page_tree_cycle_raises_qpdf_pages_exception_for_the_repeated_node() {
     let bytes = build_pdf(
         &[
             (1, "<< /Type /Catalog /Pages 2 0 R >>".to_owned()),
@@ -429,7 +425,7 @@ fn page_tree_cycle_raises_qpdf_pages_exception_with_last_object_description() {
 
     assert_eq!(exception.get_error_code(), ErrorCode::Pages);
     assert_eq!(exception.get_filename(), b"pages-loop.pdf");
-    assert_eq!(exception.get_object(), b"object 3 0");
+    assert_eq!(exception.get_object(), b"object 2 0");
     assert_eq!(exception.get_file_position(), 0);
     assert_eq!(
         exception.get_message_detail(),
@@ -437,7 +433,7 @@ fn page_tree_cycle_raises_qpdf_pages_exception_with_last_object_description() {
     );
     assert_eq!(
         exception.what_bytes(),
-        b"pages-loop.pdf (object 3 0): Loop detected in /Pages structure (getAllPages)"
+        b"pages-loop.pdf (object 2 0): Loop detected in /Pages structure (getAllPages)"
     );
 }
 

@@ -1,4 +1,7 @@
-//! qpdf 11.9.0 parity for deep, non-cyclic `/Pages` trees.
+//! qpdf parity for deep, non-cyclic `/Pages` trees.
+//!
+//! qpdf 12.4.3's getAllPages accepts at most 100 levels of `/Pages` nodes
+//! (`QPDF_pages.cc:111-119`).
 
 use assert_cmd::Command;
 use std::io::Write;
@@ -85,7 +88,7 @@ fn deep_nested_pages_pdf(depth: usize) -> Vec<u8> {
 }
 
 #[test]
-fn deep_page_tree_survives_check_json_and_page_selection_like_qpdf() {
+fn hundred_level_page_tree_survives_check_json_and_page_selection_like_qpdf() {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
             panic!("{QPDF_VERSION} is required on CI");
@@ -96,7 +99,7 @@ fn deep_page_tree_survives_check_json_and_page_selection_like_qpdf() {
 
     let temp = tempfile::tempdir().expect("temporary directory");
     let input = temp.path().join("deep-pages.pdf");
-    std::fs::write(&input, deep_nested_pages_pdf(2_000)).expect("write deep page tree");
+    std::fs::write(&input, deep_nested_pages_pdf(100)).expect("write deep page tree");
     let input = input.to_str().expect("UTF-8 temporary path").to_owned();
 
     let check_args = vec!["--check".to_owned(), input.clone()];
@@ -142,5 +145,24 @@ fn deep_page_tree_survives_check_json_and_page_selection_like_qpdf() {
         std::fs::read(&flpdf_output).expect("read flpdf page-selection output"),
         std::fs::read(&qpdf_output).expect("read qpdf page-selection output"),
         "deep page selection must remain byte-identical to qpdf"
+    );
+}
+
+#[test]
+fn page_tree_past_a_hundred_levels_fails_check_like_qpdf_12() {
+    let temp = tempfile::tempdir().expect("temporary directory");
+    let input = temp.path().join("deep-pages.pdf");
+    std::fs::write(&input, deep_nested_pages_pdf(101)).expect("write deep page tree");
+    let input = input.to_str().expect("UTF-8 temporary path").to_owned();
+
+    let output = run_flpdf(&["--check".to_owned(), input.clone()]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!(
+            "ERROR: {input} (object 102 0): /Pages structure too deeply nested (getAllPages)\n\
+             flpdf: errors detected\n"
+        )
     );
 }

@@ -1,7 +1,6 @@
 use flpdf::{pages, Error, ObjGen, ObjectRef, PageDocumentHelper, Pdf};
 use std::io::Cursor;
 use std::io::Write;
-use std::process::Command;
 
 #[test]
 fn get_all_pages_returns_raw_page_handles_in_document_order() {
@@ -32,53 +31,27 @@ fn page_content_bytes_rejects_a_non_name_page_type() {
     assert!(error.to_string().contains("has a non-name /Type entry"));
 }
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
-
-/// `true` when the pinned qpdf oracle is runnable, mirroring
-/// `tests/linearization_deep_nesting_tests.rs`: the live oracle is required on
-/// CI but optional on a developer or packaging host.
-fn qpdf_available() -> bool {
-    Command::new("qpdf")
-        .arg("--version")
-        .output()
-        .map(|output| {
-            output.status.success()
-                && String::from_utf8_lossy(&output.stdout)
-                    .lines()
-                    .next()
-                    .is_some_and(|line| line.trim() == EXPECTED_QPDF_VERSION)
-        })
-        .unwrap_or(false)
-}
-
 #[test]
-fn get_all_pages_accepts_a_120_level_tree_like_qpdf() {
-    let bytes = deep_nested_pages_pdf(120);
-    if !qpdf_available() {
-        if std::env::var_os("CI").is_some() {
-            panic!("{EXPECTED_QPDF_VERSION} is required for this parity test on CI");
-        }
-        eprintln!("skipping oracle comparison: {EXPECTED_QPDF_VERSION} is not available");
-    } else {
-        let temp = tempfile::tempdir().unwrap();
-        let input = temp.path().join("deep-pages.pdf");
-        std::fs::write(&input, &bytes).unwrap();
-        let qpdf = Command::new("qpdf")
-            .args(["--check"])
-            .arg(&input)
-            .output()
-            .expect("invoking qpdf");
-        assert!(
-            qpdf.status.success(),
-            "qpdf rejected deep page tree: {qpdf:?}"
-        );
-    }
-
-    let mut pdf = Pdf::open(Cursor::new(bytes)).unwrap();
+fn get_all_pages_accepts_a_hundred_level_tree_like_qpdf() {
+    // qpdf 12.4.3 limits getAllPagesInternal to 100 levels
+    // (`QPDF_pages.cc:111-119`).
+    let mut pdf = Pdf::open(Cursor::new(deep_nested_pages_pdf(100))).unwrap();
     let pages = PageDocumentHelper::new(&mut pdf).get_all_pages().unwrap();
     let page = pages.first().expect("deep tree has one raw page");
     let object_gen = page.get_obj_gen();
-    assert_eq!((object_gen.get_obj(), object_gen.get_gen()), (122, 0));
+    assert_eq!((object_gen.get_obj(), object_gen.get_gen()), (102, 0));
+}
+
+#[test]
+fn get_all_pages_rejects_a_tree_past_a_hundred_levels_like_qpdf() {
+    let mut pdf = Pdf::open(Cursor::new(deep_nested_pages_pdf(101))).unwrap();
+    let error = PageDocumentHelper::new(&mut pdf)
+        .get_all_pages()
+        .expect_err("qpdf 12.4.3 rejects a 101-level page tree");
+    assert_eq!(
+        error.to_string(),
+        "object 102 0: /Pages structure too deeply nested (getAllPages)"
+    );
 }
 
 #[test]
