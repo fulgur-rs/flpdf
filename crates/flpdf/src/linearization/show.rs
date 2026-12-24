@@ -1763,13 +1763,14 @@ mod tests {
         assert_eq!(buf.len(), 24, "header is exactly 24 bytes, no column data");
 
         let result = read_h_shared_object(&buf, usize::MAX);
-        assert!(result.is_err(), "signature column must exhaust input");
-        let Some(HintTableError::Show(error)) = result.err() else {
-            panic!("a bit-stream overflow is a plain runtime failure");
-        };
-        assert_eq!(
-            error.to_string(),
-            "malformed linearization data: overflow reading bit stream: wanted = 1; available = 0"
+        assert!(
+            matches!(
+                &result,
+                Err(HintTableError::Show(error)) if error.to_string()
+                    == "malformed linearization data: overflow reading bit stream: \
+                        wanted = 1; available = 0"
+            ),
+            "signature column must exhaust input as a plain runtime failure"
         );
     }
 
@@ -1931,11 +1932,10 @@ mod tests {
 
     #[test]
     fn truncated_hint_uses_bit_stream_error_text() {
-        let Some(HintTableError::Show(err)) = read_h_page_offset(&[0xff], 1, usize::MAX).err()
-        else {
-            panic!("truncated hint must fail in the bit stream");
-        };
-        assert!(err.to_string().contains("overflow reading bit stream"));
+        assert!(matches!(
+            read_h_page_offset(&[0xff], 1, usize::MAX),
+            Err(HintTableError::Show(err)) if err.to_string().contains("overflow reading bit stream")
+        ));
     }
 
     /// A minimal, valid but non-linearized PDF.

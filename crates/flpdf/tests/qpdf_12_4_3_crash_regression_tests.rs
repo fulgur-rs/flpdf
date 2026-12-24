@@ -3,10 +3,12 @@
 //! The fixtures under `tests/fixtures/qpdf-12.4.3/` are copied unchanged from
 //! qpdf 12.4.3's `qpdf/qtest/qpdf/` (see that directory's `QPDF-NOTICE.md`).
 //!
-//! * `bound-checks` 3, 5 and 6: a linearization hint table whose shared object
+//! * `bound-checks` 3 to 6: a linearization hint table whose shared object
 //!   group counts use zero-width fields, so the bit stream never runs out. qpdf
 //!   rejects a count larger than the number of objects in the file before it
-//!   allocates for it (`QPDF_linearization.cc:717-727,767-773`).
+//!   allocates for it (`QPDF_linearization.cc:717-727,767-773`). Row 4 is a
+//!   plausible count whose entries overrun the stream, which the bound leaves
+//!   to the bit stream.
 //! * `qpdf-json` 113: an update replaces an object stream with inline stream
 //!   data, and resolving a later object reads that stream back from the JSON
 //!   input while the JSON parser is still reading the same input
@@ -122,6 +124,24 @@ impl Pipeline for Capture {
     }
 }
 
+#[test]
+fn show_linearization_keeps_a_bit_stream_overflow_as_a_runtime_warning() {
+    // The bound does not turn this overflow into damage. (qpdf 12.4.3's
+    // show_data also dumps the tables read so far before the runtime error
+    // escapes; that rework of --show-linearization is separate Phase 2c
+    // work, so this pins only the error's classification.)
+    let name = "linearization-shared-overflow.pdf";
+    let output = show_linearization_bytes_with_warnings(&fixture(name), name).expect("show runs");
+    assert!(output.dump.is_empty());
+    assert_eq!(
+        output.warnings,
+        vec![
+            format!("{name}: overflow reading bit stream: wanted = 32; available = 24")
+                .into_bytes()
+        ]
+    );
+}
+
 /// `qpdf --check <name>` through the job: stdout and stderr interleaved, as
 /// the qtest driver sees them.
 fn job_check_output(name: &str) -> String {
@@ -147,6 +167,9 @@ fn job_check_matches_qpdf_12_4_3_bound_checks_output() {
         "linearization-nshared-total",
         "linearization-page-nshared-objects",
         "linearization-large-vector-alloc",
+        // A plausible count that runs past the end of the bit stream: the
+        // bound does not catch it, and the overflow stays a runtime error.
+        "linearization-shared-overflow",
     ] {
         let expected = String::from_utf8(fixture(&format!("{name}.out"))).expect("UTF-8");
         assert_eq!(job_check_output(&format!("{name}.pdf")), expected, "{name}");
