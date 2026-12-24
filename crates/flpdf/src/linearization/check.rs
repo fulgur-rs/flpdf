@@ -32,7 +32,7 @@
 
 use super::show::{
     read_h_generic, read_h_page_offset, read_h_shared_object, read_hint_offsets, HGeneric,
-    HPageOffset, HSharedObject, ShowLinearizationError,
+    HPageOffset, HSharedObject, HintTableError, ShowLinearizationError,
 };
 use crate::optimization::{ObjectUser, Optimization};
 use crate::qpdf_obj_gen::ObjGen;
@@ -288,6 +288,29 @@ fn map_show_error(error: ShowLinearizationError) -> LinearizationCheckError {
             LinearizationCheckError::InvalidParam { message }
         }
         ShowLinearizationError::Io(error) => LinearizationCheckError::Io(error),
+    }
+}
+
+/// Map a hint table decode failure the way qpdf's `checkLinearization`
+/// reports it: a `BitStream` runtime error keeps its bare message, and the
+/// object-count bounds are `damagedPDF("linearization hint table", ...)` at
+/// the source's last offset.
+fn map_hint_table_error<R: Read + Seek>(
+    pdf: &Pdf<R>,
+    error: HintTableError,
+) -> LinearizationCheckError {
+    match error {
+        HintTableError::Show(error) => map_show_error(error),
+        HintTableError::Damaged(detail) => {
+            let offset = pdf.source_last_offset();
+            LinearizationCheckError::Exc(crate::Exc::new(
+                crate::ErrorCode::DamagedPdf,
+                pdf.input_description(),
+                b"linearization hint table",
+                i64::try_from(offset).unwrap_or(i64::MAX),
+                detail.as_bytes(),
+            ))
+        }
     }
 }
 
@@ -1396,9 +1419,11 @@ fn check_linearization_inner<R: Read + Seek>(
         message: format!("/N ({n_val}) does not fit in u32"),
     })?;
     // cov:ignore-end
-    let page_hints = read_h_page_offset(&hint_bytes, n_pages).map_err(map_show_error)?;
-    let shared_hints =
-        read_h_shared_object(&hint_bytes[shared_offset..]).map_err(map_show_error)?;
+    let nobjects = pdf.get_raw_xref_table().len();
+    let page_hints = read_h_page_offset(&hint_bytes, n_pages, nobjects)
+        .map_err(|error| map_hint_table_error(pdf, error))?;
+    let shared_hints = read_h_shared_object(&hint_bytes[shared_offset..], nobjects)
+        .map_err(|error| map_hint_table_error(pdf, error))?;
     let outline_hints = match outline_offset {
         Some(offset) => {
             if offset >= hint_bytes.len() {
@@ -1934,12 +1959,16 @@ mod tests {
             super::load_hint_stream(&mut pdf, &file_bytes, 601, 128).expect("hint stream loads");
         let (shared_offset, outline_offset) =
             crate::linearization::show::read_hint_offsets(&hint_dict).expect("hint offsets decode");
-        let page_hints =
-            crate::linearization::show::read_h_page_offset(&hint_bytes[..shared_offset], 2)
-                .expect("page hints decode");
+        let page_hints = crate::linearization::show::read_h_page_offset(
+            &hint_bytes[..shared_offset],
+            2,
+            usize::MAX,
+        )
+        .expect("page hints decode");
         let shared_end = outline_offset.unwrap_or(hint_bytes.len());
         let shared_hints = crate::linearization::show::read_h_shared_object(
             &hint_bytes[shared_offset..shared_end],
+            usize::MAX,
         )
         .expect("shared hints decode");
         let pages = {
