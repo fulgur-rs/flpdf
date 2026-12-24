@@ -2101,18 +2101,16 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// Replace the canonical value for `object_ref` without replacing the
     /// canonical handle itself.
     ///
-    /// qpdf's `QPDF::replaceObject` rejects an indirect handle or a handle for
-    /// which `isInitialized()` is false before mutating the cache, and then
-    /// calls `updateCache` (`QPDF.cc:1986-1993`). qpdf's
-    /// `QPDFObjectHandle::isInitialized()` is only the non-null object-pointer
-    /// check (`QPDFObjectHandle.hh:1636`), so qpdf Reserved/Destroyed values
-    /// are not rejected by that guard. The replacement receives its target
-    /// identity before the existing cache slot adopts the shared value; an
-    /// absent cache entry registers the replacement QObject itself.
-    /// `QPDFObject::assign` inside that update shares the replacement's
-    /// `QPDFValue` (`QPDF.cc:1986-1993,1835-1857`;
-    /// `QPDFObject_private.hh:117-120`), which is represented by
-    /// [`ObjectHandle::assign_value_state`].
+    /// qpdf's `QPDF::replaceObject` rejects an uninitialized handle and an
+    /// indirect one, except an indirect stream that already carries the
+    /// target generation, and then calls `updateCache` with `destroy` false
+    /// (`libqpdf/QPDF_objects.cc:1986-1993`). qpdf Reserved/Destroyed
+    /// values are not rejected by that guard. The replacement receives its
+    /// target identity first (`Objects::updateCache`,
+    /// `libqpdf/QPDF_objects.cc:1876-1892`). An existing cache entry then
+    /// takes the replacement's value through [`ObjectHandle::move_to`],
+    /// which leaves the replacement as a reference to the cached object; an
+    /// absent cache entry registers the replacement object itself.
     ///
     /// The trailing xref-less-generation provenance recording remains a
     /// marked deviation from qpdf. Replacement performs no ownership walk.
@@ -2121,12 +2119,15 @@ impl<R: Read + Seek> ResolverHandle<R> {
         object_ref: ObjectRef,
         replacement: ObjectHandle,
     ) -> Result<ObjectHandle> {
-        if replacement.is_indirect() || !replacement.is_initialized() {
+        let object_gen = ObjGen::try_from_object_ref(object_ref)?;
+        if !replacement.is_initialized()
+            || (replacement.is_indirect()
+                && !(replacement.try_is_stream()? && replacement.get_obj_gen() == object_gen))
+        {
             return Err(Error::Internal(
                 "QPDF::replaceObject called with indirect object handle".to_owned(),
             ));
         }
-        let object_gen = ObjGen::try_from_object_ref(object_ref)?;
 
         replacement.promote_to_indirect(
             object_ref,
@@ -2134,7 +2135,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
             self.self_weak.clone(),
         );
         let target = if let Some(target) = self.registered_handle(object_ref) {
-            target.assign_value_state(&replacement);
+            replacement.move_to(&target);
             target
         } else {
             self.core
