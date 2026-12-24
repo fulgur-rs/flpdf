@@ -2926,7 +2926,7 @@ impl<'a> ReconstructScanSource<'a> {
         while position < self.eof {
             let block = self.window(position, Self::BLOCK)?;
             if block.is_empty() {
-                break;
+                break; // cov:ignore: only a source that shrinks after open reads short before eof
             }
             for &byte in block {
                 if in_comment {
@@ -2970,7 +2970,7 @@ impl<'a> ReconstructScanSource<'a> {
         while position < self.eof {
             let block = self.window(position, Self::BLOCK)?;
             if block.is_empty() {
-                break;
+                break; // cov:ignore: only a source that shrinks after open reads short before eof
             }
             for &byte in block {
                 let is_eol = matches!(byte, b'\r' | b'\n');

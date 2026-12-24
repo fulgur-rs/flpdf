@@ -318,7 +318,7 @@ fn walk_inherited_frames<R: Read + Seek>(
             push_to_page(&kid, key_ancestors)?;
             None
         } else if handle_reference(&kid) {
-            push_child_reference(
+            enter_indirect_frame(
                 pdf,
                 kid,
                 key_ancestors,
@@ -334,29 +334,6 @@ fn walk_inherited_frames<R: Read + Seek>(
         }
     }
     Ok(())
-}
-
-fn push_child_reference<R: Read + Seek>(
-    pdf: &mut Pdf<R>,
-    kid: ObjectHandle,
-    key_ancestors: &mut BTreeMap<&'static [u8], Vec<ObjectHandle>>,
-    visited: &mut BTreeSet<ObjGen>,
-    allow_changes: bool,
-    warn_skipped_keys: bool,
-) -> Result<Option<InheritedFrame>> {
-    if is_pages_dictionary(&kid)? {
-        return enter_indirect_frame(
-            pdf,
-            kid,
-            key_ancestors,
-            visited,
-            allow_changes,
-            warn_skipped_keys,
-        );
-    }
-
-    push_to_page(&kid, key_ancestors)?;
-    Ok(None)
 }
 
 /// Add each available inherited attribute that `kid` lacks

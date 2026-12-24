@@ -1957,11 +1957,11 @@ impl<R: Read + Seek> ResolverHandle<R> {
             };
             last = Some(key);
             let Some(object_ref) = key.to_object_ref() else {
-                continue;
+                continue; // cov:ignore: the cache is keyed by valid object references
             };
             let handle = self.get_object_handle(object_ref);
             if handle
-                .try_is_dictionary_of_type(b"/Catalog")
+                .try_is_dictionary_of_type(b"Catalog")
                 .unwrap_or(false)
             {
                 root = Some(handle);
@@ -3120,13 +3120,10 @@ impl<R: Read + Seek> ResolverHandle<R> {
         let decoded_stream_data =
             stream_handle.get_stream_data(crate::writer::DecodeLevel::Specialized)?;
         let end_offset = decoded_stream_data.len();
-        // qpdf-deviation-start: a negative /First makes qpdf index before its decoded buffer; reject it with the invalid /First warning instead
-        let first = match usize::try_from(first) {
-            Ok(first) => first,
-            Err(_) => usize::MAX,
-        };
-        // qpdf-deviation-end
-        if first >= end_offset {
+        // qpdf keeps `/First` signed; a negative value only fails when a
+        // member's buffer is built below.
+        let first = i64::from(first);
+        if first >= end_offset as i64 {
             return Err(ObjectStreamResolutionError::MemberWarning {
                 stream_number,
                 object_ref: ObjectRef::new(stream_number, 0),
@@ -3139,7 +3136,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         // member's size bounded by the next valid entry's offset
         // (`QPDF_objects.cc` `resolveObjectsInStream`).
         let mut tokenizer = Tokenizer::new(&decoded_stream_data);
-        let mut members: Vec<(u32, usize, usize)> = Vec::new();
+        let mut members: Vec<(u32, i64, usize)> = Vec::new();
         let mut id = 0u32;
         let mut last_offset: i64 = -1;
         let mut is_first = true;
@@ -3190,7 +3187,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
             if object_number > i64::from(self.xref_table_max_id()) {
                 continue;
             }
-            if (first as i64).saturating_add(object_offset) >= end_offset as i64 {
+            if first.saturating_add(object_offset) >= end_offset as i64 {
                 warn(
                     object_number,
                     offset_offset,
@@ -3203,7 +3200,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
             } else {
                 members.push((
                     id,
-                    last_offset as usize + first,
+                    last_offset + first,
                     (object_offset - last_offset) as usize,
                 ));
             }
@@ -3211,8 +3208,8 @@ impl<R: Read + Seek> ResolverHandle<R> {
             id = object_number as u32;
         }
         if !is_first {
-            let start = last_offset as usize + first;
-            members.push((id, start, end_offset - start));
+            let start = last_offset + first;
+            members.push((id, start, (end_offset as i64 - start) as usize));
         }
 
         for (object_number, member_start, member_size) in members {
@@ -3233,9 +3230,14 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 continue;
             }
 
-            let member_data = &decoded_stream_data[member_start..member_start + member_size];
-            let member_start = i64::try_from(member_start)
-                .map_err(|_| Error::parse(0, "object stream member offset is too large"))?;
+            // qpdf's `is::OffsetBuffer` constructor throws `std::logic_error`
+            // for a negative global offset (`InputSource_private.hh:25-27`).
+            let Ok(data_start) = usize::try_from(member_start) else {
+                return Err(ObjectStreamResolutionError::Operation(Error::Internal(
+                    "is::OffsetBuffer constructed with negative offset".to_owned(),
+                )));
+            };
+            let member_data = &decoded_stream_data[data_start..data_start + member_size];
             let description_template =
                 Rc::new(self.object_stream_description_template(stream_number, object_ref));
             self.set_last_object_description(object_ref, None)?;
