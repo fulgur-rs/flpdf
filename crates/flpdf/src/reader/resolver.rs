@@ -688,6 +688,8 @@ pub(crate) struct ResolverCore<R: Read + Seek + 'static> {
     /// Prevents infinite reconstruction loops if parsing a reconstructed object
     /// fails again.
     reconstructed_xref: bool,
+    /// qpdf `m->parsed` (`QPDF_objects.cc:279`).
+    parsed: bool,
     /// qpdf `m->in_read_xref_stream`, set while `read_xrefStream` reads the
     /// xref stream object (`QPDF_objects.cc:893-901`).
     in_read_xref_stream: bool,
@@ -1230,6 +1232,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 // so a second full scan is not performed for an object from an
                 // already-recovered table.
                 reconstructed_xref: already_reconstructed,
+                parsed: false,
                 in_read_xref_stream: false,
                 #[cfg(test)]
                 reconstruction_guard_at_first_warning: None,
@@ -1279,6 +1282,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 default_xref_warnings: BTreeSet::new(),
                 attempt_recovery: true,
                 reconstructed_xref: false,
+                parsed: false,
                 in_read_xref_stream: false,
                 #[cfg(test)]
                 reconstruction_guard_at_first_warning: None,
@@ -2355,6 +2359,18 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// qpdf `m->reconstructed_xref` (`include/qpdf/QPDF.hh:1480`).
     pub(crate) fn reconstructed_xref(&self) -> bool {
         self.core.borrow().reconstructed_xref
+    }
+
+    /// qpdf `m->parsed`: whether `Objects::parse` has finished initializing
+    /// encryption (`QPDF_objects.cc:278-279`).
+    pub(crate) fn parsed(&self) -> bool {
+        self.core.borrow().parsed
+    }
+
+    /// Mark the document parsed, as qpdf does right after
+    /// `m->encp->initialize` (`QPDF_objects.cc:279`).
+    pub(crate) fn set_parsed(&self) {
+        self.core.borrow_mut().parsed = true;
     }
 
     #[cfg(test)]

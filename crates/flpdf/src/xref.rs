@@ -100,6 +100,10 @@ pub(crate) trait CanonicalTrailerOwner {
     /// `readTrailer` passes as the parser's `sanity_checks`
     /// (`QPDF_objects.cc:1298-1304`).
     fn reconstructed_xref(&self) -> bool;
+    /// qpdf `m->parsed`, set once `Objects::parse` has initialized encryption
+    /// (`QPDF_objects.cc:278-279`). Reconstruction checks the catalog and the
+    /// pages only for a document that is not parsed yet.
+    fn parsed(&self) -> bool;
     /// qpdf's `m->attempt_recovery` (`QPDF.hh:1461`), consulted at parse
     /// entry (`QPDF.cc:463`) and during the resolve-time retry
     /// (`QPDF.cc:1614-1637`) against the same `QPDF` instance. Xref loading
@@ -178,6 +182,10 @@ impl Drop for ReconstructedXrefTableUpdateScope<'_> {
 impl<R: Read + Seek + 'static> CanonicalTrailerOwner for ResolverHandle<R> {
     fn reconstructed_xref(&self) -> bool {
         ResolverHandle::reconstructed_xref(self)
+    }
+
+    fn parsed(&self) -> bool {
+        ResolverHandle::parsed(self)
     }
 
     fn xref_registration(&self) -> XrefRegistration {
@@ -2532,15 +2540,19 @@ pub(crate) fn reconstruct_xref_on_owner(
     // qpdf 12.4.3's last-resort /Root search over the object cache, then its
     // closing checks (`QPDF_objects.cc:473-507`). The page check that follows
     // them needs the document, so the open path runs it after this returns.
-    let parsed = matches!(input.mode, XrefReconstructionMode::DelayedResolution);
-    let root_is_dictionary = match &trailer {
-        Some(trailer) => trailer
+    let parsed = canonical_trailer_owner.parsed();
+    // qpdf's condition short-circuits: a parsed document's /Root is not read
+    // here, since it may be the object being resolved.
+    let root_is_dictionary = |trailer: &ObjectHandle| {
+        trailer
             .try_get_key(b"/Root")
             .and_then(|root| root.try_is_dictionary())
-            .unwrap_or(false),
-        None => false,
+            .unwrap_or(false)
     };
-    if trailer.is_none() || (!parsed && !root_is_dictionary) {
+    if trailer
+        .as_ref()
+        .is_none_or(|trailer| !parsed && !root_is_dictionary(trailer))
+    {
         if let Some(root) = canonical_trailer_owner.last_cached_catalog() {
             let trailer = trailer.get_or_insert_with(|| {
                 let _ = canonical_trailer_owner.push_warning(Exc::new(
@@ -6691,6 +6703,10 @@ mod final_handle_tests {
         }
 
         fn reconstructed_xref(&self) -> bool {
+            false
+        }
+
+        fn parsed(&self) -> bool {
             false
         }
 

@@ -347,12 +347,14 @@ impl<R: Read + Seek> Pdf<R> {
                 if allow_bad_password
                     && matches!(error, Error::Encrypted(EncryptedError::BadPassword))
                 {
+                    pdf.resolver.set_parsed();
                     return Ok(pdf);
                 }
                 let diagnostics = pdf.repair_diagnostics();
                 return Err(Error::with_open_diagnostics(error, diagnostics));
             }
         }
+        pdf.resolver.set_parsed();
         if let Err(error) = pdf.check_page_tree_after_parse() {
             let diagnostics = pdf.repair_diagnostics();
             return Err(Error::with_open_diagnostics(error, diagnostics));
