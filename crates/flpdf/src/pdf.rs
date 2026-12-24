@@ -230,6 +230,10 @@ pub struct Pdf<R: Read + Seek + 'static> {
     /// map sentinel (`QPDF_pages.cc:145-183`); invalidating the page-list cache
     /// also invalidates the flattened-tree state.
     pub(crate) page_tree_flattened: bool,
+    /// qpdf 12.4.3 `Pages::invalid_page_found`: set while `getAllPages`
+    /// drops an invalid kid, so the walk ends by flattening the tree
+    /// (`QPDF_pages.cc:94-97`).
+    pub(crate) invalid_page_found: bool,
     pub(crate) encryption: Rc<RefCell<Option<EncryptionState>>>,
     /// qpdf's parsed encryption parameters retained for read-only inspection,
     /// including the partial state visible after a bad password.

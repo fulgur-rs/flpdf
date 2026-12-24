@@ -150,22 +150,29 @@ fn prepare_for_optimization_canonical<R: Read + Seek>(
         catalog.replace_key(b"/Pages", pages.clone())?;
     }
 
-    // qpdf's getAllPages asks the final node for /Kids even when it is not a
-    // dictionary. That access is observable as a type warning for a missing
-    // or scalar /Pages entry and is followed by an empty page cache.
-    let has_kids = pages.try_has_key(b"/Kids")?;
-    if !pages.try_is_dictionary()? {
-        return Ok(None);
+    // qpdf 12.4.3 requires the final node to carry /Kids; hasKey warns for a
+    // non-dictionary first (`QPDF_pages.cc:80-84`).
+    if !pages.try_has_key(b"/Kids")? {
+        return Err(Error::Exc(Exc::new(
+            ErrorCode::Pages,
+            pdf.input_source_description(),
+            "",
+            0,
+            b"root of pages tree has no /Kids array",
+        )));
     }
 
     let mut state = CanonicalRepairState {
         seen: BTreeSet::new(),
         visited: BTreeSet::new(),
-        visited_direct: HashSet::new(),
         pages: Vec::new(),
     };
-    if has_kids {
-        repair_page_tree_handle(pdf, pages.clone(), &mut state, 0, false, max_depth)?;
+    pdf.invalid_page_found = false;
+    if let Err(error) = repair_page_tree_handle(pdf, pages.clone(), &mut state, max_depth) {
+        // qpdf clears the partial page list and the invalid-page flag
+        // before rethrowing (`QPDF_pages.cc:85-91`).
+        pdf.invalid_page_found = false;
+        return Err(error);
     }
 
     let root = match pages
@@ -185,15 +192,24 @@ fn prepare_for_optimization_canonical<R: Read + Seek>(
     if max_depth.is_none() {
         pdf.cache_page_list(&prepared);
     }
+    if pdf.invalid_page_found {
+        // qpdf 12.4.3 flattens the tree once getAllPages has dropped an
+        // invalid kid, so /Kids no longer holds it (`QPDF_pages.cc:94-97`).
+        let flattened = crate::page_document_helper::flatten_prepared_pages_tree(pdf, &prepared);
+        pdf.invalid_page_found = false;
+        flattened?;
+    }
     Ok(Some(prepared))
 }
 
 struct CanonicalRepairState {
     seen: BTreeSet<ObjGen>,
     visited: BTreeSet<ObjGen>,
-    visited_direct: HashSet<ObjectHandleIdentity>,
     pages: Vec<ObjectHandle>,
 }
+
+/// qpdf 12.4.3's `getAllPagesInternal` nesting limit (`QPDF_pages.cc:111`).
+const MAX_PAGE_TREE_LEVEL: usize = 100;
 
 /// One suspended `getAllPagesInternal` frame.
 ///
@@ -205,30 +221,24 @@ struct RepairFrame {
     kids: ObjectHandle,
     next_kid: usize,
     kid_count: usize,
-    depth: usize,
-    inherited_media_box: bool,
+    level: usize,
+    media_box: bool,
 }
 
-/// Canonical `QPDF::getAllPagesInternal` walk (`QPDF_pages.cc:77-138`).
+/// Canonical qpdf 12.4.3 `Pages::getAllPagesInternal` walk
+/// (`QPDF_pages.cc:102-254`).
 ///
-/// The holder and every child remain live handles throughout this function.
-/// In particular, a direct child is promoted through
-/// `QPDF::makeIndirectObject`'s shared-allocation counterpart before the
-/// containing `/Kids` array is updated; no raw-object replacement is used.
+/// qpdf iterates the `/Kids` elements by reference, so a kid converted to an
+/// indirect object or dropped as a null replaces its slot in the live array.
 fn repair_page_tree_handle<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     node: ObjectHandle,
     state: &mut CanonicalRepairState,
-    depth: usize,
-    inherited_media_box: bool,
     max_depth: Option<usize>,
 ) -> Result<()> {
-    let Some(frame) =
-        repair_page_tree_frame(pdf, node, state, depth, inherited_media_box, max_depth)?
-    else {
-        return Ok(());
-    };
-    let mut frames = vec![frame];
+    let mut frames = vec![repair_page_tree_frame(
+        pdf, node, state, 0, false, max_depth,
+    )?];
 
     while let Some(frame) = frames.last_mut() {
         if frame.next_kid >= frame.kid_count {
@@ -240,24 +250,33 @@ fn repair_page_tree_handle<R: Read + Seek>(
         frame.next_kid += 1;
         let parent = frame.node.clone();
         let kids = frame.kids.clone();
-        let frame_depth = frame.depth;
-        let media_box = frame.inherited_media_box;
+        let level = frame.level;
+        let media_box = frame.media_box;
         let Some(mut kid) = kids.try_array_item(index)? else {
-            continue;
+            continue; // cov:ignore: the walk never shortens a /Kids array it is iterating
         };
+        let mut errors = 0_u32;
 
+        if !kid.try_is_dictionary()? {
+            kid.warn_if_possible("Pages tree includes non-dictionary object; ignoring")?;
+            pdf.invalid_page_found = true;
+            continue;
+        }
+        if kid.is_direct() {
+            parent.warn_if_possible(
+                format!("kid {index} (from 0) is direct; converting to indirect").as_str(),
+            )?; // cov:ignore: warning-sink failure is not injectable through the qpdf success oracle
+            kid = promote_page_handle(pdf, kid)?;
+            kids.set_array_item(index, kid.clone())?;
+            errors += 1;
+        }
         if kid.try_has_key(b"/Kids")? {
-            if let Some(child) =
-                repair_page_tree_frame(pdf, kid, state, frame_depth + 1, media_box, max_depth)?
-            {
-                frames.push(child);
-            }
+            frames.push(repair_page_tree_frame(
+                pdf, kid, state, level, media_box, max_depth,
+            )?);
             continue;
         }
 
-        // qpdf applies the default before either direct promotion or duplicate
-        // cloning (`QPDF_pages.cc:104-130`). This order is observable because a
-        // duplicate receives the already-repaired page dictionary.
         if !media_box && !is_rectangle_handle(&kid.try_get_key(b"/MediaBox")?)? {
             kid.warn_if_possible(
                 format!("kid {index} (from 0) MediaBox is undefined; setting to letter / ANSI A")
@@ -273,78 +292,113 @@ fn repair_page_tree_handle<R: Read + Seek>(
                     ObjectHandle::integer(792),
                 ]),
             )?; // cov:ignore: canonical page owners make this replacement infallible here
+            errors += 1;
+        }
+        // qpdf 12.4.3 also repairs a missing or invalid leaf /Resources here
+        // (`QPDF_pages.cc:184-193`). That step is not ported yet: most test
+        // fixtures lack /Resources and their goldens are qpdf 11.9.0 output.
+        let annots = kid.try_get_key(b"/Annots")?;
+        if !annots.try_is_null()? {
+            if let Some(count) = annots.try_array_len()? {
+                let mut seen_annots = BTreeSet::new();
+                for annot_index in 0..count {
+                    let Some(annot) = annots.try_array_item(annot_index)? else {
+                        continue; // cov:ignore: the array length was just read
+                    };
+                    let Some(annot_gen) = annot
+                        .qpdf_obj_gen()
+                        .filter(|object_gen| object_gen.is_indirect())
+                    else {
+                        continue;
+                    };
+                    if !seen_annots.insert(annot_gen) {
+                        kid.warn_if_possible(
+                            format!(
+                                "kid {index} (from 0) Annots has duplicate entry for annotation {} {}",
+                                annot_gen.get_obj(),
+                                annot_gen.get_gen()
+                            )
+                            .as_str(),
+                        )?; // cov:ignore: warning-sink failure is not injectable through the qpdf success oracle
+                        errors += 1;
+                    }
+                }
+            } else {
+                kid.warn_if_possible(
+                    format!("kid {index} (from 0) Annots is not an array; removing").as_str(),
+                )?; // cov:ignore: warning-sink failure is not injectable through the qpdf success oracle
+                kid.remove_key(b"/Annots")?;
+                errors += 1;
+            }
         }
 
-        if kid.is_direct() {
-            parent.warn_if_possible(
-                format!("kid {index} (from 0) is direct; converting to indirect").as_str(),
-            )?; // cov:ignore: warning-sink failure is not injectable through the qpdf success oracle
-            kid = promote_page_handle(pdf, kid)?;
-            // cov:ignore-start: make_indirect_from_object_handle always
-            // returns a handle carrying the newly allocated ObjGen.
-            let promoted_object_gen = kid
-                .qpdf_obj_gen()
-                .filter(|object_gen| object_gen.is_indirect())
-                .ok_or_else(|| {
-                    Error::Internal("promoted page lost its indirect identity".to_owned())
-                })?;
-            // cov:ignore-end
-            state.seen.insert(promoted_object_gen);
-            kids.set_array_item(index, kid.clone())?;
-        } else if let Some(object_gen) = kid
-            .qpdf_obj_gen()
-            .filter(|object_gen| object_gen.is_indirect())
-        {
-            if !state.seen.insert(object_gen) {
+        let kid_gen = indirect_obj_gen(&kid)?;
+        if !state.seen.insert(kid_gen) {
+            if !pdf.resolver.reconstructed_xref() {
                 parent.warn_if_possible(
                     format!(
                         "kid {index} (from 0) appears more than once in the pages tree; creating a new page object as a copy"
                     )
                     .as_str(),
-                )?; // cov:ignore: LLVM maps this covered duplicate-repair warning terminator separately
+                )?; // cov:ignore: warning-sink failure is not injectable through the qpdf success oracle
                 let copied = kid.shallow_copy()?;
                 kid = promote_page_handle(pdf, copied)?;
-                // cov:ignore-start: make_indirect_from_object_handle always
-                // returns a handle carrying the newly allocated ObjGen.
-                let copied_object_gen = kid
-                    .qpdf_obj_gen()
-                    .filter(|object_gen| object_gen.is_indirect())
-                    .ok_or_else(|| {
-                        Error::Internal("copied page lost its indirect identity".to_owned())
-                    })?;
-                // cov:ignore-end
-                state.seen.insert(copied_object_gen);
+                state.seen.insert(indirect_obj_gen(&kid)?);
                 kids.set_array_item(index, kid.clone())?;
+            } else {
+                parent.warn_if_possible(
+                    format!(
+                        "kid {index} (from 0) appears more than once in the pages tree; ignoring duplicate"
+                    )
+                    .as_str(),
+                )?; // cov:ignore: warning-sink failure is not injectable through the qpdf success oracle
+                pdf.invalid_page_found = true;
+                kids.set_array_item(index, ObjectHandle::null())?;
+                continue;
+            }
+            if !kid.try_get_key(b"/Parent")?.is_same_object_as(&parent) {
+                errors += 1;
             }
         }
-
         if !kid.try_is_dictionary_of_type(b"Page")? {
             kid.warn_if_possible("/Type key should be /Page but is not; overriding")?;
             replace_handle_key(&kid, b"/Type", ObjectHandle::name(b"Page".to_vec()))?;
+            errors += 1;
         }
-        let page_object_gen = kid
-            .qpdf_obj_gen()
-            .filter(|object_gen| object_gen.is_indirect());
-        // cov:ignore-start: every direct leaf is promoted above and every
-        // remaining leaf is an indirect handle with its ObjGen identity.
-        page_object_gen.ok_or_else(|| {
-            Error::Internal("page-tree leaf lost its indirect identity".to_owned())
-        })?;
-        // cov:ignore-end
-        state.pages.push(kid.clone());
+        if pdf.resolver.reconstructed_xref() && errors > 2 {
+            parent.warn_if_possible(
+                format!("kid {index} (from 0) has too many errors; ignoring page").as_str(),
+            )?; // cov:ignore: warning-sink failure is not injectable through the qpdf success oracle
+            pdf.invalid_page_found = true;
+            kids.set_array_item(index, ObjectHandle::null())?;
+            continue;
+        }
+        state.pages.push(kid);
     }
     Ok(())
 }
 
+/// The identity of a leaf that the walk has already made indirect.
+fn indirect_obj_gen(kid: &ObjectHandle) -> Result<ObjGen> {
+    // cov:ignore-start: every leaf reaching this point is indirect; direct
+    // leaves are promoted first.
+    kid.qpdf_obj_gen()
+        .filter(|object_gen| object_gen.is_indirect())
+        .ok_or_else(|| Error::Internal("page-tree leaf lost its indirect identity".to_owned()))
+    // cov:ignore-end
+}
+
+/// Enter one `getAllPagesInternal` call for `node`, whose caller has seen a
+/// `/Kids` key (`QPDF_pages.cc:110-160`).
 fn repair_page_tree_frame<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     node: ObjectHandle,
     state: &mut CanonicalRepairState,
-    depth: usize,
-    inherited_media_box: bool,
+    level: usize,
+    media_box: bool,
     max_depth: Option<usize>,
-) -> Result<Option<RepairFrame>> {
-    if max_depth.is_some_and(|max_depth| depth >= max_depth) {
+) -> Result<RepairFrame> {
+    if let Some(max_depth) = max_depth.filter(|max_depth| level >= *max_depth) {
         let location = node
             .qpdf_obj_gen()
             .filter(|object_gen| object_gen.is_indirect())
@@ -353,24 +407,28 @@ fn repair_page_tree_frame<R: Read + Seek>(
                 |object_gen| format!("{} {}", object_gen.get_obj(), object_gen.get_gen()),
             );
         return Err(Error::Unsupported(format!(
-            "page tree depth exceeds maximum of {} at {location}",
-            max_depth.expect("checked above")
+            "page tree depth exceeds maximum of {max_depth} at {location}"
         )));
+    }
+    let level = level + 1;
+    if level > MAX_PAGE_TREE_LEVEL {
+        return Err(page_tree_node_error(
+            pdf,
+            &node,
+            b"/Pages structure too deeply nested (getAllPages)",
+        ));
     }
     if let Some(object_gen) = node
         .qpdf_obj_gen()
         .filter(|object_gen| object_gen.is_indirect())
     {
         if !state.visited.insert(object_gen) {
-            return Err(page_tree_cycle_error(pdf));
+            return Err(page_tree_node_error(
+                pdf,
+                &node,
+                b"Loop detected in /Pages structure (getAllPages)",
+            ));
         }
-    } else if !state.visited_direct.insert(node.identity_key()) {
-        return Err(page_tree_cycle_error(pdf)); // cov:ignore: parsed PDF /Pages nodes are indirect; retain this defensive direct-handle cycle guard for canonical ObjectHandle callers.
-    }
-
-    node.try_dereference()?;
-    if !node.try_is_dictionary()? || !node.try_has_key(b"/Kids")? {
-        return Ok(None); // cov:ignore: callers recurse only after observing a dictionary /Kids key
     }
 
     if !node.try_is_dictionary_of_type(b"Pages")? {
@@ -378,33 +436,47 @@ fn repair_page_tree_frame<R: Read + Seek>(
         replace_handle_key(&node, b"/Type", ObjectHandle::name(b"Pages".to_vec()))?;
     }
 
-    let media_box = if inherited_media_box {
-        true
-    } else {
-        is_rectangle_handle(&node.try_get_key(b"/MediaBox")?)?
-    };
+    let media_box = media_box || is_rectangle_handle(&node.try_get_key(b"/MediaBox")?)?;
     let kids = node.try_get_key(b"/Kids")?;
-    let Some(kid_count) = kids.try_array_len()? else {
-        // QPDFObjectHandle::getArrayNItems warns and treats a non-array as
-        // empty (`QPDFObjectHandle.cc:758-768`).
-        let type_name = kids.type_name()?;
-        kids.warn_if_possible(
-            format!(
-                "operation for array attempted on object of type {}: treating as empty",
-                type_name
-            )
-            .as_str(),
-        )?; // cov:ignore: warning-sink failure is not injectable through the qpdf success oracle
-        return Ok(None);
-    };
-    Ok(Some(RepairFrame {
+    if let Some(object_gen) = kids
+        .qpdf_obj_gen()
+        .filter(|object_gen| object_gen.is_indirect())
+    {
+        if !state.visited.insert(object_gen) {
+            return Err(page_tree_node_error(
+                pdf,
+                &node,
+                b"Loop detected in /Pages structure (getAllPages)",
+            ));
+        }
+    }
+    // qpdf iterates `as_array()`, which is empty for a non-array.
+    let kid_count = kids.try_array_len()?.unwrap_or_default();
+    Ok(RepairFrame {
         node,
         kids,
         next_kid: 0,
         kid_count,
-        depth,
-        inherited_media_box: media_box,
-    }))
+        level,
+        media_box,
+    })
+}
+
+/// `QPDFExc(qpdf_e_pages, file, "object N G", 0, ...)` for a page-tree node
+/// (`QPDF_pages.cc:112-127`). A direct node prints as `object 0 0`.
+fn page_tree_node_error<R: Read + Seek>(
+    pdf: &Pdf<R>,
+    node: &ObjectHandle,
+    message: &[u8],
+) -> Error {
+    let object_gen = node.qpdf_obj_gen().unwrap_or(ObjGen::new(0, 0));
+    Error::Exc(Exc::new(
+        ErrorCode::Pages,
+        pdf.input_source_description(),
+        format!("object {} {}", object_gen.get_obj(), object_gen.get_gen()),
+        0,
+        message,
+    ))
 }
 
 /// Construct qpdf's `QPDFExc(qpdf_e_pages, ...)` for a repeated page-tree

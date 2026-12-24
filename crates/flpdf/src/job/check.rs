@@ -1796,7 +1796,7 @@ mod tests {
               PDF Version: 1.3\n\
               File is not encrypted\n\
               File is not linearized\n\
-              ERROR: pages-loop.pdf (object 3 0): Loop detected in /Pages structure (getAllPages)\n\
+              ERROR: pages-loop.pdf (object 2 0): Loop detected in /Pages structure (getAllPages)\n\
               qpdf: errors detected\n"
         );
     }

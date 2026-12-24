@@ -114,48 +114,7 @@ impl<'a, R: Read + Seek> PageDocumentHelper<'a, R> {
         &mut self,
     ) -> Result<(crate::pages::repair::PreparedPages, ObjectHandle)> {
         let prepared = self.prepare_all_pages()?.ok_or(Error::Missing("/Pages"))?;
-        let pages_root = page_tree_root_handle(self.pdf, &prepared.root)?;
-
-        // QPDF::flattenPagesTree uses its non-empty raw page-position map as
-        // the once-per-cache-lifetime sentinel. Reuse the same live /Kids array
-        // for later insertPage/removePage operations.
-        if !self.pdf.page_tree_flattened {
-            crate::optimization::inherited_attrs::push(self.pdf, &prepared, true, true)?;
-            self.pdf.ever_pushed_inherited_attributes_to_pages = true;
-            for page in &prepared.pages {
-                page.replace_key(b"/Parent", pages_root.clone())?;
-            }
-            pages_root.replace_key(b"/Kids", ObjectHandle::array(prepared.pages.clone()))?;
-            self.pdf.page_tree_flattened = !prepared.pages.is_empty();
-            self.pdf.cache_page_list(&prepared);
-
-            // qpdf checks the pre-existing /Count after replacing /Kids.
-            // getUIntValue warns and returns zero for negative and non-integers.
-            let count_handle = pages_root.try_get_key(b"/Count")?;
-            let declared_count = match count_handle.try_as_integer()? {
-                Some(count) if count >= 0 => count as u64,
-                Some(_) => {
-                    count_handle.warn_if_possible(
-                        "unsigned value request for negative number; returning 0",
-                    )?; // cov:ignore: warning-sink failure is not injectable through qpdf's successful Count conversion
-                    0
-                }
-                None => {
-                    let type_name = count_handle.type_name()?;
-                    let warning = format!(
-                        "operation for integer attempted on object of type {type_name}: returning 0"
-                    );
-                    count_handle.warn_if_possible(&warning)?;
-                    0
-                }
-            };
-            if declared_count != prepared.pages.len() as u64 {
-                return Err(Error::Internal(
-                    "/Count is wrong after flattening pages tree".to_owned(),
-                ));
-            }
-        }
-
+        let pages_root = flatten_prepared_pages_tree(self.pdf, &prepared)?;
         Ok((prepared, pages_root))
     }
 
@@ -520,6 +479,64 @@ impl<'a, R: Read + Seek> PageDocumentHelper<'a, R> {
             forbidden_flags,
         )
     }
+}
+
+/// `QPDF::Doc::Pages::flattenPagesTree` (`QPDF_pages.cc:272-303`) for an
+/// already prepared page list: push inherited attributes, point every page at
+/// the root, and replace the root's `/Kids` with the page list.
+pub(crate) fn flatten_prepared_pages_tree<R: Read + Seek>(
+    pdf: &mut Pdf<R>,
+    prepared: &crate::pages::repair::PreparedPages,
+) -> Result<ObjectHandle> {
+    let pages_root = page_tree_root_handle(pdf, &prepared.root)?;
+
+    // QPDF::flattenPagesTree uses its non-empty raw page-position map as
+    // the once-per-cache-lifetime sentinel. Reuse the same live /Kids array
+    // for later insertPage/removePage operations.
+    if !pdf.page_tree_flattened {
+        crate::optimization::inherited_attrs::push(pdf, prepared, true, true)?;
+        pdf.ever_pushed_inherited_attributes_to_pages = true;
+        for page in &prepared.pages {
+            page.replace_key(b"/Parent", pages_root.clone())?;
+        }
+        pages_root.replace_key(b"/Kids", ObjectHandle::array(prepared.pages.clone()))?;
+        pdf.page_tree_flattened = !prepared.pages.is_empty();
+        pdf.cache_page_list(prepared);
+
+        // qpdf checks the pre-existing /Count after replacing /Kids.
+        // getUIntValue warns and returns zero for negative and non-integers.
+        let count_handle = pages_root.try_get_key(b"/Count")?;
+        let declared_count = match count_handle.try_as_integer()? {
+            Some(count) if count >= 0 => count as u64,
+            Some(_) => {
+                count_handle
+                    .warn_if_possible("unsigned value request for negative number; returning 0")?; // cov:ignore: warning-sink failure is not injectable through qpdf's successful Count conversion
+                0
+            }
+            None => {
+                let type_name = count_handle.type_name()?;
+                let warning = format!(
+                    "operation for integer attempted on object of type {type_name}: returning 0"
+                );
+                count_handle.warn_if_possible(&warning)?;
+                0
+            }
+        };
+        let len = prepared.pages.len() as u64;
+        if declared_count != len {
+            // qpdf 12.4.3 corrects an overstated /Count when getAllPages
+            // dropped invalid kids (`QPDF_pages.cc:296-302`).
+            if pdf.invalid_page_found && declared_count > len {
+                pages_root.replace_key(b"/Count", ObjectHandle::integer(len as i64))?;
+            } else {
+                return Err(Error::Internal(
+                    "/Count is wrong after flattening pages tree".to_owned(),
+                ));
+            }
+        }
+    }
+
+    Ok(pages_root)
 }
 
 #[cfg(test)]

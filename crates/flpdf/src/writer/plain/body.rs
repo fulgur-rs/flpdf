@@ -3111,10 +3111,15 @@ mod final_handle_tests {
         writer.get_buffer()
     }
 
-    fn page_contents_depth(source: Vec<u8>) -> crate::Result<usize> {
+    /// The page's `/Contents` nesting depth, or `None` when the page object
+    /// did not survive parsing (qpdf 12.4.3 then ignores the null kid).
+    fn page_contents_depth(source: Vec<u8>) -> crate::Result<Option<usize>> {
         let mut pdf = crate::Pdf::open(std::io::Cursor::new(source))?;
-        let page = crate::PageDocumentHelper::new(&mut pdf).get_all_pages()?[0].clone();
-        Ok(direct_array_depth(&page.try_get_key(b"/Contents")?))
+        let pages = crate::PageDocumentHelper::new(&mut pdf).get_all_pages()?;
+        pages
+            .first()
+            .map(|page| Ok(direct_array_depth(&page.try_get_key(b"/Contents")?)))
+            .transpose()
     }
 
     // The parser still bounds direct nesting in input files. The writer must
@@ -3128,13 +3133,13 @@ mod final_handle_tests {
         // is pinned by what survives parsing, not by an error.
         let past_budget = page_contents_depth(nested_contents_pdf(deepest + 1))?;
         assert_eq!(
-            past_budget, 0,
+            past_budget, None,
             "one container past the parser's frame budget must be dropped, \
              or this test is not measuring the real maximum"
         );
         assert_eq!(
             page_contents_depth(nested_contents_pdf(deepest))?,
-            deepest,
+            Some(deepest),
             "the parser must accept this depth, or the write below proves nothing"
         );
 

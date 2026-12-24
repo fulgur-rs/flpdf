@@ -88,6 +88,7 @@ impl<R: Read + Seek> Pdf<R> {
             ever_pushed_inherited_attributes_to_pages: false,
             page_list_cache: None,
             page_tree_flattened: false,
+            invalid_page_found: false,
             encryption,
             encryption_inspection: Rc::new(RefCell::new(None)),
         }
@@ -312,6 +313,7 @@ impl<R: Read + Seek> Pdf<R> {
             ever_pushed_inherited_attributes_to_pages: false,
             page_list_cache: None,
             page_tree_flattened: false,
+            invalid_page_found: false,
             encryption,
             encryption_inspection: Rc::new(RefCell::new(None)),
         };

@@ -836,6 +836,13 @@ mod tests {
         let mut bytes = bytes;
         bytes[at..at + 18].copy_from_slice(b"<< /Pages << >> >>");
         let mut pdf = Pdf::open_mem_owned(bytes).unwrap();
+        // qpdf 12.4.3's getAllPages also requires the root to carry /Kids.
+        pdf.root_handle()
+            .unwrap()
+            .try_get_key(b"/Pages")
+            .unwrap()
+            .replace_key(b"/Kids", crate::ObjectHandle::array(Vec::new()))
+            .unwrap();
         let mut output = Vec::new();
 
         write_json_with_version_with_logger(

@@ -318,7 +318,7 @@ mod tests {
     }
 
     #[test]
-    fn page_refs_returns_an_empty_list_when_catalog_has_no_pages_entry() {
+    fn page_refs_rejects_a_catalog_without_a_pages_entry() {
         // qpdf 12.4.3 cannot open a Catalog without /Pages, so remove it
         // after opening.
         let mut pdf = Pdf::open_mem_owned(pdf_with_catalog(
@@ -330,9 +330,11 @@ mod tests {
             .remove_key(b"/Pages")
             .expect("remove /Pages");
 
-        let actual = page_refs(&mut pdf).expect("qpdf returns an empty page list");
+        let error = page_refs(&mut pdf).expect_err("qpdf 12.4.3 requires /Kids");
 
-        assert!(actual.is_empty());
+        assert!(error
+            .to_string()
+            .ends_with("root of pages tree has no /Kids array"));
         let warnings = pdf.repair_diagnostics();
         assert_eq!(warnings.len(), 1);
         assert_eq!(
@@ -517,7 +519,8 @@ mod tests {
     }
 
     #[test]
-    fn page_refs_clones_each_occurrence_of_a_duplicate_scalar_leaf() {
+    fn page_refs_ignores_a_duplicated_scalar_leaf() {
+        // qpdf 12.4.3 ignores non-dictionary kids (`QPDF_pages.cc:163-167`).
         let mut pdf = Pdf::empty().expect("empty PDF");
         let pages = pdf
             .root_handle()
@@ -527,10 +530,8 @@ mod tests {
         let scalar = pdf
             .make_indirect_object_handle(ObjectHandle::integer(42))
             .expect("indirect scalar leaf");
-        let first_ref = scalar.object_ref().expect("original leaf identity");
-        let kids = ObjectHandle::array(vec![scalar.clone(), scalar.clone()]);
         pages
-            .replace_key(b"/Kids", kids.clone())
+            .replace_key(b"/Kids", ObjectHandle::array(vec![scalar.clone(), scalar]))
             .expect("install duplicate leaves");
         pages
             .replace_key(b"/Count", ObjectHandle::integer(2))
@@ -538,38 +539,32 @@ mod tests {
 
         let actual = page_refs(&mut pdf).expect("enumerate duplicate leaves");
 
-        assert_eq!(actual.len(), 2, "each /Kids slot is a page occurrence");
-        assert_eq!(actual[0], first_ref);
-        assert_eq!(actual, vec![first_ref, ObjectRef::new(4, 0)]);
-        assert_ne!(actual[0], actual[1], "qpdf shallow-copies duplicate leaves");
-        for reference in &actual {
-            assert_eq!(
-                pdf.get_object_handle(*reference)
-                    .try_as_integer()
-                    .expect("resolve page leaf"),
-                Some(42)
-            );
-        }
+        assert!(actual.is_empty());
+        assert_eq!(non_dictionary_kid_warnings(&pdf), 2);
+        // Flattening drops the ignored kids and corrects /Count.
         assert_eq!(
-            kids.try_get_array_item(1)
-                .expect("updated duplicate slot")
-                .object_ref(),
-            Some(actual[1])
+            pages
+                .try_get_key(b"/Count")
+                .unwrap()
+                .try_as_integer()
+                .unwrap(),
+            Some(0)
         );
-        let diagnostics = pdf.repair_diagnostics();
-        let warning = diagnostics
+    }
+
+    fn non_dictionary_kid_warnings<R: std::io::Read + std::io::Seek>(pdf: &Pdf<R>) -> usize {
+        pdf.repair_diagnostics()
             .entries()
             .iter()
-            .find(|warning| {
+            .filter(|warning| {
                 warning.get_message_detail()
-                    == b"kid 1 (from 0) appears more than once in the pages tree; creating a new page object as a copy"
+                    == b"Pages tree includes non-dictionary object; ignoring"
             })
-            .expect("qpdf duplicate-page warning");
-        assert_eq!(warning.get_error_code(), crate::ErrorCode::DamagedPdf);
+            .count()
     }
 
     #[test]
-    fn page_refs_promotes_nested_direct_kids_in_depth_first_order() {
+    fn page_refs_ignores_nested_direct_scalar_kids() {
         let mut pdf = Pdf::open_mem_owned(pdf_with_objects(&[
             "<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Kids [<< /Type /Pages /Kids [42] /Count 1 >> 43] /Count 2 /MediaBox [0 0 10 10] >>",
@@ -578,16 +573,8 @@ mod tests {
 
         let actual = page_refs(&mut pdf).expect("enumerate nested direct leaves");
 
-        assert_eq!(actual, vec![ObjectRef::new(3, 0), ObjectRef::new(4, 0)]);
-        let values = actual
-            .iter()
-            .map(|reference| {
-                pdf.get_object_handle(*reference)
-                    .try_as_integer()
-                    .expect("resolve promoted scalar leaf")
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(values, vec![Some(42), Some(43)]);
+        assert!(actual.is_empty());
+        assert_eq!(non_dictionary_kid_warnings(&pdf), 2);
     }
 
     #[test]
@@ -622,30 +609,18 @@ mod tests {
         );
     }
 
-    /// qpdf allocates each promoted leaf during its forward depth-first walk
-    /// (`libqpdf/QPDF_pages.cc:95-101`), so the first kid gets the lower fresh
-    /// object number. Classifying right-to-left would swap them and change the
-    /// object numbering a caller observes.
     #[test]
-    fn direct_scalar_kids_are_promoted_in_forward_order() {
+    fn direct_scalar_kids_are_ignored() {
         let mut pdf = Pdf::open_mem_owned(pdf_with_objects(&[
             "<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Kids [42 43] /Count 2 /MediaBox [0 0 10 10] >>",
         ]))
         .expect("open direct scalar leaf fixture");
 
-        let refs = page_refs(&mut pdf).expect("two scalar leaves are two pages");
+        let refs = page_refs(&mut pdf).expect("scalar leaves are not pages");
 
-        assert_eq!(refs, vec![ObjectRef::new(3, 0), ObjectRef::new(4, 0)]);
-        let values: Vec<_> = refs
-            .iter()
-            .map(|r| {
-                pdf.get_object_handle(*r)
-                    .try_as_integer()
-                    .expect("resolve promoted leaf")
-            })
-            .collect();
-        assert_eq!(values, vec![Some(42), Some(43)]);
+        assert!(refs.is_empty());
+        assert_eq!(non_dictionary_kid_warnings(&pdf), 2);
     }
 
     #[test]
