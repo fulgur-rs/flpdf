@@ -171,7 +171,11 @@ fn job_check_matches_qpdf_12_4_3_bound_checks_output() {
         // bound does not catch it, and the overflow stays a runtime error.
         "linearization-shared-overflow",
     ] {
-        let expected = String::from_utf8(fixture(&format!("{name}.out"))).expect("UTF-8");
+        // qtest compares with NORMALIZE_NEWLINES; a Windows checkout may give
+        // the fixture CRLF line ends.
+        let expected = String::from_utf8(fixture(&format!("{name}.out")))
+            .expect("UTF-8")
+            .replace("\r\n", "\n");
         assert_eq!(job_check_output(&format!("{name}.pdf")), expected, "{name}");
     }
 }
