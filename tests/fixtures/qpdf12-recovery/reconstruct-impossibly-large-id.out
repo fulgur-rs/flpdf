@@ -1,0 +1,10 @@
+3
+checking reconstruct-impossibly-large-id.pdf
+PDF Version: 1.4
+File is not encrypted
+File is not linearized
+WARNING: reconstruct-impossibly-large-id.pdf: file is damaged
+WARNING: reconstruct-impossibly-large-id.pdf (offset 999999): xref not found
+WARNING: reconstruct-impossibly-large-id.pdf: Attempting to reconstruct cross-reference table
+WARNING: reconstruct-impossibly-large-id.pdf: ignoring object with impossibly large id 99999999
+qpdf: operation succeeded with warnings

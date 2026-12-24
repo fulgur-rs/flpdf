@@ -1,0 +1,7 @@
+3
+checking objstm-contains-itself.pdf
+PDF Version: 1.5
+File is not encrypted
+File is not linearized
+WARNING: objstm-contains-itself.pdf object stream 4 (object 4 0, offset 0): object stream claims to contain itself
+qpdf: operation succeeded with warnings

@@ -6854,6 +6854,9 @@ mod final_handle_tests {
             source_read_failure: false,
             accept_warnings: None,
         };
+        assert_eq!(owner.warning_count(), 0);
+        assert!(owner.last_cached_catalog().is_none());
+        assert!(!owner.parsed());
         let error = owner
             .source_seek(-1)
             .expect_err("the synthetic Cursor owner has no negative coordinate");
@@ -7650,10 +7653,10 @@ mod final_handle_tests {
         )
         .expect("the scanned xref-stream candidate must be recoverable");
 
-        let CandidateRecovery::Recovered(recovered) = recovered else {
-            panic!("the candidate re-entry must succeed");
-        };
-        assert!(recovered.1 > 0);
+        assert!(matches!(
+            &recovered,
+            CandidateRecovery::Recovered(recovered) if recovered.1 > 0
+        ));
         assert!(!entries.is_empty());
     }
 

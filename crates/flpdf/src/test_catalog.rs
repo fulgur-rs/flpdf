@@ -76,3 +76,19 @@ pub(crate) fn with_separate_catalog(bytes: &[u8]) -> Vec<u8> {
     out.extend_from_slice(&bytes[sx_end..]);
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::with_separate_catalog;
+
+    #[test]
+    fn a_startxref_before_the_xref_keyword_stays_where_it_pointed() {
+        let bytes = b"%PDF-1.4\n1 0 obj\n<< >>\nendobj\nxref\n0 2\n0000000000 65535 f \n0000000009 00000 n \ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n5\n%%EOF\n";
+        let out = with_separate_catalog(bytes);
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("2 0 obj\n<< /Type /Catalog"));
+        assert!(text.contains("/Root 2 0 R"));
+        assert!(text.contains("/Size 3"));
+        assert!(text.ends_with("startxref\n5\n%%EOF\n"));
+    }
+}

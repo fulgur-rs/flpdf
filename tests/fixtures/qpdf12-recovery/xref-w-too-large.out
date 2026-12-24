@@ -1,0 +1,10 @@
+3
+checking xref-w-too-large.pdf
+PDF Version: 1.5
+File is not encrypted
+File is not linearized
+WARNING: xref-w-too-large.pdf: file is damaged
+WARNING: xref-w-too-large.pdf (xref stream, offset 203): Cross-reference stream's /W contains impossibly large values
+WARNING: xref-w-too-large.pdf: Attempting to reconstruct cross-reference table
+WARNING: xref-w-too-large.pdf: error decoding candidate xref stream while recovering damaged file
+qpdf: operation succeeded with warnings

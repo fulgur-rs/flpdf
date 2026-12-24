@@ -1,0 +1,10 @@
+3
+checking xref-index-odd.pdf
+PDF Version: 1.5
+File is not encrypted
+File is not linearized
+WARNING: xref-index-odd.pdf: file is damaged
+WARNING: xref-index-odd.pdf (xref stream, offset 203): Cross-reference stream's /Index has an invalid number of values
+WARNING: xref-index-odd.pdf: Attempting to reconstruct cross-reference table
+WARNING: xref-index-odd.pdf: error decoding candidate xref stream while recovering damaged file
+qpdf: operation succeeded with warnings

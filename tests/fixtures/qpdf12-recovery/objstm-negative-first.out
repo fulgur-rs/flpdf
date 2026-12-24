@@ -1,0 +1,7 @@
+3
+checking objstm-negative-first.pdf
+PDF Version: 1.5
+File is not encrypted
+File is not linearized
+WARNING: objstm-negative-first.pdf: object 5/0: error reading object: is::OffsetBuffer constructed with negative offset
+qpdf: operation succeeded with warnings

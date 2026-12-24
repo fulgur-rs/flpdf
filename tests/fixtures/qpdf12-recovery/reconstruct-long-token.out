@@ -1,0 +1,9 @@
+3
+checking reconstruct-long-token.pdf
+PDF Version: 1.4
+File is not encrypted
+File is not linearized
+WARNING: reconstruct-long-token.pdf: file is damaged
+WARNING: reconstruct-long-token.pdf (offset 999999): xref not found
+WARNING: reconstruct-long-token.pdf: Attempting to reconstruct cross-reference table
+qpdf: operation succeeded with warnings

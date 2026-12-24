@@ -1,0 +1,10 @@
+3
+checking xref-index-zero-count.pdf
+PDF Version: 1.5
+File is not encrypted
+File is not linearized
+WARNING: xref-index-zero-count.pdf: file is damaged
+WARNING: xref-index-zero-count.pdf (xref stream, offset 203): Cross-reference stream section claims to contain 0 entries
+WARNING: xref-index-zero-count.pdf: Attempting to reconstruct cross-reference table
+WARNING: xref-index-zero-count.pdf: error decoding candidate xref stream while recovering damaged file
+qpdf: operation succeeded with warnings

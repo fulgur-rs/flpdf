@@ -1,0 +1,7 @@
+3
+checking xref-objstm-id-too-large.pdf
+PDF Version: 1.5
+File is not encrypted
+File is not linearized
+WARNING: xref-objstm-id-too-large.pdf (xref stream, offset 300): object stream id 60000 for object 4 is impossibly large
+qpdf: operation succeeded with warnings

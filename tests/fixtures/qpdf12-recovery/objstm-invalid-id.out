@@ -1,0 +1,7 @@
+3
+checking objstm-invalid-id.pdf
+PDF Version: 1.5
+File is not encrypted
+File is not linearized
+WARNING: objstm-invalid-id.pdf object stream 4 (object 0 0, offset 0): object id is invalid
+qpdf: operation succeeded with warnings

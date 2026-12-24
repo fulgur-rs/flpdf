@@ -1,0 +1,10 @@
+3
+checking xref-index-not-array.pdf
+PDF Version: 1.5
+File is not encrypted
+File is not linearized
+WARNING: xref-index-not-array.pdf: file is damaged
+WARNING: xref-index-not-array.pdf (xref stream, offset 203): Cross-reference stream does not have a proper /Index key
+WARNING: xref-index-not-array.pdf: Attempting to reconstruct cross-reference table
+WARNING: xref-index-not-array.pdf: error decoding candidate xref stream while recovering damaged file
+qpdf: operation succeeded with warnings

@@ -1,0 +1,10 @@
+3
+checking xref-w-short.pdf
+PDF Version: 1.5
+File is not encrypted
+File is not linearized
+WARNING: xref-w-short.pdf: file is damaged
+WARNING: xref-w-short.pdf (xref stream, offset 203): Cross-reference stream does not have a proper /W key
+WARNING: xref-w-short.pdf: Attempting to reconstruct cross-reference table
+WARNING: xref-w-short.pdf: error decoding candidate xref stream while recovering damaged file
+qpdf: operation succeeded with warnings

@@ -1,0 +1,10 @@
+3
+checking xref-index-large-id.pdf
+PDF Version: 1.5
+File is not encrypted
+File is not linearized
+WARNING: xref-index-large-id.pdf: file is damaged
+WARNING: xref-index-large-id.pdf (xref stream, offset 203): Cross-reference stream's /Index contains an impossibly large object id
+WARNING: xref-index-large-id.pdf: Attempting to reconstruct cross-reference table
+WARNING: xref-index-large-id.pdf: error decoding candidate xref stream while recovering damaged file
+qpdf: operation succeeded with warnings
