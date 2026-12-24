@@ -858,9 +858,12 @@ jobs:
           save-if: false
 
       - name: Run the qtest survey on the qpdf 12.4.3 corpus
-        uses: fulgur-rs/flpdf-qtest@72d3039e95667fce828a00f84ce51f8d93096631 # vendor-v12.4.3 (branch; re-pin after merge)
+        uses: fulgur-rs/flpdf-qtest@a969b82a4743cfc58854b3af4a53aa2f070e7391 # vendor-v12.4.3 (branch; re-pin after merge)
         with:
           upstream: v12.4.3
+          # bound-checks 5/6 make flpdf reserve about 6 GiB on this corpus;
+          # without a cap the runner is killed and the job reads "cancelled".
+          memory-limit-mb: "4096"
           baseline: .github/qtest-baseline-v12.4.3.jsonl
           fail-on: regression
           artifact-name: qtest-results-v12.4.3
