@@ -220,6 +220,20 @@ CASES = {
     "reconstruct-candidate-prev-fails": xref_stream_pdf(extra=b"/Prev 3 ").replace(
         b"startxref\n", b"startxref\n9", 1
     ),
+    "xref-entry-id-too-large": xref_stream_pdf(
+        index=b"/Index [0 5 5000 1]",
+        entries=lambda offsets: b"\x00\x00\x00\xff"
+        + b"".join(b"\x01" + offsets[n].to_bytes(2, "big") + b"\x00" for n in range(1, 5))
+        + b"\x01\x00\x09\x00",
+    ),
+    "reconstruct-two-xref-candidates": damaged_pdf(
+        standard(
+            [
+                (5, b"<< /Type /XRef /Size 0 /W [1 2 1] /Length 0 >>\nstream\n\nendstream"),
+                (4, b"<< /Type /XRef /Size 0 /W [1 2 1] /Length 0 >>\nstream\n\nendstream"),
+            ]
+        )
+    ),
     "objstm-id-too-large": object_stream_pdf(b"99999 0 6 11"),
     "reconstruct-too-many-object-warnings": damaged_pdf(standard(noisy_objects(1001, 4))),
     "reconstruct-too-many-before-xref-candidate": damaged_pdf(

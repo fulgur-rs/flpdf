@@ -100,6 +100,8 @@ cases! {
     reconstruct_long_token => "reconstruct-long-token",
     xref_w_implicit_type => "xref-w-implicit-type",
     xref_deleted_by_newer_section => "xref-deleted-by-newer-section",
+    xref_entry_id_too_large => "xref-entry-id-too-large",
+    reconstruct_two_xref_candidates => "reconstruct-two-xref-candidates",
     objstm_id_too_large => "objstm-id-too-large",
     reconstruct_candidate_prev_fails => "reconstruct-candidate-prev-fails",
     reconstruct_too_many_object_warnings => "reconstruct-too-many-object-warnings",

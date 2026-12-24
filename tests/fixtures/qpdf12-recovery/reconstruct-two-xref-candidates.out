@@ -1,0 +1,10 @@
+3
+checking reconstruct-two-xref-candidates.pdf
+PDF Version: 1.4
+File is not encrypted
+File is not linearized
+WARNING: reconstruct-two-xref-candidates.pdf: file is damaged
+WARNING: reconstruct-two-xref-candidates.pdf (offset 999999): xref not found
+WARNING: reconstruct-two-xref-candidates.pdf: Attempting to reconstruct cross-reference table
+WARNING: reconstruct-two-xref-candidates.pdf: reported number of objects (0) is not one plus the highest object number (5)
+qpdf: operation succeeded with warnings
