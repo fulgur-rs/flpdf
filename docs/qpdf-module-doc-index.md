@@ -36,6 +36,7 @@
 | `crates/flpdf/src/filespec_helper/shared.rs` | correspondence | shared QPDFFileSpecObjectHelper/QPDFEFStreamObjectHelper support primitives |
 | `crates/flpdf/src/form_field_object_helper.rs` | correspondence | \`QPDFFormFieldObjectHelper.cc\` |
 | `crates/flpdf/src/form_field_object_helper/rendering.rs` | correspondence | \`QPDFFormFieldObjectHelper.cc\` rendering primitives |
+| `crates/flpdf/src/global.rs` | correspondence | \`qpdf::global::Limits\` in \`libqpdf/qpdf/global_private.hh\` and \`libqpdf/global.cc\` |
 | `crates/flpdf/src/input_source.rs` | correspondence | \`InputSource::findFirst\`/\`findLast\` in \`libqpdf/InputSource.cc\` |
 | `crates/flpdf/src/job/acroform_field_prune.rs` | correspondence | QPDFJob.cc removal of unreferenced form fields after page selection |
 | `crates/flpdf/src/job/argv.rs` | correspondence | \`QPDFArgParser.cc:429-566\`, \`QPDFJob_argv.cc\`, \`QPDFJob_config.cc\`, and \`qpdf/auto_job_init.hh\` |

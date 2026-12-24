@@ -319,7 +319,7 @@ class WriterDepthParityContractTests(unittest.TestCase):
     def test_pdf_parser_depth_limit_is_not_marked_as_a_deviation(self):
         chunk = self.function_chunk(
             "crates/flpdf/src/parser.rs",
-            "fn push_frame(&mut self, frames: &mut Vec<LiveFrame>, token: LiveToken)",
+            "fn parse_remainder(&mut self, frames: &mut Vec<LiveFrame>) -> Flow<ObjectHandle>",
         )
         self.assertIn("frames.len() >= MAX_PARSE_DEPTH", chunk)
         self.assertNotIn("qpdf-deviation", chunk)

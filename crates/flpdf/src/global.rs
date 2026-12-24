@@ -1,9 +1,9 @@
 //! Process-wide parser limits.
 //!
-//! qpdf correspondence: `qpdf::global::Limits`
-//! (`libqpdf/qpdf/global_private.hh:11-183`, `libqpdf/global.cc`). qpdf keeps
-//! these values in one static object shared by every `QPDF` in the process;
-//! the atomics below are the same single process-wide store.
+//! qpdf correspondence: `qpdf::global::Limits` in `libqpdf/qpdf/global_private.hh` and `libqpdf/global.cc`.
+//!
+//! qpdf keeps these values in one static object shared by every `QPDF` in
+//! the process; the atomics below are the same single process-wide store.
 //!
 //! Only the parser limits and the limit-error counter are ported so far. The
 //! setters behind qpdf's `--global` options and `qpdf_global_set_uint32` are
