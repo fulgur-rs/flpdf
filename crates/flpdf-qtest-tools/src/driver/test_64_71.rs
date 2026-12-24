@@ -754,17 +754,25 @@ mod tests {
         assert!(directory.path().join("auto-1.pdf").is_file());
     }
 
-    fn dct_qstream_pdf() -> Vec<u8> {
-        let mut bytes =
-            include_bytes!("../../../../tests/fixtures/test_driver/stream_dct.pdf").to_vec();
-        let original = b"<< /Type /Catalog /Pages 2 0 R >>";
-        let replacement = b"<< /Type /Catalog /Pages 2 0 R /QStream 6 0 R >>";
-        let start = bytes
-            .windows(original.len())
-            .position(|window| window == original)
-            .expect("catalog dictionary");
-        bytes.splice(start..start + original.len(), replacement.iter().copied());
-        bytes
+    /// The DCT fixture with its stream linked from the catalog. The link is
+    /// added after opening: growing the catalog in the bytes would shift
+    /// every xref offset, and qpdf 12.4.3 cannot reconstruct this page-less
+    /// file (`QPDF_objects.cc:510-514`).
+    fn dct_qstream_pdf() -> Pdf<std::io::Cursor<Vec<u8>>> {
+        let mut pdf = Pdf::open_mem_owned_with_options(
+            include_bytes!("../../../../tests/fixtures/test_driver/stream_dct.pdf").to_vec(),
+            PdfOpenOptions {
+                suppress_warnings: true,
+                ..PdfOpenOptions::default()
+            },
+        )
+        .expect("open DCT stream fixture");
+        let stream = pdf.get_object_handle(flpdf::ObjectRef::new(6, 0));
+        pdf.root_handle()
+            .expect("catalog")
+            .replace_key(b"/QStream", stream)
+            .expect("link the stream");
+        pdf
     }
 
     fn non_stream_qstream_pdf() -> Vec<u8> {
@@ -811,14 +819,7 @@ mod tests {
 
     #[test]
     fn test_68_catches_unfilterable_stream_and_continues_to_raw_data() {
-        let mut pdf = Pdf::open_mem_owned_with_options(
-            dct_qstream_pdf(),
-            PdfOpenOptions {
-                suppress_warnings: true,
-                ..PdfOpenOptions::default()
-            },
-        )
-        .expect("open DCT stream fixture");
+        let mut pdf = dct_qstream_pdf();
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         let mut diagnostics_written = 0;

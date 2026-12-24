@@ -165,7 +165,12 @@ fn resolving_eof_running_objects_uses_live_qpdf_recovery() {
     bytes.extend_from_slice(
         format!("1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Junk [{refs}] >>\nendobj\n").as_bytes(),
     );
-    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n");
+    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [1000 0 R] /Count 1 >>\nendobj\n");
+    // qpdf 12.4.3 rejects a reconstructed file without pages
+    // (`QPDF_objects.cc:510-514`).
+    bytes.extend_from_slice(
+        b"1000 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] /Resources << >> >>\nendobj\n",
+    );
     for i in 3..3 + N {
         bytes.extend_from_slice(format!("\n{i} 0 obj (").as_bytes());
     }

@@ -993,14 +993,12 @@ mod tests {
             ..PdfOpenOptions::default()
         };
         // qpdf 12.4.3 cannot open a file whose /Root is not a dictionary, so
-        // replace the Catalog after opening. A bad startxref keeps the
+        // replace the Catalog after opening. A missing startxref keeps the
         // recovery warnings that test 93 must drain.
         let bytes =
-            String::from_utf8(include_bytes!("../../../../tests/fixtures/minimal.pdf").to_vec())
-                .unwrap()
-                .replace("startxref\n110\n", "startxref\n0\n");
-        let mut pdf = Pdf::open_mem_owned_with_options(bytes.into_bytes(), options)
-            .expect("the damaged minimal fixture is recoverable");
+            include_bytes!("../../../../tests/fixtures/test_driver/missing_startxref.pdf").to_vec();
+        let mut pdf = Pdf::open_mem_owned_with_options(bytes, options)
+            .expect("the damaged one-page fixture is recoverable");
         pdf.replace_object(ObjectRef::new(1, 0), ObjectHandle::integer(7))
             .expect("replace the Catalog");
         pdf

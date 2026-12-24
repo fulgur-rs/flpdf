@@ -656,8 +656,9 @@ mod tests {
         let mut pdf = open_recoverable(
             b"%PDF-1.7\n1 0 obj\n\
               << /Type /Catalog /Pages 2 0 R /Extensions << /ADBE << /BaseVersion /1.7 /ExtensionLevel 8 >> >> >>\n\
-              endobj\n2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
-              trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n",
+              endobj\n2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+              3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] /Resources << >> >>\nendobj\n\
+              trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n",
         );
 
         let version = pdf
@@ -672,8 +673,9 @@ mod tests {
     fn get_version_as_pdf_version_defaults_extension_level_without_extensions() {
         let mut pdf = open_recoverable(
             b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
-              2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
-              trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n",
+              2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+              3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] /Resources << >> >>\nendobj\n\
+              trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n",
         );
 
         let version = pdf
@@ -689,8 +691,9 @@ mod tests {
         let mut pdf = open_recoverable(
             b"%PDF-1.7\n1 0 obj\n\
               << /Type /Catalog /Pages 2 0 R /Extensions << /ADBE << /ExtensionLevel 5000000000 >> >> >>\n\
-              endobj\n2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
-              trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n",
+              endobj\n2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+              3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] /Resources << >> >>\nendobj\n\
+              trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n",
         );
 
         assert_eq!(
@@ -714,8 +717,9 @@ mod tests {
         let mut pdf = open_recoverable(
             b"%PDF-1.7\n1 0 obj\n\
               << /Type /Catalog /Pages 2 0 R /Extensions << /ADBE << /ExtensionLevel /Foo >> >> >>\n\
-              endobj\n2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
-              trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n",
+              endobj\n2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+              3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] /Resources << >> >>\nendobj\n\
+              trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n",
         );
 
         // qpdf guards with `isInteger()` before calling `getIntValueAsInt`

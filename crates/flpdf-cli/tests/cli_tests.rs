@@ -7872,6 +7872,16 @@ fn minimal_pdf_temp() -> tempfile::NamedTempFile {
     f
 }
 
+/// Write a valid one-page PDF to a tempfile and return the path.
+fn one_page_pdf_temp() -> tempfile::NamedTempFile {
+    let mut f = tempfile::NamedTempFile::new().unwrap();
+    f.write_all(include_bytes!(
+        "../../../tests/fixtures/compat/one-page.pdf"
+    ))
+    .unwrap();
+    f
+}
+
 /// Build a valid-xref attachment fixture whose Filespec/name-tree value can
 /// deliberately exercise qpdf's malformed-object paths.
 fn malformed_attachment_pdf(key: &str, filespec_value: &str, stream_value: &str) -> Vec<u8> {
@@ -9280,8 +9290,10 @@ fn copy_attachments_from_corrupt_donor_recovers_without_explicit_repair_flag() {
 fn copy_attachments_from_opens_each_donor_at_its_verbose_boundary() {
     let temp = tempfile::tempdir().unwrap();
     let input = minimal_pdf_temp();
-    let first_seed = minimal_pdf_temp();
-    let second_seed = minimal_pdf_temp();
+    // The donors have a page: qpdf 12.4.3 rejects the damaged one otherwise
+    // (`QPDF_objects.cc:510-514`).
+    let first_seed = one_page_pdf_temp();
+    let second_seed = one_page_pdf_temp();
 
     let first_payload = temp.path().join("first.txt");
     std::fs::write(&first_payload, b"first attachment").unwrap();

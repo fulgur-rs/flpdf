@@ -166,7 +166,7 @@ fn progress_warning_keeps_exit_three_and_completed_output() {
     assert_eq!(output.status.code(), Some(3));
     assert_eq!(
         String::from_utf8(output.stdout).expect("progress output is UTF-8"),
-        progress_lines(&output_path.display().to_string(), &[0, 99, 100])
+        progress_lines(&output_path.display().to_string(), &[0, 67, 99, 100])
     );
     let stderr = String::from_utf8(output.stderr).expect("diagnostics are UTF-8");
     assert!(stderr.contains("file is damaged"), "stderr: {stderr}");

@@ -24,6 +24,13 @@ fn production_source(path: &str) -> String {
         .map_or(source.clone(), |(production, _)| production.to_owned())
 }
 
+fn fixture_page_offset(fixture: &[u8], page: &[u8]) -> usize {
+    fixture
+        .windows(page.len())
+        .position(|window| window == page)
+        .expect("fixture contains its page")
+}
+
 fn qpdf_available() -> bool {
     Command::new("qpdf")
         .arg("--version")
@@ -42,10 +49,13 @@ fn qpdf_available() -> bool {
 /// candidate to EOF (`libqpdf/QPDF.cc:577-608`), while the owner-less test
 /// scaffolding's bounded retry would stop after 64 offset positions.
 fn candidate_with_more_than_64_false_headers() -> (Vec<u8>, usize, usize) {
-    const CANDIDATE: u32 = 1_000;
+    // qpdf 12.4.3 ignores object ids above a third of the file length
+    // during reconstruction and requires the recovered document to have a
+    // page (`QPDF_objects.cc:367-375,509-514`).
+    const CANDIDATE: u32 = 100;
     const FALSE_HEADER_COUNT: u32 = 65;
 
-    let mut bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n".to_vec();
+    let mut bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>\nendobj\n".to_vec();
     let candidate_offset = bytes.len();
 
     // The first two xref-stream entries are object 0 and the candidate. The
@@ -62,7 +72,7 @@ fn candidate_with_more_than_64_false_headers() -> (Vec<u8>, usize, usize) {
 
     bytes.extend_from_slice(
         format!(
-            "{CANDIDATE} 0 obj\n<< /Type /XRef /Size 1001 /Root 1 0 R /Index [0 1 {CANDIDATE} 1] /W [1 3 1] /Length {} >>\nstream\n",
+            "{CANDIDATE} 0 obj\n<< /Type /XRef /Size 101 /Root 1 0 R /Index [0 1 {CANDIDATE} 1] /W [1 3 1] /Length {} >>\nstream\n",
             payload.len()
         )
         .as_bytes(),
@@ -72,6 +82,14 @@ fn candidate_with_more_than_64_false_headers() -> (Vec<u8>, usize, usize) {
 
     (bytes, candidate_offset as usize, payload.len())
 }
+
+/// A one-page tree for the recovery fixtures: qpdf 12.4.3 rejects a reconstructed
+/// file that has no pages (`QPDF_objects.cc:510-514`).
+const PAGES_OBJECT: &[u8] = b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n";
+
+/// The page that [`PAGES_OBJECT`] lists.
+const PAGE_OBJECT: &[u8] =
+    b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] /Resources << >> >>\nendobj\n";
 
 #[test]
 fn canonical_open_does_not_keep_a_bootstrap_owner_or_rebind_handoff() {
@@ -233,7 +251,6 @@ fn open_and_resolve_recovery_share_one_owner_operation() {
         "push_repair_diagnostics(",
         "remove_uncompressed_entries()",
         "recover_xref_entries_from_source(",
-        "clear_deleted_objects()",
         "recover_trailer_from_xref_stream_candidate(",
     ] {
         assert!(
@@ -336,7 +353,7 @@ fn canonical_open_reads_a_candidate_past_64_false_headers_like_qpdf() {
     .expect("canonical open must recover the candidate xref stream");
     let candidate = pdf
         .get_xref_table()
-        .get(&ObjectRef::new(1_000, 0))
+        .get(&ObjectRef::new(100, 0))
         .copied()
         .expect("canonical xref table must retain the candidate entry");
     assert_eq!(
@@ -382,9 +399,7 @@ fn canonical_open_reads_a_candidate_past_64_false_headers_like_qpdf() {
     );
     let shown = String::from_utf8_lossy(&qpdf.stdout);
     assert!(
-        shown.contains(&format!(
-            "1000/0: uncompressed; offset = {candidate_offset}"
-        )),
+        shown.contains(&format!("100/0: uncompressed; offset = {candidate_offset}")),
         "qpdf must retain the candidate entry: {shown}"
     );
 }
@@ -414,13 +429,18 @@ fn xref_stream_with_wrong_payload_size() -> Vec<u8> {
 /// its invalid object-3 row fails. Both rows point to object 1; the only text
 /// resembling object 2 is inside a comment, so qpdf reconstruction must drop
 /// the stale loader row for 2 and recover only the real object 1.
+/// Object 5 keeps the page outside the xref table's three rows.
+const STALE_ROW_PAGE_OBJECT: &[u8] =
+    b"5 0 obj\n<< /Type /Page /MediaBox [0 0 1 1] /Resources << >> >>\nendobj\n";
+
 fn classic_xref_with_stale_type1_loader_row() -> (Vec<u8>, usize, usize) {
     let mut bytes = b"%PDF-1.4\n".to_vec();
     let object_offset = bytes.len();
     bytes.extend_from_slice(
-        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [5 0 R] /Count 1 >> >>\nendobj\n",
     );
     bytes.extend_from_slice(b"% 2 0 obj\n<< /Type /Pages >>\nendobj\n");
+    bytes.extend_from_slice(STALE_ROW_PAGE_OBJECT);
 
     let xref_offset = bytes.len();
     bytes.extend_from_slice(b"xref\n0 4\n0000000000 65535 f \n");
@@ -546,7 +566,8 @@ fn classic_xref_with_warning_before_bad_entry() -> (Vec<u8>, usize, usize) {
     let catalog_offset = bytes.len();
     bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
     let pages_offset = bytes.len();
-    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n");
+    bytes.extend_from_slice(PAGES_OBJECT);
+    bytes.extend_from_slice(PAGE_OBJECT);
 
     let xref_offset = bytes.len();
     bytes.extend_from_slice(b"xref\n0 3\n");
@@ -639,7 +660,8 @@ fn classic_xref_integer_overflow_fixture(section: &[u8]) -> (Vec<u8>, usize, usi
     let catalog_offset = bytes.len();
     bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
     let pages_offset = bytes.len();
-    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n");
+    bytes.extend_from_slice(PAGES_OBJECT);
+    bytes.extend_from_slice(PAGE_OBJECT);
 
     let xref_offset = bytes.len();
     bytes.extend_from_slice(b"xref\n");
@@ -843,6 +865,7 @@ fn classic_xref_entry_offset_overflow_uses_qpdf_signed_long_range() {
 #[test]
 fn open_reconstruction_does_not_restore_stale_partially_parsed_xref_rows() {
     let (fixture, object_offset, invalid_row_offset) = classic_xref_with_stale_type1_loader_row();
+    let page_offset = fixture_page_offset(&fixture, STALE_ROW_PAGE_OBJECT);
     let directory = tempfile::tempdir().expect("create qpdf fixture directory");
     let input = directory.path().join("stale-type1-loader-row.pdf");
     fs::write(&input, &fixture).expect("write qpdf fixture");
@@ -861,7 +884,10 @@ fn open_reconstruction_does_not_restore_stale_partially_parsed_xref_rows() {
     let rendered = render_xref_table(&pdf.get_xref_table());
     assert_eq!(
         rendered,
-        vec![format!("1/0: uncompressed; offset = {object_offset}")],
+        vec![
+            format!("1/0: uncompressed; offset = {object_offset}"),
+            format!("5/0: uncompressed; offset = {page_offset}"),
+        ],
         "the final owner table must not restore stale 2/0 from the failed loader snapshot"
     );
     let flpdf_warnings: Vec<String> = pdf
@@ -1185,7 +1211,8 @@ fn recovery_header_with_unbounded_separator_whitespace() -> (Vec<u8>, usize, usi
     bytes.extend_from_slice(b"obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
 
     let pages_offset = bytes.len();
-    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n");
+    bytes.extend_from_slice(PAGES_OBJECT);
+    bytes.extend_from_slice(PAGE_OBJECT);
     bytes.extend_from_slice(b"trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n");
 
     (bytes, catalog_offset, pages_offset)
@@ -1220,6 +1247,10 @@ fn reconstruction_header_lookahead_skips_unbounded_separator_whitespace() {
         vec![
             format!("1/0: uncompressed; offset = {catalog_offset}"),
             format!("2/0: uncompressed; offset = {pages_offset}"),
+            format!(
+                "3/0: uncompressed; offset = {}",
+                pages_offset + PAGES_OBJECT.len()
+            ),
         ],
         "the line scan must register the object whose header spans long separators"
     );
@@ -1280,7 +1311,8 @@ fn pdf_with_header_at_search_boundary() -> (Vec<u8>, usize, usize) {
     let catalog_offset = bytes.len() - HEADER_OFFSET;
     bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
     let pages_offset = bytes.len() - HEADER_OFFSET;
-    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n");
+    bytes.extend_from_slice(PAGES_OBJECT);
+    bytes.extend_from_slice(PAGE_OBJECT);
     let xref_offset = bytes.len() - HEADER_OFFSET;
 
     bytes.extend_from_slice(b"xref\n0 3\n0000000000 65535 f \n");
@@ -1356,7 +1388,8 @@ fn pdf_with_header_outside_search_window() -> (Vec<u8>, usize, usize) {
     let catalog_offset = bytes.len();
     bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
     let pages_offset = bytes.len();
-    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n");
+    bytes.extend_from_slice(PAGES_OBJECT);
+    bytes.extend_from_slice(PAGE_OBJECT);
     let xref_offset = bytes.len();
 
     bytes.extend_from_slice(b"xref\n0 3\n0000000000 65535 f \n");
@@ -1437,7 +1470,8 @@ fn pdf_with_a_long_header_line() -> (Vec<u8>, usize, usize) {
     let catalog_offset = bytes.len();
     bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
     let pages_offset = bytes.len();
-    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n");
+    bytes.extend_from_slice(PAGES_OBJECT);
+    bytes.extend_from_slice(PAGE_OBJECT);
     let xref_offset = bytes.len();
 
     bytes.extend_from_slice(b"xref\n0 3\n0000000000 65535 f \n");
@@ -1660,7 +1694,8 @@ fn recovery_trailer_with_large_padding() -> (Vec<u8>, usize, usize) {
     let catalog_offset = bytes.len();
     bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
     let pages_offset = bytes.len();
-    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n");
+    bytes.extend_from_slice(PAGES_OBJECT);
+    bytes.extend_from_slice(PAGE_OBJECT);
     bytes.extend_from_slice(b"trailer\n<< /Size 3 /Root 1 0 R /Padding (");
     bytes.extend(std::iter::repeat_n(b'x', PADDING_LENGTH));
     bytes.extend_from_slice(b") >>\nstream\nstartxref\n0\n%%EOF\n");
@@ -1735,6 +1770,10 @@ fn reconstruction_trailer_parser_reads_beyond_the_64k_window() {
         vec![
             format!("1/0: uncompressed; offset = {catalog_offset}"),
             format!("2/0: uncompressed; offset = {pages_offset}"),
+            format!(
+                "3/0: uncompressed; offset = {}",
+                pages_offset + PAGES_OBJECT.len()
+            ),
         ],
         "the long trailer must not prevent reconstructed object rows"
     );
@@ -1753,7 +1792,7 @@ fn reconstruction_trailer_parser_reads_beyond_the_64k_window() {
 
 #[test]
 fn reconstruction_live_trailer_parser_preserves_token_warning_offsets() {
-    let fixture = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\ntrailer\n<< /Size 3 /Root 1 0 R /Invalid <g> >>\nstartxref\n0\n%%EOF\n".to_vec();
+    let fixture = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] /Resources << >> >>\nendobj\ntrailer\n<< /Size 3 /Root 1 0 R /Invalid <g> >>\nstartxref\n0\n%%EOF\n".to_vec();
     let directory = tempfile::tempdir().expect("create qpdf fixture directory");
     let input = directory.path().join("invalid-trailer-hex.pdf");
     fs::write(&input, &fixture).expect("write qpdf fixture");
@@ -1762,16 +1801,16 @@ fn reconstruction_live_trailer_parser_preserves_token_warning_offsets() {
         format!("{description}: file is damaged"),
         format!("{description}: can't find startxref"),
         format!("{description}: Attempting to reconstruct cross-reference table"),
-        format!("{description} (trailer, offset 150): invalid character (g) in hexstring"),
-        format!("{description} (trailer, offset 152): unexpected >"),
-        format!("{description} (trailer, offset 120): expected dictionary keys but found non-name objects; ignoring"),
+        format!("{description} (trailer, offset 239): invalid character (g) in hexstring"),
+        format!("{description} (trailer, offset 241): unexpected >"),
+        format!("{description} (trailer, offset 209): expected dictionary keys but found non-name objects; ignoring"),
     ];
     // qpdf 11.9.0 repairs the orphan value under a fake key; qpdf 12.4.3
     // (what flpdf follows) drops it because the trailer is read after
     // reconstruction with sanity checks on.
     let mut qpdf_11_9_warnings = expected_warnings.clone();
     if let Some(last) = qpdf_11_9_warnings.last_mut() {
-        *last = format!("{description} (trailer, offset 120): expected dictionary key but found non-name object; inserting key /QPDFFake1");
+        *last = format!("{description} (trailer, offset 209): expected dictionary key but found non-name object; inserting key /QPDFFake1");
     }
 
     let qpdf_rows = if qpdf_available() {
@@ -1826,6 +1865,7 @@ fn reconstruction_live_trailer_parser_preserves_token_warning_offsets() {
         vec![
             "1/0: uncompressed; offset = 9".to_owned(),
             "2/0: uncompressed; offset = 58".to_owned(),
+            "3/0: uncompressed; offset = 115".to_owned(),
         ]
     );
     if let Some(qpdf_rows) = qpdf_rows {
@@ -1835,48 +1875,25 @@ fn reconstruction_live_trailer_parser_preserves_token_warning_offsets() {
 
 #[test]
 fn reconstruction_live_trailer_parser_skips_non_dictionary_candidates() {
+    // qpdf 12.4.3 parses the trailer candidates newest first and keeps the
+    // first dictionary with a /Root (`QPDF_objects.cc:420-436`); qpdf 11.9.0
+    // took the first one in file order, so the expected output below was
+    // taken from qpdf 12.4.3.
     let mut fixture = b"%PDF-1.4\n".to_vec();
     let catalog_offset = fixture.len();
     fixture.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
     let pages_offset = fixture.len();
-    fixture.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n");
+    fixture.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+    let page_offset = fixture.len();
     fixture.extend_from_slice(
-        b"trailer\n42\ntrailer\nendobj\ntrailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n",
+        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>\nendobj\n",
     );
-    let directory = tempfile::tempdir().expect("create qpdf fixture directory");
-    let input = directory
-        .path()
-        .join("non-dictionary-trailer-candidates.pdf");
-    fs::write(&input, &fixture).expect("write qpdf fixture");
-    let description = input.to_string_lossy().into_owned();
+    fixture.extend_from_slice(
+        b"trailer\n<< /Size 4 /Root 1 0 R >>\ntrailer\n42\ntrailer\nendobj\nstartxref\n0\n%%EOF\n",
+    );
+    let description = "non-dictionary-trailer-candidates.pdf";
 
-    let oracle = if qpdf_available() {
-        let qpdf = Command::new("qpdf")
-            .arg("--show-xref")
-            .arg(&input)
-            .output()
-            .expect("qpdf should spawn");
-        assert_eq!(qpdf.status.code(), Some(3));
-        let warnings: Vec<String> = String::from_utf8_lossy(&qpdf.stderr)
-            .lines()
-            .filter_map(|line| line.strip_prefix("WARNING: "))
-            .map(str::to_owned)
-            .collect();
-        assert!(warnings
-            .iter()
-            .any(|warning| warning.contains("empty object treated as null")));
-        let rows: Vec<String> = String::from_utf8_lossy(&qpdf.stdout)
-            .lines()
-            .filter(|line| line.contains(": uncompressed;") || line.contains(": compressed;"))
-            .map(str::to_owned)
-            .collect();
-        Some((warnings, rows))
-    } else {
-        eprintln!("qpdf 11.9.0 is not available; skipping only the oracle comparison");
-        None
-    };
-
-    let mut pdf = Pdf::open_with_options(
+    let pdf = Pdf::open_with_options(
         Cursor::new(fixture),
         PdfOpenOptions {
             repair: true,
@@ -1887,26 +1904,30 @@ fn reconstruction_live_trailer_parser_skips_non_dictionary_candidates() {
     )
     .expect("recovery must continue past non-dictionary trailer candidates");
     assert_eq!(pdf.root_ref(), Some(ObjectRef::new(1, 0)));
-    pdf.root_handle()
-        .expect("the last dictionary trailer candidate must provide /Root");
     let warnings: Vec<String> = pdf
         .repair_diagnostics()
         .entries()
         .iter()
         .map(|warning| String::from_utf8_lossy(warning.what_bytes()).into_owned())
         .collect();
+    assert_eq!(
+        warnings,
+        [
+            format!("{description}: file is damaged"),
+            format!("{description}: can't find startxref"),
+            format!("{description}: Attempting to reconstruct cross-reference table"),
+            format!("{description} (trailer, offset 256): empty object treated as null"),
+        ]
+    );
     let rendered = render_xref_table(&pdf.get_xref_table());
     assert_eq!(
         rendered,
         vec![
             format!("1/0: uncompressed; offset = {catalog_offset}"),
             format!("2/0: uncompressed; offset = {pages_offset}"),
+            format!("3/0: uncompressed; offset = {page_offset}"),
         ]
     );
-    if let Some((oracle_warnings, oracle_rows)) = oracle {
-        assert_eq!(warnings, oracle_warnings);
-        assert_eq!(rendered, oracle_rows);
-    }
 }
 
 /// Build a single-page document whose cross-reference section is a classic

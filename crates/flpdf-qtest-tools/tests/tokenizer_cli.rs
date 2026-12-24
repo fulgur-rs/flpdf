@@ -253,6 +253,33 @@ fn tokenizer_decodes_objstm_from_canonical_handle_without_replaying_container_re
     assert!(container_warnings[2].contains("offset 916"));
 }
 
+/// Give a spliced page-less fixture a page. The splice shifts the xref
+/// offsets, so opening reconstructs the table, and qpdf 12.4.3 rejects a
+/// reconstructed file without pages (`QPDF_objects.cc:510-514`).
+fn with_recoverable_page(mut bytes: Vec<u8>) -> Vec<u8> {
+    let kids = b"/Count 0 /Kids [ ]";
+    let start = bytes
+        .windows(kids.len())
+        .position(|window| window == kids)
+        .expect("empty page tree");
+    bytes.splice(
+        start..start + kids.len(),
+        b"/Count 1 /Kids [ 3 0 R ]".iter().copied(),
+    );
+    let xref = bytes
+        .windows(b"\nxref\n".len())
+        .rposition(|window| window == b"\nxref\n")
+        .expect("xref table")
+        + 1;
+    bytes.splice(
+        xref..xref,
+        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] /Resources << >> >>\nendobj\n"
+            .iter()
+            .copied(),
+    );
+    bytes
+}
+
 #[test]
 fn tokenizer_flushes_objstm_decode_warning_before_propagating_error() {
     let dir = tempfile::tempdir().expect("create tempdir");
@@ -268,8 +295,11 @@ fn tokenizer_flushes_objstm_decode_warning_before_propagating_error() {
         marker_start..marker_start + marker.len(),
         replacement.iter().copied(),
     );
-    fs::write(dir.path().join("malformed-objstm.pdf"), bytes)
-        .expect("write malformed ObjStm fixture");
+    fs::write(
+        dir.path().join("malformed-objstm.pdf"),
+        with_recoverable_page(bytes),
+    )
+    .expect("write malformed ObjStm fixture");
 
     let output = run(&["malformed-objstm.pdf"], dir.path());
 
@@ -317,8 +347,11 @@ fn tokenizer_aborts_on_unfilterable_objstm_like_qpdf() {
         marker_start..marker_start + marker.len(),
         replacement.iter().copied(),
     );
-    fs::write(dir.path().join("unfilterable-objstm.pdf"), bytes)
-        .expect("write unfilterable ObjStm fixture");
+    fs::write(
+        dir.path().join("unfilterable-objstm.pdf"),
+        with_recoverable_page(bytes),
+    )
+    .expect("write unfilterable ObjStm fixture");
 
     let (status, output) = run_merged(&["unfilterable-objstm.pdf"], dir.path());
 

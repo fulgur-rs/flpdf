@@ -264,7 +264,7 @@ fn recovered_compressed_catalog_pdf() -> Vec<u8> {
     bytes.extend_from_slice(b"\nendstream\nendobj\n");
 
     let pages_offset = bytes.len();
-    bytes.extend_from_slice(b"3 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n");
+    bytes.extend_from_slice(b"3 0 obj\n<< /Type /Pages /Kids [5 0 R] /Count 1 >>\nendobj\n");
 
     let xref_offset = bytes.len();
     let mut xref_entries = Vec::new();
@@ -282,7 +282,14 @@ fn recovered_compressed_catalog_pdf() -> Vec<u8> {
         .as_bytes(),
     );
     bytes.extend_from_slice(&xref_entries);
-    bytes.extend_from_slice(b"\nendstream\nendobj\n%%EOF\n");
+    bytes.extend_from_slice(b"\nendstream\nendobj\n");
+    // The page sits outside the xref stream; reconstruction finds it, and
+    // qpdf 12.4.3 rejects a reconstructed file without pages
+    // (`QPDF_objects.cc:510-514`).
+    bytes.extend_from_slice(
+        b"5 0 obj\n<< /Type /Page /Parent 3 0 R /MediaBox [0 0 1 1] /Resources << >> >>\nendobj\n",
+    );
+    bytes.extend_from_slice(b"%%EOF\n");
     bytes
 }
 
@@ -726,6 +733,8 @@ fn recovery_resolves_catalog_when_root_lives_in_object_stream() {
             "file is damaged",
             "can't find startxref",
             "Attempting to reconstruct cross-reference table",
+            // The page found by the scan is past the xref stream's /Size.
+            "reported number of objects (5) is not one plus the highest object number (5)",
         ]
     );
 }

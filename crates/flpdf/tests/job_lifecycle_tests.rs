@@ -5695,13 +5695,19 @@ fn json_job_opens_each_attachment_donor_at_its_verbose_boundary() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/minimal.pdf"),
     )
     .unwrap();
+    // The donors have a page: qpdf 12.4.3 rejects the damaged one otherwise
+    // (`QPDF_objects.cc:510-514`).
+    let one_page = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/compat/one-page.pdf"),
+    )
+    .unwrap();
     let write_with_attachment = |name: &str, key: &[u8]| -> std::path::PathBuf {
         let payload = tempdir.path().join(format!("{name}.bin"));
         std::fs::write(&payload, name.as_bytes()).unwrap();
         let mut job = Job::new();
         let mut pdf = job
             .open(
-                Cursor::new(minimal.clone()),
+                Cursor::new(one_page.clone()),
                 "fixture.pdf",
                 PdfOpenOptions::default(),
             )

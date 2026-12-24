@@ -1803,21 +1803,15 @@ mod tests {
 
     #[test]
     fn copy_attachments_records_source_warnings_even_with_no_attachments() {
-        // A `startxref` offset past EOF forces `repair: true` recovery,
-        // which records a warning repair diagnostic on the
-        // opened document (qpdf: "file is damaged" / "Attempting to
-        // reconstruct cross-reference table").
-        let mut bytes = minimal_fixture_bytes();
-        // The fixture's own trailer/startxref tail is replaced with one
-        // pointing far beyond the file's length.
-        let cut = bytes
-            .windows(4)
-            .rposition(|w| w == b"xref")
-            .expect("fixture must contain an xref keyword");
-        bytes.truncate(cut);
-        bytes.extend_from_slice(
-            b"xref\n0 1\n0000000000 65535 f \ntrailer\n<< /Size 1 /Root 1 0 R >>\nstartxref\n999999\n%%EOF\n",
-        );
+        // A file without `startxref` forces `repair: true` recovery, which
+        // records a warning repair diagnostic on the opened document (qpdf:
+        // "file is damaged" / "Attempting to reconstruct cross-reference
+        // table"). The donor has a page so that the recovery succeeds.
+        let bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/test_driver/missing_startxref.pdf"
+        ))
+        .to_vec();
         let source_options = PdfOpenOptions {
             repair: true,
             ..PdfOpenOptions::default()
