@@ -1421,14 +1421,16 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
                 ),
             ));
         }
-        if self.max_bad_count != 0 {
+        // qpdf `if (max_bad_count_ && --max_bad_count_ == 0)`.
+        let exhausted = self.max_bad_count != 0 && {
             self.max_bad_count -= 1;
-            if self.max_bad_count == 0 {
-                return Err(self.limits_error(
-                    "parser-max-errors",
-                    "too many errors during parsing; treating object as null",
-                ));
-            }
+            self.max_bad_count == 0
+        };
+        if exhausted {
+            return Err(self.limits_error(
+                "parser-max-errors",
+                "too many errors during parsing; treating object as null",
+            ));
         }
         if self.good_count > 4 {
             self.good_count = 0;
@@ -2802,15 +2804,13 @@ mod live_input_tests {
         )
     }
 
-    fn exc_detail(result: Result<LiveParsedObject>) -> Vec<u8> {
-        match result {
-            Err(Error::Exc(exc)) => exc.get_message_detail().to_vec(),
-            Err(other) => panic!("expected a contextless QPDFExc, got {other:?}"),
-            Ok(parsed) => panic!(
-                "expected a contextless QPDFExc, got {:?}",
-                parsed.diagnostics
-            ),
-        }
+    fn exc_detail(result: Result<LiveParsedObject>) -> Option<Vec<u8>> {
+        let error = result.err();
+        let exc = error.as_ref().and_then(|error| match error {
+            Error::Exc(exc) => Some(exc),
+            _ => None, // cov:ignore: test failure arm for a non-QPDFExc error
+        });
+        exc.map(|exc| exc.get_message_detail().to_vec())
     }
 
     // qpdf 12.4.3 `Parser::warn` throws when the parser has no context, so
@@ -2853,9 +2853,7 @@ mod live_input_tests {
         for (bytes, sanity_checks, detail) in cases {
             assert_eq!(
                 exc_detail(parse_with_flags(bytes, false, sanity_checks)),
-                detail,
-                "{}",
-                String::from_utf8_lossy(bytes)
+                Some(detail.to_vec())
             );
         }
     }
@@ -2875,9 +2873,7 @@ mod live_input_tests {
             let parsed = parse_with_flags(bytes, true, true).expect("warnings, not errors");
             assert_eq!(
                 parsed.diagnostics.last().map(|d| d.message.as_slice()),
-                Some(last),
-                "{}",
-                String::from_utf8_lossy(bytes)
+                Some(last)
             );
         }
         let dropped = parse_with_flags(b"<< /A 1 2 >>", true, true).expect("dictionary");

@@ -191,19 +191,21 @@ fn parse_content_stream_handles_internal<C: ObjectHandleParserCallbacks>(
         let object = if object.is_initialized() {
             object
         } else {
-            if max_bad_count != 0 {
+            // qpdf `if (max_bad_count && --max_bad_count == 0)`.
+            let exhausted = max_bad_count != 0 && {
                 max_bad_count -= 1;
-                if max_bad_count == 0 {
-                    Limits::error();
-                    deliver_diagnostic(
-                        context.as_ref(),
-                        source_description,
-                        "stream data",
-                        live_input.position(),
-                        b"limits error(parser-max-errors): too many errors during content stream parsing",
-                    )?;
-                    return Ok(stopped_on_container_eof);
-                }
+                max_bad_count == 0
+            };
+            if exhausted {
+                Limits::error();
+                deliver_diagnostic(
+                    context.as_ref(),
+                    source_description,
+                    "stream data",
+                    live_input.position(),
+                    b"limits error(parser-max-errors): too many errors during content stream parsing",
+                )?; // cov:ignore: LLVM attributes this successful diagnostic-delivery terminator to the fallible error edge.
+                return Ok(stopped_on_container_eof);
             }
             ObjectHandle::null()
         };
