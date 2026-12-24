@@ -7,8 +7,7 @@
 **移行先:** qpdf 12.4.3 (`v12.4.3`) — oracle 切り替えまでは参照用。
 `scripts/fetch-qpdf-source.sh --version 12.4.3` で 11.9.0 と並べて取得する
 （`--print-path` も同じく `--version` を付ける）。qtest の 12.4.3 コーパスと
-ledger は flpdf-qtest の `vendor-v12.4.3/`（コミットせず、`scripts/fetch-target-corpus.sh`
-が sha256 固定の release tarball から取得）と `parity/qtest-12.4.3.jsonl`、
+ledger は flpdf-qtest の `vendor-v12.4.3/` と `parity/qtest-12.4.3.jsonl`、
 CI では `qtest-target` ジョブ（非ブロック、baseline は
 `.github/qtest-baseline-v12.4.3.jsonl`）。本表の行番号は引き続き 11.9.0 基準
 **調査日:** 2026-07-29（初版）/ 2026-08-02（Phase 2 着手時の再測 — `flpdf-1e5g`）/
