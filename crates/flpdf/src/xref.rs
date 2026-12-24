@@ -2814,7 +2814,7 @@ fn recover_xref_entries_from_source(
                                 b"",
                                 -1,
                                 format!("ignoring object with impossibly large id {obj}"),
-                            ))?;
+                            ))?; // cov:ignore: warning-sink failure is not injectable through the qpdf success oracle
                         }
                     }
                 }
@@ -2860,7 +2860,7 @@ fn recover_xref_entries_from_source(
                 b"trailer",
                 i64::try_from(offset).unwrap_or(i64::MAX),
                 b"recovered trailer has no /Root entry",
-            ))?;
+            ))?; // cov:ignore: warning-sink failure is not injectable through the qpdf success oracle
         }
         check_warnings()?;
     }
@@ -2953,10 +2953,12 @@ impl<'a> ReconstructScanSource<'a> {
             let mut tokenizer = Tokenizer::new(window);
             let token = tokenizer.read_qpdf_token(max_len)?;
             let consumed = tokenizer.position();
+            // cov:ignore-start: the scan's MAX_LEN (10) stops every token inside the 128-byte window
             if consumed == window.len() && start + (window.len() as u64) < eof {
                 len = len.saturating_mul(2);
                 continue;
             }
+            // cov:ignore-end
             let tell = start + consumed as u64;
             self.owner.source_seek_nonnegative(tell)?;
             return Ok((token, tell));
@@ -4497,7 +4499,7 @@ fn parse_xref_entries(
                         fields[1],
                         qpdf_to_int(fields[2])?,
                         stream_data_offset,
-                    )?;
+                    );
                 }
             }
             obj += 1;
@@ -4521,18 +4523,18 @@ fn insert_xref_entry(
     f1: i64,
     f2: i32,
     stream_data_offset: Option<usize>,
-) -> Result<()> {
+) {
     let new_gen = if f0 == 2 { 0 } else { f2 };
     if !(f0 == 1 || f0 == 2) {
-        return Ok(());
+        return;
     }
     let max_id = i64::from(context.xref_table_max_id());
     if !(obj > 0 && i64::from(obj) <= max_id && 0 <= f2 && new_gen < 65535) {
         // qpdf silently ignores invalid or impossibly large object ids.
-        return Ok(());
+        return;
     }
     if registration.deleted_objects_contains(obj as u32) {
-        return Ok(());
+        return;
     }
     // qpdf's `damagedPDF("xref stream", message)` uses the input's last
     // offset, which `getStreamData` left at the stream payload start.
@@ -4550,14 +4552,14 @@ fn insert_xref_entry(
     if f0 == 2 {
         if f1 == i64::from(obj) {
             warn(context, format!("self-referential object stream {obj}"));
-            return Ok(());
+            return;
         }
         if f1 > max_id {
             warn(
                 context,
                 format!("object stream id {f1} for object {obj} is impossibly large"),
             );
-            return Ok(());
+            return;
         }
     }
     let key = ObjGen::new(obj, new_gen);
@@ -4574,7 +4576,6 @@ fn insert_xref_entry(
         }
     };
     registration.insert_xref_entry(key, entry);
-    Ok(())
 }
 
 /// qpdf 12.4.3 `Objects::insertFreeXrefEntry`.
@@ -6854,6 +6855,10 @@ mod final_handle_tests {
             source_read_failure: false,
             accept_warnings: None,
         };
+        assert!(
+            parse_non_negative_u64_handle(&ObjectHandle::integer(-1), "/Prev")
+                .is_err_and(|error| error.to_string().contains("/Prev is negative"))
+        );
         assert_eq!(owner.warning_count(), 0);
         assert!(owner.last_cached_catalog().is_none());
         assert!(!owner.parsed());
