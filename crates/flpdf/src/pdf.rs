@@ -140,10 +140,9 @@ pub struct Pdf<R: Read + Seek + 'static> {
     /// state explicit so Rust does not silently replace a live resolver while
     /// previously issued handles still point at it.
     pub(crate) parsed: bool,
-    /// Whether qpdf's enhanced `QPDF::getRoot` checks are enabled for a
-    /// document check (`QPDF::JobSetter::setCheckMode`,
-    /// `libqpdf/QPDFJob.cc:745-752`).
-    pub(crate) check_mode: bool,
+    /// qpdf's `Objects::root_checked_`: whether `QPDF::getRoot` has already
+    /// validated the Catalog `/Type` (`libqpdf/QPDF.cc:668-685`).
+    pub(crate) root_checked: bool,
     pub(crate) trailer: ObjectHandle,
     /// qpdf's xref-parser-owned `first_xref_item_offset` used by the
     /// linearization `/T` check; zero preserves qpdf's initialized default
@@ -610,30 +609,26 @@ impl<R: Read + Seek> Pdf<R> {
                 message,
             )));
         }
-        if self.check_mode
-            && !root
+        if !self.root_checked {
+            self.root_checked = true;
+            if !root
                 .try_get_key(b"/Type")?
                 .try_is_name_and_equals(b"Catalog")?
-        {
-            // qpdf's check mode warns and repairs an invalid Catalog type in
-            // `QPDF::getRoot` (`libqpdf/QPDF.cc:2354-2366`). The replacement
-            // is on the live handle so later inspection branches observe the
-            // same repaired Catalog.
-            self.resolver.push_qpdf_warning(Exc::new(
-                ErrorCode::DamagedPdf,
-                self.resolver.input_description(),
-                b"",
-                0,
-                b"catalog /Type entry missing or invalid",
-            ))?;
-            root.replace_key(b"/Type", ObjectHandle::name(b"Catalog".to_vec()))?;
+            {
+                // qpdf warns once and repairs the Catalog type on the live
+                // handle (`QPDF::getRoot`, `libqpdf/QPDF.cc:674-683`), so later
+                // readers observe the repaired Catalog.
+                self.resolver.push_qpdf_warning(Exc::new(
+                    ErrorCode::DamagedPdf,
+                    self.resolver.input_description(),
+                    b"",
+                    0,
+                    b"Catalog: setting missing or invalid /Type entry to /Catalog",
+                ))?;
+                root.replace_key(b"/Type", ObjectHandle::name(b"Catalog".to_vec()))?;
+            }
         }
         Ok(root)
-    }
-
-    /// Enable or disable qpdf's enhanced root checks for a document check.
-    pub(crate) fn set_check_mode(&mut self, enabled: bool) {
-        self.check_mode = enabled;
     }
 }
 

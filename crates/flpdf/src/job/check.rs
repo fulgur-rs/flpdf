@@ -338,11 +338,6 @@ fn check_document_with_suppression<R: Read + Seek + 'static>(
     checking_line.push(b'\n');
     logger.info(checking_line)?;
 
-    // qpdf's doCheck enables check mode immediately after the checking line;
-    // the following getExtensionLevel call then reaches getRoot and emits the
-    // Catalog /Type warning in the correct position (`QPDFJob.cc:745-754`).
-    pdf.set_check_mode(true);
-
     // qpdf's doCheck reads `getExtensionLevel()` twice -- once into a local
     // for the `> 0` guard, once more (redundantly) as the `cout <<` operand
     // that prints it (`QPDFJob.cc:753-758`). Each call independently clamps

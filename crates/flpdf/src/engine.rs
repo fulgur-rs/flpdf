@@ -6,6 +6,7 @@
 // Used by the public factory API's intra-doc links.
 #[allow(unused_imports)]
 use crate::error::EncryptedError;
+use crate::object_handle::DocumentResolver;
 use crate::reader::resolver::{ResolverHandle, ResolverWarningOptions};
 use crate::reader::{PdfOpenOptions, ReopenableFile};
 use crate::xref::{load_xref_state_from_source, XrefLoadOptions};
@@ -70,7 +71,7 @@ impl<R: Read + Seek> Pdf<R> {
             input_source_control: None,
             version: String::new(),
             parsed: false,
-            check_mode: false,
+            root_checked: false,
             trailer: ObjectHandle::uninitialized(),
             first_xref_item_offset: 0,
             uncompressed_after_compressed: false,
@@ -293,7 +294,7 @@ impl<R: Read + Seek> Pdf<R> {
             input_source_control: None,
             version: loaded.version,
             parsed: true,
-            check_mode: false,
+            root_checked: false,
             trailer,
             first_xref_item_offset,
             uncompressed_after_compressed,
@@ -345,7 +346,29 @@ impl<R: Read + Seek> Pdf<R> {
                 return Err(Error::with_open_diagnostics(error, diagnostics));
             }
         }
+        if let Err(error) = pdf.check_page_tree_after_parse() {
+            let diagnostics = pdf.repair_diagnostics();
+            return Err(Error::with_open_diagnostics(error, diagnostics));
+        }
         Ok(pdf)
+    }
+
+    /// qpdf's closing check in `Objects::parse`: a parsed document must have a
+    /// dictionary `/Pages` in its Catalog (`QPDF_objects.cc:280-283`).
+    fn check_page_tree_after_parse(&mut self) -> Result<()> {
+        if self.resolver.raw_xref_entries().is_empty() {
+            return Ok(());
+        }
+        if !self.root_handle()?.try_get_key(b"/Pages")?.try_is_dictionary()? {
+            return Err(Error::Exc(Exc::new(
+                ErrorCode::DamagedPdf,
+                self.resolver.input_description(),
+                b"",
+                -1,
+                b"unable to find page tree",
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -746,7 +769,7 @@ mod tests {
 
     #[test]
     fn strict_open_wraps_a_canonical_qpdf_exception() {
-        let mut bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n".to_vec();
+        let mut bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n".to_vec();
         let xref = bytes.len();
         bytes.extend_from_slice(b"xref\n0 2\n0000000000 65535 f \n000000000x 00000 n \n");
         bytes.extend_from_slice(
