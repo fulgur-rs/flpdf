@@ -2584,10 +2584,13 @@ mod tests {
 
         let output = Arc::new(Mutex::new(Vec::new()));
         let logger = logger_with_capture(Arc::clone(&output));
-        let mut page_pdf = Pdf::open(Cursor::new(single_page_content_pdf_bytes(
-            b"999999999999999999999999",
-        )))
-        .expect("malformed content fixture should open");
+        // An unknown filter fails only the page-content walk; qpdf 12 turns
+        // parse-time integer overflow into a warning, so it no longer works here.
+        let unknown_filter = String::from_utf8(corrupt_content_stream_pdf_bytes())
+            .expect("ascii fixture")
+            .replace("/Filter /FlateDecode", "/Filter /Foo        ");
+        let mut page_pdf = Pdf::open(Cursor::new(unknown_filter.into_bytes()))
+            .expect("malformed content fixture should open");
         assert!(matches!(
             check_document(&mut page_pdf, &logger, "qpdf", "page-failure.pdf"),
             Err(CheckError::ErrorsDetected)

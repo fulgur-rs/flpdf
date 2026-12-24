@@ -2,6 +2,7 @@
 //!
 //! qpdf correspondence: QPDFParser.cc live file-object parsing plus slice object/content consumer boundaries.
 //!
+use crate::global::Limits;
 use crate::object_handle::{DocumentResolver, ObjectHandle, ObjectValue, NO_PARSED_OFFSET};
 use crate::tokenizer::{PushedLiveToken, PushedSimpleToken, Token, TokenType, Tokenizer};
 use crate::{Error, ErrorCode, Exc, ObjectRef, Result};
@@ -491,8 +492,9 @@ pub(crate) struct LiveParsedObject {
 pub(crate) fn parse_live_file_object<I: LiveInput>(
     input: &mut I,
     resolver: &mut dyn HandleResolver,
+    sanity_checks: bool,
 ) -> Result<LiveParsedObject> {
-    parse_live_file_object_with_context(input, resolver, true, None)
+    parse_live_file_object_with_context(input, resolver, true, None, sanity_checks)
 }
 
 /// Parse one file-object value with the optional document-specific string
@@ -501,8 +503,9 @@ pub(crate) fn parse_live_file_object_with_decrypter<I: LiveInput>(
     input: &mut I,
     resolver: &mut dyn HandleResolver,
     decrypter: Option<&mut dyn StringDecrypter>,
+    sanity_checks: bool,
 ) -> Result<LiveParsedObject> {
-    parse_live_file_object_with_context(input, resolver, true, decrypter)
+    parse_live_file_object_with_context(input, resolver, true, decrypter, sanity_checks)
 }
 
 /// Parse one standalone object string through qpdf's parser entry point with
@@ -535,14 +538,21 @@ pub(crate) fn parse_explicit_object_handle_with_description(
         )),
         warning_object_description: Some(object_description.as_bytes().to_vec()),
     };
-    let parsed =
-        parse_live_file_object_with_context(&mut input_source, &mut detached_handles, false, None)?;
+    let parsed = parse_live_file_object_with_context(
+        &mut input_source,
+        &mut detached_handles,
+        false,
+        None,
+        false,
+    )?;
 
     if let Some(error) = trailing_data_error(input, parsed.next_offset, parsed.last_offset) {
         return Err(error);
     }
 
-    Ok(parsed.value)
+    // qpdf's static `Parser::parse` returns null where the parser left the
+    // object uninitialized (`QPDFParser.cc:51-66`).
+    Ok(initialized_or_null(parsed.value))
 }
 
 /// Parse one object string with an owning document parser context. The caller
@@ -553,7 +563,17 @@ pub(crate) fn parse_object_handle_with_context(
     resolver: &mut dyn HandleResolver,
 ) -> Result<LiveParsedObject> {
     let mut input_source = SliceLiveInput::new(input);
-    parse_live_file_object_with_context(&mut input_source, resolver, true, None)
+    parse_live_file_object_with_context(&mut input_source, resolver, true, None, false)
+}
+
+/// qpdf's public parse overloads hand back `QPDF_Null` where the parser left
+/// its result uninitialized (`QPDFParser.cc:51-66,98-120`).
+pub(crate) fn initialized_or_null(value: ObjectHandle) -> ObjectHandle {
+    if value.is_initialized() {
+        value
+    } else {
+        ObjectHandle::null()
+    }
 }
 
 fn is_c_whitespace(byte: u8) -> bool {
@@ -581,8 +601,16 @@ fn parse_live_file_object_with_context<I: LiveInput>(
     resolver: &mut dyn HandleResolver,
     has_context: bool,
     decrypter: Option<&mut dyn StringDecrypter>,
+    sanity_checks: bool,
 ) -> Result<LiveParsedObject> {
-    parse_live_object_with_context(input, resolver, has_context, decrypter, false)
+    parse_live_object_with_context(
+        input,
+        resolver,
+        has_context,
+        decrypter,
+        false,
+        sanity_checks,
+    )
 }
 
 /// Parse one content-stream object from a live source, sharing every recovery
@@ -601,8 +629,9 @@ fn parse_live_file_object_with_context<I: LiveInput>(
 pub(crate) fn parse_live_content_stream_object<I: LiveInput>(
     input: &mut I,
     resolver: &mut dyn HandleResolver,
+    sanity_checks: bool,
 ) -> Result<LiveParsedObject> {
-    parse_live_object_with_context(input, resolver, true, None, true)
+    parse_live_object_with_context(input, resolver, true, None, true, sanity_checks)
 }
 
 fn parse_live_object_with_context<I: LiveInput>(
@@ -611,6 +640,7 @@ fn parse_live_object_with_context<I: LiveInput>(
     has_context: bool,
     decrypter: Option<&mut dyn StringDecrypter>,
     content_stream: bool,
+    sanity_checks: bool,
 ) -> Result<LiveParsedObject> {
     let mut tokens = LiveTokenSource::new(input);
     let mut parser = LiveFileParser {
@@ -621,13 +651,31 @@ fn parse_live_object_with_context<I: LiveInput>(
         diagnostics: Vec::new(),
         good_count: 0,
         bad_count: 0,
-        give_up: false,
+        max_bad_count: Limits::parser_max_errors(),
+        empty: None,
         has_context,
         decrypter,
         content_stream,
+        sanity_checks,
     };
     parser.parse()
 }
+
+/// qpdf's `Parser::Error` and the exceptions `Parser::parse` lets through
+/// (`libqpdf/QPDFParser.cc:161-176`). `Abort` is the private `Error` that
+/// gives up on the current object; `Fail` carries every other failure.
+enum Interrupt {
+    Abort,
+    Fail(Error),
+}
+
+impl From<Error> for Interrupt {
+    fn from(error: Error) -> Self {
+        Self::Fail(error)
+    }
+}
+
+type Flow<T> = std::result::Result<T, Interrupt>;
 
 struct LiveFileParser<'tokens, 'input, 'decrypter, I: LiveInput> {
     tokens: &'tokens mut LiveTokenSource<'input, I>,
@@ -635,22 +683,32 @@ struct LiveFileParser<'tokens, 'input, 'decrypter, I: LiveInput> {
     integer_count: usize,
     integer_buffer: [Option<PendingInteger>; 2],
     diagnostics: Vec<ParserDiagnostic>,
-    /// qpdf's `good_count` / `bad_count` recovery guard. These counters apply
-    /// after the outer container has entered `parseRemainder`.
+    /// qpdf's `good_count_` / `bad_count_` recovery guard
+    /// (`libqpdf/qpdf/QPDFParser.hh:271-275`). These counters apply after the
+    /// outer container has entered `parse_remainder`.
     good_count: usize,
     bad_count: usize,
-    give_up: bool,
+    /// qpdf's `max_bad_count_{Limits::parser_max_errors()}`
+    /// (`libqpdf/qpdf/QPDFParser.hh:273`): the per-parse error budget.
+    max_bad_count: u32,
+    /// qpdf's `empty_` (`libqpdf/qpdf/QPDFParser.hh`): set with the offset
+    /// of the `endobj` (or content EOF) that made this object empty.
+    empty: Option<u64>,
     has_context: bool,
     decrypter: Option<&'decrypter mut dyn StringDecrypter>,
-    /// qpdf's `QPDFParser::parse`/`parseRemainder` `content_stream` parameter
-    /// (`libqpdf/QPDFParser.cc:27,130`): flips EOF, bare-word, and integer
+    /// qpdf's `Parser` `content_stream` parameter
+    /// (`libqpdf/QPDFParser.cc:192,252`): flips EOF, bare-word, and integer
     /// handling between file-object and content-stream grammar.
     content_stream: bool,
+    /// qpdf's `sanity_checks_` (`libqpdf/QPDFParser.cc:118-133`): the caller
+    /// is reading a damaged file, so a container whose nesting looks corrupt
+    /// is given up instead of repaired.
+    sanity_checks: bool,
 }
 
 /// qpdf's `QPDFParser::StackFrame` keeps incomplete containers on the heap,
-/// letting `parseRemainder` advance through nested arrays and dictionaries
-/// without growing the caller's native stack (`libqpdf/qpdf/QPDFParser.hh:33-48`).
+/// letting `parse_remainder` advance through nested arrays and dictionaries
+/// without growing the caller's native stack (`libqpdf/qpdf/QPDFParser.hh`).
 enum LiveFrame {
     Array {
         values: Vec<ObjectHandle>,
@@ -666,13 +724,32 @@ enum LiveFrame {
     },
 }
 
+impl LiveFrame {
+    /// qpdf `frame_->olist.size()`: array elements, or the values of a
+    /// dictionary that are still missing their keys.
+    fn olist_len(&self) -> usize {
+        match self {
+            Self::Array { values, .. } => values.len(),
+            Self::Dictionary { orphan_values, .. } => orphan_values.len(),
+        }
+    }
+
+    /// qpdf `frame_->dict.size()`; arrays have an empty `dict`.
+    fn dict_len(&self) -> usize {
+        match self {
+            Self::Array { .. } => 0,
+            Self::Dictionary { values, .. } => values.len(),
+        }
+    }
+}
+
 impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
-    /// qpdf correspondence: `QPDFParser::parse` (`libqpdf/QPDFParser.cc:27-34`).
-    /// `QPDF::ParseGuard pg(context)` there is a stack-local RAII object whose
-    /// constructor/destructor bracket the entire method body, restoring the
-    /// guard on both the normal and every early-`return` exit; `begin_parse`/
-    /// `end_parse` bracket [`Self::parse_body`] the same way, since `Drop`
-    /// cannot run fallibly in Rust and this method has several `?` exits.
+    /// qpdf correspondence: `Parser::parse(bool content_stream)`
+    /// (`libqpdf/QPDFParser.cc:161-176`) around `parse_first`.
+    /// `QPDF::Doc::ParseGuard pg(context_)` in `parse_first` is a
+    /// stack-local RAII object; `begin_parse`/`end_parse` bracket
+    /// [`Self::parse_body`] the same way, since `Drop` cannot run fallibly in
+    /// Rust and this method has several `?` exits.
     fn parse(&mut self) -> Result<LiveParsedObject> {
         self.resolver.begin_parse()?;
         let result = self.parse_body();
@@ -681,64 +758,110 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
     }
 
     fn parse_body(&mut self) -> Result<LiveParsedObject> {
-        // QPDFParser records `input->tell()` before reading its first token,
-        // deliberately including leading whitespace in a top-level scalar's
-        // parsed offset (`QPDFParser.cc:32-36,413-421`).
-        let start = self.tokens.tell()?;
-        let start_offset = i64::try_from(start).unwrap_or(i64::MAX);
-        let token = self.next_token()?;
-
-        // qpdf's content-stream branch is checked first, ahead of the
-        // `endobj` shortcut below: an EOF as the content stream's very first
-        // token leaves the object uninitialized with no warning
-        // (`QPDFParser.cc:44-47`), unlike file-object EOF's warned Null.
-        if self.content_stream && token.token_type() == TokenType::Eof {
-            return Ok(LiveParsedObject {
-                value: ObjectHandle::uninitialized(),
-                parsed_offset: NO_PARSED_OFFSET,
-                last_offset: self.tokens.last_offset(),
-                next_offset: token.start(),
-                empty: None,
-                diagnostics: std::mem::take(&mut self.diagnostics),
-            });
-        }
-
-        if !self.content_stream && token.is_word_value(b"endobj") {
-            self.tokens.seek(token.start() as u64)?;
-            return Ok(LiveParsedObject {
-                value: ObjectHandle::null(),
-                parsed_offset: NO_PARSED_OFFSET,
-                last_offset: self.tokens.last_offset(),
-                next_offset: token.start(),
-                empty: Some(token.start() as u64),
-                diagnostics: std::mem::take(&mut self.diagnostics),
-            });
-        }
-
-        let value = match token.token_type() {
-            TokenType::ArrayOpen | TokenType::DictOpen => {
-                let mut frames = Vec::new();
-                self.push_frame(&mut frames, token)?;
-                self.parse_remainder(&mut frames)?
+        let value = match self.parse_first() {
+            Ok(value) => value,
+            Err(Interrupt::Abort) => ObjectHandle::uninitialized(),
+            // qpdf rethrows `QPDFExc` and `std::logic_error`, and turns any
+            // other `std::exception` (a `std::runtime_error` such as an
+            // integer conversion overflow) into a warning and an
+            // uninitialized result (`QPDFParser.cc:165-175`).
+            Err(Interrupt::Fail(Error::System(message))) => {
+                let offset = self.tokens.last_offset();
+                self.warn(
+                    offset,
+                    format!("treating object as null because of error during parsing: {message}"),
+                )?;
+                ObjectHandle::uninitialized()
             }
-            _ => self.parse_scalar_token(token, start_offset)?,
+            Err(Interrupt::Fail(error)) => return Err(error),
         };
-        let parsed_offset = value.get_parsed_offset();
+        let parsed_offset = if value.is_initialized() {
+            value.get_parsed_offset()
+        } else {
+            NO_PARSED_OFFSET
+        };
         let next_offset = usize::try_from(self.tokens.tell()?).unwrap_or(usize::MAX);
         Ok(LiveParsedObject {
             value,
             parsed_offset,
             last_offset: self.tokens.last_offset(),
             next_offset,
-            empty: None,
+            empty: self.empty,
             diagnostics: std::mem::take(&mut self.diagnostics),
         })
     }
 
-    /// Mirrors qpdf's iterative `QPDFParser::parseRemainder`: each token
-    /// updates the top heap-owned frame, while a completed frame is popped and
-    /// supplied to its parent rather than returned through recursive calls.
-    fn parse_remainder(&mut self, frames: &mut Vec<LiveFrame>) -> Result<ObjectHandle> {
+    /// qpdf `Parser::parse_first` (`libqpdf/QPDFParser.cc:179-273`). Every
+    /// top-level token that cannot start an object leaves the result
+    /// uninitialized.
+    fn parse_first(&mut self) -> Flow<ObjectHandle> {
+        // qpdf records `input_.tell()` before reading its first token,
+        // deliberately including leading whitespace in a top-level scalar's
+        // parsed offset.
+        let start = self.tokens.tell()?;
+        let start_offset = i64::try_from(start).unwrap_or(i64::MAX);
+        let token = self.next_token()?;
+
+        match token.token_type() {
+            TokenType::Eof => {
+                if self.content_stream {
+                    // In content stream mode, leave the object uninitialized
+                    // to indicate EOF.
+                    self.empty = Some(token.start() as u64);
+                    return Ok(ObjectHandle::uninitialized());
+                }
+                self.warn_last("unexpected EOF")?;
+                Ok(ObjectHandle::uninitialized())
+            }
+            TokenType::Bad => Ok(ObjectHandle::uninitialized()),
+            TokenType::BraceOpen | TokenType::BraceClose => {
+                self.warn_last("treating unexpected brace token as null")?;
+                Ok(ObjectHandle::uninitialized())
+            }
+            TokenType::ArrayClose => {
+                self.warn_last("treating unexpected array close token as null")?;
+                Ok(ObjectHandle::uninitialized())
+            }
+            TokenType::DictClose => {
+                self.warn_last("unexpected dictionary close token")?;
+                Ok(ObjectHandle::uninitialized())
+            }
+            TokenType::ArrayOpen | TokenType::DictOpen => {
+                let mut frames = Vec::new();
+                Self::push_frame(&mut frames, &token);
+                self.parse_remainder(&mut frames)
+            }
+            TokenType::Word if !self.content_stream && token.is_word_value(b"endobj") => {
+                // qpdf treats an empty object as null without moving past the
+                // `endobj` (`QPDFParser.cc:247-258`).
+                self.empty = Some(token.start() as u64);
+                self.tokens.seek(token.start() as u64)?;
+                self.warn_last("empty object treated as null")?;
+                Ok(ObjectHandle::uninitialized())
+            }
+            TokenType::Word if !self.content_stream => {
+                self.warn_last("unknown token while reading object; treating as string")?;
+                let LiveToken::Owned(token) = token else {
+                    unreachable!("words are owned tokenizer tokens"); // cov:ignore: TokenType::Word is represented only by owned tokenizer tokens
+                };
+                Ok(self.direct_at(ObjectValue::String(token.value), start_offset))
+            }
+            TokenType::Space | TokenType::Comment | TokenType::InlineImage => {
+                // cov:ignore-start: the live file-object tokenizer excludes ignorable and inline-image tokens.
+                self.warn_last("treating unknown token type as null while reading object")?;
+                Ok(ObjectHandle::uninitialized())
+                // cov:ignore-end
+            }
+            _ => Ok(self.scalar(token, start_offset)?),
+        }
+    }
+
+    /// Mirrors qpdf's iterative `Parser::parse_remainder`
+    /// (`libqpdf/QPDFParser.cc:276-520`): each token updates the top
+    /// heap-owned frame, while a completed frame is popped and supplied to
+    /// its parent rather than returned through recursive calls.
+    fn parse_remainder(&mut self, frames: &mut Vec<LiveFrame>) -> Flow<ObjectHandle> {
+        self.bad_count = 0;
         loop {
             let token = self.next_token()?;
             self.good_count += 1;
@@ -769,41 +892,66 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
             }
 
             match token.token_type() {
-                TokenType::ArrayOpen | TokenType::DictOpen => {
-                    if !self.push_frame(frames, token)? {
-                        return Ok(ObjectHandle::null());
-                    }
-                }
-                TokenType::ArrayClose if matches!(frames.last(), Some(LiveFrame::Array { .. })) => {
-                    let frame = frames.pop().expect("array frame is present");
-                    let value = self.finish_array(frame);
-                    if frames.is_empty() {
-                        return Ok(value);
-                    }
-                    self.add_to_top_frame(frames, value)?;
-                }
-                TokenType::DictClose
-                    if matches!(frames.last(), Some(LiveFrame::Dictionary { .. })) =>
-                {
-                    let frame = frames.pop().expect("dictionary frame is present");
-                    let value = self.finish_dictionary(frame)?;
-                    if frames.is_empty() {
-                        return Ok(value);
-                    }
-                    self.add_to_top_frame(frames, value)?;
-                }
                 TokenType::Eof => {
-                    self.warn(token.start(), "parse error while reading object")?;
-                    if self.content_stream {
-                        // qpdf leaves the object uninitialized here too, but
-                        // only after the shared warning above
-                        // (`QPDFParser.cc:190-196`); the caller's uninitialized
-                        // check unwinds every open frame in `frames`.
-                        return Ok(ObjectHandle::uninitialized());
+                    self.warn_last("parse error while reading object")?;
+                    if !self.content_stream {
+                        self.warn_last("unexpected EOF")?;
                     }
-                    self.warn(token.start(), "unexpected EOF")?;
-                    return Ok(ObjectHandle::null());
+                    return Ok(ObjectHandle::uninitialized());
                 }
+                TokenType::Bad => {
+                    self.check_too_many_bad_tokens(frames)?;
+                    self.add_null(frames)?;
+                }
+                TokenType::BraceOpen | TokenType::BraceClose => {
+                    self.add_bad_null(frames, "treating unexpected brace token as null")?;
+                }
+                TokenType::ArrayClose => {
+                    if matches!(frames.last(), Some(LiveFrame::Array { .. })) {
+                        let frame = frames.pop().expect("array frame is present");
+                        let value = self.finish_array(frame);
+                        if frames.is_empty() {
+                            return Ok(value);
+                        }
+                        self.add_to_top_frame(frames, value)?;
+                    } else if self.sanity_checks {
+                        // During sanity checks, assume nesting of containers is
+                        // corrupt and the object is unusable.
+                        self.warn_last(
+                            "unexpected array close token; giving up on reading object",
+                        )?;
+                        return Ok(ObjectHandle::uninitialized());
+                    } else {
+                        self.add_bad_null(frames, "treating unexpected array close token as null")?;
+                    }
+                }
+                TokenType::DictClose => {
+                    if matches!(frames.last(), Some(LiveFrame::Dictionary { .. })) {
+                        let frame = frames.pop().expect("dictionary frame is present");
+                        let value = self.finish_dictionary(frame)?;
+                        if frames.is_empty() {
+                            return Ok(value);
+                        }
+                        self.add_to_top_frame(frames, value)?;
+                    } else if self.sanity_checks {
+                        self.warn_last(
+                            "unexpected dictionary close token; giving up on reading object",
+                        )?;
+                        return Ok(ObjectHandle::uninitialized());
+                    } else {
+                        self.add_bad_null(frames, "unexpected dictionary close token")?;
+                    }
+                }
+                TokenType::ArrayOpen | TokenType::DictOpen => {
+                    if frames.len() >= MAX_PARSE_DEPTH {
+                        return Err(self.limits_error(
+                            "parser-max-nesting",
+                            "ignoring excessively deeply nested data structure",
+                        ));
+                    }
+                    Self::push_frame(frames, &token);
+                }
+                TokenType::Null => self.add_null(frames)?,
                 TokenType::Name => {
                     if let Some(LiveFrame::Dictionary { pending_key, .. }) = frames.last_mut() {
                         if pending_key.is_none() {
@@ -819,23 +967,40 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
                             continue;
                         }
                     }
-                    let start = token.start();
-                    let value = self.parse_scalar_token(token, start as i64)?;
-                    self.add_to_top_frame(frames, value)?;
+                    self.add_scalar(frames, token)?;
                 }
+                TokenType::Word if !self.content_stream => {
+                    if self.sanity_checks {
+                        if token.is_word_value(b"endobj") || token.is_word_value(b"endstream") {
+                            // During sanity checks, assume an unexpected endobj
+                            // or endstream indicates that we are parsing past
+                            // the end of the object.
+                            self.warn_last(
+                                "unexpected 'endobj' or 'endstream' while reading object; giving up on reading object",
+                            )?;
+                            return Ok(ObjectHandle::uninitialized());
+                        }
+                        self.add_bad_null(
+                            frames,
+                            "unknown token while reading object; treating as null",
+                        )?;
+                        continue;
+                    }
+                    self.warn_last("unknown token while reading object; treating as string")?;
+                    self.check_too_many_bad_tokens(frames)?;
+                    self.add_scalar(frames, token)?;
+                }
+                // cov:ignore-start: the live file-object tokenizer excludes ignorable and inline-image tokens.
+                TokenType::Space | TokenType::Comment | TokenType::InlineImage => {
+                    self.add_bad_null(
+                        frames,
+                        "treating unknown token type as null while reading object",
+                    )?;
+                } // cov:ignore-end
                 _ => {
                     self.capture_raw_signature_contents(frames, &token);
-                    let start = token.start();
-                    let value = self.parse_scalar_token(token, start as i64)?;
-                    if self.give_up {
-                        return Ok(ObjectHandle::null());
-                    }
-                    self.add_to_top_frame(frames, value)?;
+                    self.add_scalar(frames, token)?;
                 }
-            }
-
-            if self.give_up {
-                return Ok(ObjectHandle::null());
             }
         }
     }
@@ -882,6 +1047,8 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
         Ok(())
     }
 
+    /// qpdf `Parser::add_int`: buffered integers bypass `add_scalar`'s
+    /// container-size check.
     fn add_pending_integer(
         &mut self,
         integer: PendingInteger,
@@ -891,7 +1058,7 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
         self.add_to_top_frame(frames, value)
     }
 
-    fn finish_integer_reference(&mut self, frames: &mut [LiveFrame]) -> Result<()> {
+    fn finish_integer_reference(&mut self, frames: &mut [LiveFrame]) -> Flow<()> {
         let first_index = if self.integer_count == 2 {
             1
         } else {
@@ -904,37 +1071,32 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
         let second = self.integer_buffer[second_index]
             .take()
             .expect("qpdf integer ring contains the reference generation");
-        self.integer_count = 0;
 
         if !self.has_context {
             return Err(Error::Internal(
-                "QPDFParser::parse called without context on an object with indirect references"
-                    .into(),
-            ));
+                "Parser::parse called without context on an object with indirect references".into(),
+            )
+            .into());
         }
-        let number = qpdf_int(first.value, first.start)?;
-        let generation = qpdf_int(second.value, second.start)?;
-        let value = if number >= 1 && (0..65535).contains(&generation) {
-            self.resolver.indirect_handle_at(
+        let number = qpdf_int(first.value)?;
+        let generation = qpdf_int(second.value)?;
+        if number >= 1 && (0..65535).contains(&generation) {
+            let value = self.resolver.indirect_handle_at(
                 ObjectRef::new(number as u32, generation as u16),
                 first.start as i64,
-            )
+            );
+            self.add_to_top_frame(frames, value)?;
         } else {
-            ObjectHandle::null()
-        };
-        self.add_to_top_frame(frames, value)
+            self.add_bad_null(
+                frames,
+                format!("treating bad indirect reference ({number} {generation} R) as null"),
+            )?;
+        }
+        self.integer_count = 0;
+        Ok(())
     }
 
-    fn push_frame(&mut self, frames: &mut Vec<LiveFrame>, token: LiveToken) -> Result<bool> {
-        // qpdf checks its existing `stack` before it emplaces a new frame:
-        // exactly 500 containers are accepted and the 501st recovers as null.
-        if frames.len() >= MAX_PARSE_DEPTH {
-            let warning = "ignoring excessively deeply nested data structure";
-            self.warn(token.start(), warning)?;
-            self.give_up = true;
-            return Ok(false);
-        }
-
+    fn push_frame(frames: &mut Vec<LiveFrame>, token: &LiveToken) {
         match token.token_type() {
             TokenType::ArrayOpen => frames.push(LiveFrame::Array {
                 values: Vec::new(),
@@ -950,12 +1112,42 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
             }),
             _ => unreachable!("only container tokens create live parser frames"), // cov:ignore: callers dispatch only opening container tokens
         }
-        Ok(true)
     }
 
     fn add_to_top_frame(&mut self, frames: &mut [LiveFrame], value: ObjectHandle) -> Result<()> {
         let frame = frames.last_mut().expect("live parser has an open frame");
         self.add_to_frame(frame, value)
+    }
+
+    /// qpdf `Parser::add_null`.
+    fn add_null(&mut self, frames: &mut [LiveFrame]) -> Result<()> {
+        self.add_to_top_frame(frames, ObjectHandle::null())
+    }
+
+    /// qpdf `Parser::add_bad_null`: warn, charge the error budget, and add a
+    /// null in place of the bad token.
+    fn add_bad_null(&mut self, frames: &mut [LiveFrame], message: impl AsRef<[u8]>) -> Flow<()> {
+        self.warn_last(message)?;
+        self.check_too_many_bad_tokens(frames)?;
+        self.add_null(frames)?;
+        Ok(())
+    }
+
+    /// qpdf `Parser::add_scalar`: a container that has reached qpdf's size
+    /// limit stops accepting scalars, and the next check gives up on it.
+    fn add_scalar(&mut self, frames: &mut [LiveFrame], token: LiveToken) -> Flow<()> {
+        let limit =
+            Limits::parser_max_container_size(self.bad_count != 0 || self.sanity_checks) as usize;
+        let frame = frames.last().expect("live parser has an open frame");
+        if frame.olist_len() >= limit || frame.dict_len() >= limit {
+            self.max_bad_count = 1;
+            // Always gives up: the container check comes first.
+            self.check_too_many_bad_tokens(frames)?;
+        }
+        let start = token.start();
+        let value = self.scalar(token, start as i64)?;
+        self.add_to_top_frame(frames, value)?;
+        Ok(())
     }
 
     fn capture_raw_signature_contents(&self, frames: &mut [LiveFrame], token: &LiveToken) {
@@ -1029,30 +1221,15 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
             values.insert(key, ObjectHandle::null());
         }
 
-        let orphan_names: std::collections::BTreeSet<Vec<u8>> = orphan_values
-            .iter()
-            .filter_map(ObjectHandle::peek_as_name)
-            .map(|name| {
-                let mut key = Vec::with_capacity(name.len() + 1);
-                key.push(b'/');
-                key.extend(name);
-                key
-            })
-            .collect();
-        let mut fake = 1;
-        for value in orphan_values {
-            let key = loop {
-                let candidate = format!("/QPDFFake{fake}").into_bytes();
-                fake += 1;
-                if !values.contains_key(&candidate) && !orphan_names.contains(&candidate) {
-                    break candidate;
-                }
-            };
-            let mut message =
-                b"expected dictionary key but found non-name object; inserting key ".to_vec();
-            message.extend_from_slice(key.as_slice());
-            self.warn(frame_offset, message)?;
-            values.insert(key, value);
+        if !orphan_values.is_empty() {
+            if self.sanity_checks {
+                self.warn(
+                    frame_offset,
+                    "expected dictionary keys but found non-name objects; ignoring",
+                )?;
+            } else {
+                self.fix_missing_keys(&mut values, orphan_values, frame_offset)?;
+            }
         }
 
         let restore_signature_contents = if contents.is_some() {
@@ -1085,7 +1262,44 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
         Ok(self.direct(ObjectValue::Dictionary(values), start))
     }
 
-    fn parse_scalar_token(&mut self, token: LiveToken, scalar_offset: i64) -> Result<ObjectHandle> {
+    /// qpdf `Parser::fix_missing_keys` (`libqpdf/QPDFParser.cc:588-611`).
+    fn fix_missing_keys(
+        &mut self,
+        values: &mut std::collections::BTreeMap<Vec<u8>, ObjectHandle>,
+        orphan_values: Vec<ObjectHandle>,
+        frame_offset: usize,
+    ) -> Result<()> {
+        let orphan_names: std::collections::BTreeSet<Vec<u8>> = orphan_values
+            .iter()
+            .filter_map(ObjectHandle::peek_as_name)
+            .map(|name| {
+                let mut key = Vec::with_capacity(name.len() + 1);
+                key.push(b'/');
+                key.extend(name);
+                key
+            })
+            .collect();
+        let mut fake = 1;
+        for value in orphan_values {
+            let key = loop {
+                let candidate = format!("/QPDFFake{fake}").into_bytes();
+                fake += 1;
+                if !values.contains_key(&candidate) && !orphan_names.contains(&candidate) {
+                    break candidate;
+                }
+            };
+            let mut message =
+                b"expected dictionary key but found non-name object; inserting key ".to_vec();
+            message.extend_from_slice(key.as_slice());
+            self.warn(frame_offset, message)?;
+            values.insert(key, value);
+        }
+        Ok(())
+    }
+
+    /// Build the scalar qpdf's `with_description`/`add_scalar` create for a
+    /// well-formed scalar token.
+    fn scalar(&mut self, token: LiveToken, scalar_offset: i64) -> Result<ObjectHandle> {
         match token {
             LiveToken::Integer { value, .. } => {
                 Ok(self.direct_at(ObjectValue::Integer(value), scalar_offset))
@@ -1101,20 +1315,16 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
                 if token_type == TokenType::Null {
                     return Ok(ObjectHandle::null());
                 }
-                self.parse_owned_scalar_token(
+                self.owned_scalar(
                     Token::from_parts(token_type, Vec::new(), Vec::new(), None, start..end),
                     scalar_offset,
                 )
             }
-            LiveToken::Owned(token) => self.parse_owned_scalar_token(token, scalar_offset),
+            LiveToken::Owned(token) => self.owned_scalar(token, scalar_offset),
         }
     }
 
-    fn parse_owned_scalar_token(
-        &mut self,
-        token: Token,
-        scalar_offset: i64,
-    ) -> Result<ObjectHandle> {
+    fn owned_scalar(&mut self, token: Token, scalar_offset: i64) -> Result<ObjectHandle> {
         match token.token_type {
             TokenType::Name => {
                 let mut value = token.value;
@@ -1135,60 +1345,18 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
                 Ok(self.direct_at(ObjectValue::Boolean(token.value == b"true"), scalar_offset))
             }
             // qpdf gives parsed null no description, so its parsed offset is
-            // always -1 (`QPDFParser.cc:81-82,308-310`).
+            // always -1.
             TokenType::Null => Ok(ObjectHandle::null()),
-            TokenType::Integer => {
-                unreachable!("live integer tokens use the compact path") // cov:ignore: LiveToken removes integers before the owned-token parser boundary
+            TokenType::Real => Ok(self.direct_at(ObjectValue::Real(token.value), scalar_offset)),
+            // A bare word reaches here as a content-stream operator, or as
+            // the string qpdf makes of an unknown file-object word.
+            TokenType::Word if self.content_stream => {
+                Ok(self.direct_at(ObjectValue::Operator(token.value), scalar_offset))
             }
-            TokenType::Real => self.real(token, scalar_offset),
-            TokenType::Word => {
-                // qpdf's content-stream branch takes every bare word as an
-                // operator, unconditionally and without a warning
-                // (`QPDFParser.cc:99-100,339-341`); the recovery budget below
-                // is a file-object-only concept.
-                if self.content_stream {
-                    return Ok(self.direct_at(ObjectValue::Operator(token.value), scalar_offset));
-                }
-                self.warn(
-                    token.start,
-                    "unknown token while reading object; treating as string",
-                )?;
-                self.too_many_bad_tokens(token.start)?;
-                Ok(self.direct_at(ObjectValue::String(token.value), scalar_offset))
-            }
-            TokenType::Bad => {
-                self.too_many_bad_tokens(token.start)?;
-                Ok(ObjectHandle::null())
-            }
-            TokenType::BraceOpen | TokenType::BraceClose => {
-                self.warn(token.start, "treating unexpected brace token as null")?;
-                self.too_many_bad_tokens(token.start)?;
-                Ok(ObjectHandle::null())
-            }
-            TokenType::ArrayClose => {
-                self.warn(token.start, "treating unexpected array close token as null")?;
-                self.too_many_bad_tokens(token.start)?;
-                Ok(ObjectHandle::null())
-            }
-            TokenType::DictClose => {
-                self.warn(token.start, "unexpected dictionary close token")?;
-                self.too_many_bad_tokens(token.start)?;
-                Ok(ObjectHandle::null())
-            }
-            TokenType::Eof => {
-                self.warn(token.start, "unexpected EOF")?;
-                Ok(ObjectHandle::null())
-            }
-            // cov:ignore-start: the live file-object tokenizer excludes ignorable and inline-image tokens.
-            TokenType::Space | TokenType::Comment | TokenType::InlineImage => {
-                self.warn(
-                    token.start,
-                    "treating unknown token type as null while reading object",
-                )?;
-                self.too_many_bad_tokens(token.start)?;
-                Ok(ObjectHandle::null())
-            } // cov:ignore-end
-            TokenType::DictOpen | TokenType::ArrayOpen => unreachable!("frame loop"), // cov:ignore: frame loop dispatches container tokens
+            TokenType::Word => Ok(self.direct_at(ObjectValue::String(token.value), scalar_offset)),
+            // cov:ignore-start: callers dispatch every other token type before building a scalar
+            _ => unreachable!("only scalar tokens are built into scalars"),
+            // cov:ignore-end
         }
     }
 
@@ -1208,10 +1376,6 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
         Ok(())
     }
 
-    fn real(&mut self, token: Token, offset: i64) -> Result<ObjectHandle> {
-        Ok(self.direct_at(ObjectValue::Real(token.value), offset))
-    }
-
     fn direct(&mut self, value: ObjectValue, offset: usize) -> ObjectHandle {
         self.direct_at(value, i64::try_from(offset).unwrap_or(i64::MAX))
     }
@@ -1223,8 +1387,8 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
     fn next_token(&mut self) -> Result<LiveToken> {
         let mut token = self.tokens.next_live_token()?;
         // qpdf reports a tokenizer error when it reads the physical token
-        // (`QPDFParser.cc:140-143`). Consume that one-shot diagnostic before
-        // the parser dispatches the token.
+        // (`QPDFParser.cc:202-204,287-289`). Consume that one-shot diagnostic
+        // before the parser dispatches the token.
         if let LiveToken::Owned(token) = &mut token {
             if let Some(message) = token.error_message.take() {
                 self.warn(token.start, message)?;
@@ -1233,21 +1397,69 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
         Ok(token)
     }
 
-    /// `QPDFParser::tooManyBadTokens` (`QPDFParser.cc:456-469`). The caller
-    /// has already emitted the token-specific warning; this may emit qpdf's
-    /// final give-up warning and asks all enclosing frames to return null.
-    fn too_many_bad_tokens(&mut self, offset: usize) -> Result<()> {
-        if self.good_count <= 4 {
-            self.bad_count += 1;
-            if self.bad_count > 5 {
-                self.warn(offset, "too many errors; giving up on reading object")?;
-                self.give_up = true;
+    /// qpdf `Parser::check_too_many_bad_tokens`
+    /// (`libqpdf/QPDFParser.cc:614-645`). The caller has already emitted the
+    /// token-specific warning; this may give up on the whole object.
+    fn check_too_many_bad_tokens(&mut self, frames: &[LiveFrame]) -> Flow<()> {
+        let frame = frames.last().expect("live parser has an open frame");
+        let limit = Limits::parser_max_container_size(self.bad_count != 0 || self.sanity_checks);
+        if frame.olist_len() >= limit as usize || frame.dict_len() >= limit as usize {
+            if self.bad_count != 0 {
+                return Err(self.limits_error(
+                    "parser-max-container-size-damaged",
+                    &format!(
+                        "encountered errors while parsing an array or dictionary with more than {limit} elements; giving up on reading object"
+                    ),
+                ));
             }
-        } else {
+            return Err(self.limits_error(
+                "parser-max-container-size",
+                &format!(
+                    "encountered an array or dictionary with more than {limit} elements during xref recovery; giving up on reading object"
+                ),
+            ));
+        }
+        if self.max_bad_count != 0 {
+            self.max_bad_count -= 1;
+            if self.max_bad_count == 0 {
+                return Err(self.limits_error(
+                    "parser-max-errors",
+                    "too many errors during parsing; treating object as null",
+                ));
+            }
+        }
+        if self.good_count > 4 {
+            self.good_count = 0;
             self.bad_count = 1;
+            return Ok(());
+        }
+        self.bad_count += 1;
+        let is_array = matches!(frame, LiveFrame::Array { .. });
+        if self.bad_count > 5 || (!is_array && (self.max_bad_count as usize) < frame.olist_len()) {
+            // Give up after 5 errors in close proximity or if the number of
+            // missing dictionary keys exceeds the remaining number of
+            // allowable total errors.
+            self.warn_last("too many errors; giving up on reading object")?;
+            return Err(Interrupt::Abort);
         }
         self.good_count = 0;
         Ok(())
+    }
+
+    /// qpdf `Parser::limits_error` (`libqpdf/QPDFParser.cc:648-653`).
+    fn limits_error(&mut self, limit: &str, message: &str) -> Interrupt {
+        Limits::error();
+        match self.warn_last(format!("limits error({limit}): {message}")) {
+            Ok(()) => Interrupt::Abort,
+            Err(error) => Interrupt::Fail(error),
+        }
+    }
+
+    /// qpdf `Parser::warn(std::string const&)`: the offset is the input's
+    /// last token offset.
+    fn warn_last(&mut self, message: impl AsRef<[u8]>) -> Result<()> {
+        let offset = self.tokens.last_offset();
+        self.warn(offset, message)
     }
 
     fn warn(&mut self, offset: usize, message: impl AsRef<[u8]>) -> Result<()> {
@@ -1591,7 +1803,7 @@ mod live_input_tests {
     fn parse_with_null_resolver(bytes: &'static [u8]) -> LiveParsedObject {
         let mut input = CountingInput::new(bytes);
         let mut resolver = NullResolver;
-        parse_live_file_object(&mut input, &mut resolver).expect("live file object")
+        parse_live_file_object(&mut input, &mut resolver, false).expect("live file object")
     }
 
     // This catches a production regression where the parser decrypts words,
@@ -1608,9 +1820,13 @@ mod live_input_tests {
             fail: false,
         };
 
-        let parsed =
-            parse_live_file_object_with_decrypter(&mut input, &mut resolver, Some(&mut decrypter))
-                .expect("decrypted dictionary");
+        let parsed = parse_live_file_object_with_decrypter(
+            &mut input,
+            &mut resolver,
+            Some(&mut decrypter),
+            false,
+        )
+        .expect("decrypted dictionary");
 
         let values = parsed.value.peek_as_dictionary().expect("dictionary");
         assert_eq!(
@@ -1645,6 +1861,7 @@ mod live_input_tests {
             &mut word_input,
             &mut resolver,
             Some(&mut decrypter),
+            false,
         )
         .expect("unknown words recover as strings");
         assert_eq!(word.value.peek_as_string(), Some(b"unknown-word".to_vec()));
@@ -1667,9 +1884,13 @@ mod live_input_tests {
             fail: true,
         };
 
-        let error =
-            parse_live_file_object_with_decrypter(&mut input, &mut resolver, Some(&mut decrypter))
-                .expect_err("decrypter errors must reach the file-object caller");
+        let error = parse_live_file_object_with_decrypter(
+            &mut input,
+            &mut resolver,
+            Some(&mut decrypter),
+            false,
+        )
+        .expect_err("decrypter errors must reach the file-object caller");
 
         assert!(matches!(error, Error::Internal(message) if message == "decrypter failure"));
         assert_eq!(decrypter.calls, vec![b"ciphertext".to_vec()]);
@@ -1686,7 +1907,7 @@ mod live_input_tests {
             reject_entry: true,
         };
 
-        let error = parse_live_file_object(&mut input, &mut resolver)
+        let error = parse_live_file_object(&mut input, &mut resolver, false)
             .expect_err("a rejected guard entry must fail the parse");
 
         assert!(
@@ -1738,9 +1959,13 @@ mod live_input_tests {
             fail: true,
         };
 
-        let error =
-            parse_live_file_object_with_decrypter(&mut input, &mut resolver, Some(&mut decrypter))
-                .expect_err("a failing decrypter must fail the parse");
+        let error = parse_live_file_object_with_decrypter(
+            &mut input,
+            &mut resolver,
+            Some(&mut decrypter),
+            false,
+        )
+        .expect_err("a failing decrypter must fail the parse");
 
         assert!(matches!(&error, Error::Internal(message) if message == "decrypter failure"));
         assert_eq!(*resolver.events.borrow(), vec!["begin", "end"]);
@@ -1756,9 +1981,13 @@ mod live_input_tests {
             fail: false,
         };
 
-        let error =
-            parse_live_file_object_with_decrypter(&mut input, &mut resolver, Some(&mut decrypter))
-                .expect_err("qpdf rejects resolving an indirect type during parse");
+        let error = parse_live_file_object_with_decrypter(
+            &mut input,
+            &mut resolver,
+            Some(&mut decrypter),
+            false,
+        )
+        .expect_err("qpdf rejects resolving an indirect type during parse");
         assert!(matches!(
             error,
             Error::Internal(message) if message.starts_with("QPDF: re-entrant parsing detected")
@@ -1772,7 +2001,7 @@ mod live_input_tests {
         let (mut resolver, document) = signature_probe_resolver();
 
         let parsed =
-            parse_live_file_object(&mut input, &mut resolver).expect("signature dictionary");
+            parse_live_file_object(&mut input, &mut resolver, false).expect("signature dictionary");
         let values = parsed.value.peek_as_dictionary().expect("dictionary");
         let contents = values
             .get(b"/Contents".as_slice())
@@ -1787,7 +2016,8 @@ mod live_input_tests {
         let mut input = CountingInput::new(b"<< /Type 2 0 R /Contents (plain) >>");
         let (mut resolver, document) = signature_probe_resolver();
 
-        let parsed = parse_live_file_object(&mut input, &mut resolver).expect("page dictionary");
+        let parsed =
+            parse_live_file_object(&mut input, &mut resolver, false).expect("page dictionary");
         let values = parsed.value.peek_as_dictionary().expect("dictionary");
         let type_value = values.get(b"/Type".as_slice()).expect("indirect type");
 
@@ -1800,7 +2030,8 @@ mod live_input_tests {
         let mut input = CountingInput::new(b"<< /Type /Page /Contents 3 0 R >>");
         let (mut resolver, document) = signature_probe_resolver();
 
-        let parsed = parse_live_file_object(&mut input, &mut resolver).expect("page dictionary");
+        let parsed =
+            parse_live_file_object(&mut input, &mut resolver, false).expect("page dictionary");
         let values = parsed.value.peek_as_dictionary().expect("dictionary");
         let contents = values
             .get(b"/Contents".as_slice())
@@ -1833,6 +2064,7 @@ mod live_input_tests {
             &mut signature_input,
             &mut resolver,
             Some(&mut decrypter),
+            false,
         )
         .expect("signature dictionary");
         let signature_values = signature.value.peek_as_dictionary().expect("dictionary");
@@ -1864,6 +2096,7 @@ mod live_input_tests {
             &mut non_signature_input,
             &mut resolver,
             Some(&mut decrypter),
+            false,
         )
         .expect("dictionary without byte range");
         assert_eq!(
@@ -2096,7 +2329,7 @@ mod live_input_tests {
     fn live_file_parser_flushes_a_run_of_integer_candidates() {
         let mut input = CountingInput::new(b"[1 2 3]");
         let mut resolver = NullResolver;
-        let parsed = parse_live_file_object(&mut input, &mut resolver)
+        let parsed = parse_live_file_object(&mut input, &mut resolver, false)
             .expect("consecutive integers should parse as array values");
         let values = parsed.value.peek_as_array().expect("array value");
         assert_eq!(
@@ -2133,7 +2366,8 @@ mod live_input_tests {
         let mut input = CountingInput::new(b" \n[12 /A] tail");
         let mut resolver = NullResolver;
 
-        let parsed = parse_live_file_object(&mut input, &mut resolver).expect("array object");
+        let parsed =
+            parse_live_file_object(&mut input, &mut resolver, false).expect("array object");
 
         assert!(parsed.empty.is_none());
         assert_eq!(parsed.parsed_offset, 2);
@@ -2151,11 +2385,12 @@ mod live_input_tests {
     fn live_file_parser_uses_qpdfs_top_level_and_nested_offsets() {
         let mut scalar_input = CountingInput::new(b"  /Top");
         let mut resolver = NullResolver;
-        let scalar = parse_live_file_object(&mut scalar_input, &mut resolver).expect("name");
+        let scalar = parse_live_file_object(&mut scalar_input, &mut resolver, false).expect("name");
         assert_eq!(scalar.parsed_offset, 0, "leading whitespace is included");
 
         let mut nested_input = CountingInput::new(b" \n[/Nested]");
-        let nested = parse_live_file_object(&mut nested_input, &mut resolver).expect("array");
+        let nested =
+            parse_live_file_object(&mut nested_input, &mut resolver, false).expect("array");
         assert_eq!(
             nested.parsed_offset, 2,
             "the array owns its opening delimiter"
@@ -2178,9 +2413,10 @@ mod live_input_tests {
         let mut input = CountingInput::new(b"[ } } } } } } 1 ]");
         let mut resolver = NullResolver;
 
-        let parsed = parse_live_file_object(&mut input, &mut resolver).expect("recovered null");
+        let parsed =
+            parse_live_file_object(&mut input, &mut resolver, false).expect("recovered null");
 
-        assert!(parsed.value.peek_is_null());
+        assert!(!parsed.value.is_initialized());
         assert_eq!(
             parsed
                 .diagnostics
@@ -2207,15 +2443,16 @@ mod live_input_tests {
         let mut input = CountingInput::new(leaked);
         let mut resolver = NullResolver;
 
-        let parsed = parse_live_file_object(&mut input, &mut resolver).expect("recovered null");
+        let parsed =
+            parse_live_file_object(&mut input, &mut resolver, false).expect("recovered null");
 
-        assert!(parsed.value.peek_is_null());
+        assert!(!parsed.value.is_initialized());
         assert_eq!(
             parsed
                 .diagnostics
                 .last()
                 .map(|diagnostic| diagnostic.message.as_slice()),
-            Some(b"ignoring excessively deeply nested data structure".as_slice())
+            Some(b"limits error(parser-max-nesting): ignoring excessively deeply nested data structure".as_slice())
         );
     }
 
@@ -2236,7 +2473,7 @@ mod live_input_tests {
                 // 139 after parsing and then destroying this tree with a
                 // 256 KiB process stack.
                 let parsed = std::mem::ManuallyDrop::new(
-                    parse_live_file_object(&mut input, &mut resolver)
+                    parse_live_file_object(&mut input, &mut resolver, false)
                         .expect("500 nested containers must parse"),
                 );
                 parsed.value.peek_is_null()
@@ -2256,7 +2493,7 @@ mod live_input_tests {
         let mut input = CountingInput::new(leaked);
         let mut resolver = NullResolver;
 
-        let parsed = parse_live_file_object(&mut input, &mut resolver)
+        let parsed = parse_live_file_object(&mut input, &mut resolver, false)
             .expect("500 nested containers must parse");
 
         assert!(
@@ -2274,8 +2511,8 @@ mod live_input_tests {
         // rather than taking the legacy strict-parser error branch.
         let mut input = CountingInput::new(b"<< 12 >> next-member");
         let mut resolver = NullResolver;
-        let parsed =
-            parse_live_file_object(&mut input, &mut resolver).expect("recovered ObjStm member");
+        let parsed = parse_live_file_object(&mut input, &mut resolver, false)
+            .expect("recovered ObjStm member");
         let object = parsed.value;
         let diagnostics = parsed.diagnostics;
 
@@ -2303,7 +2540,7 @@ mod live_input_tests {
     fn live_parser_returns_handle_children() {
         let mut input = CountingInput::new(b"<< /Child 4 >>");
         let mut resolver = NullResolver;
-        let parsed = parse_live_file_object(&mut input, &mut resolver)
+        let parsed = parse_live_file_object(&mut input, &mut resolver, false)
             .expect("live object parser returns a handle");
 
         let child = parsed
@@ -2323,25 +2560,25 @@ mod live_input_tests {
         );
 
         let array_close = parse_with_null_resolver(b"]");
-        assert!(array_close.value.peek_is_null());
+        assert!(!array_close.value.is_initialized());
         assert_eq!(
             array_close.diagnostics[0].message.as_slice(),
             b"treating unexpected array close token as null"
         );
 
         let dictionary_close = parse_with_null_resolver(b">>");
-        assert!(dictionary_close.value.peek_is_null());
+        assert!(!dictionary_close.value.is_initialized());
         assert_eq!(
             dictionary_close.diagnostics[0].message.as_slice(),
             b"unexpected dictionary close token"
         );
 
         let eof = parse_with_null_resolver(b"");
-        assert!(eof.value.peek_is_null());
+        assert!(!eof.value.is_initialized());
         assert_eq!(eof.diagnostics[0].message.as_slice(), b"unexpected EOF");
 
         let array_eof = parse_with_null_resolver(b"[");
-        assert!(array_eof.value.peek_is_null());
+        assert!(!array_eof.value.is_initialized());
         assert_eq!(
             array_eof
                 .diagnostics
@@ -2355,7 +2592,7 @@ mod live_input_tests {
         );
 
         let dictionary_eof = parse_with_null_resolver(b"<<");
-        assert!(dictionary_eof.value.peek_is_null());
+        assert!(!dictionary_eof.value.is_initialized());
         assert_eq!(
             dictionary_eof
                 .diagnostics
@@ -2418,23 +2655,23 @@ mod live_input_tests {
 
         let mut input = CountingInput::new(b"[ 2147483648 0 R ]");
         let mut resolver = NullResolver;
-        let error = parse_live_file_object(&mut input, &mut resolver)
-            .expect_err("qpdf rejects indirect object numbers outside signed int");
-        assert!(matches!(
-            error,
-            Error::Parse { offset: 2, message }
-                if message == "integer out of range converting 2147483648 from a 8-byte signed type to a 4-byte signed type"
-        ));
+        let parsed = parse_live_file_object(&mut input, &mut resolver, false)
+            .expect("qpdf reports an out-of-range object number as a warning");
+        assert!(!parsed.value.is_initialized());
+        assert_eq!(
+            parsed.diagnostics.last().map(|d| d.message.as_slice()),
+            Some(b"treating object as null because of error during parsing: integer out of range converting 2147483648 from a 8-byte signed type to a 4-byte signed type".as_slice())
+        );
 
         let mut input = CountingInput::new(b"<< /Columns 9900000000000000000 /Predictor 12 >>");
         let mut resolver = NullResolver;
-        let error = parse_live_file_object(&mut input, &mut resolver)
-            .expect_err("qpdf preserves an oversized integer conversion failure");
-        assert!(matches!(
-            error,
-            Error::System(message)
-                if message == "overflow/underflow converting 9900000000000000000 to 64-bit integer"
-        ));
+        let parsed = parse_live_file_object(&mut input, &mut resolver, false)
+            .expect("qpdf reports an oversized integer as a warning");
+        assert!(!parsed.value.is_initialized());
+        assert_eq!(
+            parsed.diagnostics.last().map(|d| d.message.as_slice()),
+            Some(b"treating object as null because of error during parsing: overflow/underflow converting 9900000000000000000 to 64-bit integer".as_slice())
+        );
 
         let nested_reference = parse_with_null_resolver(b"[ 1 0 R ]");
         let nested_reference_items = nested_reference.value.peek_as_array().expect("array");
@@ -2475,10 +2712,12 @@ mod live_input_tests {
             diagnostics: Vec::new(),
             good_count: 0,
             bad_count: 0,
-            give_up: false,
+            max_bad_count: crate::global::Limits::parser_max_errors(),
+            empty: None,
             has_context: true,
             decrypter: None,
             content_stream: false,
+            sanity_checks: false,
         };
         let frame = LiveFrame::Dictionary {
             values: std::collections::BTreeMap::from([(
@@ -2553,13 +2792,13 @@ mod live_input_tests {
         let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
 
         let parsed = parse_with_null_resolver(leaked);
-        assert!(parsed.value.peek_is_null());
+        assert!(!parsed.value.is_initialized());
         assert_eq!(
             parsed
                 .diagnostics
                 .last()
                 .map(|diagnostic| diagnostic.message.as_slice()),
-            Some(b"ignoring excessively deeply nested data structure".as_slice())
+            Some(b"limits error(parser-max-nesting): ignoring excessively deeply nested data structure".as_slice())
         );
     }
 
@@ -2583,24 +2822,20 @@ mod live_input_tests {
 
         let mut live_input = CountingInput::new(b"endobj");
         let mut resolver = NullResolver;
-        let empty = parse_live_file_object(&mut live_input, &mut resolver).expect("empty body");
+        let empty =
+            parse_live_file_object(&mut live_input, &mut resolver, false).expect("empty body");
         assert_eq!(empty.empty, Some(0));
         assert_eq!(live_input.position, 0, "endobj remains unread");
 
         let mut empty_input = CountingInput::new(b"endobj");
         let mut empty_resolver = NullResolver;
-        let parsed =
-            parse_live_file_object(&mut empty_input, &mut empty_resolver).expect("ObjStm empty");
-        assert!(parsed.value.peek_is_null());
-        let mut diagnostics = parsed.diagnostics;
-        if let Some(empty_offset) = parsed.empty {
-            diagnostics.push(super::ParserDiagnostic {
-                relative_offset: usize::try_from(empty_offset).unwrap_or(usize::MAX),
-                message: b"empty object treated as null".to_vec(),
-            });
-        }
+        let parsed = parse_live_file_object(&mut empty_input, &mut empty_resolver, false)
+            .expect("ObjStm empty");
+        assert!(!parsed.value.is_initialized());
+        assert_eq!(parsed.empty, Some(0));
         assert_eq!(
-            diagnostics
+            parsed
+                .diagnostics
                 .iter()
                 .map(|diagnostic| (diagnostic.relative_offset, diagnostic.message.as_slice()))
                 .collect::<Vec<_>>(),
@@ -2640,13 +2875,12 @@ mod live_input_tests {
     }
 }
 
-// Maximum object-nesting depth the recursive-descent parser will accept before
-// returning an error. Without this bound, deeply nested input (`[[[[…` or
-// `<</A <</A …`) recurses until the stack overflows and the process aborts —
-// the qpdf CVE-2018-9918 class of denial of service. 500 matches the region of
-// qpdf's `parser_max_nesting` (default 499); real documents never nest this
-// deep, so only adversarial input is rejected.
-pub(crate) const MAX_PARSE_DEPTH: usize = 500;
+// The deepest container nesting the parser accepts: qpdf's
+// `stack_.size() > max_nesting` check (`QPDFParser.cc:445-449`) rejects the
+// container that would open below `parser_max_nesting` (default 499) others.
+// Without this bound, deeply nested input recurses until the stack overflows
+// (the qpdf CVE-2018-9918 class of denial of service).
+pub(crate) const MAX_PARSE_DEPTH: usize = Limits::parser_max_nesting() as usize + 1;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct ParserDiagnostic {
@@ -2667,16 +2901,11 @@ pub(crate) fn parse_qpdf_direct_object_handle_with_diagnostics(
         base_offset,
         top_level_offset,
     };
-    let parsed = parse_live_file_object(&mut input_source, &mut rebasing_resolver)?;
-    if let Some(empty_offset) = parsed.empty {
-        return Ok((
-            ObjectValue::Null,
-            NO_PARSED_OFFSET,
-            vec![ParserDiagnostic {
-                relative_offset: usize::try_from(empty_offset).unwrap_or(usize::MAX),
-                message: b"empty object treated as null".to_vec(),
-            }],
-        ));
+    // qpdf parses object-stream members without sanity checks
+    // (`QPDFParser.cc:139-154`).
+    let parsed = parse_live_file_object(&mut input_source, &mut rebasing_resolver, false)?;
+    if !parsed.value.is_initialized() {
+        return Ok((ObjectValue::Null, NO_PARSED_OFFSET, parsed.diagnostics));
     }
     let value = parsed
         .value
@@ -2691,7 +2920,6 @@ pub(crate) fn parse_qpdf_direct_object_handle_with_diagnostics(
 pub(crate) struct ParsedFileObjectHandle {
     pub(crate) value: ObjectHandle,
     pub(crate) next_offset: usize,
-    pub(crate) empty_offset: Option<usize>,
     pub(crate) diagnostics: Vec<ParserDiagnostic>,
 }
 
@@ -2700,6 +2928,7 @@ pub(crate) fn parse_qpdf_file_object_handle_with_diagnostics(
     base_offset: i64,
     top_level_offset: Option<i64>,
     resolver: &mut dyn HandleResolver,
+    sanity_checks: bool,
 ) -> Result<ParsedFileObjectHandle> {
     let mut input_source = SliceLiveInput::new(input);
     let mut rebasing_resolver = OffsetHandleResolver {
@@ -2707,13 +2936,10 @@ pub(crate) fn parse_qpdf_file_object_handle_with_diagnostics(
         base_offset,
         top_level_offset,
     };
-    let parsed = parse_live_file_object(&mut input_source, &mut rebasing_resolver)?;
+    let parsed = parse_live_file_object(&mut input_source, &mut rebasing_resolver, sanity_checks)?;
     Ok(ParsedFileObjectHandle {
         value: parsed.value,
         next_offset: input_source.position(),
-        empty_offset: parsed
-            .empty
-            .map(|offset| usize::try_from(offset).unwrap_or(usize::MAX)),
         diagnostics: parsed.diagnostics,
     })
 }
@@ -2843,14 +3069,13 @@ fn parse_integer_token(token: &Token) -> Result<i64> {
 
 /// qpdf converts indirect-reference components from its `long long` token
 /// buffer to signed `int` before testing whether the object/generation pair
-/// is valid (`QPDFParser.cc:166-175`, `QIntC.hh:87-108`).
-fn qpdf_int(value: i64, offset: usize) -> Result<i32> {
+/// is valid (`QPDFParser.cc:325-326`). `QIntC::to_int` throws
+/// `std::range_error`, a `std::runtime_error` that `Parser::parse` turns into
+/// a warning (`QIntC.hh:87-108`).
+fn qpdf_int(value: i64) -> Result<i32> {
     i32::try_from(value).map_err(|_| {
-        Error::parse(
-            offset,
-            format!(
-                "integer out of range converting {value} from a 8-byte signed type to a 4-byte signed type"
-            ),
-        )
+        Error::System(format!(
+            "integer out of range converting {value} from a 8-byte signed type to a 4-byte signed type"
+        ))
     })
 }

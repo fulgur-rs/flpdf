@@ -22,6 +22,25 @@ pre-v1.0 の byte-identical 模倣方針（`CLAUDE.md`）に対し、flpdf の�
 どこまで対応しているかのスナップショット。`flpdf-qxba` の work-list であり、Phase 1
 完了後に再測する。
 
+### Object parser follows qpdf 12.4.3 (2026-12-24)
+
+`parser.rs::LiveFileParser` now follows qpdf 12.4.3 `qpdf::impl::Parser`
+(`libqpdf/QPDFParser.cc` in the 12.4.3 tree) ahead of the oracle switch, so its
+line references are against 12.4.3, not 11.9.0. `parse` catches the private
+`Error` (give up, uninitialized result) and turns any other runtime error into
+"treating object as null because of error during parsing: ..."; top-level bad
+tokens and `endobj` return an uninitialized object (`initialized_or_null` maps
+it to null at the explicit-parse boundary). `sanity_checks` is on for
+`readObject`/`readTrailer` after xref reconstruction or inside
+`read_xrefStream`, and for content streams of a reconstructed file. Limits
+come from `global.rs::Limits` (`libqpdf/qpdf/global_private.hh`): nesting 499,
+15 errors per parse, container size 5,000 when damaged; every `limits_error`
+bumps the process-wide counter that `QPDFJob` reports as "some configurable
+limits were exceeded". The `--global` setters are not ported yet, so the
+defaults are fixed. Unit-test builds keep that counter per thread (marked
+`qpdf-deviation`, no effect on built binaries). qpdf 11.9 qtest rows whose
+expected output changed with this parser are superseded by 12.4.3.
+
 ### Direct graph mutation (`flpdf-6ik2q.5`, 2026-10-03)
 
 Dictionary replacement and array set/insert/append operations accept direct

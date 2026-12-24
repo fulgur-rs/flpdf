@@ -1103,7 +1103,7 @@ logic error: Attempting to add an object from a different QPDF. Use QPDF::copyFo
         assert_eq!(
             stdout,
             b"[ /name 16059 3.14159 false << /key true /other [ (string1) (string2) ] >> null ]\n\
-logic error parsing indirect: QPDFParser::parse called without context on an object with indirect references\n\
+logic error parsing indirect: Parser::parse called without context on an object with indirect references\n\
 trailing data: parsed object (trailing test): trailing data found parsing object from string\n"
         );
         assert_eq!(
@@ -1111,7 +1111,12 @@ trailing data: parsed object (trailing test): trailing data found parsing object
             b"WARNING: parsed object (offset 9): unknown token while reading object; treating as string\n\
 WARNING: parsed object: treating unexpected brace token as null\n\
 WARNING: parsed object: treating unexpected brace token as null\n\
-WARNING: parsed object: unexpected dictionary close token\n"
+WARNING: parsed object: unexpected dictionary close token\n\
+WARNING: parsed object (offset 5): treating bad indirect reference (0 0 R) as null\n\
+WARNING: parsed object (offset 12): treating bad indirect reference (-1 0 R) as null\n\
+WARNING: parsed object (offset 22): treating bad indirect reference (1 65535 R) as null\n\
+WARNING: parsed object (offset 33): treating bad indirect reference (1 100000 R) as null\n\
+WARNING: parsed object (offset 40): treating bad indirect reference (1 -1 R) as null\n"
         );
     }
 }

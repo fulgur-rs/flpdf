@@ -111,10 +111,20 @@ fn check_accepts_ignore_xref_streams_on_a_clean_pdf() {
 
 #[test]
 fn check_reframes_non_qpdf_exception_like_qpdf_resolve() {
-    if !qpdf_available() {
-        return;
-    }
-    for object_number in ["3000000000", "99999999999999999999"] {
+    // Expected output recorded from qpdf 12.4.3: `Parser::parse` catches the
+    // integer conversion error, warns, and the catalog reads as null.
+    for (object_number, offset, detail) in [
+        (
+            "3000000000",
+            68,
+            "integer out of range converting 3000000000 from a 8-byte signed type to a 4-byte signed type",
+        ),
+        (
+            "99999999999999999999",
+            55,
+            "overflow/underflow converting 99999999999999999999 to 64-bit integer",
+        ),
+    ] {
         let mut input = tempfile::NamedTempFile::new().unwrap();
         let mut pdf = b"%PDF-1.4\n".to_vec();
         let object_one = pdf.len();
@@ -138,11 +148,6 @@ fn check_reframes_non_qpdf_exception_like_qpdf_resolve() {
         );
         input.write_all(&pdf).unwrap();
 
-        let qpdf = ProcessCommand::new("qpdf")
-            .args(["--check"])
-            .arg(input.path())
-            .output()
-            .unwrap();
         let flpdf = Command::cargo_bin("flpdf")
             .unwrap()
             .args(["--check"])
@@ -150,29 +155,16 @@ fn check_reframes_non_qpdf_exception_like_qpdf_resolve() {
             .output()
             .unwrap();
 
-        assert_eq!(
-            flpdf.status.code(),
-            qpdf.status.code(),
-            "object {object_number}"
-        );
-        let qpdf_stderr = String::from_utf8_lossy(&qpdf.stderr).replace("\r\n", "\n");
+        let path = input.path().display();
+        assert_eq!(flpdf.status.code(), Some(2), "object {object_number}");
         let flpdf_stderr = String::from_utf8_lossy(&flpdf.stderr).replace("\r\n", "\n");
-        let qpdf_lines: Vec<_> = qpdf_stderr.lines().collect();
-        let flpdf_lines: Vec<_> = flpdf_stderr.lines().collect();
         assert_eq!(
-            flpdf_lines.first(),
-            qpdf_lines.first(),
+            flpdf_stderr,
+            format!(
+                "WARNING: {path} (object 1 0, offset {offset}): treating object as null because of error during parsing: {detail}\nflpdf: {path}: unable to find /Root dictionary\n"
+            ),
             "object {object_number}"
         );
-        let qpdf_tail = qpdf_lines[1..]
-            .iter()
-            .map(|line| line.replacen("qpdf:", "flpdf:", 1))
-            .collect::<Vec<_>>();
-        let flpdf_tail = flpdf_lines[1..]
-            .iter()
-            .map(|line| (*line).to_owned())
-            .collect::<Vec<_>>();
-        assert_eq!(flpdf_tail, qpdf_tail, "object {object_number}");
     }
 }
 
@@ -3241,7 +3233,9 @@ fn json_qpdf_preparation_walks_nested_stream_holder_and_cycle_objects() {
         .output()
         .unwrap();
 
-    assert_eq!(output.status.code(), Some(0));
+    // qpdf 12.4.3 warns about the `0 0 R` in /Nested /Array.
+    assert_eq!(output.status.code(), Some(3));
+    assert_only_bad_reference_warnings(&output, "all");
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(json_qpdf_metadata(&json)["maxobjectid"], 99);
     assert_eq!(
@@ -3268,7 +3262,6 @@ fn json_qpdf_preparation_walks_nested_stream_holder_and_cycle_objects() {
         json["qpdf"][1]["obj:7 0 R"],
         serde_json::json!({"value": {"/Next": "6 0 R"}})
     );
-    assert!(output.stderr.is_empty());
 }
 
 #[test]
@@ -3384,8 +3377,7 @@ fn json_qpdf_preparation_discovers_trailer_only_dangling_generations() {
             .arg(fixture.path())
             .output()
             .unwrap();
-        assert!(output.status.success(), "{label}");
-        assert!(output.stderr.is_empty(), "{label}");
+        assert_only_bad_reference_warnings(&output, label);
         let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(json_qpdf_metadata(&json)["maxobjectid"], 99, "{label}");
         let map = json["qpdf"][1].as_object().unwrap();
@@ -3497,8 +3489,7 @@ fn json_qpdf_preparation_discovers_all_historical_incremental_trailer_refs() {
             .arg(fixture.path())
             .output()
             .unwrap();
-        assert!(output.status.success(), "{label}");
-        assert!(output.stderr.is_empty(), "{label}");
+        assert_only_bad_reference_warnings(&output, label);
         let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(json_qpdf_metadata(&json)["maxobjectid"], 99, "{label}");
         let map = json["qpdf"][1].as_object().unwrap();
@@ -3998,8 +3989,7 @@ fn json_qpdf_dangling_fixture_selectors_and_all_match_raw_rules() {
             .arg(input)
             .output()
             .unwrap();
-        assert!(output.status.success(), "{label}");
-        assert!(output.stderr.is_empty(), "{label}");
+        assert_only_bad_reference_warnings(&output, label);
         let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(json_qpdf_metadata(&json)["maxobjectid"], 99, "{label}");
         let map = json["qpdf"][1].as_object().unwrap();
@@ -5347,6 +5337,29 @@ fn dangling_generation_free_json_pdf() -> Vec<u8> {
         format!("trailer\n<< /Size 201 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
     );
     bytes
+}
+
+/// qpdf 12.4.3 parses an `N G R` with object number 0 or generation 65535 as
+/// null and warns "treating bad indirect reference (N G R) as null"; those
+/// are the only warnings the dangling-reference fixtures may produce.
+fn assert_only_bad_reference_warnings(output: &std::process::Output, label: &str) {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let warnings: Vec<_> = stderr
+        .lines()
+        .filter(|line| line.starts_with("WARNING: "))
+        .collect();
+    assert!(
+        warnings
+            .iter()
+            .all(|line| line.contains("treating bad indirect reference (")),
+        "{label}: {stderr}"
+    );
+    if warnings.is_empty() {
+        assert!(output.status.success(), "{label}");
+        assert!(output.stderr.is_empty(), "{label}");
+    } else {
+        assert_eq!(output.status.code(), Some(3), "{label}");
+    }
 }
 
 fn trailer_dangling_json_pdf() -> Vec<u8> {

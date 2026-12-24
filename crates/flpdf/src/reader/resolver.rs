@@ -99,7 +99,7 @@ use crate::object_handle::{
     DocumentResolver, ObjectValue, SourceExtents, StreamDataProvider, StreamValue, NO_PARSED_OFFSET,
 };
 use crate::parser::{
-    parse_live_file_object_with_decrypter, parse_object_handle_with_context,
+    initialized_or_null, parse_live_file_object_with_decrypter, parse_object_handle_with_context,
     parse_qpdf_direct_object_handle_with_diagnostics, trailing_data_error, LiveInput,
     LiveTokenSource, StringDecrypter,
 };
@@ -683,6 +683,9 @@ pub(crate) struct ResolverCore<R: Read + Seek + 'static> {
     /// Prevents infinite reconstruction loops if parsing a reconstructed object
     /// fails again.
     reconstructed_xref: bool,
+    /// qpdf `m->in_read_xref_stream`, set while `read_xrefStream` reads the
+    /// xref stream object (`QPDF_objects.cc:893-901`).
+    in_read_xref_stream: bool,
     #[cfg(test)]
     reconstruction_guard_at_first_warning: Option<bool>,
     /// Loader table writes made inside an open-time reconstruction are live
@@ -1221,6 +1224,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 // so a second full scan is not performed for an object from an
                 // already-recovered table.
                 reconstructed_xref: already_reconstructed,
+                in_read_xref_stream: false,
                 #[cfg(test)]
                 reconstruction_guard_at_first_warning: None,
                 reconstruction_table_update_depth: 0,
@@ -1268,6 +1272,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 default_xref_warnings: BTreeSet::new(),
                 attempt_recovery: true,
                 reconstructed_xref: false,
+                in_read_xref_stream: false,
                 #[cfg(test)]
                 reconstruction_guard_at_first_warning: None,
                 reconstruction_table_update_depth: 0,
@@ -1637,7 +1642,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         if let Some(error) = trailing_data_error(input, parsed.next_offset, parsed.last_offset) {
             return Err(error);
         }
-        Ok(parsed.value)
+        Ok(initialized_or_null(parsed.value))
     }
 
     fn parser_description_template_qpdf_obj_gen(&self, object_gen: ObjGen) -> Vec<u8> {
@@ -4044,15 +4049,16 @@ impl<R: Read + Seek> ResolverHandle<R> {
         offset: u64,
         description: Option<Vec<u8>>,
     ) -> Result<(ObjectHandle, Option<u64>)> {
-        let parsed = self
-            .read_object_at_offset_with_description(
-                offset,
-                ObjGen::new(0, 0),
-                true,
-                false,
-                description,
-            )
-            .map_err(ReadObjectAtOffsetError::into_error)?;
+        self.core.borrow_mut().in_read_xref_stream = true;
+        let parsed = self.read_object_at_offset_with_description(
+            offset,
+            ObjGen::new(0, 0),
+            true,
+            false,
+            description,
+        );
+        self.core.borrow_mut().in_read_xref_stream = false;
+        let parsed = parsed.map_err(ReadObjectAtOffsetError::into_error)?;
         let damage_offset = parsed
             .trailing_start
             .or_else(|| u64::try_from(parsed.end_after_space).ok());
@@ -4186,6 +4192,13 @@ impl<R: Read + Seek> ResolverHandle<R> {
             // resolver read may overwrite it; that clobber is observable in
             // the trailing expected-endobj warning.
             self.set_last_qpdf_obj_gen_description(found_raw, read_description.as_deref());
+            // qpdf parses with sanity checks once the xref was reconstructed
+            // and while an xref stream is being read
+            // (`QPDF_objects.cc:1320-1326`).
+            let sanity_checks = {
+                let core = self.core.borrow();
+                core.reconstructed_xref || core.in_read_xref_stream
+            };
             let mut minter = ChildHandles {
                 resolver: self,
                 description_template: Rc::new(match read_description.as_deref() {
@@ -4223,6 +4236,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 decrypter
                     .as_mut()
                     .map(|decrypter| decrypter as &mut dyn StringDecrypter),
+                sanity_checks,
             ) {
                 Ok(parsed) => parsed,
                 Err(error) => {
@@ -4234,7 +4248,10 @@ impl<R: Read + Seek> ResolverHandle<R> {
                     return Err(ReadObjectAtOffsetError::Body(error));
                 }
             };
-            let trailing = if parsed.empty.is_none() {
+            // qpdf's `readObject` returns at once when the parser left the
+            // object uninitialized, before it reads the framing token
+            // (`QPDF_objects.cc:1328-1330`).
+            let trailing = if parsed.value.is_initialized() {
                 let mut trailing_tokens = LiveTokenSource::new(&mut input);
                 let trailing = trailing_tokens.next_token();
                 drop(trailing_tokens);
@@ -4295,46 +4312,18 @@ impl<R: Read + Seek> ResolverHandle<R> {
             .map_err(ReadObjectAtOffsetError::Body)?;
         }
 
-        if let Some(empty_offset) = parsed.empty {
-            self.push_qpdf_warning(Exc::new(
-                ErrorCode::DamagedPdf,
-                &warning_filename,
-                format!("object {} {}", found_raw.get_obj(), found_raw.get_gen()),
-                i64::try_from(empty_offset).unwrap_or(i64::MAX),
-                b"empty object treated as null",
-            ))
-            .map_err(ReadObjectAtOffsetError::Body)?;
-            let (value, parsed_offset) = parsed
-                .value
-                .into_direct_value()
-                .expect("live file parser's recovered empty object is always a direct null");
-            debug_assert_eq!(parsed_offset, parsed.parsed_offset);
-            // qpdf only records the post-`endobj` extent while the requested
-            // cache slot is still unresolved (`QPDF.cc:1650-1663`). A
-            // self-referential stream length can resolve that slot to null
-            // during `readStream`; in that case qpdf returns from
-            // `readObjectAtOffset` without performing the EOF scan, so the
-            // later outer resolve catch must not manufacture an additional
-            // `EOF after endobj` warning.
-            let capture_end_offsets = capture_end_offsets
-                && !(!initially_resolved
-                    && self
-                        .registered_qpdf_obj_gen_handle(found_raw)
-                        .is_some_and(|handle| handle.is_resolved()));
-            let (end_before_space, end_after_space) = if capture_end_offsets {
-                self.object_end_offsets()
-                    .map_err(ReadObjectAtOffsetError::Body)?
-            } else {
-                (NO_PARSED_OFFSET, NO_PARSED_OFFSET)
-            };
+        if !parsed.value.is_initialized() {
+            // qpdf's `readObjectAtOffset` neither caches an uninitialized
+            // object nor scans past its end; `resolve` then caches null with
+            // no end offsets (`QPDF_objects.cc:1585-1600,1708-1711`).
             return Ok(ParsedObjectAtOffset {
                 object_gen: found_raw,
-                value,
-                malformed: false,
-                parsed_offset,
+                value: ObjectValue::Null,
+                malformed: true,
+                parsed_offset: NO_PARSED_OFFSET,
                 description: Rc::new(Vec::new()),
-                end_before_space,
-                end_after_space,
+                end_before_space: NO_PARSED_OFFSET,
+                end_after_space: NO_PARSED_OFFSET,
                 trailing_start,
             });
         }
@@ -5676,6 +5665,10 @@ impl<R: Read + Seek> DocumentResolver for ResolverHandle<R> {
 
     fn pdf_unique_id(&self) -> Option<u64> {
         Some(self.pdf_unique_id.get())
+    }
+
+    fn reconstructed_xref(&self) -> bool {
+        ResolverHandle::reconstructed_xref(self)
     }
 
     fn input_description(&self) -> Vec<u8> {
@@ -10915,15 +10908,16 @@ mod tests {
                     .contains("integer out of range converting 2147483648")
             })
             .expect("the caught parse failure must be warned");
-        assert_eq!(warning.get_file_position(), decoded_offset as i64);
+        let r_offset = decoded_offset + "2147483648 0 ".len();
+        assert_eq!(warning.get_file_position(), r_offset as i64);
         assert_eq!(
             warning.get_message_detail(),
-            b"integer out of range converting 2147483648 from a 8-byte signed type to a 4-byte signed type"
+            b"treating object as null because of error during parsing: integer out of range converting 2147483648 from a 8-byte signed type to a 4-byte signed type"
         );
         assert_eq!(
             output.lock().unwrap().as_slice(),
             format!(
-                "WARNING: input.pdf object stream 4 (object 7 0, offset {decoded_offset}): integer out of range converting 2147483648 from a 8-byte signed type to a 4-byte signed type\n"
+                "WARNING: input.pdf object stream 4 (object 7 0, offset {r_offset}): treating object as null because of error during parsing: integer out of range converting 2147483648 from a 8-byte signed type to a 4-byte signed type\n"
             )
             .as_bytes()
         );
@@ -13481,12 +13475,12 @@ mod tests {
                     .contains("integer out of range converting 2147483648")
             })
             .expect("the caught parse failure must be warned");
-        assert_eq!(warning.get_file_position(), 0);
+        // qpdf 12 `Parser::parse` catches the range error itself and warns at
+        // the last token read (the `R`).
+        assert!(warning.get_file_position() > 0);
         assert_eq!(
-            warning.message_string(),
-            format!(
-                "object 2/0: error reading object: integer out of range converting 2147483648 from a 8-byte signed type to a 4-byte signed type"
-            )
+            warning.get_message_detail(),
+            b"treating object as null because of error during parsing: integer out of range converting 2147483648 from a 8-byte signed type to a 4-byte signed type"
         );
     }
 
