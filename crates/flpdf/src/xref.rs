@@ -1482,6 +1482,7 @@ fn load_xref_state_from_window(
             &BTreeSet::new(),
             &options.description,
             &mut recovered.loaded.repair_diagnostics,
+            canonical_trailer_owner,
         );
         deliver_canonical_diagnostics(
             canonical_trailer_owner,
@@ -1497,6 +1498,7 @@ fn load_xref_state_from_window(
         &registration.deleted_objects_snapshot(),
         &options.description,
         &mut loaded.loaded.repair_diagnostics,
+        canonical_trailer_owner,
     );
     deliver_canonical_diagnostics(
         canonical_trailer_owner,
@@ -2211,6 +2213,7 @@ fn append_xref_size_warning_for(
     deleted_objects: &BTreeSet<u32>,
     filename: &[u8],
     repair_diagnostics: &mut Diagnostics,
+    canonical_trailer_owner: &dyn CanonicalTrailerOwner,
 ) {
     let Some(size) = size.and_then(|value| value.try_as_integer().ok().flatten()) else {
         return;
@@ -2219,14 +2222,24 @@ fn append_xref_size_warning_for(
     let max_object = max_live.max(max_deleted);
 
     if size < 1 || size - 1 != max_object {
-        repair_diagnostics.push(damaged_warning(
-            filename,
-            b"",
+        // qpdf 12.4.3 `read_xref` (`QPDF_objects.cc:707-721`): a `/Size` one
+        // past the table that names the xref stream itself is the common
+        // "missing self entry" case.
+        let names_xref_stream = size == max_object + 2
+            && u32::try_from(max_object + 1).is_ok_and(|number| {
+                canonical_trailer_owner
+                    .indirect_handle(ObjectRef::new(number, 0))
+                    .try_is_stream_of_type(b"XRef")
+                    .unwrap_or(false)
+            });
+        let message = if names_xref_stream {
+            "xref entry for the xref stream itself is missing - a common error handled correctly by qpdf and most other applications".to_owned()
+        } else {
             format!(
                 "reported number of objects ({size}) is not one plus the highest object number ({max_object})"
-            ),
-            None,
-        ));
+            )
+        };
+        repair_diagnostics.push(damaged_warning(filename, b"", message, None));
     }
 }
 
@@ -3091,6 +3104,7 @@ fn recover_trailer_from_xref_stream_candidate(
         &deleted_objects,
         &options.description,
         repair_diagnostics,
+        canonical_trailer_owner,
     );
     deliver_canonical_diagnostics(canonical_trailer_owner, repair_diagnostics)?;
     canonical_trailer_owner
