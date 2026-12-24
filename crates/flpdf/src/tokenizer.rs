@@ -307,6 +307,7 @@ impl<'a> Tokenizer<'a> {
         self.include_ignorable = true;
     }
 
+    #[inline]
     pub(crate) fn present_character(
         &mut self,
         byte: u8,
@@ -369,10 +370,15 @@ impl<'a> Tokenizer<'a> {
         Ok(())
     }
 
+    #[inline]
     pub(crate) fn get_token(&mut self) -> Option<PushedToken> {
         if self.state != State::TokenReady {
             return None;
         }
+        self.take_pushed_token()
+    }
+
+    fn take_pushed_token(&mut self) -> Option<PushedToken> {
         let unread = if !self.in_token && !self.before_token {
             self.char_to_unread
         } else {
@@ -389,11 +395,15 @@ impl<'a> Tokenizer<'a> {
     /// numeric values and offsets while `QPDFTokenizer::nextToken` reuses
     /// `raw_val` on the next token (`QPDFParser.cc:140-175`,
     /// `QPDFTokenizer.cc:921-925`).
+    #[inline]
     pub(crate) fn get_live_token(&mut self) -> Option<PushedLiveToken> {
         if self.state != State::TokenReady {
             return None;
         }
+        self.take_live_token()
+    }
 
+    fn take_live_token(&mut self) -> Option<PushedLiveToken> {
         let raw_len = self.raw.len();
         let unread = if !self.in_token && !self.before_token {
             self.char_to_unread
@@ -429,9 +439,13 @@ impl<'a> Tokenizer<'a> {
             | TokenType::Real
             | TokenType::String
             | TokenType::Word => {
+                // Copy out rather than `mem::take`, so the buffers keep their
+                // capacity for the next token (`reset` clears them), as qpdf's
+                // tokenizer reuses `val`/`raw_val`; the copy is one exact-size
+                // allocation instead of regrowing an empty buffer byte by byte.
                 let value = match token_type {
-                    TokenType::Name | TokenType::String => std::mem::take(&mut self.value),
-                    TokenType::Real | TokenType::Word => std::mem::take(&mut self.raw),
+                    TokenType::Name | TokenType::String => self.value.as_slice().to_vec(),
+                    TokenType::Real | TokenType::Word => self.raw.as_slice().to_vec(),
                     TokenType::Bad => Vec::new(),
                     _ => unreachable!("checked"), // cov:ignore: outer token match proves this variant
                 };
@@ -468,8 +482,11 @@ impl<'a> Tokenizer<'a> {
     }
 
     fn take_ready_token(&mut self) -> Token {
+        // Copy rather than move the buffers out, so that their capacity is
+        // reused by the next token (`reset` clears them) instead of growing
+        // again from empty, as qpdf's `QPDFTokenizer` reuses `val`/`raw_val`.
         let value = if matches!(self.token_type, TokenType::Name | TokenType::String) {
-            std::mem::take(&mut self.value)
+            self.value.clone()
         } else {
             self.raw.clone()
         };
@@ -477,7 +494,7 @@ impl<'a> Tokenizer<'a> {
         Token::from_parts(
             self.token_type,
             value,
-            std::mem::take(&mut self.raw),
+            self.raw.clone(),
             self.error_message.take(),
             self.token_start..end,
         )

@@ -217,6 +217,15 @@ struct StreamInput<R: Read + Seek + 'static> {
     window_start: Cell<u64>,
 }
 
+/// Append `prefix`, then `object_gen`'s object and generation numbers
+/// separated by one space, without an intermediate `format!` allocation.
+fn push_object_generation(out: &mut Vec<u8>, prefix: &[u8], object_gen: ObjGen) {
+    use std::io::Write as _;
+    out.extend_from_slice(prefix);
+    // Writing to a Vec<u8> cannot fail.
+    let _ = write!(out, "{} {}", object_gen.get_obj(), object_gen.get_gen());
+}
+
 /// Size of [`StreamInput`]'s read window (glibc's stdio `BUFSIZ`).
 const SOURCE_WINDOW: usize = 8192;
 
@@ -1633,15 +1642,10 @@ impl<R: Read + Seek> ResolverHandle<R> {
 
     fn parser_description_template_qpdf_obj_gen(&self, object_gen: ObjGen) -> Vec<u8> {
         let core = self.core.borrow();
-        let mut description = core.description.clone();
-        description.extend_from_slice(
-            format!(
-                ", object {} {} at offset $PO",
-                object_gen.get_obj(),
-                object_gen.get_gen()
-            )
-            .as_bytes(),
-        );
+        let mut description = Vec::with_capacity(core.description.len() + 48);
+        description.extend_from_slice(&core.description);
+        push_object_generation(&mut description, b", object ", object_gen);
+        description.extend_from_slice(b" at offset $PO");
         description
     }
 
@@ -1651,17 +1655,13 @@ impl<R: Read + Seek> ResolverHandle<R> {
         read_description: &[u8],
     ) -> Vec<u8> {
         let core = self.core.borrow();
-        let mut description = core.description.clone();
+        let mut description =
+            Vec::with_capacity(core.description.len() + read_description.len() + 50);
+        description.extend_from_slice(&core.description);
         description.extend_from_slice(b", ");
         description.extend_from_slice(read_description);
-        description.extend_from_slice(
-            format!(
-                ": object {} {} at offset $PO",
-                object_gen.get_obj(),
-                object_gen.get_gen()
-            )
-            .as_bytes(),
-        );
+        push_object_generation(&mut description, b": object ", object_gen);
+        description.extend_from_slice(b" at offset $PO");
         description
     }
 
@@ -1685,7 +1685,12 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// the caller's description is part of the state, not only a formatter
     /// argument at the eventual warning site.
     fn set_last_qpdf_obj_gen_description(&self, object_ref: ObjGen, description: Option<&[u8]>) {
-        let mut rendered = Vec::new();
+        // Render into the retained buffers so that reading each object does
+        // not allocate a fresh description.
+        let mut core = self.core.borrow_mut();
+        let core = &mut *core;
+        let rendered = &mut core.last_object_description_bytes;
+        rendered.clear();
         if let Some(description) = description.filter(|description| !description.is_empty()) {
             rendered.extend_from_slice(description);
             if object_ref.is_indirect() {
@@ -1693,14 +1698,12 @@ impl<R: Read + Seek> ResolverHandle<R> {
             }
         }
         if object_ref.is_indirect() {
-            rendered.extend_from_slice(
-                format!("object {} {}", object_ref.get_obj(), object_ref.get_gen()).as_bytes(),
-            );
+            push_object_generation(rendered, b"object ", object_ref);
         }
 
-        let mut core = self.core.borrow_mut();
-        core.last_object_description = String::from_utf8_lossy(&rendered).into_owned();
-        core.last_object_description_bytes = rendered;
+        core.last_object_description.clear();
+        core.last_object_description
+            .push_str(&String::from_utf8_lossy(rendered));
     }
 
     fn set_last_object_description(
@@ -5446,25 +5449,16 @@ impl<R: Read + Seek> LiveInput for ResolverLiveInput<'_, R> {
         Ok(())
     }
 
+    #[inline]
     fn read_byte(&mut self) -> Result<Option<u8>> {
-        self.sync_generation()?;
-        if self.buffer_index == self.buffer_len {
-            self.buffer_start = self.resolver.tell()?;
-            // Drop the spent buffer BEFORE the fallible refill. A failing
-            // `read` must not leave the previous `buffer_len`/`buffer_index`
-            // beside the new `buffer_start`: `tell` would then report a whole
-            // buffer past the failure and `finish` would seek there.
-            self.buffer_len = 0;
-            self.buffer_index = 0;
-            self.buffer_len = self.resolver.read(&mut self.buffer)?;
-            self.generation = self.resolver.input_generation();
-            if self.buffer_len == 0 {
-                return Ok(None);
-            }
+        // Fast path: the shared input has not moved and the buffer still
+        // holds a byte. Everything else takes the generation-checked path.
+        if self.buffer_index < self.buffer_len && self.generation_source.get() == self.generation {
+            let byte = self.buffer[self.buffer_index];
+            self.buffer_index += 1;
+            return Ok(Some(byte));
         }
-        let byte = self.buffer[self.buffer_index];
-        self.buffer_index += 1;
-        Ok(Some(byte))
+        self.read_byte_slow()
     }
 
     fn unread_byte(&mut self) -> Result<()> {
@@ -5491,11 +5485,44 @@ impl<R: Read + Seek> LiveInput for ResolverLiveInput<'_, R> {
 }
 
 impl<R: Read + Seek> ResolverLiveInput<'_, R> {
+    /// [`LiveInput::read_byte`] once the buffer is spent or the shared input
+    /// may have moved.
+    #[cold]
+    fn read_byte_slow(&mut self) -> Result<Option<u8>> {
+        // Here the buffer is spent: either the fast path found it so, or the
+        // generation check just discarded it.
+        self.sync_generation()?;
+        self.buffer_start = self.resolver.tell()?;
+        // Drop the spent buffer BEFORE the fallible refill. A failing
+        // `read` must not leave the previous `buffer_len`/`buffer_index`
+        // beside the new `buffer_start`: `tell` would then report a whole
+        // buffer past the failure and `finish` would seek there.
+        self.buffer_len = 0;
+        self.buffer_index = 0;
+        self.buffer_len = self.resolver.read(&mut self.buffer)?;
+        self.generation = self.resolver.input_generation();
+        if self.buffer_len == 0 {
+            return Ok(None);
+        }
+        let byte = self.buffer[self.buffer_index];
+        self.buffer_index += 1;
+        Ok(Some(byte))
+    }
+
     /// Drop bytes prefetched by this parser when a nested resolver consumer
     /// moved the shared qpdf input source. qpdf's `InputSource` has one cursor
     /// and one buffer; keeping a per-parser buffer without this generation
     /// check would replay stale outer bytes after `readObjectAtOffset` seeks.
+    #[inline]
     fn sync_generation(&mut self) -> Result<()> {
+        if self.generation_source.get() == self.generation {
+            return Ok(());
+        }
+        self.resync_generation()
+    }
+
+    #[cold]
+    fn resync_generation(&mut self) -> Result<()> {
         let generation = self.generation_source.get();
         if generation != self.generation {
             self.buffer_len = 0;
