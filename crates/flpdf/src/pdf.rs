@@ -212,6 +212,11 @@ pub struct Pdf<R: Read + Seek + 'static> {
     pub(crate) root_handle_memo: Option<ObjectHandle>,
     /// Monotonic observation matching qpdf's `everCalledGetAllPages()`.
     pub(crate) ever_called_get_all_pages: bool,
+    /// qpdf's `m->pushed_inherited_attributes_to_pages`
+    /// (`QPDF_optimization.cc:134,154`): once set, later non-warning pushes
+    /// return without re-walking the page tree. Only
+    /// [`Pdf::update_all_pages_cache`] clears it (`QPDF_pages.cc:149`).
+    pub(crate) pushed_inherited_attributes_to_pages: bool,
     /// Monotonic observation matching qpdf's
     /// `everPushedInheritedAttributesToPages()`.
     pub(crate) ever_pushed_inherited_attributes_to_pages: bool,
@@ -396,6 +401,7 @@ impl<R: Read + Seek> Pdf<R> {
     /// must invoke this boundary before asking for the refreshed page list.
     pub fn update_all_pages_cache(&mut self) -> Result<()> {
         self.invalidate_page_list_cache();
+        self.pushed_inherited_attributes_to_pages = false;
         let _ = crate::PageDocumentHelper::new(self).get_all_pages()?;
         Ok(())
     }
