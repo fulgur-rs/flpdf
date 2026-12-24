@@ -28,6 +28,13 @@
 //! `output_width * output_components` scanline output without asking the
 //! RGB/CMYK converter to reinterpret `JCS_UNKNOWN`
 //! (`libqpdf/Pl_DCT.cc:315-325`).
+//!
+//! Known limitation: decoding five to ten components relies on a patch to
+//! `libjpeg-turbo-rs` that only builds from the flpdf repository include.
+//! Builds from crates.io link the unpatched crate, which rejects frames with
+//! more than four components, where qpdf accepts up to ten. The
+//! `qpdf-libjpeg-compat` feature does not use that crate for decoding and is
+//! not affected.
 
 use super::buffer::Buffer;
 use super::{Pipeline, PipelineError, PipelineRef, PipelineResult};

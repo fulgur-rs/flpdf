@@ -88,6 +88,13 @@
 //! - **`flpdf --json`'s `pagelabels` section** uses qpdf JSON v2's outer
 //!   `{index, label}` entries and raw page-label dictionaries (`/S`, `/P`,
 //!   `/St`). The `outlines` section uses qpdf JSON v2's key layout.
+//! - **JPEGs with five to ten components need a patched decoder.** qpdf decodes
+//!   `/DCTDecode` data with up to ten components. Builds from crates.io link
+//!   the published `libjpeg-turbo-rs` crate, which stops at four, so decoding
+//!   such an image fails there. Builds from the flpdf repository carry a
+//!   patched decoder and accept ten. Grayscale, RGB, and CMYK JPEGs are not
+//!   affected. The `qpdf-libjpeg-compat` feature, which links the system
+//!   libjpeg, lifts the limit for crates.io builds.
 
 // Mechanically enforce threat-model guarantee (a): no undefined behaviour.
 // The explicit system-libjpeg compatibility backend lives in the optional
