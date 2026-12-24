@@ -694,7 +694,7 @@ fn json_reactor_reports_the_source_offset_of_an_illegal_indirect_value() {
                 .contains("the value of an object may not be an indirect object reference")
         })
         .expect("illegal indirect reference value must be reported");
-    assert_eq!(illegal_reference.get_file_position(), -1);
+    assert_eq!(illegal_reference.get_file_position(), 0);
 }
 
 #[test]

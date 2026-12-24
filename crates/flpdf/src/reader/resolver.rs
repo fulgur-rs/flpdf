@@ -639,6 +639,9 @@ pub(crate) struct ResolverCore<R: Read + Seek + 'static> {
     ///
     /// Written only through [`ResolveMark`], never directly.
     resolving: BTreeSet<ObjGen>,
+    /// qpdf `m->xref_table_max_id` (`QPDF_private.hh:1303`): `INT_MAX - 1`
+    /// until `parse` caps it at a third of the source length.
+    xref_table_max_id: u32,
     /// qpdf `m->in_parse` (`include/qpdf/QPDF.hh:1483`), the flag
     /// `QPDF::inParse` toggles and `QPDF::ParseGuard`
     /// (`include/qpdf/QPDF.hh:797-816`) sets for the duration of one
@@ -1213,6 +1216,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 allocated_object_refs: BTreeSet::new(),
                 allocated_object_order: Vec::new(),
                 resolving: BTreeSet::new(),
+                xref_table_max_id: i32::MAX as u32 - 1,
                 in_parse: false,
                 resolved_object_streams: BTreeSet::new(),
                 default_xref_entries: BTreeSet::new(),
@@ -1266,6 +1270,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 allocated_object_refs: BTreeSet::new(),
                 allocated_object_order: Vec::new(),
                 resolving: BTreeSet::new(),
+                xref_table_max_id: i32::MAX as u32 - 1,
                 in_parse: false,
                 resolved_object_streams: BTreeSet::new(),
                 default_xref_entries: BTreeSet::new(),
@@ -1730,12 +1735,31 @@ impl<R: Read + Seek> ResolverHandle<R> {
             let core = self.core.borrow();
             let offset = core.input.borrow().last_offset();
             let object = core.last_object_description.clone();
-            Exc::new(
+            Exc::new_with_zero_offset_valid(
                 ErrorCode::DamagedPdf,
                 core.description.clone(),
                 object.into_bytes(),
                 i64::try_from(offset).unwrap_or(i64::MAX),
                 message.into().into_bytes(),
+                true,
+            )
+        };
+        self.push_qpdf_warning(warning)
+    }
+
+    /// qpdf 12.4.3's `damagedPDF("object <n> 0", message)`: the current
+    /// source's last offset with an explicit object description.
+    fn push_damaged_warning_for_object(&self, object_number: u32, message: String) -> Result<()> {
+        let warning = {
+            let core = self.core.borrow();
+            let offset = core.input.borrow().last_offset();
+            Exc::new_with_zero_offset_valid(
+                ErrorCode::DamagedPdf,
+                core.description.clone(),
+                format!("object {object_number} 0").into_bytes(),
+                i64::try_from(offset).unwrap_or(i64::MAX),
+                message.into_bytes(),
+                true,
             )
         };
         self.push_qpdf_warning(warning)
@@ -2760,6 +2784,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         true
     }
 
+    #[cfg(test)]
     fn insert_default_xref_entry(&self, object_ref: ObjectRef) {
         let Ok(object_gen) = ObjGen::try_from_object_ref(object_ref) else {
             return;
@@ -2973,9 +2998,10 @@ impl<R: Read + Seek> ResolverHandle<R> {
             // 2617-2644`). Deliver the warning at this responsibility
             // boundary instead of manufacturing an offset-zero parse error
             // for the outer generic resolver catch.
-            self.push_damaged_warning(format!(
-                "supposed object stream {stream_number} is not a stream"
-            ))
+            self.push_damaged_warning_for_object(
+                stream_number,
+                format!("supposed object stream {stream_number} is not a stream"),
+            )
             .map_err(ObjectStreamResolutionError::WarningDelivery)?;
             return Ok(());
         };
@@ -2984,32 +3010,31 @@ impl<R: Read + Seek> ResolverHandle<R> {
             // qpdf uses damagedPDF(message) here, so the warning carries the
             // current object description and input-source last offset
             // (`QPDF.cc:1760-1779,2630-2644`) rather than a bare message.
-            self.push_damaged_warning(format!(
-                "supposed object stream {stream_number} has wrong type"
-            ))
+            self.push_damaged_warning_for_object(
+                stream_number,
+                format!("supposed object stream {stream_number} has wrong type"),
+            )
             .map_err(ObjectStreamResolutionError::WarningDelivery)?;
         }
 
-        let object_count = match Self::object_stream_integer(&stream_dict, b"/N", "/N") {
-            Ok(value) => value,
-            Err(_) => {
-                self.push_damaged_warning(format!(
-                    "object stream {stream_number} has incorrect keys"
-                ))
-                .map_err(ObjectStreamResolutionError::WarningDelivery)?;
-                return Ok(());
-            }
+        // qpdf 12.4.3 reads `/N` with `getValueAsUInt(unsigned int&)` and
+        // `/First` with `getValueAsInt(int&)`, short-circuiting on `/N`.
+        let object_count = stream_dict
+            .try_get_key(b"/N")?
+            .try_get_value_as_uint_as_uint()?;
+        let first = match object_count {
+            Some(_) => stream_dict
+                .try_get_key(b"/First")?
+                .try_get_value_as_int_as_int()?,
+            None => None,
         };
-        let first = match Self::object_stream_integer(&stream_dict, b"/First", "/First") {
-            Ok(value) => value,
-            Err(_) => {
-                // cov:ignore-start: qtest fuzz-16214 reaches the malformed source-key warning; cargo unit fixtures cover the sibling /N path
-                self.push_damaged_warning(format!(
-                    "object stream {stream_number} has incorrect keys"
-                ))
-                .map_err(ObjectStreamResolutionError::WarningDelivery)?;
-                return Ok(());
-            } // cov:ignore-end
+        let (Some(object_count), Some(first)) = (object_count, first) else {
+            self.push_damaged_warning_for_object(
+                stream_number,
+                format!("object stream {stream_number} has incorrect keys"),
+            )
+            .map_err(ObjectStreamResolutionError::WarningDelivery)?;
+            return Ok(());
         };
         // qpdf validates `/N` and `/First` before it calls
         // `getStreamData(qpdf_dl_specialized)` (`QPDF.cc:1779-1792`). Keep
@@ -3018,52 +3043,122 @@ impl<R: Read + Seek> ResolverHandle<R> {
         // read position.
         let decoded_stream_data =
             stream_handle.get_stream_data(crate::writer::DecodeLevel::Specialized)?;
-        let mut tokenizer = Tokenizer::new(&decoded_stream_data);
-        let mut members = BTreeMap::new();
-        for _ in 0..object_count {
-            let (object_number, object_offset) = tokenizer.next_object_stream_header_pair()?;
-            let object_number = u32::try_from(object_number)
-                .map_err(|_| Error::parse(0, "object stream object number is invalid"))?;
-            let object_offset = usize::try_from(object_offset)
-                .map_err(|_| Error::parse(0, "object stream object offset is invalid"))?;
-            // qpdf stores the header in std::map<int, int>, so an object
-            // number repeated in the header keeps the last offset and the
-            // remaining members are visited in ascending object-number order
-            // (`QPDF.cc:1788-1790`).
-            members.insert(object_number, object_offset);
+        let end_offset = decoded_stream_data.len();
+        // qpdf-deviation-start: a negative /First makes qpdf index before its decoded buffer; reject it with the invalid /First warning instead
+        let first = match usize::try_from(first) {
+            Ok(first) => first,
+            Err(_) => usize::MAX,
+        };
+        // qpdf-deviation-end
+        if first >= end_offset {
+            return Err(ObjectStreamResolutionError::MemberWarning {
+                stream_number,
+                object_ref: ObjectRef::new(stream_number, 0),
+                offset: self.core.borrow().input.borrow().last_offset(),
+                message: format!("object stream {stream_number} has invalid /First entry"),
+            });
         }
 
-        for (object_number, object_offset) in members {
+        // qpdf 12.4.3 keeps the header entries in file order with each
+        // member's size bounded by the next valid entry's offset
+        // (`QPDF_objects.cc` `resolveObjectsInStream`).
+        let mut tokenizer = Tokenizer::new(&decoded_stream_data);
+        let mut members: Vec<(u32, usize, usize)> = Vec::new();
+        let mut id = 0u32;
+        let mut last_offset: i64 = -1;
+        let mut is_first = true;
+        for _ in 0..object_count {
+            let (object_number, object_offset, id_offset, offset_offset) =
+                match tokenizer.next_object_stream_header_entry()? {
+                    Ok(entry) => entry,
+                    Err(offset) => {
+                        return Err(ObjectStreamResolutionError::MemberWarning {
+                            stream_number,
+                            object_ref: ObjectRef::new(0, 0),
+                            offset: offset as u64,
+                            message: "expected integer in object stream header".to_owned(),
+                        });
+                    }
+                };
+            let warn = |number: i64, offset: usize, message: String| {
+                self.push_object_stream_warning_for_id(
+                    stream_number,
+                    number,
+                    offset as u64,
+                    message,
+                )
+                .map_err(ObjectStreamResolutionError::WarningDelivery)
+            };
+            if object_number == i64::from(stream_number) {
+                warn(
+                    object_number,
+                    id_offset,
+                    "object stream claims to contain itself".to_owned(),
+                )?;
+                continue;
+            }
+            if object_number < 1 {
+                warn(object_number, id_offset, "object id is invalid".to_owned())?;
+                continue;
+            }
+            if object_offset <= last_offset {
+                warn(
+                    object_number,
+                    offset_offset,
+                    format!(
+                        "offset {object_offset} is invalid (must be larger than previous offset {last_offset})"
+                    ),
+                )?;
+                continue;
+            }
+            if object_number > i64::from(self.xref_table_max_id()) {
+                continue;
+            }
+            if (first as i64).saturating_add(object_offset) >= end_offset as i64 {
+                warn(
+                    object_number,
+                    offset_offset,
+                    format!("offset {object_offset} is too large"),
+                )?;
+                continue;
+            }
+            if is_first {
+                is_first = false;
+            } else {
+                members.push((
+                    id,
+                    last_offset as usize + first,
+                    (object_offset - last_offset) as usize,
+                ));
+            }
+            last_offset = object_offset;
+            id = object_number as u32;
+        }
+        if !is_first {
+            let start = last_offset as usize + first;
+            members.push((id, start, end_offset - start));
+        }
+
+        for (object_number, member_start, member_size) in members {
             let object_ref = ObjectRef::new(object_number, 0);
             if !matches!(
                 self.xref_entry(object_ref),
                 Some(XrefEntry::Compressed { stream, .. }) if stream == stream_number
             ) {
-                if self.xref_entry(object_ref).is_none() {
-                    // qpdf's `m->xref_table[og]` inserts a default type-0
-                    // entry even when the object-stream header mentions an
-                    // object absent from the effective xref table.
-                    self.insert_default_xref_entry(object_ref);
-                }
                 // qpdf skips an ObjStm member that has since been overridden
-                // by another effective xref entry (`QPDF.cc:1792-1795`).
+                // by another effective xref entry.
                 continue;
             }
 
             let member_handle = self.get_object_handle(object_ref);
+            if member_handle.is_resolved() && !self.is_resolving(object_ref) {
+                // qpdf leaves alone a member that was replaced before this
+                // object stream was read.
+                continue;
+            }
 
-            let member_start = first
-                .checked_add(object_offset)
-                .ok_or_else(|| Error::parse(0, "object stream member offset overflow"))?;
-            // qpdf seeks the member input even when the declared offset is
-            // beyond the decoded ObjStm payload. Let the live parser emit its
-            // normal EOF diagnostic instead of manufacturing a range error
-            // (`QPDF.cc:1825-1828`).
-            let member_data = decoded_stream_data.get(member_start..).unwrap_or_default();
-            // `InputSource::getLastOffset()` remains at the decoded EOF after
-            // that seek/read attempt; use the same offset for the warning.
-            let diagnostic_start = member_start.min(decoded_stream_data.len());
-            let member_start = i64::try_from(diagnostic_start)
+            let member_data = &decoded_stream_data[member_start..member_start + member_size];
+            let member_start = i64::try_from(member_start)
                 .map_err(|_| Error::parse(0, "object stream member offset is too large"))?;
             let description_template =
                 Rc::new(self.object_stream_description_template(stream_number, object_ref));
@@ -3117,18 +3212,6 @@ impl<R: Read + Seek> ResolverHandle<R> {
             }
         }
         Ok(())
-    }
-
-    fn object_stream_integer(stream_dict: &ObjectHandle, key: &[u8], label: &str) -> Result<usize> {
-        let value = stream_dict.try_get_key(key)?.try_as_integer()?;
-        let Some(value) = value else {
-            return Err(Error::parse(
-                0,
-                format!("object stream {label} is not an integer"),
-            ));
-        };
-        usize::try_from(value)
-            .map_err(|_| Error::parse(0, format!("object stream {label} is invalid")))
     }
 
     fn resolve_object_stream_or_null(
@@ -3681,6 +3764,49 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// header scan.  The source is already owned by this resolver before the
     /// scan starts; changing the offset here is the Rust equivalent of qpdf's
     /// `OffsetInputSource` wrapper (`QPDF.cc:406-409`).
+    pub(crate) fn set_xref_table_max_offset(&self, max_offset: u64) {
+        let mut core = self.core.borrow_mut();
+        if u64::from(core.xref_table_max_id) > max_offset / 3 {
+            core.xref_table_max_id = (max_offset / 3) as u32;
+        }
+    }
+
+    /// qpdf's `m->xref_table_max_id`.
+    pub(crate) fn xref_table_max_id(&self) -> u32 {
+        self.core.borrow().xref_table_max_id
+    }
+
+    /// qpdf's `m->resolving.contains(og)`.
+    fn is_resolving(&self, object_ref: ObjectRef) -> bool {
+        ObjGen::try_from_object_ref(object_ref)
+            .is_ok_and(|object_gen| self.core.borrow().resolving.contains(&object_gen))
+    }
+
+    /// Warn through qpdf 12.4.3's `resolveObjectsInStream` `damaged` helper,
+    /// whose object description is `object <id> 0` for any header id,
+    /// including ids below 1.
+    fn push_object_stream_warning_for_id(
+        &self,
+        stream_number: u32,
+        object_number: i64,
+        offset: u64,
+        message: String,
+    ) -> Result<()> {
+        let mut filename = self.core.borrow().description.clone();
+        if !filename.is_empty() {
+            filename.push(b' ');
+        }
+        filename.extend_from_slice(format!("object stream {stream_number}").as_bytes());
+        self.push_qpdf_warning(Exc::new_with_zero_offset_valid(
+            ErrorCode::DamagedPdf,
+            filename,
+            format!("object {object_number} 0"),
+            i64::try_from(offset).unwrap_or(i64::MAX),
+            message,
+            true,
+        ))
+    }
+
     pub(crate) fn set_header_offset(&self, offset: usize) {
         let mut core = self.core.borrow_mut();
         core.header_offset = offset;
@@ -6781,11 +6907,11 @@ mod tests {
 
         assert_eq!(
             String::from_utf8_lossy(resolver.repair_diagnostics().entries()[0].what_bytes()),
-            "object 7 0: no offset"
+            "object 7 0, offset 0: no offset"
         );
         assert_eq!(
             output.lock().unwrap().as_slice(),
-            b"WARNING: object 7 0: no offset\n"
+            b"WARNING: object 7 0, offset 0: no offset\n"
         );
     }
 
@@ -10054,7 +10180,8 @@ mod tests {
             })
             .expect("the incorrect-key warning must be recorded");
         assert_eq!(warning.get_file_position(), 11_551);
-        assert_eq!(warning.get_object(), b"object 1 0");
+        // qpdf 12.4.3 names the object stream itself, not the member.
+        assert_eq!(warning.get_object(), b"object 4 0");
         assert_eq!(warning.get_error_code(), ErrorCode::DamagedPdf);
     }
 
@@ -10196,7 +10323,7 @@ mod tests {
     }
 
     #[test]
-    fn an_objstm_duplicate_header_keeps_the_last_offset_like_qpdfs_map() {
+    fn an_objstm_duplicate_header_parses_each_entry_and_keeps_the_last() {
         let stream_ref = ObjectRef::new(4, 0);
         let member_ref = ObjectRef::new(7, 0);
         let rejected_first = b"[ 2147483648 0 R ]";
@@ -10253,12 +10380,14 @@ mod tests {
         let member = resolver.get_object_handle(member_ref);
         member
             .try_dereference()
-            .expect("the duplicate's final header entry is the one qpdf parses");
+            .expect("the duplicate's final header entry is the one qpdf keeps");
         assert_eq!(
             member.try_get_key(b"/Value").unwrap().peek_as_integer(),
             Some(2)
         );
-        assert!(!resolver
+        // qpdf 12.4.3 keeps header entries in file order and parses each,
+        // so the first body's parse warning is still delivered.
+        assert!(resolver
             .repair_diagnostics()
             .entries()
             .iter()
@@ -10371,7 +10500,7 @@ mod tests {
         assert_eq!(warning.get_error_code(), ErrorCode::Unsupported);
         assert_eq!(warning.get_filename(), b"");
         assert_eq!(warning.get_object(), b"");
-        assert_eq!(warning.get_file_position(), -1);
+        assert_eq!(warning.get_file_position(), 0);
         assert_eq!(
             warning.get_message_detail(),
             b"getStreamData called on unfilterable stream"
@@ -10800,7 +10929,7 @@ mod tests {
     }
 
     #[test]
-    fn an_object_stream_reports_eof_for_a_member_offset_out_of_range() {
+    fn an_object_stream_rejects_a_first_entry_beyond_the_decoded_data() {
         let stream_ref = ObjectRef::new(4, 0);
         let member_ref = ObjectRef::new(7, 0);
         let stream_data = b"7 0 << /Value 1 >>".to_vec();
@@ -10846,13 +10975,17 @@ mod tests {
         resolver
             .get_object_handle(member_ref)
             .try_dereference()
-            .expect("qpdf catches an out-of-range member offset and resolves it to null");
+            .expect("qpdf catches an out-of-range /First and resolves the member to null");
         assert!(resolver.get_object_handle(member_ref).peek_is_null());
-        assert!(resolver
-            .repair_diagnostics()
+        let diagnostics = resolver.repair_diagnostics();
+        let warning = diagnostics
             .entries()
             .iter()
-            .any(|diagnostic| diagnostic.message_string().contains("unexpected EOF")));
+            .find(|diagnostic| {
+                diagnostic.get_message_detail() == b"object stream 4 has invalid /First entry"
+            })
+            .expect("qpdf 12.4.3 rejects a /First beyond the decoded data");
+        assert_eq!(warning.get_object(), b"object 4 0");
     }
 
     #[test]
@@ -11494,21 +11627,6 @@ mod tests {
     }
 
     #[test]
-    fn object_stream_integer_rejects_a_non_integer_metadata_value() {
-        let dictionary = ObjectHandle::dictionary(vec![(
-            b"N".to_vec(),
-            ObjectHandle::name(b"not-an-integer".to_vec()),
-        )]);
-        let error =
-            ResolverHandle::<Cursor<Vec<u8>>>::object_stream_integer(&dictionary, b"/N", "/N")
-                .expect_err("object-stream metadata must be integer");
-        assert!(matches!(
-            error,
-            Error::Parse { message, .. } if message == "object stream /N is not an integer"
-        ));
-    }
-
-    #[test]
     fn stream_recovery_without_a_terminator_treats_the_payload_as_empty() {
         for payload in [b"abc".as_slice(), b"e", b"enx", b"end"] {
             let resolver = resolver_over(payload.to_vec());
@@ -11604,7 +11722,7 @@ mod tests {
     }
 
     #[test]
-    fn an_absent_objstm_header_entry_uses_qpdfs_default_xref_and_warns_when_resolved() {
+    fn an_absent_objstm_header_entry_adds_no_xref_entry() {
         let (bytes, stream_offset) = compressed_object_stream_fixture();
         let stream_ref = ObjectRef::new(4, 0);
         let present_ref = ObjectRef::new(7, 0);
@@ -11639,32 +11757,24 @@ mod tests {
             .try_dereference()
             .expect("the present member triggers ObjStm header inspection");
 
-        assert_eq!(
-            resolver.xref_entries().get(&absent_ref),
-            Some(&XrefEntry::Free { next: 0 })
-        );
-        assert!(!resolver.source_xref_entries().contains_key(&absent_ref));
+        // qpdf 12.4.3 looks the header ids up with `find`, so an absent id
+        // gains no default xref entry and later resolves to null silently.
+        assert_eq!(resolver.xref_entries().get(&absent_ref), None);
 
         let absent = resolver.get_object_handle(absent_ref);
         absent
             .try_dereference()
-            .expect("qpdf's default xref entry resolves to null after warning");
+            .expect("an object missing from the xref table resolves to null");
         assert!(absent.peek_is_null());
-        assert!(resolver
-            .repair_diagnostics()
-            .entries()
-            .iter()
-            .any(|diagnostic| diagnostic
-                .message_string()
-                .contains("object 8/0 has unexpected xref entry type")));
+        assert!(resolver.repair_diagnostics().entries().is_empty());
     }
 
     #[test]
-    fn an_objstm_default_xref_warning_delivery_error_propagates() {
+    fn an_objstm_header_warning_delivery_failure_is_caught_by_resolve() {
         let stream_ref = ObjectRef::new(4, 0);
         let member_ref = ObjectRef::new(7, 0);
-        let absent_ref = ObjectRef::new(8, 0);
-        let header = b"7 0 8 14 ";
+        // The stream's own id in its header warns before any member parses.
+        let header = b"4 0 7 0 ";
         let mut stream_data = header.to_vec();
         stream_data.extend_from_slice(b"<< /Value 1 >>");
         let stream_dict = ObjectHandle::dictionary(vec![
@@ -11713,17 +11823,25 @@ mod tests {
                 stream_token_filters: Default::default(),
             })));
 
+        // Like qpdf, the sink failure surfaces through `resolve`'s generic
+        // catch as an "error reading object" warning.
         resolver
             .get_object_handle(member_ref)
             .try_dereference()
-            .expect("the present member creates qpdf's default xref entry");
-        assert!(matches!(
-            resolver
-                .get_object_handle(absent_ref)
-                .try_dereference()
-                .expect_err("default-xref warning delivery must propagate"),
-            Error::System(message) if message == "sink write failure 1"
-        ));
+            .expect("resolve catches the sink failure");
+        let messages: Vec<_> = resolver
+            .repair_diagnostics()
+            .entries()
+            .iter()
+            .map(|diagnostic| diagnostic.message_string())
+            .collect();
+        assert_eq!(
+            messages,
+            [
+                "object stream claims to contain itself",
+                "object 7/0: error reading object: sink write failure 1"
+            ]
+        );
     }
 
     #[test]

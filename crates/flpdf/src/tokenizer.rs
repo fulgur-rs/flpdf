@@ -1059,7 +1059,7 @@ impl<'a> Tokenizer<'a> {
     /// candidate scan, `QPDF_linearization.cc:120-122`). The slice readers
     /// that do route through here are: `ByteCursor::read_token`'s classic
     /// xref subsection lookahead and `startxref` value read, the trailer's
-    /// `stream`-keyword lookahead, [`Self::next_object_stream_header_pair`]'s ObjStm
+    /// `stream`-keyword lookahead, [`Self::next_object_stream_header_entry`]'s ObjStm
     /// header pair, the xref-reconstruction line scan's `int int obj`
     /// probe, and the canonical resolve path's `endstream`/`endobj` framing
     /// checks. `QPDFObjectHandle`'s own content-stream tokenization
@@ -1070,25 +1070,26 @@ impl<'a> Tokenizer<'a> {
         self.read_token_with_options(true, max_len)
     }
 
-    /// Read and type-check one ObjStm header pair using qpdf's
-    /// `QPDF::resolveObjectsInStream` order (`QPDF.cc:1799-1807`). qpdf reads
-    /// both tokens before validating either and reports a type error at the
-    /// second token's position, matching `InputSource::getLastOffset` after
-    /// the second `readToken`.
-    pub(crate) fn next_object_stream_header_pair(&mut self) -> Result<(i64, i64)> {
+    /// Read one ObjStm header entry the way qpdf 12.4.3's
+    /// `Objects::resolveObjectsInStream` does: both tokens are read before
+    /// either is validated. The inner `Err` carries the second token's start,
+    /// qpdf's `getLastOffset()` for "expected integer in object stream
+    /// header". On success the entry also carries both tokens' starts.
+    pub(crate) fn next_object_stream_header_entry(
+        &mut self,
+    ) -> Result<std::result::Result<(i64, i64, usize, usize), usize>> {
         let object_number = self.read_qpdf_token(0)?;
         let object_offset = self.read_qpdf_token(0)?;
         if !(object_number.is_integer() && object_offset.is_integer()) {
-            return Err(Error::parse(
-                object_offset.start,
-                "expected integer in object stream header",
-            ));
+            return Ok(Err(object_offset.start));
         }
-
-        Ok((
+        let (id_offset, offset_offset) = (object_number.start, object_offset.start);
+        Ok(Ok((
             Self::parse_object_stream_integer(object_number)?,
             Self::parse_object_stream_integer(object_offset)?,
-        ))
+            id_offset,
+            offset_offset,
+        )))
     }
 
     fn parse_object_stream_integer(token: Token) -> Result<i64> {
@@ -1192,37 +1193,28 @@ mod tests {
     use crate::Error;
 
     #[test]
-    fn object_stream_header_pair_reads_both_tokens_before_type_checking() {
+    fn object_stream_header_entry_reads_both_tokens_before_type_checking() {
         let mut tokenizer = Tokenizer::new(b"2 0 << /Type");
         assert_eq!(
             tokenizer
-                .next_object_stream_header_pair()
-                .expect("first header pair is valid"),
-            (2, 0)
+                .next_object_stream_header_entry()
+                .expect("token reads succeed"),
+            Ok((2, 0, 0, 2))
         );
-        let error = tokenizer
-            .next_object_stream_header_pair()
-            .expect_err("both tokens must be read before malformed-pair validation");
-        assert!(
-            matches!(
-                &error,
-                Error::Parse { offset, message }
-                    if *offset == 7 && message == "expected integer in object stream header"
-            ),
-            "error={error:?}"
+        assert_eq!(
+            tokenizer
+                .next_object_stream_header_entry()
+                .expect("token reads succeed"),
+            Err(7),
+            "both tokens must be read before malformed-entry validation"
         );
 
         let mut tokenizer = Tokenizer::new(b"<< 0");
-        let error = tokenizer
-            .next_object_stream_header_pair()
-            .expect_err("a malformed first token must not be accepted");
-        assert!(
-            matches!(
-                &error,
-                Error::Parse { offset, message }
-                    if *offset == 3 && message == "expected integer in object stream header"
-            ),
-            "error={error:?}"
+        assert_eq!(
+            tokenizer
+                .next_object_stream_header_entry()
+                .expect("token reads succeed"),
+            Err(3)
         );
     }
 

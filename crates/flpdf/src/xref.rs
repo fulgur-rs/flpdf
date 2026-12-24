@@ -83,6 +83,9 @@ pub(crate) trait CanonicalTrailerOwner {
     fn end_reconstructed_xref_table_updates(&self);
     fn discard_cached_generations(&self, object_gens: &[ObjGen]);
     fn set_header_offset(&self, offset: usize);
+    /// Record qpdf's `xref_table_max_offset` (the logical source length) and
+    /// cap `xref_table_max_id` at a third of it (`QPDF_objects.cc:234-241`).
+    fn set_xref_table_max_offset(&self, max_offset: u64);
     fn source_last_offset(&self) -> u64;
     fn set_source_last_offset(&self, offset: u64);
     /// Arm qpdf's per-document xref reconstruction guard at reconstruction
@@ -246,6 +249,10 @@ impl<R: Read + Seek + 'static> CanonicalTrailerOwner for ResolverHandle<R> {
 
     fn set_header_offset(&self, offset: usize) {
         ResolverHandle::set_header_offset(self, offset);
+    }
+
+    fn set_xref_table_max_offset(&self, max_offset: u64) {
+        ResolverHandle::set_xref_table_max_offset(self, max_offset);
     }
 
     fn source_last_offset(&self) -> u64 {
@@ -1084,6 +1091,7 @@ pub(crate) fn load_xref_state_from_source(
     // Once `header_offset` is installed, the owner reports qpdf's logical
     // OffsetInputSource length directly.
     let logical_length = owner.source_seek_end()?;
+    owner.set_xref_table_max_offset(logical_length);
     let tail_length = usize::try_from(logical_length.min(1054)).unwrap_or(1054);
     let tail_start = logical_length.saturating_sub(tail_length as u64);
     let tail = read_live_source_range(owner, tail_start, tail_length)?;
@@ -6729,6 +6737,8 @@ mod final_handle_tests {
         fn discard_cached_generations(&self, _object_gens: &[ObjGen]) {} // cov:ignore: failure-injection owner has no canonical cache to purge
 
         fn set_header_offset(&self, _offset: usize) {}
+
+        fn set_xref_table_max_offset(&self, _max_offset: u64) {}
 
         fn source_last_offset(&self) -> u64 {
             0

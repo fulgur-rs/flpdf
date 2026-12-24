@@ -3086,7 +3086,10 @@ fn malformed_objstm_header_pair_matches_qpdf_token_read_order_and_offset() {
             })
             .expect("ObjStm header warning should be retained");
         assert_eq!(warning.get_error_code(), ErrorCode::DamagedPdf);
-        assert_eq!(warning.get_object(), b"object 3 0");
+        // qpdf 12.4.3 throws this through resolveObjectsInStream's
+        // `damaged(0, ...)` helper, so the object is `object 0 0` where the
+        // 11.9 oracle above still names the stream.
+        assert_eq!(warning.get_object(), b"object 0 0");
         assert_eq!(warning.get_file_position(), 7);
     }
 }

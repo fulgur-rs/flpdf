@@ -4,8 +4,10 @@ use std::process::{Command as ProcessCommand, Output};
 const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
 const QPDF_HEADER_WARNING: &str =
     "object stream 3 (object 3 0, offset 7): expected integer in object stream header";
+// qpdf 12.4.3 reports the header failure through resolveObjectsInStream's
+// `damaged(0, ...)` helper: the object stream's name with `object 0 0`.
 const FLPDF_HEADER_WARNING: &str =
-    "(object 3 0, offset 7): expected integer in object stream header";
+    "object stream 3 (object 0 0, offset 7): expected integer in object stream header";
 
 fn qpdf_available() -> bool {
     ProcessCommand::new("qpdf")

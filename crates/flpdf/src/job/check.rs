@@ -1950,7 +1950,7 @@ mod tests {
     }
 
     #[test]
-    fn job_check_defers_default_object_zero_warning_until_xref_resolution() {
+    fn job_check_rejects_object_zero_in_an_object_stream_header() {
         let output = Arc::new(Mutex::new(Vec::new()));
         let logger = logger_with_capture(Arc::clone(&output));
         let mut job = Job::new();
@@ -1973,37 +1973,16 @@ mod tests {
         );
         let output = String::from_utf8(output.lock().expect("capture output").clone())
             .expect("check output should be UTF-8");
-        let catalog_warning = output
-            .find("catalog /Type entry missing or invalid")
-            .expect("Catalog warning is present");
-        let pages_warning = output
-            .find("object 2 0: operation for dictionary attempted on object of type null")
-            .expect("/Pages warning is present");
-        let object_zero_warning = output
-            .find("object 0/0 has unexpected xref entry type")
-            .expect("default object-zero xref warning is present");
-
-        assert!(catalog_warning < pages_warning);
-        assert!(
-            pages_warning < object_zero_warning,
-            "object 0 must be warned when the xref walk reaches its default row:\n{output}"
-        );
-        assert_eq!(
-            output
-                .matches("catalog /Type entry missing or invalid")
-                .count(),
-            1
-        );
-        assert_eq!(
-            output
-                .matches("object 0/0 has unexpected xref entry type")
-                .count(),
-            1
-        );
+        // qpdf 12.4.3 rejects the header's object 0 while reading the object
+        // stream and never creates a default xref row for it.
+        assert!(output.contains(
+            "WARNING: xref-default-object-zero-in-objstm.pdf object stream 4 (object 0 0, offset 0): object id is invalid\n"
+        ));
+        assert!(!output.contains("object 0/0 has unexpected xref entry type"));
     }
 
     #[test]
-    fn job_check_indirect_default_xref_warning_uses_zero_offset() {
+    fn job_check_adds_no_default_xref_row_for_an_object_stream_header_id() {
         let output = Arc::new(Mutex::new(Vec::new()));
         let logger = logger_with_capture(Arc::clone(&output));
         let mut job = Job::new();
@@ -2019,18 +1998,13 @@ mod tests {
             )
             .expect("the synthetic ObjStm default-row fixture should open");
 
-        assert_eq!(
-            job.check(&mut pdf)
-                .expect("an indirect default xref row is a warning"),
-            JobExitCode::Warning
-        );
+        job.check(&mut pdf)
+            .expect("an object missing from the xref table is not an error");
         let output = String::from_utf8(output.lock().expect("capture output").clone())
             .expect("check output should be UTF-8");
-
-        assert!(output.contains(
-            "WARNING: indirect-default-xref-row.pdf: object 5/0 has unexpected xref entry type\n"
-        ));
-        assert!(!output.contains("object 5/0, offset "));
+        // qpdf 12.4.3 looks object-stream header ids up without inserting
+        // default xref rows, so object 5 is simply absent.
+        assert!(!output.contains("unexpected xref entry type"));
     }
 
     #[test]

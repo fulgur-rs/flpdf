@@ -126,6 +126,9 @@ pub struct Exc {
 
 impl Exc {
     /// Construct a qpdf-shaped exception from its independent raw fields.
+    ///
+    /// Like qpdf's five-argument constructor, an offset of zero means "no
+    /// offset" and is stored as `-1` (`libqpdf/QPDFExc.cc:3-16`).
     pub fn new(
         error_code: ErrorCode,
         filename: impl AsRef<[u8]>,
@@ -133,9 +136,31 @@ impl Exc {
         offset: i64,
         message: impl AsRef<[u8]>,
     ) -> Self {
+        Self::new_with_zero_offset_valid(error_code, filename, object, offset, message, false)
+    }
+
+    /// Construct an exception with qpdf's six-argument constructor.
+    ///
+    /// When `zero_offset_valid` is true, an offset of zero is a real file
+    /// position and appears in the message; otherwise it is stored as `-1`
+    /// (`libqpdf/QPDFExc.cc:18-33`).
+    #[doc(alias = "QPDFExc")]
+    pub fn new_with_zero_offset_valid(
+        error_code: ErrorCode,
+        filename: impl AsRef<[u8]>,
+        object: impl AsRef<[u8]>,
+        offset: i64,
+        message: impl AsRef<[u8]>,
+        zero_offset_valid: bool,
+    ) -> Self {
         let filename = filename.as_ref().to_vec();
         let object = object.as_ref().to_vec();
         let message = message.as_ref().to_vec();
+        let offset = if offset != 0 || zero_offset_valid {
+            offset
+        } else {
+            -1
+        };
         let what = Self::create_what(&filename, &object, offset, &message);
         Self {
             error_code,
@@ -162,9 +187,10 @@ impl Exc {
         &self.object
     }
 
-    /// Return qpdf's signed file position.
+    /// Return qpdf's file position; an absent offset reads as zero
+    /// (`libqpdf/QPDFExc.cc:88-92`).
     pub fn get_file_position(&self) -> i64 {
-        self.offset
+        self.offset.max(0)
     }
 
     /// Return the complete original detail-message bytes.
@@ -196,17 +222,17 @@ impl Exc {
         if !filename.is_empty() {
             result.extend_from_slice(filename);
         }
-        if !(object.is_empty() && offset == 0) {
+        if !(object.is_empty() && offset < 0) {
             if !filename.is_empty() {
                 result.extend_from_slice(b" (");
             }
             if !object.is_empty() {
                 result.extend_from_slice(object);
-                if offset > 0 {
+                if offset >= 0 {
                     result.extend_from_slice(b", ");
                 }
             }
-            if offset > 0 {
+            if offset >= 0 {
                 result.extend_from_slice(b"offset ");
                 result.extend_from_slice(offset.to_string().as_bytes());
             }
@@ -574,7 +600,8 @@ mod tests {
             assert_eq!(error.get_error_code() as u8, expected as u8);
             assert_eq!(error.get_filename(), b"file-\xff\0tail");
             assert_eq!(error.get_object(), b"object-\0\xfe");
-            assert_eq!(error.get_file_position(), -1);
+            // qpdf's getFilePosition reads an absent offset as zero.
+            assert_eq!(error.get_file_position(), 0);
             assert_eq!(error.get_message_detail(), b"detail-\0\xfd");
         }
     }
@@ -589,7 +616,7 @@ mod tests {
             ("empty-object-negative", b"", b"o", -1, b"o: m"),
             ("empty-object-zero", b"", b"o", 0, b"o: m"),
             ("empty-object-positive", b"", b"o", 7, b"o, offset 7: m"),
-            ("filename-empty-negative", b"f", b"", -1, b"f (): m"),
+            ("filename-empty-negative", b"f", b"", -1, b"f: m"),
             ("filename-empty-zero", b"f", b"", 0, b"f: m"),
             ("filename-empty-positive", b"f", b"", 7, b"f (offset 7): m"),
             ("filename-object-negative", b"f", b"o", -1, b"f (o): m"),
@@ -602,6 +629,15 @@ mod tests {
                 b"f (o, offset 7): m",
             ),
         ];
+        // qpdf 12's six-argument constructor keeps a zero offset when it is
+        // a real file position (`QPDFExc.cc:18-33`).
+        let zero =
+            Exc::new_with_zero_offset_valid(ErrorCode::DamagedPdf, b"f", b"o", 0, b"m", true);
+        assert_eq!(zero.what_bytes(), b"f (o, offset 0): m");
+        assert_eq!(zero.get_file_position(), 0);
+        let zero =
+            Exc::new_with_zero_offset_valid(ErrorCode::DamagedPdf, b"f", b"", 0, b"m", false);
+        assert_eq!(zero.what_bytes(), b"f: m");
         for &(label, filename, object, offset, expected) in cases {
             let error = Exc::new(ErrorCode::DamagedPdf, filename, object, offset, b"m");
             assert_eq!(error.what_bytes(), expected, "{label}");
