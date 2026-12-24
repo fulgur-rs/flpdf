@@ -1320,19 +1320,22 @@ impl<R: Read + Seek> Pdf<R> {
     ///
     /// This is qpdf's public `QPDF::replaceObject` surface
     /// (`include/qpdf/QPDF.hh:380-388`). qpdf accepts a direct, initialized
-    /// handle and routes it through `updateCache`, whose existing cache slot
-    /// adopts the replacement `QPDFValue` (`libqpdf/QPDF.cc:1980-1993`;
-    /// `libqpdf/qpdf/QPDFObject_private.hh:117-120`), so outstanding handles
-    /// observe the replacement.
+    /// handle, or an indirect stream that already carries `object_ref`, and
+    /// routes it through `updateCache`: an existing cached object takes the
+    /// replacement's value, and the replacement becomes a reference to that
+    /// cached object (`libqpdf/QPDF_objects.cc:1876-1892,1986-1993`). Every
+    /// outstanding handle to the object, and the replacement handle itself,
+    /// observes the new value, including after a later replacement of the
+    /// same object.
     ///
-    /// qpdf records the shared value transition in the canonical object cache;
-    /// the writer observes that same live value without a separate dirty bit.
+    /// The writer observes the same live value without a separate dirty bit.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Internal`] for an indirect or uninitialized replacement,
-    /// matching qpdf's `std::logic_error`. Foreign descendants are retained;
-    /// this operation does not copy or validate their ownership.
+    /// Returns [`Error::Internal`] for an uninitialized replacement, or an
+    /// indirect one other than a stream at `object_ref`, matching qpdf's
+    /// `std::logic_error`. Foreign descendants are retained; this operation
+    /// does not copy or validate their ownership.
     pub fn replace_object(
         &mut self,
         object_ref: ObjectRef,
@@ -1346,11 +1349,11 @@ impl<R: Read + Seek> Pdf<R> {
     /// generation's canonical [`ObjectHandle`] identity.
     ///
     /// This is qpdf's public `QPDF::swapObjects` operation
-    /// (`include/qpdf/QPDF.hh:396-399`; `libqpdf/QPDF.cc:2279-2289`). qpdf
-    /// resolves both cache entries before exchanging their `QPDFValue`
-    /// allocations, so outstanding handles continue to refer to their
-    /// original object numbers while observing the swapped values. Unknown
-    /// generations resolve to qpdf's ordinary null object before the swap.
+    /// (`include/qpdf/QPDF.hh:396-399`; `libqpdf/QPDF_objects.cc:2023-2031`).
+    /// qpdf resolves both cache entries before exchanging their values, so
+    /// outstanding handles continue to refer to their original object
+    /// numbers while observing the swapped values. Unknown generations
+    /// resolve to qpdf's ordinary null object before the swap.
     ///
     /// # Errors
     ///

@@ -91,7 +91,7 @@ gate = []
 
 [[deviation]]
 id = "value-shared-ptr"
-title = "std::shared_ptr<QPDFValue> replaced by Rc<RefCell<..>>"
+title = "std::shared_ptr<QPDFObject> replaced by Rc<RefCell<ObjectSlot>>"
 class = "B"
 status = "pending"
 locations = ["crates/flpdf/src/object_handle.rs"]

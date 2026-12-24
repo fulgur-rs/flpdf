@@ -4,7 +4,7 @@
 //! The ownerless direct-stream fixture is test-only; qpdf's public stream
 //! factories allocate document-owned indirect streams.
 //!
-//! qpdf correspondence: `QPDFObjectHandle`, `QPDFObject`, and `QPDFValue` identity and payload ownership, `QPDF::newReserved`/`QPDF_Reserved`, `QPDFObjectHandle::copyStream`/`QPDF::copyStreamData` stream-copy primitives, and `QPDF::setImmediateCopyFrom`.
+//! qpdf correspondence: `QPDFObjectHandle` and qpdf 12's single-level `QPDFObject` identity and payload ownership, `QPDF::newReserved`/`QPDF_Reserved`, `QPDFObjectHandle::copyStream`/`QPDF::copyStreamData` stream-copy primitives, and `QPDF::setImmediateCopyFrom`.
 //!
 //! `QPDFObjectHandle` holds `std::shared_ptr<QPDFObject>` and defines object
 //! sameness by that pointer, not by structural equality
@@ -13,21 +13,23 @@
 //! shared allocation to one uniform `Rc<RefCell<ObjectSlot>>`: direct and
 //! indirect forms therefore share one identity, payload, and metadata slot.
 //!
-//! qpdf's `QPDFObject` owns one shared `QPDFValue`; that value carries the
-//! current `QPDF*`, object generation, and parsed offset
-//! (`libqpdf/qpdf/QPDFObject_private.hh:19-29,60-68,117-150,176-180`,
-//! `libqpdf/qpdf/QPDFValue.hh:60-72,90-110,144-152`). Resolution reads the
-//! current metadata from this same allocation
-//! (`libqpdf/QPDFObject.cc:7-16`). `ObjectSlot::identity` shares the active
-//! object reference and resolver alongside its shared value state; assignment
-//! and swap move both allocations, while removal detaches both.
+//! The object layer follows qpdf 12, where `QPDFObject` holds the value
+//! variant, the current `QPDF*`, object generation, description and parsed
+//! offset itself (`libqpdf/qpdf/QPDFObject_private.hh:322-500`, qpdf
+//! 12.4.3). qpdf 11 kept those fields in a separately allocated, shareable
+//! `QPDFValue`; [`ObjectSlot`] is the one allocation qpdf 12 uses instead.
+//! `QPDF::replaceObject` moves the replacement's value into the cached object
+//! and leaves the replacement as `ObjectValue::Reference`, qpdf 12's
+//! `QPDF_Reference` (`QPDFObject::move_to`); `swapObjects` swaps the fields
+//! of the two objects except their generations; `removeObject` turns the
+//! cached object into a null in place.
 //!
 //! qpdf promotion registers and updates the existing allocation rather than
 //! cloning a direct payload (`libqpdf/QPDF.cc:1835-1839,1882-1897`); this
 //! port's [`ObjectHandle::promote_to_indirect`] mutates its existing slot on
 //! the same boundary. During teardown qpdf disconnects every cached indirect
 //! object, including unresolved entries, and destroys only non-null values
-//! (`libqpdf/QPDF.cc:215-235`); this port's
+//! (`libqpdf/QPDF.cc:185-203`, qpdf 12.4.3); this port's
 //! [`ObjectHandle::disconnect`] clears the same slot's indirect metadata and
 //! state-sensitive value.
 //!
@@ -37,9 +39,11 @@
 //! `try_is_stream_of_type`, `try_array_len`, `try_array_item`, `set_array_item`, `set_array_items`,
 //! `insert_array_item`, `append_array_item`, and `erase_array_item`.
 //!
-//! `QPDFObjectHandle` (`include/qpdf/QPDFObjectHandle.hh`) shares a canonical `QPDFObject`
-//! (`libqpdf/qpdf/QPDFObject.hh`), which owns the `QPDFValue` payload
-//! (`libqpdf/qpdf/QPDFValue.hh`). Its fourteen subclasses (`libqpdf/qpdf/QPDF_*.hh`) are folded into one variant each of the crate-private `ObjectValue` enum: a container substitution only, since every variant keeps its subclass's type code, type name, unparse text, and JSON text, so emitted bytes do not change.
+//! `QPDFObjectHandle` (`include/qpdf/QPDFObjectHandle.hh`) shares a canonical `QPDFObject`,
+//! whose `std::variant` value has one alternative per object type
+//! (`libqpdf/qpdf/QPDFObject_private.hh:466-484`). Each alternative is one
+//! variant of the crate-private `ObjectValue` enum, with the same type code,
+//! type name, unparse text, and JSON text, so emitted bytes do not change.
 //!
 //! qpdf stores a stream's deferred source as a
 //! `std::shared_ptr<QPDFObjectHandle::StreamDataProvider>` in
@@ -58,9 +62,9 @@
 //! normalization marker move with the shared stream value, which is boxed as
 //! `ObjectValue::Stream(Box<StreamValue>)` so scalar/container values do not
 //! carry the concrete stream subclass layout. qpdf also stores
-//! `QPDFValue::Description` through an optional `std::shared_ptr` rather than
-//! embedding its largest variant (`libqpdf/qpdf/QPDFValue.hh:29-58,60-82,
-//! 141-144`); [`SharedValueState::description`] keeps the common template
+//! `QPDFObject::Description` through an optional `std::shared_ptr` rather
+//! than embedding its largest variant
+//! (`libqpdf/qpdf/QPDFObject_private.hh:414,481`); `ObjectSlot::description` keeps the common template
 //! form inline while boxing the larger JSON and child forms, so the value
 //! layout does not carry their maximum shape.
 //! No extra mutation-generation field is retained; writer modification
@@ -130,8 +134,8 @@
 //! are intentionally outside this table and tracked separately.
 
 // Deviation: shared handle identity uses Rc<RefCell<..>> in place of qpdf's
-// std::shared_ptr<QPDFObject>; ObjectValue is the QPDFValue payload. This is
-// internal structure only and does not affect output bytes (see
+// std::shared_ptr<QPDFObject>; ObjectValue is QPDFObject's value variant.
+// This is internal structure only and does not affect output bytes (see
 // docs/qpdf-correspondence.md).
 //
 // Deviation: qpdf's canonical name strings include a leading slash and its
@@ -1096,7 +1100,7 @@ impl std::fmt::Debug for ObjectHandle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let slot = self.0.borrow();
         let (state, parsed_offset) = {
-            let shared = slot.shared.borrow();
+            let shared = &*slot;
             (
                 match &shared.value {
                     ObjectValue::Unresolved => "Unresolved",
@@ -1122,7 +1126,7 @@ impl std::fmt::Debug for ObjectHandle {
 
 #[derive(Clone)]
 pub(crate) struct ChildDescription {
-    parent: Weak<RefCell<SharedValueState>>,
+    parent: Weak<RefCell<ObjectSlot>>,
     static_descr: Vec<u8>,
     var_descr: Vec<u8>,
 }
@@ -1150,10 +1154,27 @@ pub(crate) enum ObjectDescription {
 mod reverse_containment_layout_tests {
     use super::*;
 
+    /// The object's fields, and nothing else, as one struct. Comparing
+    /// against it keeps per-object bookkeeping such as reverse containment
+    /// or a name/number-tree document claim out of every object: qpdf keeps
+    /// those on the tree (`NNTreeImpl::qpdf`, `libqpdf/qpdf/NNTree.hh`) or
+    /// derives them, not on `QPDFObject`.
+    #[allow(dead_code)]
+    struct ExpectedObjectLayout {
+        initialized: bool,
+        value: ObjectValue,
+        identity: ValueIdentity,
+        parsed_offset: i64,
+        description: Option<ObjectDescription>,
+    }
+
     #[test]
-    fn reverse_containment_state_does_not_live_in_production_slots() {
-        assert!(std::mem::size_of::<ObjectSlot>() < 56);
-        assert!(std::mem::size_of::<SharedValueState>() < 136);
+    fn object_slot_holds_only_the_qpdf_object_fields() {
+        assert_eq!(
+            std::mem::size_of::<ObjectSlot>(),
+            std::mem::size_of::<ExpectedObjectLayout>()
+        );
+        assert!(std::mem::size_of::<ObjectSlot>() < 144);
     }
 
     #[test]
@@ -1163,31 +1184,6 @@ mod reverse_containment_layout_tests {
         let owner_field = ["state_", "owners"].concat();
         assert!(!source.contains(&containment_field));
         assert!(!source.contains(&owner_field));
-    }
-
-    #[test]
-    fn source_extent_state_does_not_live_in_production_slots() {
-        assert!(std::mem::size_of::<ObjectSlot>() < 40);
-    }
-
-    /// A slot costs one shared pointer and the flag that says whether it
-    /// points at anything — nothing per name/number tree.
-    ///
-    /// qpdf's name/number tree keeps its owning `QPDF` on the tree itself
-    /// (`NNTreeImpl::qpdf`, `libqpdf/qpdf/NNTree.hh:125`); the document claim
-    /// belongs to the tree, not to every object handle in the file. Measuring
-    /// the slot rather than searching this file for a field name keeps the
-    /// claim attached to what it costs: an `Option<NonZeroU64>` claim per slot
-    /// grew `ObjectSlot` from 16 to 24 bytes on a 64-bit target. The looser
-    /// bounds above (`< 56`, `< 40`) do not reject that growth.
-    #[test]
-    fn tree_document_claim_does_not_live_in_production_slots() {
-        assert!(
-            std::mem::size_of::<ObjectSlot>()
-                <= std::mem::size_of::<Rc<RefCell<SharedValueState>>>()
-                    + std::mem::size_of::<usize>(),
-            "name/number-tree ownership belongs to NNTree, not every ObjectSlot"
-        );
     }
 
     #[test]
@@ -1241,20 +1237,32 @@ fn expand_description_template(
 
 // Deliberately not `Debug`: see `ObjectHandle`'s own hand-written `Debug`
 // impl above for why a derived one is unsafe here (object-handle cycles).
-// This is flpdf's counterpart to qpdf's QPDFValue allocation: every field
-// here moves as one value pointer through QPDFObject::assign/swapWith.
-struct SharedValueState {
+//
+// This one allocation is qpdf 12's `QPDFObject`, which holds its value
+// variant, document pointer, object generation, description and parsed
+// offset directly (`libqpdf/qpdf/QPDFObject_private.hh:322-500`). qpdf 11
+// split these fields into a separately allocated, shareable `QPDFValue`;
+// qpdf 12 removed that layer, and `QPDF::replaceObject` now moves the
+// replacement's value into the cached object and leaves the replacement
+// as a `QPDF_Reference` to it (`QPDFObject::move_to`, same file
+// `:341-351`).
+struct ObjectSlot {
+    /// Whether this handle points at an actual qpdf object allocation.
+    /// qpdf's default-constructed `QPDFObjectHandle` has no value at all;
+    /// keeping this separate from `ObjectValue::Unresolved` preserves that
+    /// state from both an initialized lazy indirect object and a null value.
+    initialized: bool,
     value: ObjectValue,
     identity: ValueIdentity,
     parsed_offset: i64,
     /// qpdf keeps `Description` behind an optional shared pointer
-    /// (`libqpdf/qpdf/QPDFValue.hh:58-82,141-144`). The parser template keeps
-    /// its payload in one Rc allocation per parse call; JSON and child forms
-    /// remain boxed to keep their larger shapes out of every value allocation.
+    /// (`libqpdf/qpdf/QPDFObject_private.hh:414,481`). The parser template
+    /// keeps its payload in one Rc allocation per parse call; JSON and child
+    /// forms remain boxed to keep their larger shapes out of every object.
     description: Option<ObjectDescription>,
 }
 
-impl SharedValueState {
+impl ObjectSlot {
     fn qpdf_obj_gen(&self) -> Option<ObjGen> {
         self.identity.qpdf_obj_gen
     }
@@ -1264,6 +1272,13 @@ impl SharedValueState {
     }
 
     fn get_description(&self) -> Vec<u8> {
+        self.get_description_from(&mut Vec::new())
+    }
+
+    /// Render the description, with `visited` holding the slots whose
+    /// descriptions are being rendered further down the child chain.
+    fn get_description_from(&self, visited: &mut Vec<*const ObjectSlot>) -> Vec<u8> {
+        visited.push(self as *const ObjectSlot);
         if let Some(desc) = &self.description {
             match desc {
                 ObjectDescription::Template(tmpl) => expand_description_template(
@@ -1286,7 +1301,14 @@ impl SharedValueState {
                     let mut result = child
                         .parent
                         .upgrade()
-                        .map(|parent| parent.borrow().get_description())
+                        // qpdf-deviation: replacing an object with a child
+                        // of its own (such as the null a missing key reads
+                        // as) makes the child description name the object
+                        // itself, and qpdf 12 renders that chain without
+                        // bound. A parent already being rendered is treated
+                        // like a parent that is gone.
+                        .filter(|parent| !visited.contains(&parent.as_ptr().cast_const()))
+                        .map(|parent| parent.borrow().get_description_from(visited))
                         .unwrap_or_default();
                     result.extend_from_slice(&child.static_descr);
                     // qpdf's child branch replaces only the first marker in
@@ -1304,21 +1326,22 @@ impl SharedValueState {
     }
 }
 
-fn new_shared_value_state(
+fn new_object_slot(
     value: ObjectValue,
     identity: ValueIdentity,
     parsed_offset: i64,
-) -> Rc<RefCell<SharedValueState>> {
-    new_shared_value_state_with_description(value, identity, parsed_offset, None)
+) -> Rc<RefCell<ObjectSlot>> {
+    new_object_slot_with_description(value, identity, parsed_offset, None)
 }
 
-fn new_shared_value_state_with_description(
+fn new_object_slot_with_description(
     value: ObjectValue,
     identity: ValueIdentity,
     parsed_offset: i64,
     description: Option<ObjectDescription>,
-) -> Rc<RefCell<SharedValueState>> {
-    Rc::new(RefCell::new(SharedValueState {
+) -> Rc<RefCell<ObjectSlot>> {
+    Rc::new(RefCell::new(ObjectSlot {
+        initialized: true,
         value,
         identity,
         parsed_offset,
@@ -1326,21 +1349,9 @@ fn new_shared_value_state_with_description(
     }))
 }
 
-// This outer allocation corresponds to qpdf's QPDFObject. It preserves
-// handle/cache/provenance identity while its `shared` QPDFValue counterpart
-// can be assigned independently.
-struct ObjectSlot {
-    /// Whether this handle points at an actual qpdf object allocation.
-    /// qpdf's default-constructed `QPDFObjectHandle` has no value at all;
-    /// keeping this separate from `ObjectValue::Unresolved` preserves that
-    /// state from both an initialized lazy indirect object and a null value.
-    initialized: bool,
-    shared: Rc<RefCell<SharedValueState>>,
-}
-
 // Reverse containment is needed only by unit-test diagnostics that assert the
 // current indirect roots of a direct value. Keep that observation out of the
-// production ObjectSlot/SharedValueState layout: tests register live slots and
+// production ObjectSlot layout: tests register live slots and
 // derive parent paths from their forward children instead of maintaining a
 // second ownership graph during every mutation.
 #[cfg(test)]
@@ -1348,7 +1359,6 @@ thread_local! {
     static TEST_SLOTS: RefCell<Vec<Weak<RefCell<ObjectSlot>>>> = const { RefCell::new(Vec::new()) };
     static STATE_CHILDREN_VECTOR_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static OBJECT_REF_PROMOTION_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    static DETACHED_STATE_REBIND_ALLOCATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
@@ -1364,9 +1374,13 @@ pub(crate) fn object_ref_promotion_calls_for_test() -> usize {
     OBJECT_REF_PROMOTION_CALLS.with(std::cell::Cell::get)
 }
 
+/// `QPDF::replaceObject` as the resolver performs it: the replacement takes
+/// the target's identity (`setObjGen`), then moves into it.
 #[cfg(test)]
-pub(crate) fn detached_state_rebind_allocations_for_test() -> usize {
-    DETACHED_STATE_REBIND_ALLOCATIONS.with(std::cell::Cell::get)
+fn replace_object_for_test(target: &ObjectHandle, replacement: &ObjectHandle) {
+    let identity = target.0.borrow().identity.clone();
+    replacement.0.borrow_mut().identity = identity;
+    replacement.move_to(target);
 }
 
 #[cfg(test)]
@@ -1396,36 +1410,16 @@ struct ValueIdentity {
 }
 
 impl ObjectSlot {
-    fn qpdf_obj_gen(&self) -> Option<ObjGen> {
-        self.shared.borrow().qpdf_obj_gen()
-    }
-
-    fn object_ref(&self) -> Option<ObjectRef> {
-        self.shared.borrow().object_ref()
-    }
-
     fn is_indirect(&self) -> bool {
-        let shared = self.shared.borrow();
-        shared
-            .identity
-            .qpdf_obj_gen
-            .is_some_and(ObjGen::is_indirect)
+        self.identity.qpdf_obj_gen.is_some_and(ObjGen::is_indirect)
     }
 
     fn active_pdf_unique_id(&self) -> Option<u64> {
-        self.shared
-            .borrow()
-            .identity
-            .active_pdf_unique_id
-            .map(NonZeroU64::get)
+        self.identity.active_pdf_unique_id.map(NonZeroU64::get)
     }
 
     fn resolver(&self) -> Option<Weak<dyn DocumentResolver>> {
-        self.shared.borrow().identity.resolver.clone()
-    }
-
-    fn get_description(&self) -> Vec<u8> {
-        self.shared.borrow().get_description()
+        self.identity.resolver.clone()
     }
 }
 
@@ -1479,16 +1473,21 @@ pub(crate) enum ObjectValue {
     /// The stream payload is boxed so scalar/container values do not carry
     /// qpdf's stream subclass layout. The box is paid only by stream values.
     Stream(Box<StreamValue>),
+    /// qpdf 12's `QPDF_Reference`: what a replacement object becomes once
+    /// `QPDF::replaceObject` has moved its value into the cached object
+    /// (`libqpdf/qpdf/QPDFObject_private.hh:186-200,341-351`). Value
+    /// accessors follow it to the cached object, as `BaseHandle::as` does
+    /// (`libqpdf/qpdf/QPDFObjectHandle_private.hh:774-786`).
+    Reference(ObjectHandle),
 }
 
 fn empty_object_slot() -> Rc<RefCell<ObjectSlot>> {
     Rc::new(RefCell::new(ObjectSlot {
         initialized: false,
-        shared: new_shared_value_state(
-            ObjectValue::Unresolved,
-            ValueIdentity::default(),
-            NO_PARSED_OFFSET,
-        ),
+        value: ObjectValue::Unresolved,
+        identity: ValueIdentity::default(),
+        parsed_offset: NO_PARSED_OFFSET,
+        description: None,
     }))
 }
 
@@ -1515,6 +1514,7 @@ impl ObjectValue {
             Self::Stream(_) => 10,
             Self::Operator(_) => 11,
             Self::InlineImage(_) => 12,
+            Self::Reference(_) => 15,
         }
     }
 
@@ -1539,6 +1539,7 @@ impl ObjectValue {
             Self::Stream(_) => "stream",
             Self::Operator(_) => "operator",
             Self::InlineImage(_) => "inline-image",
+            Self::Reference(_) => "reference",
         }
     }
 }
@@ -2024,18 +2025,15 @@ impl ObjectHandle {
         let Some(qpdf_obj_gen) = ObjGen::try_from_object_ref(object_ref).ok() else {
             return Self::uninitialized();
         };
-        let handle = Self(Rc::new(RefCell::new(ObjectSlot {
-            initialized: true,
-            shared: new_shared_value_state(
-                ObjectValue::Reserved,
-                ValueIdentity {
-                    qpdf_obj_gen: Some(qpdf_obj_gen),
-                    active_pdf_unique_id: NonZeroU64::new(pdf_unique_id),
-                    resolver: Some(resolver),
-                },
-                NO_PARSED_OFFSET,
-            ),
-        })));
+        let handle = Self(new_object_slot(
+            ObjectValue::Reserved,
+            ValueIdentity {
+                qpdf_obj_gen: Some(qpdf_obj_gen),
+                active_pdf_unique_id: NonZeroU64::new(pdf_unique_id),
+                resolver: Some(resolver),
+            },
+            NO_PARSED_OFFSET,
+        ));
         register_test_slot(&handle.0);
         handle
     }
@@ -2052,14 +2050,11 @@ impl ObjectHandle {
     /// object number, and no owning document with the handle it was copied
     /// from.
     pub(crate) fn new_reserved_direct() -> Self {
-        let handle = Self(Rc::new(RefCell::new(ObjectSlot {
-            initialized: true,
-            shared: new_shared_value_state(
-                ObjectValue::Reserved,
-                ValueIdentity::default(),
-                NO_PARSED_OFFSET,
-            ),
-        })));
+        let handle = Self(new_object_slot(
+            ObjectValue::Reserved,
+            ValueIdentity::default(),
+            NO_PARSED_OFFSET,
+        ));
         register_test_slot(&handle.0);
         handle
     }
@@ -2115,18 +2110,15 @@ impl ObjectHandle {
         resolver: Option<Weak<dyn DocumentResolver>>,
     ) -> Self {
         let _ = offset;
-        let handle = Self(Rc::new(RefCell::new(ObjectSlot {
-            initialized: true,
-            shared: new_shared_value_state(
-                ObjectValue::Unresolved,
-                ValueIdentity {
-                    qpdf_obj_gen: Some(object_gen),
-                    active_pdf_unique_id: pdf_unique_id.and_then(NonZeroU64::new),
-                    resolver,
-                },
-                NO_PARSED_OFFSET,
-            ),
-        })));
+        let handle = Self(new_object_slot(
+            ObjectValue::Unresolved,
+            ValueIdentity {
+                qpdf_obj_gen: Some(object_gen),
+                active_pdf_unique_id: pdf_unique_id.and_then(NonZeroU64::new),
+                resolver,
+            },
+            NO_PARSED_OFFSET,
+        ));
         register_test_slot(&handle.0);
         handle
     }
@@ -2160,17 +2152,14 @@ impl ObjectHandle {
         parsed_offset: i64,
         resolver: Option<Weak<dyn DocumentResolver>>,
     ) -> Self {
-        let handle = Self(Rc::new(RefCell::new(ObjectSlot {
-            initialized: true,
-            shared: new_shared_value_state(
-                value,
-                ValueIdentity {
-                    resolver,
-                    ..ValueIdentity::default()
-                },
-                parsed_offset,
-            ),
-        })));
+        let handle = Self(new_object_slot(
+            value,
+            ValueIdentity {
+                resolver,
+                ..ValueIdentity::default()
+            },
+            parsed_offset,
+        ));
         register_test_slot(&handle.0);
         handle
     }
@@ -2198,22 +2187,19 @@ impl ObjectHandle {
         description: Option<Rc<Vec<u8>>>,
     ) -> Self {
         let is_null = matches!(&value, ObjectValue::Null);
-        let handle = Self(Rc::new(RefCell::new(ObjectSlot {
-            initialized: true,
-            shared: new_shared_value_state_with_description(
-                canonicalize_object_value(value),
-                ValueIdentity {
-                    active_pdf_unique_id: (!is_null)
-                        .then_some(pdf_unique_id)
-                        .flatten()
-                        .and_then(NonZeroU64::new),
-                    resolver: Some(resolver),
-                    ..ValueIdentity::default()
-                },
-                parsed_offset,
-                description.map(ObjectDescription::Template),
-            ),
-        })));
+        let handle = Self(new_object_slot_with_description(
+            canonicalize_object_value(value),
+            ValueIdentity {
+                active_pdf_unique_id: (!is_null)
+                    .then_some(pdf_unique_id)
+                    .flatten()
+                    .and_then(NonZeroU64::new),
+                resolver: Some(resolver),
+                ..ValueIdentity::default()
+            },
+            parsed_offset,
+            description.map(ObjectDescription::Template),
+        ));
         register_test_slot(&handle.0);
         handle
     }
@@ -2224,134 +2210,129 @@ impl ObjectHandle {
         Self::direct_children(state)
     }
 
-    /// Replace the shared payload. Forward children remain owned by the
-    /// shared value itself; no reverse owner list is needed to synchronize
-    /// aliases.
+    /// Replace this object's value in place. Every handle to the object
+    /// observes the new value; forward children remain owned by the value.
     fn replace_shared_state(&self, new_state: ObjectValue) -> ObjectValue {
-        let shared = self.0.borrow().shared.clone();
-        {
-            let mut shared = shared.borrow_mut();
-            std::mem::replace(&mut shared.value, new_state)
-        }
+        std::mem::replace(&mut self.0.borrow_mut().value, new_state)
     }
 
-    /// Swap the value allocations of two distinct indirect object slots while
-    /// retaining each slot's object identity.
+    /// Swap the values of two distinct indirect objects while retaining each
+    /// object's own generation.
     ///
     /// qpdf's `QPDF::swapObjects` resolves both cache entries and calls
-    /// `QPDFObject::swapWith` (`libqpdf/QPDF.cc:2279-2289`). `swapWith`
-    /// exchanges the `QPDFValue` pointers and then restores each value's
-    /// object generation, so aliases of the first object continue to observe
-    /// the first object number while seeing the second object's value. In
-    /// flpdf the shared value identity moves with the payload; only its
-    /// object generation is restored. The owning document follows the value,
-    /// including when another document has re-promoted one of these objects.
-    /// The QObject slots retain their identity while the shared value and its
-    /// forward children move together.
+    /// `QPDFObject::swapWith` (`libqpdf/QPDF_objects.cc:2023-2031`), which
+    /// swaps the value, owning document, description and parsed offset but
+    /// leaves `og` in place (`libqpdf/qpdf/QPDFObject_private.hh:352-359`).
+    /// The owning document follows the value, including when another
+    /// document has re-promoted one of these objects.
     pub(crate) fn swap_value_state_with(&self, other: &Self) {
         if Rc::ptr_eq(&self.0, &other.0) {
             return;
         }
-
+        let mut left = self.0.borrow_mut();
+        let mut right = other.0.borrow_mut();
+        std::mem::swap(&mut left.value, &mut right.value);
+        std::mem::swap(
+            &mut left.identity.active_pdf_unique_id,
+            &mut right.identity.active_pdf_unique_id,
+        );
+        std::mem::swap(&mut left.identity.resolver, &mut right.identity.resolver);
+        std::mem::swap(&mut left.description, &mut right.description);
+        std::mem::swap(&mut left.parsed_offset, &mut right.parsed_offset);
+        // qpdf-deviation-start: swapping an object with a `QPDF_Reference` to
+        // it makes qpdf 12 leave the object referring to itself, which it
+        // then follows without bound. Point it at the other object instead,
+        // which now holds the value both of them referred to.
+        if matches!(&left.value, ObjectValue::Reference(target) if Rc::ptr_eq(&target.0, &self.0)) {
+            left.value = ObjectValue::Reference(other.clone());
+        }
+        if matches!(&right.value, ObjectValue::Reference(target) if Rc::ptr_eq(&target.0, &other.0))
         {
-            let left = self.0.borrow();
-            let right = other.0.borrow();
-            let left_shared = left.shared.clone();
-            let right_shared = right.shared.clone();
-            if Rc::ptr_eq(&left_shared, &right_shared) {
+            right.value = ObjectValue::Reference(self.clone());
+        }
+        // qpdf-deviation-end
+    }
+
+    /// Move this object's whole state into `target` and leave this object as
+    /// a reference to it.
+    ///
+    /// This is `QPDFObject::move_to(o, false)` as `QPDF::replaceObject`
+    /// reaches it through `Objects::updateCache`
+    /// (`libqpdf/qpdf/QPDFObject_private.hh:341-351`,
+    /// `libqpdf/QPDF_objects.cc:1876-1892,1986-1993`): the target receives
+    /// the value, owning document, object generation, description and parsed
+    /// offset, and this object's value becomes a `QPDF_Reference` to the
+    /// target. A handle the caller kept to the replacement therefore keeps
+    /// observing, and mutating, the cached object, including after a later
+    /// replacement of the same object generation.
+    pub(crate) fn move_to(&self, target: &Self) {
+        if self.is_same_object_as(target) {
+            // qpdf-deviation: qpdf's `move_to` on the cached object itself
+            // would self-move the value and then make the object a reference
+            // to itself, which recurses without bound on the next access.
+            // Moving an object onto itself is a no-op here.
+            return;
+        }
+        let mut current = self.clone();
+        loop {
+            let next = match &current.0.borrow().value {
+                ObjectValue::Reference(next) => next.clone(),
+                _ => break,
+            };
+            if next.is_same_object_as(target) {
+                // qpdf-deviation: a replacement that `replaceObject` already
+                // left as a reference to the target would make qpdf 12 move
+                // that reference into the target, which then refers to
+                // itself and loses its value. Replacing an object with a
+                // reference to itself is a no-op here.
                 return;
             }
+            if next.is_same_object_as(self) {
+                break;
+            }
+            current = next;
         }
-
-        let left_object_gen = self.qpdf_obj_gen();
-        let right_object_gen = other.qpdf_obj_gen();
-        {
-            let mut left = self.0.borrow_mut();
-            let mut right = other.0.borrow_mut();
-            std::mem::swap(&mut left.shared, &mut right.shared);
-        }
-        {
-            let shared = self.0.borrow().shared.clone();
-            let mut shared = shared.borrow_mut();
-            shared.identity.qpdf_obj_gen = left_object_gen;
-        }
-        {
-            let shared = other.0.borrow().shared.clone();
-            let mut shared = shared.borrow_mut();
-            shared.identity.qpdf_obj_gen = right_object_gen;
-        }
-    }
-
-    /// Replace only this slot's whole-object state, leaving other slots that
-    /// currently share its payload untouched. qpdf's remove/disconnect
-    /// transitions rebind the departing `QPDFObject`; they do not mutate the
-    /// `QPDFValue` allocation that a replacement alias still observes.
-    fn replace_detached_state(&self, new_state: ObjectValue) {
-        let (old_shared, uniquely_owned) = {
-            let slot = self.0.borrow();
-            let uniquely_owned = Rc::strong_count(&slot.shared) == 1;
-            (slot.shared.clone(), uniquely_owned)
-        };
-        if uniquely_owned {
-            let old_value = {
-                let mut shared = old_shared.borrow_mut();
-                std::mem::replace(&mut shared.value, new_state)
-            };
-            drop(old_value);
-            return;
-        }
-
-        let (identity, parsed_offset, description) = {
-            let shared = old_shared.borrow();
+        let (value, identity, description, parsed_offset) = {
+            let mut source = self.0.borrow_mut();
             (
-                shared.identity.clone(),
-                shared.parsed_offset,
-                shared.description.clone(),
+                std::mem::replace(&mut source.value, ObjectValue::Reference(target.clone())),
+                source.identity.clone(),
+                source.description.clone(),
+                source.parsed_offset,
             )
         };
-        #[cfg(test)]
-        DETACHED_STATE_REBIND_ALLOCATIONS.with(|allocations| {
-            allocations.set(allocations.get() + 1);
-        });
-        let new_shared = new_shared_value_state(new_state, identity, parsed_offset);
-        new_shared.borrow_mut().description = description;
-
-        {
-            let mut slot = self.0.borrow_mut();
-            slot.shared = new_shared;
-        }
+        let old_value = {
+            let mut destination = target.0.borrow_mut();
+            destination.identity = identity;
+            destination.description = description;
+            destination.parsed_offset = parsed_offset;
+            std::mem::replace(&mut destination.value, value)
+        };
+        // The previous cached value is released outside the borrow: its
+        // children may hold handles that reach this object again.
+        drop(old_value);
     }
 
-    /// Rebind this QObject slot to the source's shared QPDFValue allocation.
-    /// qpdf's `QPDFObject::assign` accepts the prepared value without checking
-    /// indirectness (`libqpdf/qpdf/QPDFObject_private.hh:117-120`). Validation
-    /// and setting the replacement identity belong to `QPDF::replaceObject`
-    /// and `updateCache`, before this assignment.
-    pub(crate) fn assign_value_state(&self, source: &Self) {
-        if self.is_same_object_as(source) {
-            return;
-        }
-        let source_shared = source.0.borrow().shared.clone();
-        self.0.borrow_mut().shared = source_shared;
-    }
-
-    /// Turn an indirect canonical slot into the floating null object qpdf
+    /// Turn an indirect canonical object into the floating null object qpdf
     /// leaves behind after `removeObject`.
+    ///
+    /// qpdf calls `QPDFObject::assign_null` and then clears the object's
+    /// document and generation (`libqpdf/QPDF_objects.cc:1996-2005`,
+    /// `libqpdf/qpdf/QPDFObject_private.hh:331-339`). A handle that was left
+    /// as a reference to this object by `replaceObject` observes the null.
     pub(crate) fn remove_from_document(&self) {
         if !self.is_indirect() {
             return;
         }
         self.set_end_offsets(NO_PARSED_OFFSET, NO_PARSED_OFFSET);
-        self.replace_detached_state(ObjectValue::Null);
-        let shared = self.0.borrow().shared.clone();
-        {
-            let mut shared = shared.borrow_mut();
-            shared.identity.qpdf_obj_gen = None;
-            shared.identity.active_pdf_unique_id = None;
-            shared.identity.resolver = None;
-            shared.description = None;
-            shared.parsed_offset = NO_PARSED_OFFSET;
-        }
+        // `assign_null` destroys the old value first, while the object still
+        // carries its generation, and clears the remaining fields after.
+        let old_value = self.replace_shared_state(ObjectValue::Null);
+        drop(old_value);
+        let mut slot = self.0.borrow_mut();
+        slot.identity = ValueIdentity::default();
+        slot.description = None;
+        slot.parsed_offset = NO_PARSED_OFFSET;
     }
 
     /// Promote this existing uniform slot to an indirect object in place.
@@ -2373,8 +2354,7 @@ impl ObjectHandle {
         };
         #[cfg(test)]
         OBJECT_REF_PROMOTION_CALLS.with(|calls| calls.set(calls.get() + 1));
-        let shared = self.0.borrow().shared.clone();
-        shared.borrow_mut().identity = ValueIdentity {
+        self.0.borrow_mut().identity = ValueIdentity {
             qpdf_obj_gen: Some(qpdf_obj_gen),
             active_pdf_unique_id: NonZeroU64::new(pdf_unique_id),
             resolver: Some(resolver),
@@ -2392,11 +2372,11 @@ impl ObjectHandle {
         pdf_unique_id: u64,
         resolver: Weak<dyn DocumentResolver>,
     ) -> Self {
-        let mut identity = { self.0.borrow().shared.borrow().identity.clone() };
-        identity.qpdf_obj_gen = Some(object_gen);
-        identity.active_pdf_unique_id = NonZeroU64::new(pdf_unique_id);
-        identity.resolver = Some(resolver);
-        self.0.borrow().shared.borrow_mut().identity = identity;
+        let mut slot = self.0.borrow_mut();
+        slot.identity.qpdf_obj_gen = Some(object_gen);
+        slot.identity.active_pdf_unique_id = NonZeroU64::new(pdf_unique_id);
+        slot.identity.resolver = Some(resolver);
+        drop(slot);
         self.clone()
     }
 
@@ -2512,7 +2492,7 @@ impl ObjectHandle {
         }
         {
             let slot = self.0.borrow();
-            let shared = slot.shared.borrow();
+            let shared = &*slot;
             if matches!(
                 &shared.value,
                 ObjectValue::Unresolved | ObjectValue::Reserved | ObjectValue::Destroyed
@@ -2526,8 +2506,7 @@ impl ObjectHandle {
         // destructor from observing the field after it is moved.
         let slot = unsafe { std::ptr::read(&this.0) };
         let slot = Rc::try_unwrap(slot).ok()?.into_inner();
-        let shared = Rc::try_unwrap(slot.shared).ok()?.into_inner();
-        Some((shared.value, shared.parsed_offset))
+        Some((slot.value, slot.parsed_offset))
     }
 
     /// Legacy direct-value extraction for `object_copy`'s remaining facade
@@ -2540,7 +2519,7 @@ impl ObjectHandle {
         if slot.is_indirect() {
             return Ok(None);
         }
-        let shared = slot.shared.borrow();
+        let shared = &*slot;
         Ok(Some(match &shared.value {
             ObjectValue::Reserved => return Err(reserved_clone_error()),
             ObjectValue::Unresolved | ObjectValue::Destroyed => return Ok(None),
@@ -2569,14 +2548,13 @@ impl ObjectHandle {
         // `QPDF::resolve` ends at
         // `updateCache(og, QPDF_Null::create(), -1, -1)`
         // (`libqpdf/QPDF.cc:1745-1748`).
-        if self.0.borrow().shared.borrow().qpdf_obj_gen().is_some() {
+        if self.0.borrow().qpdf_obj_gen().is_some() {
             self.0.borrow_mut().initialized = true;
             let value = canonicalize_object_value(value);
             let is_null = matches!(value, ObjectValue::Null);
             self.replace_shared_state(value);
             if is_null {
-                let shared = self.0.borrow().shared.clone();
-                let mut shared = shared.borrow_mut();
+                let mut shared = self.0.borrow_mut();
                 shared.parsed_offset = NO_PARSED_OFFSET;
                 shared.description = None;
                 drop(shared);
@@ -2639,7 +2617,7 @@ impl ObjectHandle {
             }
             let (is_indirect, active_pdf_unique_id, children) = {
                 let slot = handle.0.borrow();
-                let shared = slot.shared.borrow();
+                let shared = &*slot;
                 (
                     slot.is_indirect(),
                     slot.active_pdf_unique_id(),
@@ -2710,17 +2688,13 @@ impl ObjectHandle {
         // reached, not just the active path, so a direct DAG — an array holding
         // the same child twice is enough — is walked once per node rather than
         // once per path.
-        // Key on the raw allocation address of `SharedValueState`, rather than
-        // on a handle or its outer `ObjectSlot`: the shared state contains
-        // interior mutability, which clippy's `mutable_key_type` rightly
-        // rejects as a set key. `ObjectHandle::is_same_object_as` compares
-        // outer `ObjectSlot` identity; this visited key instead identifies a
-        // shared value allocation so each shared value is processed once,
-        // even when multiple slots or handles refer to it.
-        let mut visited: BTreeSet<*const RefCell<SharedValueState>> = BTreeSet::new();
+        // Key on the raw allocation address of the object rather than on a
+        // handle: the object contains interior mutability, which clippy's
+        // `mutable_key_type` rightly rejects as a set key.
+        let mut visited: BTreeSet<*const RefCell<ObjectSlot>> = BTreeSet::new();
         let mut pending = vec![self.clone()];
         while let Some(handle) = pending.pop() {
-            let shared = handle.0.borrow().shared.clone();
+            let shared = handle.0.clone();
             if !visited.insert(Rc::as_ptr(&shared)) {
                 continue;
             }
@@ -2762,25 +2736,20 @@ impl ObjectHandle {
     /// applies directly to each `obj_cache` entry: `object->disconnect();
     /// if (... != ot_null) object->destroy();` (`libqpdf/QPDF.cc:229-233`).
     /// Literal null values stay null; only a non-null value is replaced.
-    /// Resets the parsed offset to the no-offset sentinel only when the
-    /// value is destroyed.
+    /// qpdf 12's `Disconnect::disconnect` replaces only the value
+    /// (`libqpdf/QPDF.cc:166-183`), so the description and parsed offset
+    /// stay on the destroyed object.
     pub(crate) fn disconnect_and_destroy(&self) {
         self.set_end_offsets(NO_PARSED_OFFSET, NO_PARSED_OFFSET);
         self.disconnect();
-        let should_destroy = {
-            let shared = self.0.borrow().shared.clone();
-            let should_destroy = !matches!(shared.borrow().value, ObjectValue::Null);
-            should_destroy
-        };
-        if should_destroy {
-            self.replace_detached_state(ObjectValue::Destroyed);
-            let shared = self.0.borrow().shared.clone();
-            {
-                let mut shared = shared.borrow_mut();
-                shared.description = None;
-                shared.parsed_offset = NO_PARSED_OFFSET;
+        let old_value = {
+            let mut slot = self.0.borrow_mut();
+            if matches!(slot.value, ObjectValue::Null) {
+                return;
             }
-        }
+            std::mem::replace(&mut slot.value, ObjectValue::Destroyed)
+        };
+        drop(old_value);
     }
 
     /// The `Rc` strong count backing this handle's identity. Test-only:
@@ -2838,7 +2807,7 @@ impl ObjectHandle {
                     "attempted to dereference an uninitialized QPDFObjectHandle".to_owned(),
                 ));
             }
-            let shared = slot.shared.borrow();
+            let shared = &*slot;
             let Some(object_gen) = shared.qpdf_obj_gen() else {
                 return Ok(());
             };
@@ -2877,7 +2846,7 @@ impl ObjectHandle {
         // child-description chain rather than checking only its immediate
         // parent. Keep a slot-identity guard because malformed programmatic
         // direct values can construct reciprocal description links.
-        let mut current = self.0.borrow().shared.clone();
+        let mut current = self.0.clone();
         let mut seen = BTreeSet::new();
         loop {
             let current_id = Rc::as_ptr(&current) as usize;
@@ -2918,8 +2887,7 @@ impl ObjectHandle {
         object: impl AsRef<[u8]>,
         offset: i64,
     ) {
-        let shared = self.0.borrow().shared.clone();
-        let mut shared = shared.borrow_mut();
+        let mut shared = self.0.borrow_mut();
         shared.description = Some(ObjectDescription::Json(Box::new(JsonDescription {
             input: input.as_ref().to_vec(),
             object: object.as_ref().to_vec(),
@@ -2972,8 +2940,7 @@ impl ObjectHandle {
     /// `$PO`/`$OG` would otherwise become parser-owned placeholders again on
     /// the next render.
     pub(crate) fn description_template(&self) -> Option<Rc<Vec<u8>>> {
-        let shared = self.0.borrow().shared.clone();
-        let description = match shared.borrow().description.as_ref() {
+        let description = match self.0.borrow().description.as_ref() {
             Some(ObjectDescription::Template(template)) => Some(Rc::clone(template)),
             Some(ObjectDescription::Json(_) | ObjectDescription::Child(_)) | None => None,
         };
@@ -3008,8 +2975,7 @@ impl ObjectHandle {
         description: impl AsRef<[u8]>,
     ) -> Result<()> {
         let resolver = pdf.resolver.document_resolver_weak()?;
-        let shared = self.0.borrow().shared.clone();
-        let mut shared = shared.borrow_mut();
+        let mut shared = self.0.borrow_mut();
         shared.identity.resolver = Some(resolver);
         shared.identity.active_pdf_unique_id = NonZeroU64::new(pdf.unique_id);
         shared.description = Some(ObjectDescription::Template(Rc::new(
@@ -3024,8 +2990,7 @@ impl ObjectHandle {
     }
 
     pub(crate) fn set_shared_description(&self, template: Rc<Vec<u8>>, offset: i64) {
-        let shared = self.0.borrow().shared.clone();
-        let mut shared = shared.borrow_mut();
+        let mut shared = self.0.borrow_mut();
         shared.description = Some(ObjectDescription::Template(template));
         // Set-once, matching qpdf's `setParsedOffset` guard that
         // `QPDFValue::setDescription` calls through
@@ -3058,9 +3023,8 @@ impl ObjectHandle {
             .and_then(|context| context.pdf_unique_id())
             .or_else(|| parent.owning_pdf_unique_id());
         let resolver = parent_context.as_ref().map(Rc::downgrade);
-        let parent_shared = parent.0.borrow().shared.clone();
-        let shared = self.0.borrow().shared.clone();
-        let mut shared = shared.borrow_mut();
+        let parent_shared = parent.0.clone();
+        let mut shared = self.0.borrow_mut();
         shared.identity.resolver = resolver;
         shared.identity.active_pdf_unique_id = active_pdf_unique_id.and_then(NonZeroU64::new);
         shared.description = Some(ObjectDescription::Child(Box::new(ChildDescription {
@@ -3645,7 +3609,7 @@ impl ObjectHandle {
         }
         self.try_dereference()?;
         let slot = self.0.borrow();
-        Ok(slot.shared.borrow().description.is_some() || slot.is_indirect())
+        Ok(slot.description.is_some() || slot.is_indirect())
     }
 
     /// Return this handle if it is an array, or a new one-element array that
@@ -4566,8 +4530,7 @@ impl ObjectHandle {
     /// direct value, or an indirect one already dereferenced by the caller).
     #[doc(alias = "getParsedOffset")]
     pub fn get_parsed_offset(&self) -> i64 {
-        let shared = self.0.borrow().shared.clone();
-        let parsed_offset = shared.borrow().parsed_offset;
+        let parsed_offset = self.0.borrow().parsed_offset;
         parsed_offset
     }
 
@@ -4601,8 +4564,7 @@ impl ObjectHandle {
     // this remains exposed so this module's own tests can exercise the
     // set-once contract independently.
     pub(crate) fn set_parsed_offset_if_unset(&self, offset: i64) {
-        let shared = self.0.borrow().shared.clone();
-        let mut shared = shared.borrow_mut();
+        let mut shared = self.0.borrow_mut();
         if shared.parsed_offset < 0 {
             shared.parsed_offset = offset;
         }
@@ -4621,8 +4583,7 @@ impl ObjectHandle {
         pdf_unique_id: u64,
         resolver: Option<Weak<dyn DocumentResolver>>,
     ) {
-        let shared = self.0.borrow().shared.clone();
-        let mut shared = shared.borrow_mut();
+        let mut shared = self.0.borrow_mut();
         if shared.identity.active_pdf_unique_id.is_none() {
             shared.identity.active_pdf_unique_id = NonZeroU64::new(pdf_unique_id);
             shared.identity.resolver = resolver;
@@ -4632,7 +4593,7 @@ impl ObjectHandle {
     fn source_extent_route(&self) -> Option<(ObjGen, Rc<dyn DocumentResolver>)> {
         let (object_gen, resolver) = {
             let slot = self.0.borrow();
-            let shared = slot.shared.borrow();
+            let shared = &*slot;
             (shared.qpdf_obj_gen(), shared.identity.resolver.clone())
         };
         let object_gen = object_gen?;
@@ -5570,13 +5531,14 @@ impl ObjectHandle {
         }
 
         let children = {
-            let slot_ref = slot.borrow();
-            if Rc::strong_count(&slot_ref.shared) != 1 {
-                return Vec::new();
+            let mut slot_ref = slot.borrow_mut();
+            if matches!(slot_ref.value, ObjectValue::Reference(_)) {
+                match std::mem::replace(&mut slot_ref.value, ObjectValue::Null) {
+                    ObjectValue::Reference(target) => return vec![target],
+                    _ => unreachable!(), // cov:ignore: matched just above
+                }
             }
-
-            let mut shared = slot_ref.shared.borrow_mut();
-            match &mut shared.value {
+            match &mut slot_ref.value {
                 ObjectValue::Array(children) => std::mem::take(children),
                 ObjectValue::Dictionary(entries) => std::mem::take(entries).into_values().collect(),
                 ObjectValue::Stream(stream) => {
@@ -5617,7 +5579,7 @@ impl ObjectHandle {
         for parent in &registered {
             let child_ids = {
                 let slot = parent.0.borrow();
-                let shared = slot.shared.borrow();
+                let shared = &*slot;
                 match &shared.value {
                     ObjectValue::Array(children) => children
                         .iter()
@@ -5896,10 +5858,13 @@ impl ObjectHandle {
             ObjectValue::Reserved => Err(Error::System(
                 "QPDFObjectHandle: attempting to make a reserved object handle direct".to_owned(),
             )),
+            // `with_value` follows a reference, so `Reference` cannot reach
+            // this dispatch; it shares qpdf's unknown-type arm.
             ObjectValue::Unresolved
             | ObjectValue::Destroyed
             | ObjectValue::Operator(_)
-            | ObjectValue::InlineImage(_) => Err(Error::System(
+            | ObjectValue::InlineImage(_)
+            | ObjectValue::Reference(_) => Err(Error::System(
                 "QPDFObjectHandle::makeDirectInternal: unknown object type".to_owned(),
             )),
         }
@@ -8076,29 +8041,73 @@ impl ObjectHandle {
     // handle is resolved, including to qpdf's internal Unresolved/Reserved/
     // Destroyed value, this helper exposes the actual ObjectValue.
     pub(crate) fn with_value<T>(&self, f: impl FnOnce(Option<&ObjectValue>) -> T) -> T {
-        let shared = self.0.borrow().shared.clone();
-        let shared = shared.borrow();
-        f(Some(&shared.value))
+        let Some(target) = self.referenced_object() else {
+            return f(Some(&self.0.borrow().value));
+        };
+        match target {
+            Some(target) => f(Some(&target.0.borrow().value)),
+            None => f(Some(&ObjectValue::Null)),
+        }
+    }
+
+    /// The object a `QPDF_Reference` chain starting at this handle ends at,
+    /// or `None` when this handle's own value is not a reference.
+    ///
+    /// `BaseHandle::as` follows a reference to the object it names
+    /// (`libqpdf/qpdf/QPDFObjectHandle_private.hh:774-786`). The inner
+    /// `None` is a chain that comes back to an object it already visited.
+    fn referenced_object(&self) -> Option<Option<ObjectHandle>> {
+        let ObjectValue::Reference(first) = &self.0.borrow().value else {
+            return None;
+        };
+        let mut current = first.clone();
+        let mut visited = vec![Rc::as_ptr(&self.0)];
+        loop {
+            if visited.contains(&Rc::as_ptr(&current.0)) {
+                // qpdf-deviation: qpdf 12 follows a reference cycle without
+                // bound, which `QPDF::swapObjects` can create from objects
+                // that `replaceObject` left as references. The cycle reads
+                // as null here.
+                return Some(None);
+            }
+            visited.push(Rc::as_ptr(&current.0));
+            let next = match &current.0.borrow().value {
+                ObjectValue::Reference(next) => next.clone(),
+                _ => return Some(Some(current.clone())),
+            };
+            current = next;
+        }
     }
 
     fn json_dispatch_state(&self) -> JsonDispatchState {
+        let (unresolved, reserved) = self.with_value(|value| {
+            (
+                matches!(value, Some(ObjectValue::Unresolved)),
+                matches!(value, Some(ObjectValue::Reserved)),
+            )
+        });
         let slot = self.0.borrow();
-        let shared = slot.shared.borrow();
         JsonDispatchState {
             initialized: slot.initialized,
-            object_gen: shared.qpdf_obj_gen(),
-            unresolved: matches!(shared.value, ObjectValue::Unresolved),
-            reserved: matches!(shared.value, ObjectValue::Reserved),
-            resolver_present: shared.identity.resolver.is_some(),
+            object_gen: slot.qpdf_obj_gen(),
+            unresolved,
+            reserved,
+            resolver_present: slot.identity.resolver.is_some(),
         }
     }
 
     // Mutable twin of `with_value`: every resolved qpdf value, including the
     // internal sentinels, is a real mutable value-layer slot.
     fn with_value_mut<T>(&self, f: impl FnOnce(Option<&mut ObjectValue>) -> T) -> T {
-        let shared = self.0.borrow().shared.clone();
-        let mut shared = shared.borrow_mut();
-        f(Some(&mut shared.value))
+        let Some(target) = self.referenced_object() else {
+            return f(Some(&mut self.0.borrow_mut().value));
+        };
+        match target {
+            Some(target) => f(Some(&mut target.0.borrow_mut().value)),
+            // A reference cycle has no value to change; see
+            // `referenced_object`.
+            None => f(Some(&mut ObjectValue::Null)),
+        }
     }
 
     /// This handle's qpdf-syntax unparse form
@@ -8167,8 +8176,7 @@ impl ObjectHandle {
     /// Used only to arrange stream-source states in tests.
     #[cfg(test)]
     pub(crate) fn reset_parsed_offset(&self) {
-        let shared = self.0.borrow().shared.clone();
-        shared.borrow_mut().parsed_offset = NO_PARSED_OFFSET;
+        self.0.borrow_mut().parsed_offset = NO_PARSED_OFFSET;
     }
 }
 
@@ -8227,6 +8235,17 @@ fn unparse_resolved_value(value: ObjectValue, out: &mut Vec<u8>) -> Result<()> {
         ObjectValue::Unresolved => return Err(unresolved_unparse_error()),
         ObjectValue::Reserved => return Err(reserved_unparse_error()),
         ObjectValue::Destroyed => return Err(destroyed_unparse_error()),
+        // qpdf's `ot_reference` unparse arm writes the referenced object's
+        // `N G R` (`libqpdf/QPDFObjectHandle.cc:681-682`).
+        // cov:ignore-start: values reach this dispatch through `with_value`,
+        // which follows a reference to the object it names.
+        ObjectValue::Reference(target) => {
+            let object_gen = target.get_obj_gen();
+            out.extend_from_slice(
+                format!("{} {} R", object_gen.get_obj(), object_gen.get_gen()).as_bytes(),
+            );
+        }
+        // cov:ignore-end
         ObjectValue::Boolean(value) => {
             out.extend_from_slice(if value { b"true" } else { b"false" });
         }
@@ -8547,6 +8566,18 @@ impl<'a> ObjectJsonWriter<'a> {
             Some(ObjectValue::Reserved) => Err(ObjectJsonError::Reserved),
             // cov:ignore-end
             Some(ObjectValue::Destroyed) => Err(ObjectJsonError::Destroyed),
+            // qpdf writes a reference as its `"N G R"` string
+            // (`libqpdf/QPDFObjectHandle.cc:847-849`).
+            // cov:ignore-start: `with_value` follows a reference to the object
+            // it names, so the dispatch never sees one.
+            Some(ObjectValue::Reference(target)) => {
+                let object_gen = target.get_obj_gen();
+                self.write(
+                    format!("\"{} {} R\"", object_gen.get_obj(), object_gen.get_gen()).as_bytes(),
+                )?;
+                Ok(None)
+            }
+            // cov:ignore-end
             Some(ObjectValue::Boolean(value)) => {
                 self.write(if *value { b"true" } else { b"false" })?;
                 Ok(None)
@@ -10395,10 +10426,11 @@ pub(crate) mod identity_tests {
     }
 
     #[test]
-    fn value_assignment_shares_initialized_terminal_states() {
+    fn move_to_carries_initialized_terminal_states() {
         let target = ObjectHandle::new_indirect_unresolved(ObjectRef::new(30, 0), -1);
         let direct = ObjectHandle::integer(1);
-        direct.assign_value_state(&direct);
+        direct.move_to(&direct);
+        assert_eq!(direct.peek_as_integer(), Some(1));
 
         let destroyed = ObjectHandle::integer(2);
         let destroyed_resolver: Rc<dyn DocumentResolver> = Rc::new(RecordingResolver::default());
@@ -10408,19 +10440,75 @@ pub(crate) mod identity_tests {
             Rc::downgrade(&destroyed_resolver),
         );
         destroyed.disconnect_and_destroy();
-        target.assign_value_state(&destroyed);
+        destroyed.move_to(&target);
         assert!(target.is_resolved());
         assert_eq!(target.type_code().expect("destroyed type code"), 14);
+        assert!(matches!(
+            destroyed.0.borrow().value,
+            ObjectValue::Reference(_)
+        ));
     }
 
     #[test]
-    fn assigning_value_state_shares_mutations_without_merging_slot_identity() {
-        let source = ObjectHandle::dictionary(vec![(b"Value".to_vec(), ObjectHandle::integer(7))]);
-        let target = ObjectHandle::dictionary(vec![]);
+    fn a_reference_cycle_reads_and_mutates_as_null() {
+        let first = ObjectHandle::new_indirect_unresolved(ObjectRef::new(34, 0), -1);
+        let second = ObjectHandle::new_indirect_unresolved(ObjectRef::new(35, 0), -1);
+        first.0.borrow_mut().value = ObjectValue::Reference(second.clone());
+        second.0.borrow_mut().value = ObjectValue::Reference(first.clone());
 
-        target.assign_value_state(&source);
+        assert!(first.peek_is_null());
+        assert!(!first.replace_array_items(Vec::new()));
+
+        // Break the cycle so both objects can be released.
+        first.0.borrow_mut().value = ObjectValue::Null;
+        assert!(second.peek_is_null());
+    }
+
+    #[test]
+    fn a_reference_value_reports_qpdfs_reference_type() {
+        let target = ObjectHandle::new_indirect_unresolved(ObjectRef::new(36, 0), -1);
+        let value = ObjectValue::Reference(target);
+        assert_eq!(value.type_code(), 15);
+        assert_eq!(value.type_name(), "reference");
+    }
+
+    #[test]
+    fn swapping_a_target_with_its_reference_keeps_both_on_the_value() {
+        for target_first in [true, false] {
+            let target = ObjectHandle::new_indirect_unresolved(ObjectRef::new(37, 0), -1);
+            let source = ObjectHandle::integer(5);
+            replace_object_for_test(&target, &source);
+
+            if target_first {
+                target.swap_value_state_with(&source);
+            } else {
+                source.swap_value_state_with(&target);
+            }
+
+            assert_eq!(target.peek_as_integer(), Some(5));
+            assert_eq!(source.peek_as_integer(), Some(5));
+            // Either way the swap leaves the target referring to the source,
+            // which now holds the value.
+            assert!(matches!(
+                &target.0.borrow().value,
+                ObjectValue::Reference(other) if other.is_same_object_as(&source)
+            ));
+        }
+    }
+
+    #[test]
+    fn moved_replacement_keeps_observing_and_mutating_the_target() {
+        let source = ObjectHandle::dictionary(vec![(b"Value".to_vec(), ObjectHandle::integer(7))]);
+        let target = ObjectHandle::new_indirect_unresolved(ObjectRef::new(31, 0), -1);
+
+        replace_object_for_test(&target, &source);
 
         assert!(!target.is_same_object_as(&source));
+        assert_eq!(source.object_ref(), Some(ObjectRef::new(31, 0)));
+        assert_eq!(
+            target.try_get_key(b"/Value").unwrap().peek_as_integer(),
+            Some(7)
+        );
         source
             .replace_key(b"/Value", ObjectHandle::integer(8))
             .expect("dictionary replacement");
@@ -10428,6 +10516,23 @@ pub(crate) mod identity_tests {
             target.try_get_key(b"/Value").unwrap().peek_as_integer(),
             Some(8)
         );
+        assert_eq!(source.unparse().unwrap(), b"31 0 R");
+    }
+
+    #[test]
+    fn a_second_replacement_is_seen_through_the_first_replacement() {
+        let target = ObjectHandle::new_indirect_unresolved(ObjectRef::new(33, 0), -1);
+        let first = ObjectHandle::integer(1);
+        let second = ObjectHandle::integer(2);
+
+        replace_object_for_test(&target, &first);
+        replace_object_for_test(&target, &second);
+
+        // qpdf 12 leaves both replacements as references to the cached
+        // object, so the first one now reads the second value.
+        assert_eq!(target.peek_as_integer(), Some(2));
+        assert_eq!(first.peek_as_integer(), Some(2));
+        assert_eq!(second.peek_as_integer(), Some(2));
     }
 
     #[test]
@@ -10523,100 +10628,56 @@ pub(crate) mod identity_tests {
     }
 
     #[test]
-    fn removing_shared_canonical_state_rebinds_only_the_canonical_slot() {
+    fn removing_the_target_nulls_a_moved_replacement() {
         let target = ObjectHandle::new_indirect_unresolved(ObjectRef::new(37, 0), -1);
         let replacement =
             ObjectHandle::dictionary(vec![(b"Value".to_vec(), ObjectHandle::integer(7))]);
-        replacement.0.borrow().shared.borrow_mut().identity =
-            target.0.borrow().shared.borrow().identity.clone();
-        target.assign_value_state(&replacement);
-        let allocations_before = super::detached_state_rebind_allocations_for_test();
+        replace_object_for_test(&target, &replacement);
 
         target.remove_from_document();
 
-        assert_eq!(
-            super::detached_state_rebind_allocations_for_test(),
-            allocations_before + 1,
-            "shared value state must retain the detached-state fallback"
-        );
         assert!(target.is_direct());
         assert!(target.try_is_null().unwrap());
         assert_eq!(target.object_ref(), None);
-        assert_eq!(
-            replacement
-                .try_get_key(b"/Value")
-                .unwrap()
-                .peek_as_integer(),
-            Some(7)
-        );
-        replacement
-            .replace_key(b"/Value", ObjectHandle::integer(9))
-            .unwrap();
-        assert_eq!(
-            replacement
-                .try_get_key(b"/Value")
-                .unwrap()
-                .peek_as_integer(),
-            Some(9)
-        );
+        // The replacement is a reference to the removed object, which qpdf's
+        // `assign_null` turned into a null.
+        assert!(replacement.try_is_null().unwrap());
     }
 
     #[test]
-    fn disconnecting_shared_canonical_state_rebinds_only_the_canonical_slot() {
+    fn destroying_the_target_destroys_a_moved_replacement() {
         let target = ObjectHandle::new_indirect_unresolved(ObjectRef::new(38, 0), -1);
         let replacement =
             ObjectHandle::dictionary(vec![(b"Value".to_vec(), ObjectHandle::integer(7))]);
-        replacement.0.borrow().shared.borrow_mut().identity =
-            target.0.borrow().shared.borrow().identity.clone();
-        target.assign_value_state(&replacement);
-        let allocations_before = super::detached_state_rebind_allocations_for_test();
+        replace_object_for_test(&target, &replacement);
 
         target.disconnect_and_destroy();
 
-        assert_eq!(
-            super::detached_state_rebind_allocations_for_test(),
-            allocations_before + 1,
-            "shared value state must retain the detached-state fallback"
-        );
         assert_eq!(target.type_code().expect("type code"), 14);
-        assert!(!replacement.try_is_null().unwrap());
-        assert_eq!(
-            replacement
-                .try_get_key(b"/Value")
-                .unwrap()
-                .peek_as_integer(),
-            Some(7)
-        );
+        assert_eq!(replacement.type_code().expect("type code"), 14);
     }
 
     #[test]
-    fn repeated_destroy_reuses_the_same_unique_value_state_boundary() {
+    fn repeated_destroy_keeps_the_destroyed_value() {
         let handle = ObjectHandle::new_indirect_unresolved(ObjectRef::new(50, 0), -1);
         handle.set_resolved(ObjectValue::Integer(9));
-        let allocations_before = super::detached_state_rebind_allocations_for_test();
 
         handle.disconnect_and_destroy();
         handle.disconnect_and_destroy();
 
-        assert_eq!(
-            super::detached_state_rebind_allocations_for_test(),
-            allocations_before,
-            "idempotent destruction must not reintroduce detached-state allocation"
-        );
         assert_eq!(handle.type_code().expect("destroyed type code"), 14);
         assert_eq!(handle.get_parsed_offset(), NO_PARSED_OFFSET);
     }
 
     #[test]
-    fn shared_state_prunes_dropped_owners() {
+    fn a_moved_replacement_keeps_the_target_alive() {
         let target = ObjectHandle::new_indirect_unresolved(ObjectRef::new(39, 0), -1);
         let source = ObjectHandle::integer(7);
-        target.assign_value_state(&source);
+        replace_object_for_test(&target, &source);
 
         drop(target);
-        source.replace_direct_value(ObjectValue::Integer(8));
 
-        assert_eq!(source.peek_as_integer(), Some(8));
+        assert_eq!(source.peek_as_integer(), Some(7));
     }
 
     #[test]
@@ -11872,41 +11933,35 @@ mod uniform_identity_tests {
         assert!(original.is_direct());
         assert_eq!(original.object_ref(), None);
         assert!(!original.peek_is_null());
-        assert_eq!(original.get_parsed_offset(), NO_PARSED_OFFSET);
+        // qpdf 12's `Disconnect` replaces only the value; the parsed offset
+        // stays (`libqpdf/QPDF.cc:166-183`).
+        assert_eq!(original.get_parsed_offset(), 44);
     }
 
     #[test]
-    fn unique_destroy_reuses_the_existing_value_state() {
+    fn destroy_keeps_the_object_allocation() {
         let handle = ObjectHandle::new_indirect_unresolved(ObjectRef::new(48, 0), -1);
         handle.set_resolved(ObjectValue::Integer(9));
-        let allocations_before = super::detached_state_rebind_allocations_for_test();
+        let alias = handle.clone();
 
         handle.disconnect_and_destroy();
 
-        assert_eq!(
-            super::detached_state_rebind_allocations_for_test(),
-            allocations_before,
-            "a uniquely owned value state must be rebound in place"
-        );
-        assert_eq!(handle.type_code().expect("destroyed type code"), 14);
+        assert!(alias.is_same_object_as(&handle));
+        assert_eq!(alias.type_code().expect("destroyed type code"), 14);
         assert_eq!(handle.get_parsed_offset(), NO_PARSED_OFFSET);
     }
 
     #[test]
-    fn unique_remove_reuses_the_existing_value_state() {
+    fn remove_keeps_the_object_allocation() {
         let handle = ObjectHandle::new_indirect_unresolved(ObjectRef::new(49, 0), -1);
         handle.set_resolved(ObjectValue::Integer(9));
-        let allocations_before = super::detached_state_rebind_allocations_for_test();
+        let alias = handle.clone();
 
         handle.remove_from_document();
 
-        assert_eq!(
-            super::detached_state_rebind_allocations_for_test(),
-            allocations_before,
-            "a uniquely owned value state must be rebound in place"
-        );
-        assert!(handle.peek_is_null());
-        assert_eq!(handle.object_ref(), None);
+        assert!(alias.is_same_object_as(&handle));
+        assert!(alias.peek_is_null());
+        assert_eq!(alias.object_ref(), None);
         assert_eq!(handle.get_parsed_offset(), NO_PARSED_OFFSET);
     }
 
@@ -11943,11 +11998,11 @@ mod uniform_identity_tests {
         assert_eq!(alias.object_ref(), None);
         assert!(!alias.peek_is_null());
         assert_eq!(alias.type_code().expect("type code"), 14);
-        assert_eq!(alias.get_parsed_offset(), NO_PARSED_OFFSET);
+        assert_eq!(alias.get_parsed_offset(), 66);
     }
 
     #[test]
-    fn disconnect_of_a_repromoted_destroyed_handle_resets_its_new_offset() {
+    fn disconnect_of_a_repromoted_destroyed_handle_keeps_its_new_offset() {
         let resolver = resolver();
         let handle = ObjectHandle::new_indirect_unresolved(ObjectRef::new(56, 0), -1);
         handle.disconnect_and_destroy();
@@ -11964,7 +12019,7 @@ mod uniform_identity_tests {
         assert_eq!(handle.object_ref(), None);
         assert!(!handle.peek_is_null());
         assert_eq!(handle.type_code().expect("type code"), 14);
-        assert_eq!(handle.get_parsed_offset(), NO_PARSED_OFFSET);
+        assert_eq!(handle.get_parsed_offset(), 77);
     }
 
     #[test]
@@ -12678,8 +12733,9 @@ mod resolution_state_tests {
         assert!(!source.contains(&format!("enum {state_name}")));
         assert!(!source.contains(&resolved_name));
         assert!(!source.contains(&legacy_state_field));
-        assert!(source.contains("struct SharedValueState"));
-        assert!(source.contains(&shared_field));
+        // qpdf 12 removed `QPDFValue`; the value lives on the object itself.
+        assert!(!source.contains(&["struct Shared", "ValueState"].concat()));
+        assert!(!source.contains(&shared_field));
         assert!(source.contains(&value_field));
     }
 
@@ -12774,8 +12830,7 @@ mod resolution_state_tests {
 
         assert!(null.is_resolved());
         assert!(null.peek_is_null());
-        let shared = null.0.borrow().shared.clone();
-        let state = shared.borrow();
+        let state = null.0.borrow();
         assert!(
             matches!(&state.value, ObjectValue::Null),
             "`set_resolved(Null)` must leave the slot in the value layer"
@@ -12833,11 +12888,10 @@ mod resolution_state_tests {
     }
 
     #[test]
-    fn disconnect_resets_a_previously_recorded_parsed_offset() {
-        // Mirrors `set_resolved_null_resets_a_previously_recorded_parsed_offset`
-        // for the same Parsed-Offset Contract clause: a handle a caller
-        // keeps alive past its owning `Pdf`'s drop must not keep reporting
-        // its former body's source position once it reads as null.
+    fn disconnect_keeps_a_previously_recorded_parsed_offset() {
+        // qpdf 12's `Disconnect::disconnect` replaces only the value
+        // (`libqpdf/QPDF.cc:166-183`), unlike qpdf 11's `destroy`, which
+        // swapped in a fresh value with no offset.
         let handle = ObjectHandle::new_indirect_unresolved(ObjectRef::new(1, 0), 0);
         handle.set_resolved(ObjectValue::Integer(7));
         handle.set_parsed_offset_if_unset(100);
@@ -12845,11 +12899,11 @@ mod resolution_state_tests {
 
         handle.disconnect_and_destroy();
 
-        assert_eq!(handle.get_parsed_offset(), NO_PARSED_OFFSET);
+        assert_eq!(handle.get_parsed_offset(), 100);
     }
 
     #[test]
-    fn disconnect_clears_a_previously_recorded_description() {
+    fn disconnect_keeps_a_previously_recorded_description() {
         let handle = ObjectHandle::new_indirect_unresolved(ObjectRef::new(1, 0), 0);
         handle.set_resolved(ObjectValue::Integer(7));
         handle.set_description("input.pdf, object 1 0 at offset $PO", 100);
@@ -12860,7 +12914,9 @@ mod resolution_state_tests {
 
         handle.disconnect_and_destroy();
 
-        assert_eq!(handle.description(), b"");
+        // The object generation is cleared, so `$OG` no longer expands, but
+        // the description itself stays on the destroyed object.
+        assert_eq!(handle.description(), b"input.pdf, object 1 0 at offset 100");
     }
 
     #[test]
@@ -15711,7 +15767,7 @@ mod mutation_tests {
     fn replace_key_accepts_a_direct_alias_of_a_shared_payload() {
         let target = ObjectHandle::new_indirect_unresolved(ObjectRef::new(39, 0), -1);
         let replacement = ObjectHandle::dictionary(vec![]);
-        target.assign_value_state(&replacement);
+        replace_object_for_test(&target, &replacement);
         target.replace_key(b"/Self", replacement.clone()).unwrap();
         assert!(target
             .try_get_key(b"/Self")
@@ -15724,7 +15780,7 @@ mod mutation_tests {
     fn replace_array_item_accepts_a_direct_alias_of_a_shared_payload() {
         let target = ObjectHandle::new_indirect_unresolved(ObjectRef::new(40, 0), -1);
         let replacement = ObjectHandle::array(vec![ObjectHandle::integer(2)]);
-        target.assign_value_state(&replacement);
+        replace_object_for_test(&target, &replacement);
         assert!(target.replace_array_item(0, replacement.clone()));
         assert!(target.peek_as_array().unwrap()[0].is_same_object_as(&replacement));
         assert!(target.replace_array_items(Vec::new()));
@@ -15734,7 +15790,7 @@ mod mutation_tests {
     fn replace_array_items_accepts_a_direct_alias_of_a_shared_payload() {
         let target = ObjectHandle::new_indirect_unresolved(ObjectRef::new(41, 0), -1);
         let replacement = ObjectHandle::array(vec![ObjectHandle::integer(3)]);
-        target.assign_value_state(&replacement);
+        replace_object_for_test(&target, &replacement);
         assert!(target.replace_array_items(vec![replacement.clone()]));
         assert!(target.peek_as_array().unwrap()[0].is_same_object_as(&replacement));
         assert!(target.replace_array_items(Vec::new()));
@@ -15812,10 +15868,7 @@ mod mutation_tests {
 
         assert!(owner.is_indirect());
         let slot = owner.0.borrow();
-        let shared = slot.shared.clone();
-        drop(slot);
-        let shared = shared.borrow();
-        let ObjectValue::Dictionary(entries) = &shared.value else {
+        let ObjectValue::Dictionary(entries) = &slot.value else {
             panic!("test owner must resolve to the supplied dictionary"); // cov:ignore: successful set_resolved fixes this state
         };
         let resolved_key_allocation = entries
@@ -19170,9 +19223,7 @@ pub(crate) mod warning_emission_tests {
         // cursor must keep the snapshotted key non-end and use qpdf's
         // contextual warning/null lookup rather than a stale value.
         let replacement = ObjectHandle::integer(2);
-        replacement.0.borrow().shared.borrow_mut().identity =
-            dictionary.0.borrow().shared.borrow().identity.clone();
-        dictionary.assign_value_state(&replacement);
+        replace_object_for_test(&dictionary, &replacement);
 
         let entry = cursor.current();
         assert_eq!(entry.key, b"/A");
@@ -19942,20 +19993,64 @@ pub(crate) mod warning_emission_tests {
     }
 
     #[test]
-    fn missing_key_warning_context_survives_parent_shared_value_replacement() {
+    fn missing_key_warning_context_follows_the_replaced_parent_object() {
         let (parent, recorder) =
             handle_resolving(ObjectValue::Dictionary(std::collections::BTreeMap::new()));
         let missing = parent.try_get_key(b"/Missing").unwrap();
 
         let replacement = ObjectHandle::dictionary(Vec::new());
-        parent.assign_value_state(&replacement);
+        replace_object_for_test(&parent, &replacement);
         drop(replacement);
 
         assert_eq!(missing.try_get_int_value().unwrap(), 0);
         assert_eq!(
             warnings(&recorder),
-            [" -> dictionary key /Missing: operation for integer attempted on object of type null: returning 0"]
+            ["object 3 0 -> dictionary key /Missing: operation for integer attempted on object of type null: returning 0"]
         );
+    }
+
+    #[test]
+    fn replacing_an_object_with_its_missing_key_keeps_the_description_finite() {
+        let (parent, _recorder) =
+            handle_resolving(ObjectValue::Dictionary(std::collections::BTreeMap::new()));
+        let missing = parent.try_get_key(b"/Missing").unwrap();
+
+        replace_object_for_test(&parent, &missing);
+
+        assert_eq!(parent.description(), b" -> dictionary key /Missing");
+    }
+
+    #[test]
+    fn replacing_an_object_with_a_reference_to_it_keeps_the_value() {
+        let target = ObjectHandle::new_indirect_unresolved(ObjectRef::new(38, 0), -1);
+        let source = ObjectHandle::integer(9);
+        replace_object_for_test(&target, &source);
+
+        let through = ObjectHandle::integer(0);
+        through.0.borrow_mut().value = ObjectValue::Reference(source.clone());
+        source.move_to(&target);
+        through.move_to(&target);
+
+        assert_eq!(target.peek_as_integer(), Some(9));
+        assert_eq!(source.peek_as_integer(), Some(9));
+        assert_eq!(through.peek_as_integer(), Some(9));
+    }
+
+    #[test]
+    fn a_reference_cycle_that_avoids_the_target_is_still_moved() {
+        let target = ObjectHandle::new_indirect_unresolved(ObjectRef::new(39, 0), -1);
+        let first = ObjectHandle::integer(1);
+        let second = ObjectHandle::integer(2);
+        first.0.borrow_mut().value = ObjectValue::Reference(second.clone());
+        second.0.borrow_mut().value = ObjectValue::Reference(first.clone());
+
+        first.move_to(&target);
+
+        assert!(
+            matches!(&target.0.borrow().value, ObjectValue::Reference(next) if next.is_same_object_as(&second))
+        );
+        // Break the cycle so the objects can be released.
+        second.0.borrow_mut().value = ObjectValue::Null;
     }
 
     #[test]

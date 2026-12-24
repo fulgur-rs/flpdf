@@ -44,7 +44,16 @@ fn handle_model_has_no_materialization_or_reference_value_route() {
     let object_handle = source("object_handle.rs");
     assert!(!object_handle.contains("pub fn materialize"));
     assert!(!object_handle.contains("materialize_bounded"));
-    assert!(!object_handle.contains("ObjectValue::Reference"));
+    // `ObjectValue::Reference` is qpdf 12's `QPDF_Reference`, which only
+    // `QPDF::replaceObject` creates (`QPDFObject::move_to`). It must not
+    // become a general way to hold an `N G R` value in the value tree.
+    assert_eq!(
+        object_handle
+            .matches("ObjectValue::Reference(target.clone())")
+            .count(),
+        1
+    );
+    assert!(!object_handle.contains("ObjectValue::Reference(ObjectRef"));
 }
 
 #[test]

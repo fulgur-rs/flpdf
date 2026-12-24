@@ -3182,6 +3182,17 @@ pub(crate) fn unparse_object_value(value: &ObjectValue, out: &mut OutputSink<'_>
         ObjectValue::Unresolved => return Err(unresolved_unparse_error()),
         ObjectValue::Reserved => return Err(reserved_unparse_error()),
         ObjectValue::Destroyed => return Err(destroyed_unparse_error()),
+        // qpdf's `ot_reference` unparse arm writes the referenced object's
+        // `N G R` (`libqpdf/QPDFObjectHandle.cc:681-682`).
+        // cov:ignore-start: values reach this dispatch through `with_value`,
+        // which follows a reference to the object it names.
+        ObjectValue::Reference(target) => {
+            let object_gen = target.get_obj_gen();
+            out.write_bytes(
+                format!("{} {} R", object_gen.get_obj(), object_gen.get_gen()).as_bytes(),
+            )?;
+        }
+        // cov:ignore-end
         ObjectValue::Boolean(v) => out.write_bytes(if *v { b"true" } else { b"false" })?,
         ObjectValue::Integer(v) => write_decimal_i64(out, *v)?,
         ObjectValue::Real(v) => out.write_bytes(v)?,
@@ -4500,7 +4511,8 @@ fn unparse_object_value_qdf(
         | ObjectValue::Name(_)
         | ObjectValue::String(_)
         | ObjectValue::Operator(_)
-        | ObjectValue::InlineImage(_) => unparse_object_value(value, out)?,
+        | ObjectValue::InlineImage(_)
+        | ObjectValue::Reference(_) => unparse_object_value(value, out)?,
     }
     Ok(())
 }

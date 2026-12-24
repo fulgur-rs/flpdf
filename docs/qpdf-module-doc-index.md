@@ -91,7 +91,7 @@
 | `crates/flpdf/src/memory_usage.rs` | correspondence | \`QUtil::get_max_memory_usage\` |
 | `crates/flpdf/src/nntree.rs` | correspondence | NNTree.cc behavior implemented with Rust-specific storage, error, and ownership boundaries |
 | `crates/flpdf/src/object_copy.rs` | correspondence | the canonical \`QPDF::copyForeignObject\` graph copy lives here |
-| `crates/flpdf/src/object_handle.rs` | correspondence | \`QPDFObjectHandle\`, \`QPDFObject\`, and \`QPDFValue\` identity and payload ownership, \`QPDF::newReserved\`/\`QPDF_Reserved\`, \`QPDFObjectHandle::copyStream\`/\`QPDF::copyStreamData\` stream-copy primitives, and \`QPDF::setImmediateCopyFrom\` |
+| `crates/flpdf/src/object_handle.rs` | correspondence | \`QPDFObjectHandle\` and qpdf 12's single-level \`QPDFObject\` identity and payload ownership, \`QPDF::newReserved\`/\`QPDF_Reserved\`, \`QPDFObjectHandle::copyStream\`/\`QPDF::copyStreamData\` stream-copy primitives, and \`QPDF::setImmediateCopyFrom\` |
 | `crates/flpdf/src/object_ref.rs` | correspondence | \`QPDFObjGen\` identity and command-line object-reference parsing |
 | `crates/flpdf/src/objr_obj_annot_p.rs` | correspondence | QPDFJob.cc removed-page nulling plus QPDFWriter.cc null-key visibility specialized for OBJR annotations |
 | `crates/flpdf/src/optimization.rs` | correspondence | QPDF_optimization.cc optimization orchestration, inherited-page preparation, object-user maps, and compressed-object folding |

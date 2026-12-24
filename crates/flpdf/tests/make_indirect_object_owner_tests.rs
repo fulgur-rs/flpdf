@@ -2,6 +2,7 @@
 
 use flpdf::{ObjectHandle, ObjectRef, Pdf};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::rc::Rc;
 
 #[test]
 fn public_factory_promotes_the_retained_direct_alias_in_place() {
@@ -97,8 +98,12 @@ fn out_of_range_object_replacement_returns_a_qpdf_integer_error() {
     ));
 }
 
+/// qpdf 12's `replaceObject` moves the replacement's value into the cached
+/// object and leaves the replacement as a reference to it, so promoting the
+/// replacement gives the reference its own number and leaves the target's
+/// number alone (`libqpdf/QPDF_objects.cc:1876-1892,1919-1925`).
 #[test]
-fn promotion_updates_distinct_handles_sharing_the_replacement_value() {
+fn promotion_of_a_replacement_numbers_only_the_replacement() {
     let mut pdf = Pdf::empty().unwrap();
     let target = pdf
         .make_indirect_object_handle(ObjectHandle::integer(1))
@@ -112,10 +117,12 @@ fn promotion_updates_distinct_handles_sharing_the_replacement_value() {
         .unwrap();
     let new_ref = promoted.object_ref();
     assert!(promoted.is_same_object_as(&replacement));
-    assert_eq!(target.object_ref(), new_ref);
+    assert_ne!(new_ref, Some(target_ref));
+    assert_eq!(target.object_ref(), Some(target_ref));
     assert_eq!(target.unparse_resolved().unwrap(), b"99");
     pdf.get_object_handle(target_ref);
-    assert_eq!(replacement.object_ref(), Some(target_ref));
+    assert_eq!(replacement.object_ref(), new_ref);
+    assert_eq!(replacement.as_integer(), Some(99));
 }
 
 #[test]
@@ -237,8 +244,10 @@ fn enumeration_reapplies_each_cache_key_to_the_shared_value() {
     assert_eq!(source.object_ref(), Some(new_ref));
 }
 
+/// The first replacement stays a reference to the cached object, so it sees
+/// the second replacement's value while keeping its own new number.
 #[test]
-fn replacing_a_repromoted_value_preserves_the_departing_alias_identity() {
+fn replacing_again_is_seen_through_a_repromoted_replacement() {
     let mut pdf = Pdf::empty().unwrap();
     let target = pdf
         .make_indirect_object_handle(ObjectHandle::integer(1))
@@ -251,7 +260,7 @@ fn replacing_a_repromoted_value_preserves_the_departing_alias_identity() {
     pdf.replace_object(target_ref, ObjectHandle::integer(3))
         .unwrap();
     assert_eq!(shared.object_ref(), shared_ref);
-    assert_eq!(shared.unparse_resolved().unwrap(), b"2");
+    assert_eq!(shared.unparse_resolved().unwrap(), b"3");
     assert_eq!(target.object_ref(), Some(target_ref));
     assert_eq!(target.unparse_resolved().unwrap(), b"3");
 }
@@ -295,8 +304,11 @@ fn swapping_repromoted_objects_keeps_active_numbers_and_moves_the_value_owner() 
     assert_eq!(second.unparse_resolved().unwrap(), b"1");
 }
 
+/// qpdf 12's destructor disconnects and destroys only the cached objects
+/// (`libqpdf/QPDF.cc:185-203`). The replacement handle is not in the cache:
+/// it keeps its number and refers to the destroyed object.
 #[test]
-fn document_drop_clears_shared_value_identity_before_detaching_cached_objects() {
+fn document_drop_destroys_the_object_a_replacement_refers_to() {
     let source = ObjectHandle::integer(99);
     {
         let mut pdf = Pdf::empty().unwrap();
@@ -307,9 +319,9 @@ fn document_drop_clears_shared_value_identity_before_detaching_cached_objects() 
             .unwrap();
         assert!(source.is_indirect());
     }
-    assert!(source.is_direct());
-    assert_eq!(source.owning_pdf_unique_id(), None);
-    assert_eq!(source.unparse_resolved().unwrap(), b"99");
+    assert!(source.is_indirect());
+    assert_eq!(source.type_code().unwrap(), 14);
+    assert!(source.unparse_resolved().is_err());
 }
 
 #[test]
@@ -348,4 +360,68 @@ fn factory_counts_historical_trailer_references_before_any_enumeration() {
         !historical.is_resolved(),
         "qpdf getAllObjects does not resolve cache-only dangling references"
     );
+}
+
+/// qpdf 12's `replaceObject` accepts an indirect stream that already carries
+/// the target number (`libqpdf/QPDF_objects.cc:1986-1993`) and still rejects
+/// it under any other number.
+#[test]
+fn replacement_accepts_an_indirect_stream_only_at_its_own_number() {
+    let mut pdf = Pdf::empty().unwrap();
+    let stream = pdf.new_stream_with_data(Rc::new(b"data".to_vec())).unwrap();
+    let stream_ref = stream.object_ref().unwrap();
+    let result = pdf.replace_object(stream_ref, stream.clone()).unwrap();
+    assert!(result.is_same_object_as(&stream));
+    assert_eq!(stream.as_stream_data().unwrap().as_slice(), b"data");
+
+    let other = pdf
+        .make_indirect_object_handle(ObjectHandle::integer(1))
+        .unwrap();
+    let error = pdf
+        .replace_object(other.object_ref().unwrap(), stream)
+        .expect_err("an indirect stream may only replace its own number");
+    assert!(matches!(
+        error,
+        flpdf::Error::Internal(message)
+            if message == "QPDF::replaceObject called with indirect object handle"
+    ));
+}
+
+/// Swapping objects that replacements left as references can make two
+/// cached objects refer to each other. qpdf 12 follows such a cycle without
+/// bound; it reads as null here.
+#[test]
+fn a_reference_cycle_built_from_swaps_reads_as_null() {
+    let mut pdf = Pdf::empty().unwrap();
+    let first = pdf
+        .make_indirect_object_handle(ObjectHandle::integer(1))
+        .unwrap();
+    let second = pdf
+        .make_indirect_object_handle(ObjectHandle::integer(2))
+        .unwrap();
+    let first_ref = first.object_ref().unwrap();
+    let second_ref = second.object_ref().unwrap();
+
+    let to_first = ObjectHandle::integer(10);
+    pdf.replace_object(first_ref, to_first.clone()).unwrap();
+    let to_first_ref = pdf
+        .make_indirect_object_handle(to_first)
+        .unwrap()
+        .object_ref()
+        .unwrap();
+    let to_second = ObjectHandle::integer(20);
+    pdf.replace_object(second_ref, to_second.clone()).unwrap();
+    let to_second_ref = pdf
+        .make_indirect_object_handle(to_second)
+        .unwrap()
+        .object_ref()
+        .unwrap();
+
+    pdf.swap_objects(second_ref, to_first_ref).unwrap();
+    pdf.swap_objects(first_ref, to_second_ref).unwrap();
+
+    assert!(first.try_is_null().unwrap());
+    assert!(second.try_is_null().unwrap());
+    assert_eq!(pdf.get_object_handle(to_first_ref).as_integer(), Some(20));
+    assert_eq!(pdf.get_object_handle(to_second_ref).as_integer(), Some(10));
 }
