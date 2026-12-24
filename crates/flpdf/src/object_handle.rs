@@ -1272,6 +1272,13 @@ impl ObjectSlot {
     }
 
     fn get_description(&self) -> Vec<u8> {
+        self.get_description_from(&mut Vec::new())
+    }
+
+    /// Render the description, with `visited` holding the slots whose
+    /// descriptions are being rendered further down the child chain.
+    fn get_description_from(&self, visited: &mut Vec<*const ObjectSlot>) -> Vec<u8> {
+        visited.push(self as *const ObjectSlot);
         if let Some(desc) = &self.description {
             match desc {
                 ObjectDescription::Template(tmpl) => expand_description_template(
@@ -1294,7 +1301,14 @@ impl ObjectSlot {
                     let mut result = child
                         .parent
                         .upgrade()
-                        .map(|parent| parent.borrow().get_description())
+                        // qpdf-deviation: replacing an object with a child
+                        // of its own (such as the null a missing key reads
+                        // as) makes the child description name the object
+                        // itself, and qpdf 12 renders that chain without
+                        // bound. A parent already being rendered is treated
+                        // like a parent that is gone.
+                        .filter(|parent| !visited.contains(&parent.as_ptr().cast_const()))
+                        .map(|parent| parent.borrow().get_description_from(visited))
                         .unwrap_or_default();
                     result.extend_from_slice(&child.static_descr);
                     // qpdf's child branch replaces only the first marker in
@@ -2258,6 +2272,25 @@ impl ObjectHandle {
             // to itself, which recurses without bound on the next access.
             // Moving an object onto itself is a no-op here.
             return;
+        }
+        let mut current = self.clone();
+        loop {
+            let next = match &current.0.borrow().value {
+                ObjectValue::Reference(next) => next.clone(),
+                _ => break,
+            };
+            if next.is_same_object_as(target) {
+                // qpdf-deviation: a replacement that `replaceObject` already
+                // left as a reference to the target would make qpdf 12 move
+                // that reference into the target, which then refers to
+                // itself and loses its value. Replacing an object with a
+                // reference to itself is a no-op here.
+                return;
+            }
+            if next.is_same_object_as(self) {
+                break;
+            }
+            current = next;
         }
         let (value, identity, description, parsed_offset) = {
             let mut source = self.0.borrow_mut();
@@ -19974,6 +20007,50 @@ pub(crate) mod warning_emission_tests {
             warnings(&recorder),
             ["object 3 0 -> dictionary key /Missing: operation for integer attempted on object of type null: returning 0"]
         );
+    }
+
+    #[test]
+    fn replacing_an_object_with_its_missing_key_keeps_the_description_finite() {
+        let (parent, _recorder) =
+            handle_resolving(ObjectValue::Dictionary(std::collections::BTreeMap::new()));
+        let missing = parent.try_get_key(b"/Missing").unwrap();
+
+        replace_object_for_test(&parent, &missing);
+
+        assert_eq!(parent.description(), b" -> dictionary key /Missing");
+    }
+
+    #[test]
+    fn replacing_an_object_with_a_reference_to_it_keeps_the_value() {
+        let target = ObjectHandle::new_indirect_unresolved(ObjectRef::new(38, 0), -1);
+        let source = ObjectHandle::integer(9);
+        replace_object_for_test(&target, &source);
+
+        let through = ObjectHandle::integer(0);
+        through.0.borrow_mut().value = ObjectValue::Reference(source.clone());
+        source.move_to(&target);
+        through.move_to(&target);
+
+        assert_eq!(target.peek_as_integer(), Some(9));
+        assert_eq!(source.peek_as_integer(), Some(9));
+        assert_eq!(through.peek_as_integer(), Some(9));
+    }
+
+    #[test]
+    fn a_reference_cycle_that_avoids_the_target_is_still_moved() {
+        let target = ObjectHandle::new_indirect_unresolved(ObjectRef::new(39, 0), -1);
+        let first = ObjectHandle::integer(1);
+        let second = ObjectHandle::integer(2);
+        first.0.borrow_mut().value = ObjectValue::Reference(second.clone());
+        second.0.borrow_mut().value = ObjectValue::Reference(first.clone());
+
+        first.move_to(&target);
+
+        assert!(
+            matches!(&target.0.borrow().value, ObjectValue::Reference(next) if next.is_same_object_as(&second))
+        );
+        // Break the cycle so the objects can be released.
+        second.0.borrow_mut().value = ObjectValue::Null;
     }
 
     #[test]
