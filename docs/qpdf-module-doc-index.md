@@ -154,6 +154,7 @@
 | `crates/flpdf/src/signatures.rs` | correspondence | no qpdf counterpart for signature inspection; qpdf-owned mutation lives in Pdf and AcroFormDocumentHelper |
 | `crates/flpdf/src/stream_filter.rs` | correspondence | \`QPDFStreamFilter.cc\` and \`QPDF_Stream.cc\` filter names, full \`/DecodeParms\` handles, and reverse decode-pipeline construction (\`libqpdf/QPDF_Stream.cc:380-482\`) |
 | `crates/flpdf/src/struct_tree_pg.rs` | correspondence | QPDFJob.cc removed-page nulling plus QPDFWriter.cc null-key visibility specialized for structure elements |
+| `crates/flpdf/src/test_catalog.rs` | correspondence | none; a test-only fixture helper for qpdf 12.4.3 test migration |
 | `crates/flpdf/src/thread_bead_p.rs` | correspondence | QPDFJob.cc removed-page nulling plus QPDFWriter.cc null-key visibility specialized for article beads |
 | `crates/flpdf/src/token_filter.rs` | correspondence | QPDFObjectHandle::TokenFilter callback boundary |
 | `crates/flpdf/src/tokenizer.rs` | mirror | libqpdf/QPDFTokenizer.cc |

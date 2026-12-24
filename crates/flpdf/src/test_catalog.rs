@@ -1,4 +1,6 @@
 //! Test-only fixture helper for qpdf 12.4.3's open-time Catalog check.
+//!
+//! qpdf correspondence: none; a test-only fixture helper for qpdf 12.4.3 test migration.
 
 /// Give a classic test PDF its own Catalog so its subject objects stay unread
 /// at open.
