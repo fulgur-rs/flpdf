@@ -10432,6 +10432,41 @@ pub(crate) mod identity_tests {
     }
 
     #[test]
+    fn a_reference_value_reports_qpdfs_reference_type() {
+        let target = ObjectHandle::new_indirect_unresolved(ObjectRef::new(36, 0), -1);
+        let value = ObjectValue::Reference(target);
+        assert_eq!(value.type_code(), 15);
+        assert_eq!(value.type_name(), "reference");
+    }
+
+    #[test]
+    fn swapping_a_target_with_its_reference_keeps_both_on_the_value() {
+        for target_first in [true, false] {
+            let target = ObjectHandle::new_indirect_unresolved(ObjectRef::new(37, 0), -1);
+            let source = ObjectHandle::integer(5);
+            replace_object_for_test(&target, &source);
+
+            if target_first {
+                target.swap_value_state_with(&source);
+            } else {
+                source.swap_value_state_with(&target);
+            }
+
+            assert_eq!(target.peek_as_integer(), Some(5));
+            assert_eq!(source.peek_as_integer(), Some(5));
+            let (holder, reference) = if source.0.borrow().value.type_code() == 15 {
+                (&target, &source)
+            } else {
+                (&source, &target)
+            };
+            assert!(matches!(
+                &reference.0.borrow().value,
+                ObjectValue::Reference(other) if other.is_same_object_as(holder)
+            ));
+        }
+    }
+
+    #[test]
     fn moved_replacement_keeps_observing_and_mutating_the_target() {
         let source = ObjectHandle::dictionary(vec![(b"Value".to_vec(), ObjectHandle::integer(7))]);
         let target = ObjectHandle::new_indirect_unresolved(ObjectRef::new(31, 0), -1);
