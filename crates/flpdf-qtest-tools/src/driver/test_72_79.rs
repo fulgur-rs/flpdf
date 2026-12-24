@@ -15,8 +15,8 @@ use std::rc::Rc;
 
 use flpdf::{
     pipeline::Discard, DecodeLevel, EmbeddedFileDocumentHelper, EmbeddedFileStream, Error,
-    FileSpec, NameTree, NumberTree, ObjectHandle, ObjectHandleParserCallbacks, ParseControl, Pdf,
-    PdfWriter, TokenFilter, TokenFilterOutput,
+    FileSpec, NameTree, NumberTree, ObjectHandle, ObjectHandleParserCallbacks, ObjectRef,
+    ParseControl, Pdf, PdfWriter, TokenFilter, TokenFilterOutput,
 };
 
 use super::emit_new_diagnostics;
@@ -195,7 +195,7 @@ pub(crate) fn run_test_72<R: Read + Seek>(
 }
 
 // ---------------------------------------------------------------------------
-// test_73 (`test_driver.cc:2488-2500`)
+// test_73 (qpdf 12.4.3 `test_driver.cc:2494-2505`)
 // ---------------------------------------------------------------------------
 
 pub(crate) fn run_test_73<R: Read + Seek>(
@@ -207,53 +207,29 @@ pub(crate) fn run_test_73<R: Read + Seek>(
     diagnostics_written: &mut usize,
 ) -> flpdf::Result<()> {
     // qpdf constructs a second, wholly unprocessed `QPDF pdf2` and catches
-    // the uninitialized-handle exception from `pdf2.getRoot()`
-    // (`test_driver.cc:2489-2496`). `Pdf::uninitialized` preserves that
-    // document state without manufacturing a byte source.
+    // the missing-root exception from `pdf2.getRoot()`. qpdf 12.4.3 reads
+    // the uninitialized trailer through its typed dictionary accessor, so
+    // the error names the default invalid input source.
     let mut pdf2 = Pdf::<std::io::Cursor<Vec<u8>>>::uninitialized();
     if let Err(error) = pdf2.root_handle() {
         writeln!(stderr, "getRoot: {error}")?;
     }
 
     // qpdf replaces `m->file` with `InvalidInputSource` while retaining the
-    // parsed trailer and cached handles (`QPDF.cc:278-281`). The later root
-    // lookup therefore records the closed-source warning and then raises the
-    // source-named missing-root error.
-    pdf.close_input_source();
-    let root = match pdf.root_handle() {
-        Ok(root) => root,
-        Err(error) => {
-            emit_new_diagnostics(pdf, diagnostics_written, filename, stdout, stderr)?;
-            return Err(error);
-        }
-    };
-    let pages_seed = root.try_get_key(b"/Pages")?;
-    // qpdf's unparseResolved owns the receiver dereference after getKey
-    // (`libqpdf/QPDFObjectHandle.cc:1586-1593`); do not add the qpdf-less
-    // Pdf::resolve hop that this consumer used to perform.
+    // parsed trailer and cached handles. Object 4 was not read while
+    // opening, so resolving it records the closed-source read warning and
+    // caches null.
     //
-    // The `?` below is live, but not because /Pages can fail to resolve.
-    // qpdf throws out of unparseResolved only for an uninitialized receiver
-    // (`if (!dereference())`, `libqpdf/QPDFObjectHandle.cc:1586-1593`), and
-    // getKey never yields one -- a missing key produces an initialized null.
-    // Resolving an *uncached* indirect /Pages against the closed input
-    // source does not fail either: qpdf's `QPDF::resolve` catches the read
-    // failure, warns, and caches `QPDF_Null` (`libqpdf/QPDF.cc:1737-1742`,
-    // `1745-1749`), and flpdf mirrors that -- probing this exact call shape
-    // (root cached, /Pages uncached, input closed) yields `Ok(b"null")`
-    // beside a `closed input source: object 2/0: error reading object: ...`
-    // warning, not an error.
-    //
-    // What does escape is the *diagnostic emission*. qpdf calls `warn(e)`
-    // from inside that catch handler rather than inside the `try`, so a
-    // throw out of the warning pipeline `*m->log->getWarn()`
-    // (`libqpdf/QPDF.cc:488-494`) unwinds through `resolve()` ->
-    // `dereference()` -> `unparseResolved()`. flpdf's resolver propagates
-    // the same failure through `push_caught_resolution_warning(..)?`. That
-    // is the arm
-    // `test_73_propagates_a_warn_pipeline_failure_from_pages_resolution`
+    // The `?` below guards the diagnostic emission: qpdf calls `warn(e)`
+    // from inside `QPDF::resolve`'s catch handler, so a throw out of the
+    // warning pipeline unwinds through `unparseResolved()`. flpdf's resolver
+    // propagates the same failure, which
+    // `test_73_propagates_a_warn_pipeline_failure_from_object_resolution`
     // exercises.
-    let qpdf_flush_result_75 = pages_seed.unparse_resolved();
+    pdf.close_input_source();
+    let qpdf_flush_result_75 = pdf
+        .get_object_handle(ObjectRef::new(4, 0))
+        .unparse_resolved();
     emit_new_diagnostics(pdf, diagnostics_written, filename, stdout, stderr)?;
     let _ = qpdf_flush_result_75?;
     Ok(())
@@ -860,14 +836,35 @@ mod tests {
         );
     }
 
+    const QPDF_MINIMAL_PDF: &[u8] =
+        include_bytes!("../../../../tests/fixtures/qpdf-examples/npages/minimal.pdf");
+
+    fn qpdf_minimal_pdf(suppress_warnings: bool) -> Pdf<std::io::Cursor<Vec<u8>>> {
+        Pdf::open_mem_owned_with_options(
+            QPDF_MINIMAL_PDF.to_vec(),
+            PdfOpenOptions {
+                suppress_warnings,
+                ..PdfOpenOptions::default()
+            },
+        )
+        .expect("open qpdf's minimal fixture")
+    }
+
+    const CLOSED_SOURCE_OBJECT_4_WARNING: &str = concat!(
+        "WARNING: closed input source: object 4/0: error reading object: ",
+        "QPDF operation attempted on a QPDF object with no input source. ",
+        "QPDF operations are invalid before processFile (or another process method) ",
+        "or after closeInputSource\n",
+    );
+
     #[test]
     fn test_73_reproduces_uninitialized_and_closed_source_lifecycle() {
-        let mut pdf = minimal_pdf();
+        let mut pdf = qpdf_minimal_pdf(true);
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         let mut diagnostics_written = 0;
 
-        let error = run_test_73(
+        run_test_73(
             &mut pdf,
             b"minimal.pdf",
             None,
@@ -875,37 +872,26 @@ mod tests {
             &mut stderr,
             &mut diagnostics_written,
         )
-        .expect_err("closed input source must make the later root lookup fail");
+        .expect("a closed input source caches null for an unread object");
 
         assert!(stdout.is_empty());
-        assert!(matches!(
-            &error,
-            flpdf::Error::Exc(warning)
-                if warning.get_filename() == b"closed input source"
-                    && warning.get_object().is_empty()
-                    && warning.get_file_position() == 0
-                    && warning.get_message_detail() == b"unable to find /Root dictionary"
-        ));
+        // Matches qpdf 12.4.3's `qpdf/qtest/qpdf/test73.out` before the
+        // driver's own "test 73 done" line.
         assert_eq!(
-            stderr,
-            b"getRoot: attempted to dereference an uninitialized QPDFObjectHandle\n\
-WARNING: closed input source: object 1/0: error reading object: QPDF operation attempted on a QPDF object with no input source. QPDF operations are invalid before processFile (or another process method) or after closeInputSource\n"
+            String::from_utf8(stderr).unwrap(),
+            format!(
+                "getRoot: closed input source: unable to find /Root dictionary\n\
+                 {CLOSED_SOURCE_OBJECT_4_WARNING}"
+            )
         );
     }
 
     #[test]
-    fn test_73_unparse_resolved_uses_cached_pages_after_input_close() {
-        let mut pdf = minimal_pdf();
-        let root = pdf
-            .root_handle()
-            .expect("resolve root before closing input");
-        let pages = root
-            .try_get_key(b"/Pages")
-            .expect("get /Pages before closing input");
-        pages
+    fn test_73_unparse_resolved_uses_a_cached_object_after_input_close() {
+        let mut pdf = qpdf_minimal_pdf(true);
+        pdf.get_object_handle(flpdf::ObjectRef::new(4, 0))
             .unparse_resolved()
-            .expect("resolve /Pages before closing input");
-        pdf.close_input_source();
+            .expect("resolve object 4 before closing input");
 
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
@@ -918,24 +904,15 @@ WARNING: closed input source: object 1/0: error reading object: QPDF operation a
             &mut stderr,
             &mut diagnostics_written,
         )
-        .expect("cached root and pages should let unparseResolved complete");
+        .expect("a cached object lets unparseResolved complete");
 
         assert!(stdout.is_empty());
         assert_eq!(
             stderr,
-            b"getRoot: attempted to dereference an uninitialized QPDFObjectHandle\n"
+            b"getRoot: closed input source: unable to find /Root dictionary\n"
         );
     }
 
-    // Resolving an uncached indirect /Pages against the closed input source
-    // does not itself fail -- qpdf's `QPDF::resolve` catches the read error,
-    // warns, and caches `QPDF_Null` (`libqpdf/QPDF.cc:1737-1742,1745-1749`),
-    // so the handle unparses to `null`. What the `?` in `run_test_73` guards
-    // is the *warning emission* inside that catch handler: qpdf calls
-    // `warn(e)` outside the `try`, so a throw from the warning pipeline
-    // `*m->log->getWarn()` (`libqpdf/QPDF.cc:488-494`) unwinds through
-    // `resolve()` -> `dereference()` -> `unparseResolved()`. flpdf routes the
-    // same failure out of `push_caught_resolution_warning`.
     struct FailingWarnSink;
 
     impl Pipeline for FailingWarnSink {
@@ -953,32 +930,11 @@ WARNING: closed input source: object 1/0: error reading object: QPDF operation a
     }
 
     #[test]
-    fn test_73_propagates_a_warn_pipeline_failure_from_pages_resolution() {
-        // Warnings must reach the logger, so this fixture cannot use the
-        // `suppress_warnings` helper -- `Pdf` returns early without touching
-        // the warning pipeline when warnings are suppressed.
-        let mut pdf = Pdf::open_mem_owned_with_options(
-            include_bytes!("../../../../tests/fixtures/minimal.pdf").to_vec(),
-            PdfOpenOptions::default(),
-        )
-        .expect("open minimal fixture");
-
-        // Cache the root without caching /Pages: with both uncached the
-        // driver's own `root_handle` lookup fails first and the
-        // `unparse_resolved` call is never reached.
-        let root = pdf
-            .root_handle()
-            .expect("resolve root before closing input");
-        let pages = root
-            .try_get_key(b"/Pages")
-            .expect("get /Pages before closing input");
-        assert!(
-            pages.is_indirect() && !pages.is_resolved(),
-            "/Pages must still be an unresolved indirect handle for this probe"
-        );
-        drop(pages);
-        drop(root);
-
+    fn test_73_propagates_a_warn_pipeline_failure_from_object_resolution() {
+        // Warnings must reach the logger, so this fixture keeps warnings on:
+        // `Pdf` returns early without touching the warning pipeline when
+        // warnings are suppressed.
+        let mut pdf = qpdf_minimal_pdf(false);
         let logger = Logger::create();
         logger.set_warn(Some(PipelineHandle::new(FailingWarnSink)));
         pdf.set_logger(logger);
@@ -1005,15 +961,11 @@ WARNING: closed input source: object 1/0: error reading object: QPDF operation a
         // pipeline fails. The driver drains that queued warning before it
         // propagates the accessor error.
         assert_eq!(
-            stderr,
-            concat!(
-                "getRoot: attempted to dereference an uninitialized QPDFObjectHandle\n",
-                "WARNING: closed input source: object 2/0: error reading object: ",
-                "QPDF operation attempted on a QPDF object with no input source. ",
-                "QPDF operations are invalid before processFile (or another process method) ",
-                "or after closeInputSource\n",
+            String::from_utf8(stderr).unwrap(),
+            format!(
+                "getRoot: closed input source: unable to find /Root dictionary\n\
+                 {CLOSED_SOURCE_OBJECT_4_WARNING}"
             )
-            .as_bytes()
         );
         assert_eq!(diagnostics_written, 1);
     }

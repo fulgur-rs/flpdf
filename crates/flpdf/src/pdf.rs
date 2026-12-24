@@ -585,11 +585,15 @@ impl<R: Read + Seek> Pdf<R> {
     /// would keep returning the old catalog after such a replacement.
     #[doc(alias = "getRoot")]
     pub fn root_handle(&mut self) -> Result<ObjectHandle> {
-        let candidate = self
-            .trailer_handle_memo
-            .as_ref()
-            .unwrap_or(&self.trailer)
-            .try_get_key(b"/Root")?;
+        let trailer = self.trailer_handle_memo.as_ref().unwrap_or(&self.trailer);
+        // qpdf 12.4.3 reads /Root through the typed `Dictionary` accessor,
+        // which yields null for an uninitialized trailer instead of throwing
+        // (`QPDF::getRoot`, `libqpdf/QPDF.cc:668-672`).
+        let candidate = if trailer.is_initialized() {
+            trailer.try_get_key(b"/Root")?
+        } else {
+            ObjectHandle::null()
+        };
         if !candidate.try_is_null()? {
             self.root_handle_memo = Some(candidate.clone());
         }

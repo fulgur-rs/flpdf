@@ -256,7 +256,8 @@ fn malformed_recovery_pdf() -> Vec<u8> {
     for (number, body) in [
         (
             1,
-            b"<< /Type /Catalog /A 8 0 R /B 9 0 R /C 10 0 R >>".as_slice(),
+            b"<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /A 8 0 R /B 9 0 R /C 10 0 R >>"
+                .as_slice(),
         ),
         (2, b"<< >>".as_slice()),
         (3, b"<< >>".as_slice()),
@@ -1827,10 +1828,10 @@ fn qtest_accessor_cases_do_not_use_explicit_pdf_resolve() {
         "pub(crate) fn run_test_74",
     );
     assert!(
-        test_73.contains("pages_seed.unparse_resolved()")
+        test_73.contains(".unparse_resolved()")
             && !test_73.contains("resolve_once(")
             && !test_73.contains("pdf.resolve("),
-        "test 73 must let unparseResolved own /Pages resolution without a Pdf::resolve bridge"
+        "test 73 must let unparseResolved own object resolution without a Pdf::resolve bridge"
     );
     let test_79 = section(
         late_source.as_str(),
