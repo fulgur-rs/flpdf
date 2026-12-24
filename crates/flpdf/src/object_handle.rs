@@ -10454,14 +10454,11 @@ pub(crate) mod identity_tests {
 
             assert_eq!(target.peek_as_integer(), Some(5));
             assert_eq!(source.peek_as_integer(), Some(5));
-            let (holder, reference) = if source.0.borrow().value.type_code() == 15 {
-                (&target, &source)
-            } else {
-                (&source, &target)
-            };
+            // Either way the swap leaves the target referring to the source,
+            // which now holds the value.
             assert!(matches!(
-                &reference.0.borrow().value,
-                ObjectValue::Reference(other) if other.is_same_object_as(holder)
+                &target.0.borrow().value,
+                ObjectValue::Reference(other) if other.is_same_object_as(&source)
             ));
         }
     }
