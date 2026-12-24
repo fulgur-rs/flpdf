@@ -486,6 +486,38 @@ mod tests {
     }
 
     #[test]
+    fn fifteen_bad_top_level_tokens_stop_content_parsing_with_a_limits_error() {
+        let input = b"} } } } } } } } } } } } } } } } q Q";
+        let resolver = Rc::new(RecordingResolver::default());
+        let context: Rc<dyn DocumentResolver> = resolver.clone();
+        let mut callbacks = RecordingCallbacks::default();
+        let errors_before = crate::global::Limits::errors();
+
+        parse_content_stream_handles(
+            input,
+            Some(context),
+            "page object 3 0 stream 4 0",
+            &mut callbacks,
+        )
+        .expect("qpdf 12.4.3 reports the limit as a warning");
+
+        // qpdf 12.4.3 output for the same stream: fourteen nulls reach the
+        // callbacks, the fifteenth bad token ends the parse without handleEOF.
+        assert_eq!(callbacks.objects, 14);
+        assert!(!callbacks.eof);
+        assert_eq!(crate::global::Limits::errors(), errors_before + 1);
+        let warnings = resolver.warnings.borrow();
+        assert_eq!(warnings.len(), 16);
+        let last = String::from_utf8_lossy(warnings.last().unwrap());
+        assert!(
+            last.contains(
+                "page object 3 0 stream 4 0 (stream data, offset 29): limits error(parser-max-errors): too many errors during content stream parsing"
+            ),
+            "{last}"
+        );
+    }
+
+    #[test]
     fn nested_container_eof_propagates_to_the_outer_content_parse() {
         for input in [
             b"<< /A [".as_slice(),

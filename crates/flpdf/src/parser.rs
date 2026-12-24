@@ -1090,7 +1090,7 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
             self.add_bad_null(
                 frames,
                 format!("treating bad indirect reference ({number} {generation} R) as null"),
-            )?;
+            )?; // cov:ignore: without a context the logic error above fires first, so this warning cannot fail
         }
         self.integer_count = 0;
         Ok(())
@@ -1315,10 +1315,12 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
                 if token_type == TokenType::Null {
                     return Ok(ObjectHandle::null());
                 }
+                // cov:ignore-start: delimiter and EOF tokens are dispatched before scalar()
                 self.owned_scalar(
                     Token::from_parts(token_type, Vec::new(), Vec::new(), None, start..end),
                     scalar_offset,
                 )
+                // cov:ignore-end
             }
             LiveToken::Owned(token) => self.owned_scalar(token, scalar_offset),
         }
@@ -2780,6 +2782,148 @@ mod live_input_tests {
                 .map(|diagnostic| diagnostic.message.as_slice())
                 .collect::<Vec<_>>(),
             vec![b"treating unexpected brace token as null".as_slice()]
+        );
+    }
+
+    fn parse_with_flags(
+        bytes: &'static [u8],
+        has_context: bool,
+        sanity_checks: bool,
+    ) -> Result<LiveParsedObject> {
+        let mut input = CountingInput::new(bytes);
+        let mut resolver = NullResolver;
+        super::parse_live_object_with_context(
+            &mut input,
+            &mut resolver,
+            has_context,
+            None,
+            false,
+            sanity_checks,
+        )
+    }
+
+    fn exc_detail(result: Result<LiveParsedObject>) -> Vec<u8> {
+        match result {
+            Err(Error::Exc(exc)) => exc.get_message_detail().to_vec(),
+            Err(other) => panic!("expected a contextless QPDFExc, got {other:?}"),
+            Ok(parsed) => panic!(
+                "expected a contextless QPDFExc, got {:?}",
+                parsed.diagnostics
+            ),
+        }
+    }
+
+    // qpdf 12.4.3 `Parser::warn` throws when the parser has no context, so
+    // every recovery warning becomes the caller's `QPDFExc`.
+    #[test]
+    fn contextless_recovery_warnings_become_errors() {
+        let cases: [(&'static [u8], bool, &[u8]); 7] = [
+            (
+                b"99999999999999999999",
+                false,
+                b"treating object as null because of error during parsing: overflow/underflow converting 99999999999999999999 to 64-bit integer",
+            ),
+            (b"<< /A ] >>", false, b"treating unexpected array close token as null"),
+            (
+                b"<< /A ] >>",
+                true,
+                b"unexpected array close token; giving up on reading object",
+            ),
+            (
+                b"[ >> ]",
+                true,
+                b"unexpected dictionary close token; giving up on reading object",
+            ),
+            (
+                b"[ endobj ]",
+                true,
+                b"unexpected 'endobj' or 'endstream' while reading object; giving up on reading object",
+            ),
+            (
+                b"<< /A 1 2 >>",
+                true,
+                b"expected dictionary keys but found non-name objects; ignoring",
+            ),
+            (
+                b"[ bare ]",
+                true,
+                b"unknown token while reading object; treating as null",
+            ),
+        ];
+        for (bytes, sanity_checks, detail) in cases {
+            assert_eq!(
+                exc_detail(parse_with_flags(bytes, false, sanity_checks)),
+                detail,
+                "{}",
+                String::from_utf8_lossy(bytes)
+            );
+        }
+    }
+
+    #[test]
+    fn sanity_checks_give_up_on_corrupt_containers() {
+        let cases: [(&'static [u8], &[u8]); 4] = [
+            (b"<< /A ] >>", b"unexpected array close token; giving up on reading object"),
+            (b"[ >> ]", b"unexpected dictionary close token; giving up on reading object"),
+            (
+                b"[ endstream ]",
+                b"unexpected 'endobj' or 'endstream' while reading object; giving up on reading object",
+            ),
+            (b"[ bare 1 ]", b"unknown token while reading object; treating as null"),
+        ];
+        for (bytes, last) in cases {
+            let parsed = parse_with_flags(bytes, true, true).expect("warnings, not errors");
+            assert_eq!(
+                parsed.diagnostics.last().map(|d| d.message.as_slice()),
+                Some(last),
+                "{}",
+                String::from_utf8_lossy(bytes)
+            );
+        }
+        let dropped = parse_with_flags(b"<< /A 1 2 >>", true, true).expect("dictionary");
+        assert_eq!(
+            dropped
+                .value
+                .peek_as_dictionary()
+                .map(|entries| entries.len()),
+            Some(1),
+            "the orphan value is dropped, not given a fake key"
+        );
+    }
+
+    fn leaked_array(items: usize, prefix: &str) -> &'static [u8] {
+        let mut bytes = format!("[ {prefix}");
+        // Names, not integers: qpdf's buffered integers bypass the check.
+        for _ in 0..items {
+            bytes.push_str("/a ");
+        }
+        bytes.push(']');
+        Box::leak(bytes.into_bytes().into_boxed_slice())
+    }
+
+    #[test]
+    fn damaged_containers_stop_at_qpdfs_5000_element_limit() {
+        let errors_before = crate::global::Limits::errors();
+        let recovery = parse_with_flags(leaked_array(5_001, ""), true, true).expect("warning");
+        assert!(!recovery.value.is_initialized());
+        assert_eq!(
+            recovery.diagnostics.last().map(|d| d.message.as_slice()),
+            Some(b"limits error(parser-max-container-size): encountered an array or dictionary with more than 5000 elements during xref recovery; giving up on reading object".as_slice())
+        );
+
+        // One bad token switches an ordinary parse to the damaged limit.
+        let damaged = parse_with_flags(leaked_array(5_001, "} "), true, false).expect("warning");
+        assert!(!damaged.value.is_initialized());
+        assert_eq!(
+            damaged.diagnostics.last().map(|d| d.message.as_slice()),
+            Some(b"limits error(parser-max-container-size-damaged): encountered errors while parsing an array or dictionary with more than 5000 elements; giving up on reading object".as_slice())
+        );
+        assert_eq!(crate::global::Limits::errors(), errors_before + 2);
+
+        let ordinary = parse_with_flags(leaked_array(5_001, ""), true, false).expect("array");
+        assert_eq!(
+            ordinary.value.peek_as_array().map(|items| items.len()),
+            Some(5_001)
         );
     }
 
