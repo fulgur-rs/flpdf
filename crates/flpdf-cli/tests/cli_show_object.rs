@@ -123,12 +123,21 @@ fn two_component_fractional_sampling_pdf() -> Vec<u8> {
 #[test]
 fn show_object_accepts_qpdf_selector_forms() {
     for (selector, expected) in [
-        ("1", "<< /Pages 2 0 R /Type /Catalog >>"),
-        ("1,0", "<< /Pages 2 0 R /Type /Catalog >>"),
+        (
+            "1",
+            "<< /Pages 2 0 R /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>",
+        ),
+        (
+            "1,0",
+            "<< /Pages 2 0 R /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>",
+        ),
         // A trailing comma with no generation digits defaults to 0, same as
         // omitting the comma entirely (qpdf's `parse_object_id`,
         // `libqpdf/QPDFJob.cc:929-940`).
-        ("1,", "<< /Pages 2 0 R /Type /Catalog >>"),
+        (
+            "1,",
+            "<< /Pages 2 0 R /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>",
+        ),
         ("trailer", "<< /Root 1 0 R /Size 3 >>"),
     ] {
         let output = flpdf(&[&format!("--show-object={selector}"), MINIMAL]);
@@ -179,7 +188,10 @@ fn show_object_keeps_qpdf_zero_object_no_output_behavior() {
     assert!(generation_fallback.status.success());
     assert_eq!(
         generation_fallback.stdout,
-        format!("<< /Pages 2 0 R /Type /Catalog >>{EOL}").into_bytes()
+        format!(
+            "<< /Pages 2 0 R /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>{EOL}"
+        )
+        .into_bytes()
     );
 }
 

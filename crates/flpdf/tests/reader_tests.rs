@@ -408,7 +408,9 @@ fn resolve_returns_null_for_mismatched_indirect_object() {
     let bad_offset = bytes.len();
     bytes.extend_from_slice(b"9 0 obj\ntrue\nendobj\n");
     let root_offset = bytes.len();
-    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    bytes.extend_from_slice(
+        b"2 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
     let xref_offset = bytes.len();
     bytes.extend_from_slice(
         format!(
@@ -3103,7 +3105,10 @@ fn resolves_compressed_entry_with_flate_decode_from_xref_stream() {
         bytes.extend_from_slice(object);
     };
 
-    add_object(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n", &mut bytes);
+    add_object(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        &mut bytes,
+    );
 
     let member1 = format!("<< /Type /Packed /Payload ({}) >>", "A".repeat(400),).into_bytes();
     let member2 = format!("<< /Type /Packed /Payload ({}) >>", "B".repeat(420),).into_bytes();
@@ -3277,7 +3282,9 @@ fn compressed_entry_pdf() -> Vec<u8> {
 fn compressed_entry_with_missing_parent_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.7\n".to_vec();
     let obj1_offset = bytes.len();
-    bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    bytes.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
 
     let mut xref_entries = Vec::new();
     append_xref_stream_entry(&mut xref_entries, 0, 0, 0);
@@ -3301,7 +3308,9 @@ fn compressed_entry_with_missing_parent_pdf() -> Vec<u8> {
 fn compressed_entry_with_non_stream_parent_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.7\n".to_vec();
     let obj1_offset = bytes.len();
-    bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    bytes.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
     let obj3_offset = bytes.len();
     bytes.extend_from_slice(b"3 0 obj\n<< /Type /NotObjStm >>\nendobj\n");
 
@@ -3327,7 +3336,9 @@ fn compressed_entry_with_non_stream_parent_pdf() -> Vec<u8> {
 fn compressed_entry_with_compressed_parent_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.7\n".to_vec();
     let obj1_offset = bytes.len();
-    bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    bytes.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
     let obj4_offset = bytes.len();
     bytes.extend_from_slice(
         b"4 0 obj\n<< /Type /ObjStm /N 0 /First 0 /Length 0 >>\nstream\n\nendstream\nendobj\n",
@@ -3356,7 +3367,9 @@ fn compressed_entry_with_compressed_parent_pdf() -> Vec<u8> {
 fn compressed_entry_with_mismatched_parent_ref_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.7\n".to_vec();
     let obj1_offset = bytes.len();
-    bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    bytes.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
     let bad_parent_offset = bytes.len();
     bytes.extend_from_slice(
         b"9 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Length 6 >>\nstream\n2 0 42\nendstream\nendobj\n",
@@ -3394,7 +3407,9 @@ fn objstm_direct_container_pdf() -> Vec<u8> {
 fn objstm_direct_container_pdf_with_child_source(child_source: u32) -> Vec<u8> {
     let mut bytes = b"%PDF-1.7\n".to_vec();
     let obj1_offset = bytes.len();
-    bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    bytes.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
 
     let (parent_data, parent_first) =
         encode_plain_objstm(&[(10, b"<< /V 100 >>"), (11, b"<< /V 200 >>")]);

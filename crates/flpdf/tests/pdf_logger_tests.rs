@@ -83,7 +83,9 @@ fn warnings_only_corrupt_xref_bytes() -> (Vec<u8>, usize) {
 
 fn terminal_repair_failure_bytes() -> (Vec<u8>, usize) {
     let mut pdf = b"%PDF-1.7\n".to_vec();
-    pdf.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    pdf.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
     let xref_start = pdf.len();
     pdf.extend_from_slice(b"zref\n0 2\n0000000000 65535 f \n");
     pdf.extend_from_slice(
@@ -107,7 +109,7 @@ fn missing_xref_stream_size_bytes() -> Vec<u8> {
 }
 
 fn negative_hybrid_xref_stream_bytes() -> Vec<u8> {
-    let mut bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n".to_vec();
+    let mut bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n".to_vec();
     let xref_offset = bytes.len();
     bytes.extend_from_slice(b" xref\n0 2\n0000000000 65535 f \n0000000009 00000 n \n");
     bytes.extend_from_slice(

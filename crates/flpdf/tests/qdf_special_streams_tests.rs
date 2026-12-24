@@ -190,7 +190,11 @@ fn qdf_stream_discovery_uses_the_prepared_dictionary() -> flpdf::Result<()> {
 
     let input_bytes = build_pdf(
         &[
-            (1, "<< /Pages 2 0 R /Type /Catalog >>".to_owned()),
+            (
+                1,
+                "<< /Pages 2 0 R /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>"
+                    .to_owned(),
+            ),
             (2, "<< /Count 1 /Kids [3 0 R] /Type /Pages >>".to_owned()),
             (
                 3,
@@ -246,7 +250,7 @@ fn qdf_child_discovery_ignores_an_extraneous_xref_stream() -> flpdf::Result<()> 
         &[
             (
                 1,
-                "<< /Pages 2 0 R /Probe 4 0 R /Type /Catalog >>".to_owned(),
+                "<< /Pages 2 0 R /Probe 4 0 R /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>".to_owned(),
             ),
             (2, "<< /Count 0 /Kids [] /Type /Pages >>".to_owned()),
             (

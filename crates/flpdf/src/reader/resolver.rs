@@ -9852,7 +9852,7 @@ mod tests {
         assert_eq!(
             handle
                 .peek_as_dictionary()
-                .expect("the catalog is a dictionary")
+                .expect("the page is a dictionary")
                 .get(b"/Type".as_slice())
                 .and_then(crate::ObjectHandle::peek_as_name),
             Some(b"Catalog".to_vec())
@@ -10031,7 +10031,7 @@ mod tests {
     #[test]
     fn a_reference_already_being_resolved_takes_the_loop_branch_and_leaves_the_outer_mark() {
         let mut pdf = Pdf::open_mem_owned(minimal_pdf_bytes()).expect("open");
-        let object_ref = ObjectRef::new(1, 0);
+        let object_ref = ObjectRef::new(3, 0);
         let handle: ObjectHandle = pdf.get_object_handle(object_ref);
         handle.set_parsed_offset_if_unset(100);
 
@@ -10079,7 +10079,7 @@ mod tests {
     #[test]
     fn a_resolution_failure_warns_and_resolves_null_without_leaking_in_progress_mark() {
         let mut pdf = Pdf::open_mem_owned(minimal_pdf_bytes()).expect("open");
-        let object_ref = ObjectRef::new(1, 0);
+        let object_ref = ObjectRef::new(3, 0);
         pdf.resolver.insert_xref_entry(
             object_ref,
             crate::XrefEntry::Compressed {
@@ -10116,7 +10116,7 @@ mod tests {
     /// warning/null path rather than being handed to `Pdf`'s raw-object route.
     #[test]
     fn a_malformed_compressed_class_resolves_to_null_without_the_legacy_route() {
-        let object_ref = ObjectRef::new(1, 0);
+        let object_ref = ObjectRef::new(3, 0);
 
         let mut pdf = Pdf::open_mem_owned(minimal_pdf_bytes()).expect("open");
         pdf.resolver.insert_xref_entry(
@@ -10144,7 +10144,7 @@ mod tests {
     #[test]
     fn an_object_stream_with_incorrect_keys_uses_qpdf_warning_context() {
         let mut pdf = Pdf::open_mem_owned(minimal_pdf_bytes()).expect("open");
-        let member_ref = ObjectRef::new(1, 0);
+        let member_ref = ObjectRef::new(3, 0);
         let stream_ref = ObjectRef::new(4, 0);
         pdf.resolver.insert_xref_entry(
             member_ref,
@@ -12069,7 +12069,7 @@ mod tests {
     #[test]
     fn a_detected_loop_warns_with_qpdfs_message_text() {
         let mut pdf = Pdf::open_mem_owned(minimal_pdf_bytes()).expect("open");
-        let object_ref = ObjectRef::new(1, 0);
+        let object_ref = ObjectRef::new(3, 0);
         let handle: ObjectHandle = pdf.get_object_handle(object_ref);
         assert!(
             pdf.repair_diagnostics().entries().is_empty(),
@@ -12092,7 +12092,7 @@ mod tests {
             .iter()
             .map(|entry| String::from_utf8_lossy(entry.what_bytes()).into_owned())
             .collect::<Vec<_>>();
-        assert_eq!(messages, ["offset 42: loop detected resolving object 1 0"]);
+        assert_eq!(messages, ["offset 42: loop detected resolving object 3 0"]);
         assert_eq!(
             diagnostics.entries()[0].get_file_position(),
             42,
@@ -12103,7 +12103,7 @@ mod tests {
     #[test]
     fn loop_warning_sink_failure_propagates_after_collection() {
         let mut pdf = Pdf::open_mem_owned(minimal_pdf_bytes()).unwrap();
-        let object_ref = ObjectRef::new(1, 0);
+        let object_ref = ObjectRef::new(3, 0);
         let handle: ObjectHandle = pdf.get_object_handle(object_ref);
         let logger = crate::Logger::create();
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
@@ -12135,7 +12135,7 @@ mod tests {
     #[test]
     fn resolver_warnings_and_document_warnings_share_one_ordered_collection() {
         let mut pdf = Pdf::open_mem_owned(minimal_pdf_bytes()).expect("open");
-        let object_ref = ObjectRef::new(1, 0);
+        let object_ref = ObjectRef::new(3, 0);
         let handle: ObjectHandle = pdf.get_object_handle(object_ref);
 
         pdf.resolver.push_warning("before the loop").unwrap();
@@ -12159,7 +12159,7 @@ mod tests {
             messages,
             [
                 "before the loop",
-                "loop detected resolving object 1 0",
+                "loop detected resolving object 3 0",
                 "after the loop"
             ]
         );
@@ -12289,14 +12289,22 @@ mod tests {
             pdf.get_object_handle(ObjectRef::new(2, 0)),
             pdf.get_object_handle(ObjectRef::new(3, 0)),
         ];
-        assert!(members.iter().all(|member| !member.is_resolved()));
+        // qpdf 12.4.3 already read the Catalog and /Pages while parsing;
+        // the object stream map must not resolve anything further.
+        let resolved: Vec<bool> = members.iter().map(ObjectHandle::is_resolved).collect();
         let before = pdf
             .resolver
             .with_reader_mut(|reader| (reader.reads, reader.seeks));
         let mut mapping = BTreeMap::from([(1, 99), (2, 42), (9, 88)]);
         pdf.get_object_stream_data(&mut mapping);
         assert_eq!(mapping, BTreeMap::from([(1, 99), (2, 4), (3, 4), (9, 88)]));
-        assert!(members.iter().all(|member| !member.is_resolved()));
+        assert_eq!(
+            members
+                .iter()
+                .map(ObjectHandle::is_resolved)
+                .collect::<Vec<_>>(),
+            resolved
+        );
         assert_eq!(
             pdf.resolver
                 .with_reader_mut(|reader| (reader.reads, reader.seeks)),
@@ -12409,7 +12417,7 @@ mod tests {
     #[test]
     fn an_uncompressed_object_resolves_and_a_second_dereference_does_not_re_read() {
         let mut pdf = Pdf::open(CountingReader::new(minimal_pdf_bytes())).expect("open");
-        let handle = pdf.get_object_handle(ObjectRef::new(1, 0));
+        let handle = pdf.get_object_handle(ObjectRef::new(3, 0));
         let before = pdf.resolver.with_reader_mut(|reader| reader.reads);
 
         handle
@@ -12427,7 +12435,7 @@ mod tests {
                 .expect("the catalog is a dictionary")
                 .get(b"/Type".as_slice())
                 .and_then(crate::ObjectHandle::peek_as_name),
-            Some(b"Catalog".to_vec())
+            Some(b"Page".to_vec())
         );
 
         handle.try_is_scalar().expect("a resolved slot is terminal");
@@ -12890,7 +12898,8 @@ mod tests {
                 .as_bytes(),
         );
 
-        let mut pdf = Pdf::open_mem_owned(pdf).expect("open");
+        let mut pdf =
+            Pdf::open_mem_owned(crate::test_catalog::with_separate_catalog(&pdf)).expect("open");
         let handle: ObjectHandle = pdf.get_object_handle(ObjectRef::new(1, 0));
         handle.try_is_scalar().expect("resolve");
 
@@ -12930,7 +12939,10 @@ mod tests {
                 .as_bytes(),
         );
 
-        let mut pdf = Pdf::open(CountingReader::new(bytes)).expect("open");
+        let mut pdf = Pdf::open(CountingReader::new(
+            crate::test_catalog::with_separate_catalog(&bytes),
+        ))
+        .expect("open");
         let handle: ObjectHandle = pdf.get_object_handle(ObjectRef::new(1, 0));
         // `Pdf::open`'s own xref load has already pulled; only the resolution
         // is under test.
@@ -12958,6 +12970,9 @@ mod tests {
 
     /// Build a classic-xref document out of already-framed object bodies,
     /// `bodies[i]` being object `i + 1`.
+    /// Objects 1..=N from `bodies`, then a Catalog (object N+1) that holds
+    /// object 1 as `/Probe`. qpdf 12.4.3 resolves the Catalog and its
+    /// `/Pages` while parsing, so the subject objects stay unread at open.
     fn pdf_with_bodies(bodies: &[Vec<u8>]) -> Vec<u8> {
         let mut pdf = Vec::new();
         pdf.extend_from_slice(b"%PDF-1.4\n");
@@ -12966,17 +12981,27 @@ mod tests {
             offsets.push(pdf.len() as u64);
             pdf.extend_from_slice(body);
         }
+        let catalog = bodies.len() + 1;
+        offsets.push(pdf.len() as u64);
+        pdf.extend_from_slice(
+            format!(
+                "{catalog} 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Probe 1 0 R >>\nendobj\n"
+            )
+            .as_bytes(),
+        );
 
         let xref_start = pdf.len() as u64;
-        let size = bodies.len() + 1;
+        let size = bodies.len() + 2;
         let mut xref = format!("xref\n0 {size}\n0000000000 65535 f \n");
         for offset in &offsets {
             xref.push_str(&format!("{offset:010} 00000 n \n"));
         }
         pdf.extend_from_slice(xref.as_bytes());
         pdf.extend_from_slice(
-            format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref_start}\n%%EOF\n")
-                .as_bytes(),
+            format!(
+                "trailer\n<< /Size {size} /Root {catalog} 0 R >>\nstartxref\n{xref_start}\n%%EOF\n"
+            )
+            .as_bytes(),
         );
         pdf
     }
@@ -14956,7 +14981,7 @@ mod tests {
             broken: false,
         })
         .expect("open");
-        let handle: ObjectHandle = pdf.get_object_handle(ObjectRef::new(1, 0));
+        let handle: ObjectHandle = pdf.get_object_handle(ObjectRef::new(3, 0));
         pdf.resolver.with_reader_mut(|reader| reader.broken = true);
 
         handle
@@ -14966,7 +14991,7 @@ mod tests {
         assert!(pdf.repair_diagnostics().entries().iter().any(|warning| {
             warning
                 .get_message_detail()
-                .starts_with(b"object 1/0: error reading object: ")
+                .starts_with(b"object 3/0: error reading object: ")
         }));
         assert!(
             pdf.resolver.core.borrow().resolving.is_empty(),
@@ -15012,7 +15037,7 @@ mod tests {
             options,
         )
         .expect("open");
-        let handle: ObjectHandle = pdf.get_object_handle(ObjectRef::new(1, 0));
+        let handle: ObjectHandle = pdf.get_object_handle(ObjectRef::new(3, 0));
         pdf.resolver.with_reader_mut(|reader| reader.broken = true);
 
         handle
@@ -15036,7 +15061,7 @@ mod tests {
             "qpdf warns the trigger, then propagates the live scan read failure"
         );
         assert_eq!(diagnostics.entries()[1].get_filename(), b"input.pdf");
-        assert_eq!(diagnostics.entries()[1].get_file_position(), 9);
+        assert_eq!(diagnostics.entries()[1].get_file_position(), 115);
         assert_eq!(diagnostics.entries()[3].get_filename(), b"input.pdf");
         assert_eq!(diagnostics.entries()[3].get_file_position(), 0);
         assert_eq!(diagnostics.entries()[3].get_error_code(), ErrorCode::System);
@@ -15544,7 +15569,9 @@ mod tests {
     fn recovered_objstm_member_pdf() -> Vec<u8> {
         let mut pdf = b"%PDF-1.7\n".to_vec();
         let catalog_offset = pdf.len() as u64;
-        pdf.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+        pdf.extend_from_slice(
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        );
 
         let object_stream_offset = pdf.len() as u64;
         let object_stream_data = b"7 0 << /Value 9 >>";
@@ -15585,7 +15612,11 @@ mod tests {
             repair: true,
             ..Default::default()
         };
-        let mut pdf = Pdf::open_mem_owned_with_options(bytes, options).expect("open");
+        let mut pdf = Pdf::open_mem_owned_with_options(
+            crate::test_catalog::with_separate_catalog(&bytes),
+            options,
+        )
+        .expect("open");
 
         assert!(!pdf.reconstructed_xref());
 
@@ -15626,7 +15657,9 @@ mod tests {
             ..Default::default()
         };
         let mut pdf = Pdf::open_mem_owned_with_options(
-            synthetic_mismatch_discovers_unindexed_object_pdf(),
+            crate::test_catalog::with_separate_catalog(
+                &synthetic_mismatch_discovers_unindexed_object_pdf(),
+            ),
             options,
         )
         .expect("open recovery fixture");
@@ -15665,7 +15698,9 @@ mod tests {
         mut replace: impl FnMut(&mut Pdf<std::io::Cursor<Vec<u8>>>, ObjectRef, i64),
     ) {
         let mut pdf = Pdf::open_mem_owned_with_options(
-            synthetic_mismatch_discovers_unindexed_object_pdf(),
+            crate::test_catalog::with_separate_catalog(
+                &synthetic_mismatch_discovers_unindexed_object_pdf(),
+            ),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -15740,7 +15775,9 @@ mod tests {
     #[test]
     fn reconstruction_discards_loaded_free_object_tombstones() {
         let mut pdf = Pdf::open_mem_owned_with_options(
-            synthetic_mismatch_discovers_loaded_tombstone_pdf(),
+            crate::test_catalog::with_separate_catalog(
+                &synthetic_mismatch_discovers_loaded_tombstone_pdf(),
+            ),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -15774,8 +15811,11 @@ mod tests {
             repair: true,
             ..Default::default()
         };
-        let mut pdf =
-            Pdf::open_mem_owned_with_options(synthetic_mismatch_pdf(true), options).expect("open");
+        let mut pdf = Pdf::open_mem_owned_with_options(
+            crate::test_catalog::with_separate_catalog(&synthetic_mismatch_pdf(true)),
+            options,
+        )
+        .expect("open");
 
         let recovered: ObjectHandle = pdf.get_object_handle(ObjectRef::new(1, 0));
         recovered
@@ -15789,7 +15829,7 @@ mod tests {
         assert!(pdf.reconstructed_xref());
 
         let mut second_pdf = Pdf::open_mem_owned_with_options(
-            synthetic_mismatch_pdf(true),
+            crate::test_catalog::with_separate_catalog(&synthetic_mismatch_pdf(true)),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -15809,7 +15849,7 @@ mod tests {
     #[test]
     fn public_resolve_preserves_absent_recovery_as_null() {
         let mut pdf = Pdf::open_mem_owned_with_options(
-            synthetic_mismatch_pdf(false),
+            crate::test_catalog::with_separate_catalog(&synthetic_mismatch_pdf(false)),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -15851,7 +15891,7 @@ mod tests {
     fn public_resolve_recovers_a_malformed_stream_after_xref_reconstruction() {
         let bytes = synthetic_malformed_recovery_mismatch_pdf();
         let mut pdf = Pdf::open_mem_owned_with_options(
-            bytes,
+            crate::test_catalog::with_separate_catalog(&bytes),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -15885,7 +15925,11 @@ mod tests {
             repair: false,
             ..Default::default()
         };
-        let mut pdf = Pdf::open_mem_owned_with_options(bytes, options).expect("open");
+        let mut pdf = Pdf::open_mem_owned_with_options(
+            crate::test_catalog::with_separate_catalog(&bytes),
+            options,
+        )
+        .expect("open");
 
         assert!(!pdf.reconstructed_xref());
 
@@ -15916,7 +15960,11 @@ mod tests {
             repair: true,
             ..Default::default()
         };
-        let mut pdf = Pdf::open_mem_owned_with_options(bytes, options).expect("open");
+        let mut pdf = Pdf::open_mem_owned_with_options(
+            crate::test_catalog::with_separate_catalog(&bytes),
+            options,
+        )
+        .expect("open");
 
         assert!(!pdf.reconstructed_xref());
 
@@ -15962,7 +16010,11 @@ mod tests {
             repair: true,
             ..Default::default()
         };
-        let mut pdf = Pdf::open_mem_owned_with_options(bytes, options).expect("open");
+        let mut pdf = Pdf::open_mem_owned_with_options(
+            crate::test_catalog::with_separate_catalog(&bytes),
+            options,
+        )
+        .expect("open");
 
         let handle: ObjectHandle = pdf.get_object_handle(ObjectRef::new(99, 0));
         handle
@@ -15977,7 +16029,10 @@ mod tests {
 
     #[test]
     fn zero_offset_xref_entry_warns_and_resolves_to_null_without_reconstruction() {
-        let mut pdf = Pdf::open_mem_owned(minimal_pdf_bytes()).expect("open");
+        let mut pdf = Pdf::open_mem_owned(crate::test_catalog::with_separate_catalog(
+            &minimal_pdf_bytes(),
+        ))
+        .expect("open");
         let object_ref = ObjectRef::new(1, 0);
         pdf.resolver
             .insert_xref_entry(object_ref, XrefEntry::Uncompressed { offset: 0 });
@@ -16335,7 +16390,7 @@ mod tests {
     #[test]
     fn raw_resolution_recovery_can_cache_the_rebuilt_object() {
         let pdf = Pdf::open_mem_owned_with_options(
-            synthetic_mismatch_pdf(true),
+            crate::test_catalog::with_separate_catalog(&synthetic_mismatch_pdf(true)),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -16356,7 +16411,7 @@ mod tests {
     #[test]
     fn raw_resolution_recovery_warns_when_the_rebuilt_object_is_absent() {
         let pdf = Pdf::open_mem_owned_with_options(
-            synthetic_mismatch_pdf(false),
+            crate::test_catalog::with_separate_catalog(&synthetic_mismatch_pdf(false)),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -16421,7 +16476,7 @@ mod tests {
                 .as_bytes(),
         );
         let pdf = Pdf::open_mem_owned_with_options(
-            bytes,
+            crate::test_catalog::with_separate_catalog(&bytes),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -16609,7 +16664,11 @@ mod tests {
             repair: true,
             ..Default::default()
         };
-        let mut pdf = Pdf::open_mem_owned_with_options(bytes, options).expect("open");
+        let mut pdf = Pdf::open_mem_owned_with_options(
+            crate::test_catalog::with_separate_catalog(&bytes),
+            options,
+        )
+        .expect("open");
 
         // First resolution triggers reconstruction and sets reconstructed_xref = true
         let recovery_trigger: ObjectHandle = pdf.get_object_handle(ObjectRef::new(1, 0));
@@ -16655,7 +16714,11 @@ mod tests {
             repair: true,
             ..Default::default()
         };
-        let pdf = Pdf::open_mem_owned_with_options(bytes, options).expect("open");
+        let pdf = Pdf::open_mem_owned_with_options(
+            crate::test_catalog::with_separate_catalog(&bytes),
+            options,
+        )
+        .expect("open");
 
         let err = Error::file_io(
             "read",
@@ -16723,8 +16786,11 @@ mod tests {
             repair: true,
             ..Default::default()
         };
-        let mut pdf = Pdf::open_mem_owned_with_options(malformed_recovery_pdf(), options)
-            .expect("open malformed-object fixture");
+        let mut pdf = Pdf::open_mem_owned_with_options(
+            crate::test_catalog::with_separate_catalog(&malformed_recovery_pdf()),
+            options,
+        )
+        .expect("open malformed-object fixture");
 
         let handle: ObjectHandle = pdf.get_object_handle(ObjectRef::new(1, 0));
         handle
@@ -16747,7 +16813,11 @@ mod tests {
             repair: true,
             ..Default::default()
         };
-        let mut pdf = Pdf::open_mem_owned_with_options(bytes, options).expect("open fixture");
+        let mut pdf = Pdf::open_mem_owned_with_options(
+            crate::test_catalog::with_separate_catalog(&bytes),
+            options,
+        )
+        .expect("open fixture");
         let object_one: ObjectHandle = pdf.get_object_handle(ObjectRef::new(1, 0));
         object_one
             .try_is_scalar()
@@ -16764,7 +16834,9 @@ mod tests {
     #[test]
     fn handle_recovery_updates_public_object_enumeration() {
         let mut pdf = Pdf::open_mem_owned_with_options(
-            synthetic_mismatch_discovers_unindexed_object_pdf(),
+            crate::test_catalog::with_separate_catalog(
+                &synthetic_mismatch_discovers_unindexed_object_pdf(),
+            ),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -16818,7 +16890,11 @@ mod tests {
     fn reconstruction_warns_and_resolves_to_null_when_the_detected_header_disappears() {
         let prefix = b"prefix\n";
         let mut bytes = prefix.to_vec();
-        bytes.extend_from_slice(&synthetic_mismatch_pdf(true));
+        // Offsets are relative to the header, so add the Catalog before the
+        // prefix.
+        bytes.extend_from_slice(&crate::test_catalog::with_separate_catalog(
+            &synthetic_mismatch_pdf(true),
+        ));
         let options = crate::PdfOpenOptions {
             repair: true,
             ..Default::default()
@@ -16858,8 +16934,9 @@ mod tests {
 
         assert_eq!(
             pdf.resolver.max_object_number(),
-            Some(1),
-            "the canonical trailer rebind registers /Root during open"
+            Some(3),
+            "qpdf 12.4.3's open-time page-tree check reads /Root and /Pages, \
+             which registers the page they reference"
         );
 
         let first = pdf.get_object_count().expect("prepare object cache");
@@ -16947,7 +17024,9 @@ mod tests {
     #[test]
     fn get_object_count_rescans_after_xref_reconstruction() {
         let mut pdf = Pdf::open_mem_owned_with_options(
-            synthetic_mismatch_discovers_unindexed_object_pdf(),
+            crate::test_catalog::with_separate_catalog(
+                &synthetic_mismatch_discovers_unindexed_object_pdf(),
+            ),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -16955,12 +17034,14 @@ mod tests {
         )
         .expect("open recovery fixture");
 
-        assert_eq!(pdf.get_object_count().expect("prepare after recovery"), 3);
+        // Object 4 is the Catalog the fixture helper adds.
+        assert_eq!(pdf.get_object_count().expect("prepare after recovery"), 4);
         assert!(pdf.reconstructed_xref());
         for object_ref in [
             ObjectRef::new(1, 0),
             ObjectRef::new(2, 0),
             ObjectRef::new(3, 0),
+            ObjectRef::new(4, 0),
         ] {
             let handle = pdf
                 .resolver
@@ -17144,7 +17225,7 @@ mod tests {
         );
 
         let mut pdf = Pdf::open(Breakable {
-            inner: std::io::Cursor::new(bytes),
+            inner: std::io::Cursor::new(crate::test_catalog::with_separate_catalog(&bytes)),
             enabled: false,
             calls_since_enabled: 0,
             fail_from_call: 0,

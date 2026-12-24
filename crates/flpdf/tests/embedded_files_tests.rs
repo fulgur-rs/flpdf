@@ -175,7 +175,7 @@ fn build_single_level_pdf() -> Vec<u8> {
     let mut off: BTreeMap<u32, u64> = BTreeMap::new();
 
     off.insert(1, out.len() as u64);
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 99 0 R /Names 2 0 R >>\nendobj\n");
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R >>\nendobj\n");
 
     off.insert(2, out.len() as u64);
     out.extend_from_slice(b"2 0 obj\n<< /EmbeddedFiles 3 0 R >>\nendobj\n");
@@ -198,7 +198,7 @@ fn build_pdfdocencoded_key_pdf() -> Vec<u8> {
     let mut off: BTreeMap<u32, u64> = BTreeMap::new();
 
     off.insert(1, out.len() as u64);
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Names 2 0 R >>\nendobj\n");
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R >>\nendobj\n");
     off.insert(2, out.len() as u64);
     out.extend_from_slice(b"2 0 obj\n<< /EmbeddedFiles 3 0 R >>\nendobj\n");
     off.insert(3, out.len() as u64);
@@ -248,7 +248,7 @@ fn build_multi_level_pdf() -> Vec<u8> {
     let mut off: BTreeMap<u32, u64> = BTreeMap::new();
 
     off.insert(1, out.len() as u64);
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 99 0 R /Names 2 0 R >>\nendobj\n");
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R >>\nendobj\n");
 
     off.insert(2, out.len() as u64);
     out.extend_from_slice(b"2 0 obj\n<< /EmbeddedFiles 3 0 R >>\nendobj\n");
@@ -292,7 +292,7 @@ fn build_multi_level_with_limits_pdf() -> Vec<u8> {
     let mut off: BTreeMap<u32, u64> = BTreeMap::new();
 
     off.insert(1, out.len() as u64);
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 99 0 R /Names 2 0 R >>\nendobj\n");
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R >>\nendobj\n");
 
     off.insert(2, out.len() as u64);
     out.extend_from_slice(b"2 0 obj\n<< /EmbeddedFiles 3 0 R >>\nendobj\n");
@@ -342,7 +342,7 @@ fn build_no_embedded_files_pdf() -> Vec<u8> {
 
     off.insert(1, out.len() as u64);
     // /Names dict present but has no /EmbeddedFiles key
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 99 0 R /Names 2 0 R >>\nendobj\n");
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R >>\nendobj\n");
 
     off.insert(2, out.len() as u64);
     out.extend_from_slice(b"2 0 obj\n<< /Dests 3 0 R >>\nendobj\n");
@@ -389,7 +389,7 @@ fn build_direct_kid_with_broken_names_reference_pdf() -> Vec<u8> {
     let mut off: BTreeMap<u32, u64> = BTreeMap::new();
 
     off.insert(1, out.len() as u64);
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Names 2 0 R >>\nendobj\n");
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R >>\nendobj\n");
     off.insert(2, out.len() as u64);
     out.extend_from_slice(
         b"2 0 obj\n<< /EmbeddedFiles << /Kids [ << /Names 4 0 R >> ] >> >>\nendobj\n",
@@ -410,7 +410,7 @@ fn build_indirect_root_with_broken_names_reference_pdf() -> Vec<u8> {
     let mut off: BTreeMap<u32, u64> = BTreeMap::new();
 
     off.insert(1, out.len() as u64);
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Names 2 0 R >>\nendobj\n");
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R >>\nendobj\n");
     off.insert(2, out.len() as u64);
     out.extend_from_slice(b"2 0 obj\n<< /EmbeddedFiles 3 0 R >>\nendobj\n");
     off.insert(3, out.len() as u64);
@@ -429,7 +429,7 @@ fn build_direct_kid_with_broken_names_reference_after_first_entry_pdf() -> Vec<u
     let mut off: BTreeMap<u32, u64> = BTreeMap::new();
 
     off.insert(1, out.len() as u64);
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Names 2 0 R >>\nendobj\n");
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R >>\nendobj\n");
     off.insert(2, out.len() as u64);
     out.extend_from_slice(
         b"2 0 obj\n<< /EmbeddedFiles << /Kids [ << /Names [ (valid) 5 0 R ] >> << /Names 4 0 R >> ] >> >>\nendobj\n",
@@ -475,7 +475,9 @@ fn direct_catalog_root_accepts_attachment_mutation() {
 fn build_no_root_pdf() -> Vec<u8> {
     let mut out = b"%PDF-1.7\n".to_vec();
     let object_offset = out.len() as u64;
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    out.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
     let xref = out.len() as u64;
     out.extend_from_slice(
         format!(
@@ -570,7 +572,7 @@ fn build_inline_ef_pdf() -> Vec<u8> {
     off.insert(1, out.len() as u64);
     // /Names is a direct inline dict; /EmbeddedFiles is also a direct inline dict
     out.extend_from_slice(
-        b"1 0 obj\n<< /Type /Catalog /Pages 99 0 R \
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> \
           /Names << /EmbeddedFiles << /Names [ (inline) 2 0 R ] >> >> >>\nendobj\n",
     );
 
@@ -1160,7 +1162,7 @@ fn build_indirect_af_pdf() -> Vec<u8> {
 
     off.insert(1, out.len() as u64);
     out.extend_from_slice(
-        b"1 0 obj\n<< /Type /Catalog /Pages 99 0 R /Names 2 0 R /AF 7 0 R >>\nendobj\n",
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R /AF 7 0 R >>\nendobj\n",
     );
 
     off.insert(2, out.len() as u64);
@@ -1231,7 +1233,7 @@ fn build_non_array_af_pdf() -> Vec<u8> {
 
     off.insert(1, out.len() as u64);
     out.extend_from_slice(
-        b"1 0 obj\n<< /Type /Catalog /Pages 99 0 R /Names 2 0 R /AF 5 0 R >>\nendobj\n",
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R /AF 5 0 R >>\nendobj\n",
     );
 
     off.insert(2, out.len() as u64);
@@ -1282,7 +1284,7 @@ fn build_non_dict_names_pdf() -> Vec<u8> {
     let mut off: BTreeMap<u32, u64> = BTreeMap::new();
 
     off.insert(1, out.len() as u64);
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 99 0 R /Names 2 0 R >>\nendobj\n");
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R >>\nendobj\n");
 
     off.insert(2, out.len() as u64);
     out.extend_from_slice(b"2 0 obj\n[ 1 2 3 ]\nendobj\n");

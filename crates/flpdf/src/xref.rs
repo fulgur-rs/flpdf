@@ -5086,7 +5086,9 @@ mod final_handle_tests {
     fn failed_previous_xref_read_keeps_raw_rows_on_the_canonical_owner() {
         let mut bytes = b"%PDF-1.4\n".to_vec();
         let root_offset = bytes.len();
-        bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+        bytes.extend_from_slice(
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        );
         let invalid_generation_offset = bytes.len();
         bytes.extend_from_slice(b"2 65536 obj\n<< /Foo 2 >>\nendobj\n");
         let xref_offset = bytes.len();
@@ -5124,7 +5126,9 @@ mod final_handle_tests {
     fn failed_classic_xref_table_keeps_prior_live_rows_on_the_canonical_owner() {
         let mut bytes = b"%PDF-1.4\n".to_vec();
         let root_offset = bytes.len();
-        bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+        bytes.extend_from_slice(
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        );
         let xref_offset = bytes.len();
         bytes.extend_from_slice(
             format!(
@@ -5192,7 +5196,7 @@ mod final_handle_tests {
 
     #[test]
     fn canonical_nonzero_startxref_recovery_rebuilds_a_direct_trailer() {
-        let bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n999\n%%EOF\n".to_vec();
+        let bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n999\n%%EOF\n".to_vec();
         let resolver = canonical_test_resolver(bytes, BTreeMap::new(), true, 12);
         let state = load_xref_state_from_source(resolver.as_ref(), XrefLoadOptions::default())
             .expect("canonical recovery should rebuild a nonzero malformed startxref");
@@ -5203,7 +5207,7 @@ mod final_handle_tests {
 
     #[test]
     fn open_time_reconstruction_arms_the_guard_before_its_first_warning() {
-        let bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Size 2 /Root 1 0 R >>\n".to_vec();
+        let bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\ntrailer\n<< /Size 2 /Root 1 0 R >>\n".to_vec();
         let resolver = canonical_test_resolver(bytes.clone(), BTreeMap::new(), true, 801);
 
         reconstruct_xref_on_owner(
@@ -5235,7 +5239,7 @@ mod final_handle_tests {
 
     #[test]
     fn recovery_uses_the_canonical_owner_trailer_over_a_stale_loader_snapshot() {
-        let bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n".to_vec();
+        let bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n".to_vec();
         let resolver = canonical_test_resolver(bytes.clone(), BTreeMap::new(), true, 808);
         let canonical_trailer = ObjectHandle::dictionary(vec![(
             b"/Info".to_vec(),
@@ -5282,7 +5286,7 @@ mod final_handle_tests {
 
     #[test]
     fn open_time_reconstruction_rejects_a_second_attempt_with_its_trigger() {
-        let bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Size 2 /Root 1 0 R >>\n".to_vec();
+        let bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\ntrailer\n<< /Size 2 /Root 1 0 R >>\n".to_vec();
         let resolver = canonical_test_resolver(bytes.clone(), BTreeMap::new(), true, 802);
         assert!(resolver.begin_xref_reconstruction());
         let trigger = Error::parse(999, "second xref reconstruction trigger");
@@ -5387,7 +5391,7 @@ mod final_handle_tests {
         // skipped space, so a single space lands on the newline after the
         // keyword and the table still parses -- with the warning. Measured
         // with qpdf 11.9.0: one warning, no reconstruction.
-        let mut bytes = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n".to_vec();
+        let mut bytes = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n".to_vec();
         let xref = bytes.len();
         bytes.extend_from_slice(b" xref\n0 2\n0000000000 65535 f \n0000000009 00000 n \n");
         bytes.extend_from_slice(b"trailer\n<< /Size 2 /Root 1 0 R >>\n");
@@ -5423,7 +5427,7 @@ mod final_handle_tests {
         // (`QPDF.cc:565-568,894-905`). Without leading whitespace the table
         // parses far enough to reach the trailer, which is where that split
         // matters.
-        let mut bytes = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n".to_vec();
+        let mut bytes = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n".to_vec();
         let xref = bytes.len();
         bytes.extend_from_slice(b"xref\n0 2\n0000000000 65535 f \n 0000000009  00000  n \n");
         bytes.extend_from_slice(b"trailer\n42\n");
@@ -5521,7 +5525,7 @@ mod final_handle_tests {
         // `resurrect-missing-page-arr.pdf` -- which is written that way --
         // without a single warning.
         for separator in ["", " ", "\n", "\r\n", "\t"] {
-            let mut bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n".to_vec();
+            let mut bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n".to_vec();
             let xref = bytes.len();
             bytes.extend_from_slice(b"xref\n0 2\n0000000000 65535 f \n0000000009 00000 n \n");
             bytes.extend_from_slice(
@@ -5550,7 +5554,7 @@ mod final_handle_tests {
     fn a_vertical_tab_separates_classic_xref_fields() {
         // `QUtil::is_space` counts `\v` (`include/qpdf/QUtil.hh:497-501`), and
         // `parse_xrefEntry` skips fields with it like any other space.
-        let mut bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n".to_vec();
+        let mut bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n".to_vec();
         let xref = bytes.len();
         bytes.extend_from_slice(b"xref\n0 2\n0000000000\x0b65535\x0bf \n0000000009 00000 n \n");
         bytes.extend_from_slice(
@@ -5730,7 +5734,7 @@ mod final_handle_tests {
 
     #[test]
     fn strict_classic_xref_invalid_entry_uses_qpdf_error_context() {
-        let mut bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n".to_vec();
+        let mut bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n".to_vec();
         let xref = bytes.len();
         bytes.extend_from_slice(b"xref\n0 2\n0000000000 65535 f \n");
         let invalid_entry = bytes.len();
@@ -5827,7 +5831,7 @@ mod final_handle_tests {
         // table below.
         assert!(!messages.contains(&b"accepting invalid xref table entry".as_slice()));
 
-        let mut lenient = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n".to_vec();
+        let mut lenient = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n".to_vec();
         let lenient_xref = lenient.len();
         lenient.extend_from_slice(
             b"xref\n0 2\n 0000000000  65535  f \n0000000009 00000 n \ntrailer\n<< /Size 2 /Root 1 0 R >>\n",
@@ -5893,7 +5897,7 @@ mod final_handle_tests {
 
     #[test]
     fn reconstructed_read_trailer_attributes_empty_candidate_to_trailer() {
-        let bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\nendobj\ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n";
+        let bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\ntrailer\nendobj\ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n";
         let (owner, result) = load_xref_snapshot(std::io::Cursor::new(bytes.to_vec()), true, 31);
         result.expect("the later dictionary candidate is recoverable");
         let owner_diagnostics = owner.repair_diagnostics();
@@ -6030,7 +6034,9 @@ mod final_handle_tests {
     fn classic_xref_with_malformed_previous() -> (Vec<u8>, usize) {
         let mut bytes = b"%PDF-1.4\n".to_vec();
         let object_offset = bytes.len();
-        bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+        bytes.extend_from_slice(
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        );
 
         let previous_xref = bytes.len();
         bytes.extend_from_slice(b"xref\n0 2\n0000000000 65535 f \n");
@@ -6051,7 +6057,9 @@ mod final_handle_tests {
     fn classic_xref_with_indirect_previous_in_older_section() -> Vec<u8> {
         let mut bytes = b"%PDF-1.4\n".to_vec();
         let object_offset = bytes.len();
-        bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+        bytes.extend_from_slice(
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        );
 
         let previous_xref = bytes.len();
         bytes.extend_from_slice(b"xref\n0 3\n0000000000 65535 f \n");
@@ -7820,7 +7828,9 @@ mod final_handle_tests {
     fn reconstructed_size_revalidation_uses_the_recovery_index_before_missing_size_error() {
         let mut bytes = b"%PDF-1.4\n".to_vec();
         let object_offset = bytes.len();
-        bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+        bytes.extend_from_slice(
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        );
         let xref = bytes.len();
         bytes.extend_from_slice(b"xref\n0 3\n0000000000 65535 f \n");
         bytes.extend_from_slice(format!("{object_offset:010} 00000 n \n").as_bytes());
@@ -8102,7 +8112,9 @@ mod final_handle_tests {
     fn hybrid_xref_stream_trips_uncompressed_after_compressed() -> Vec<u8> {
         let mut bytes = b"%PDF-1.5\n".to_vec();
         let object_offset = bytes.len();
-        bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+        bytes.extend_from_slice(
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        );
 
         let xref_stream_offset = bytes.len();
         let mut stream_data = Vec::new();
@@ -8163,7 +8175,9 @@ mod final_handle_tests {
     fn xref_stream_prev_chain_trips_uncompressed_after_compressed() -> Vec<u8> {
         let mut bytes = b"%PDF-1.5\n".to_vec();
         let object_offset = bytes.len();
-        bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+        bytes.extend_from_slice(
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        );
 
         let previous_xref = bytes.len();
         let mut previous_data = Vec::new();
@@ -8231,7 +8245,9 @@ mod final_handle_tests {
     /// trailer despite the failed stream.
     fn xref_stream_trips_flag_then_fails_entirely() -> Vec<u8> {
         let mut bytes = b"%PDF-1.5\n".to_vec();
-        bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+        bytes.extend_from_slice(
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        );
 
         let xref_stream_offset = bytes.len();
         let mut stream_data = Vec::new();

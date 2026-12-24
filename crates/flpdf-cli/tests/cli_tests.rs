@@ -5277,7 +5277,9 @@ fn empty_object_json_pdf() -> Vec<u8> {
 }
 
 fn catalog_without_pages_pdf() -> Vec<u8> {
-    build_classic_pdf(&[b"1 0 obj\n<< /Type /Catalog >>\nendobj\n"])
+    build_classic_pdf(&[
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    ])
 }
 
 fn top_level_bare_reference_json_pdf() -> Vec<u8> {

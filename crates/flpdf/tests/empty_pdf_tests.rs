@@ -26,7 +26,7 @@ fn golden_static_id_empty() -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(b"%PDF-1.3\n");
     out.extend_from_slice(&[b'%', 0xbf, 0xf7, 0xa2, 0xfe, b'\n']);
-    out.extend_from_slice(b"1 0 obj\n<< /Pages 2 0 R /Type /Catalog >>\nendobj\n");
+    out.extend_from_slice(b"1 0 obj\n<< /Pages 2 0 R /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n");
     out.extend_from_slice(b"2 0 obj\n<< /Count 0 /Kids [ ] /Type /Pages >>\nendobj\n");
     out.extend_from_slice(
         b"xref\n0 3\n0000000000 65535 f \n0000000015 00000 n \n0000000064 00000 n \n",

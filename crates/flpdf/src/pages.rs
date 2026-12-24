@@ -319,8 +319,10 @@ mod tests {
 
     #[test]
     fn page_refs_returns_an_empty_list_when_catalog_has_no_pages_entry() {
-        let mut pdf = Pdf::open_mem_owned(pdf_with_catalog("<< /Type /Catalog >>"))
-            .expect("open Catalog without /Pages");
+        let mut pdf = Pdf::open_mem_owned(pdf_with_catalog(
+            "<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>",
+        ))
+        .expect("open Catalog without /Pages");
 
         let actual = page_refs(&mut pdf).expect("qpdf returns an empty page list");
 

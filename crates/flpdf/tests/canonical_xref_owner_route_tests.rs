@@ -45,7 +45,7 @@ fn candidate_with_more_than_64_false_headers() -> (Vec<u8>, usize, usize) {
     const CANDIDATE: u32 = 1_000;
     const FALSE_HEADER_COUNT: u32 = 65;
 
-    let mut bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n".to_vec();
+    let mut bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n".to_vec();
     let candidate_offset = bytes.len();
 
     // The first two xref-stream entries are object 0 and the candidate. The
@@ -417,7 +417,9 @@ fn xref_stream_with_wrong_payload_size() -> Vec<u8> {
 fn classic_xref_with_stale_type1_loader_row() -> (Vec<u8>, usize, usize) {
     let mut bytes = b"%PDF-1.4\n".to_vec();
     let object_offset = bytes.len();
-    bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    bytes.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
     bytes.extend_from_slice(b"% 2 0 obj\n<< /Type /Pages >>\nendobj\n");
 
     let xref_offset = bytes.len();

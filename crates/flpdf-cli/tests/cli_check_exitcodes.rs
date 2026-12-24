@@ -168,7 +168,9 @@ fn warnings_only_corrupt_xref_bytes() -> Vec<u8> {
 fn recovered_indirect_size_header_mismatch_pdf_bytes() -> Vec<u8> {
     let mut pdf = b"%PDF-1.7\n".to_vec();
     let catalog_offset = pdf.len();
-    pdf.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    pdf.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
     let wrong_offset = pdf.len() + b"3 0 obj\n3\nendobj\n".len();
     pdf.extend_from_slice(b"3 0 obj\n3\nendobj\n");
     pdf.extend_from_slice(b"4 0 obj\n<< /Foo true >>\nendobj\n");

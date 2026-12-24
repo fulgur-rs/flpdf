@@ -87,7 +87,7 @@ fn pdf_with_objects(objects: &[(u32, &[u8])], trailer: &[u8]) -> Vec<u8> {
 fn filter_on_write_empty_pages_pdf() -> Vec<u8> {
     pdf_with_objects(
         &[
-            (1, b"<< /Pages 6 0 R /Type /Catalog >>"),
+            (1, b"<< /Pages 6 0 R /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>"),
             (2, b"<< /Filter /RunLengthDecode /Length 5 >>\nstream\n\x81w\xb9w\x80endstream"),
             (3, b"<< /Length 6 >>\nstream\npotatoendstream"),
             (4, b"<< /Length 12 /Filter /FlateDecode >>\nstream\nx\x9c+/\x1f\x1e\0\0\x82@\\\xf9endstream"),
@@ -101,7 +101,7 @@ fn filter_on_write_empty_pages_pdf() -> Vec<u8> {
 fn pages_loop_pdf() -> Vec<u8> {
     pdf_with_objects(
         &[
-            (1, b"<< /Pages 2 0 R /Type /Catalog >>"),
+            (1, b"<< /Pages 2 0 R /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>"),
             (2, b"<< /Count 1 /Kids [ 3 0 R 2 0 R ] /Type /Pages >>"),
             (3, b"<< /Contents 4 0 R /MediaBox [ 0 0 612 792 ] /Parent 2 0 R /Resources << /Font << /F1 6 0 R >> /ProcSet 7 0 R >> /Type /Page >>"),
             (4, b"<< /Length 5 >>\nstream\nPotatoendstream"),

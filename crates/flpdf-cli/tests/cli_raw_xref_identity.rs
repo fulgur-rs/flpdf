@@ -20,7 +20,8 @@ fn qpdf_available() -> bool {
 fn in_use_generation_65536_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.4\n".to_vec();
     let objects = [
-        b"1 0 obj\n<< /Type /Catalog >>\nendobj\n".as_slice(),
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n"
+            .as_slice(),
         b"2 0 obj\n42\nendobj\n".as_slice(),
         b"3 0 obj\n43\nendobj\n".as_slice(),
         b"4 0 obj\n44\nendobj\n".as_slice(),
@@ -46,7 +47,8 @@ fn in_use_generation_65536_pdf() -> Vec<u8> {
 fn matching_in_use_generation_65536_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.4\n".to_vec();
     let objects = [
-        b"1 0 obj\n<< /Type /Catalog >>\nendobj\n".as_slice(),
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n"
+            .as_slice(),
         b"2 0 obj\n42\nendobj\n".as_slice(),
         b"3 0 obj\n43\nendobj\n".as_slice(),
         b"4 0 obj\n44\nendobj\n".as_slice(),
@@ -72,7 +74,8 @@ fn matching_in_use_generation_65536_pdf() -> Vec<u8> {
 fn previous_generation_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.4\n".to_vec();
     let objects = [
-        b"1 0 obj\n<< /Type /Catalog >>\nendobj\n".as_slice(),
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n"
+            .as_slice(),
         b"2 0 obj\n42\nendobj\n".as_slice(),
         b"3 0 obj\n43\nendobj\n".as_slice(),
         b"4 0 obj\n44\nendobj\n".as_slice(),
@@ -109,7 +112,7 @@ fn previous_generation_pdf() -> Vec<u8> {
 fn recovery_huge_object_header_pdf() -> Vec<u8> {
     b"%PDF-1.4\n\
 1 0 obj\n\
-<< /Type /Catalog >>\n\
+<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\n\
 endobj\n\
 3000000000 0 obj\n\
 45\n\
@@ -402,7 +405,9 @@ fn stale_indirect_size_pdf() -> Vec<u8> {
 fn reconstructed_size_missing_object_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.4\n".to_vec();
     let object_offset = bytes.len();
-    bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    bytes.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
     let xref = bytes.len();
     bytes.extend_from_slice(b"xref\n0 3\n0000000000 65535 f \n");
     bytes.extend_from_slice(format!("{object_offset:010} 00000 n \n").as_bytes());

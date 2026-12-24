@@ -1649,7 +1649,8 @@ fn raw_argv_show_npages_matches_the_qpdf_11_9_0_boundary() {
 fn matching_in_use_generation_65536_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.4\n".to_vec();
     let objects = [
-        b"1 0 obj\n<< /Type /Catalog >>\nendobj\n".as_slice(),
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n"
+            .as_slice(),
         b"2 0 obj\n42\nendobj\n".as_slice(),
         b"3 0 obj\n43\nendobj\n".as_slice(),
         b"4 0 obj\n44\nendobj\n".as_slice(),

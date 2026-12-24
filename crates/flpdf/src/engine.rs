@@ -359,7 +359,11 @@ impl<R: Read + Seek> Pdf<R> {
         if self.resolver.raw_xref_entries().is_empty() {
             return Ok(());
         }
-        if !self.root_handle()?.try_get_key(b"/Pages")?.try_is_dictionary()? {
+        if !self
+            .root_handle()?
+            .try_get_key(b"/Pages")?
+            .try_is_dictionary()?
+        {
             return Err(Error::Exc(Exc::new(
                 ErrorCode::DamagedPdf,
                 self.resolver.input_description(),

@@ -5,6 +5,9 @@
 
 #![allow(dead_code)]
 
+mod catalog;
+pub use catalog::with_separate_catalog;
+
 use flpdf::job::{CheckError, Job};
 use flpdf::ObjectRef;
 use flpdf::{

@@ -4,7 +4,9 @@ use std::io::Cursor;
 fn raw_generation_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.4\n".to_vec();
     let catalog_offset = bytes.len();
-    bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    bytes.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
     let raw_offset = bytes.len();
     bytes.extend_from_slice(b"17 65535 obj\n7\nendobj\n");
     let xref_offset = bytes.len();

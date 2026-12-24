@@ -18,7 +18,9 @@ fn minimal_fixture_path() -> std::path::PathBuf {
 }
 
 /// A classic (non-xref-stream) PDF built from `bodies`, one indirect object
-/// per body, numbered 1..=bodies.len() in order.
+/// per body, numbered 1..=bodies.len() in order, followed by a Catalog that
+/// holds `root` as `/Probe`. qpdf 12.4.3 opens only files whose Catalog has
+/// a dictionary `/Pages`, so the subject objects cannot be the Catalog.
 fn classic_pdf_with_bodies(bodies: &[&[u8]], root: ObjectRef) -> Vec<u8> {
     let mut pdf = b"%PDF-1.7\n".to_vec();
     let mut offsets = Vec::new();
@@ -26,7 +28,17 @@ fn classic_pdf_with_bodies(bodies: &[&[u8]], root: ObjectRef) -> Vec<u8> {
         offsets.push(pdf.len() as u64);
         pdf.extend_from_slice(body);
     }
-    let size = bodies.len() + 1;
+    let catalog = bodies.len() + 1;
+    offsets.push(pdf.len() as u64);
+    pdf.extend_from_slice(
+        format!(
+            "{catalog} 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Probe {} {} R >>\nendobj\n",
+            root.number, root.generation
+        )
+        .as_bytes(),
+    );
+    let root = ObjectRef::new(catalog as u32, 0);
+    let size = bodies.len() + 2;
     let xref_start = pdf.len();
     pdf.extend_from_slice(format!("xref\n0 {size}\n").as_bytes());
     pdf.extend_from_slice(b"0000000000 65535 f \n");
@@ -48,7 +60,9 @@ fn classic_pdf_with_bodies(bodies: &[&[u8]], root: ObjectRef) -> Vec<u8> {
 fn recovery_discovers_an_unindexed_object_pdf() -> Vec<u8> {
     let mut pdf = b"%PDF-1.7\n".to_vec();
     let object_two_offset = pdf.len();
-    pdf.extend_from_slice(b"2 0 obj\ntrue\nendobj\n");
+    pdf.extend_from_slice(
+        b"2 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
     pdf.extend_from_slice(b"1 0 obj\n(recovered)\nendobj\n");
     pdf.extend_from_slice(b"3 0 obj\n99\nendobj\n");
     let xref_offset = pdf.len();
@@ -80,7 +94,9 @@ fn append_xref_stream_entry(entries: &mut Vec<u8>, entry_type: u8, field1: u32, 
 fn compressed_entry_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.7\n".to_vec();
 
-    let catalog = b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec();
+    let catalog =
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Probe 2 0 R >>\nendobj\n"
+            .to_vec();
     let obj1_offset = bytes.len();
     bytes.extend_from_slice(&catalog);
 
@@ -354,22 +370,29 @@ fn integer_width_accessors_are_public_and_match_qpdf_boundaries() {
 
 #[test]
 fn resolve_resolves_a_fresh_handle_in_place() {
-    let file = File::open(minimal_fixture_path()).unwrap();
-    let mut pdf = Pdf::open(BufReader::new(file)).unwrap();
-    let root_ref = pdf.root_ref().unwrap();
-    let root = pdf.get_object_handle(root_ref);
+    // qpdf 12.4.3 resolves the Catalog and its /Pages while parsing, so the
+    // fresh handle is an object nothing reads at open.
+    let bytes = classic_pdf_with_bodies(
+        &[
+            b"1 0 obj\n<< /Child 2 0 R >>\nendobj\n",
+            b"2 0 obj\n42\nendobj\n",
+        ],
+        ObjectRef::new(1, 0),
+    );
+    let mut pdf = Pdf::open_mem_owned(bytes).unwrap();
+    let object = pdf.get_object_handle(ObjectRef::new(1, 0));
 
     assert!(
-        !root.is_resolved(),
+        !object.is_resolved(),
         "a fresh indirect handle starts unresolved"
     );
-    root.try_is_scalar().unwrap();
+    object.try_is_scalar().unwrap();
 
     assert!(
-        root.is_resolved(),
+        object.is_resolved(),
         "resolve must update the handle in place"
     );
-    assert!(root.try_get_key(b"/Pages").unwrap().is_indirect());
+    assert!(object.try_get_key(b"/Child").unwrap().is_indirect());
 }
 
 #[test]
@@ -404,9 +427,17 @@ fn get_all_objects_prepares_source_and_dangling_canonical_handles() {
         .map(|handle| handle.object_ref().expect("indirect object"))
         .collect();
 
-    assert_eq!(refs, vec![ObjectRef::new(1, 0), ObjectRef::new(9, 0)]);
+    // Object 2 is the fixture's Catalog.
+    assert_eq!(
+        refs,
+        vec![
+            ObjectRef::new(1, 0),
+            ObjectRef::new(2, 0),
+            ObjectRef::new(9, 0)
+        ]
+    );
     assert!(objects[0].is_resolved());
-    assert!(objects[1].is_indirect());
+    assert!(objects[2].is_indirect());
 }
 
 #[test]
@@ -438,6 +469,7 @@ fn fix_dangling_references_is_public_and_idempotent() {
         vec![
             ObjectRef::new(1, 0),
             ObjectRef::new(2, 0),
+            ObjectRef::new(3, 0),
             ObjectRef::new(9, 0)
         ]
     );
@@ -514,7 +546,7 @@ fn make_indirect_object_prepares_repaired_xref_before_allocating() {
 fn dictionary_handles_use_qpdf_slash_prefixed_decoded_keys() {
     let bytes = classic_pdf_with_bodies(
         &[
-            b"1 0 obj\n<< /Type /Catalog /A#20B 2 0 R >>\nendobj\n",
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /A#20B 2 0 R >>\nendobj\n",
             b"2 0 obj\n42\nendobj\n",
         ],
         ObjectRef::new(1, 0),

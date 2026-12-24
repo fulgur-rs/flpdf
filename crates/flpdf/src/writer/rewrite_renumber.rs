@@ -1088,7 +1088,9 @@ mod tests {
     fn raw_stream_pdf() -> Vec<u8> {
         let mut bytes = b"%PDF-1.4\n".to_vec();
         let catalog_offset = bytes.len();
-        bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+        bytes.extend_from_slice(
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        );
         let stream_offset = bytes.len();
         bytes.extend_from_slice(
             b"5 65536 obj\n<< /Length 3 >>\nstream\nabc\nendstream\nendobj\n%tail\n",

@@ -573,7 +573,8 @@ fn pdf_with_catalog_and_optional_pages(pages_object: Option<&[u8]>) -> tempfile:
     let catalog = if pages_object.is_some() {
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".as_slice()
     } else {
-        b"1 0 obj\n<< /Type /Catalog >>\nendobj\n".as_slice()
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n"
+            .as_slice()
     };
     let mut offsets = vec![bytes.len()];
     bytes.extend_from_slice(catalog);

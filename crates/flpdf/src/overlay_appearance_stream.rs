@@ -339,7 +339,9 @@ mod tests {
         let mut pdf = Vec::new();
         pdf.extend_from_slice(b"%PDF-1.4\n");
         let off1 = pdf.len() as u64;
-        pdf.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+        pdf.extend_from_slice(
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        );
         let xref_start = pdf.len() as u64;
         pdf.extend_from_slice(
             format!("xref\n0 2\n0000000000 65535 f \n{off1:010} 00000 n \n").as_bytes(),
@@ -1832,7 +1834,7 @@ mod tests {
         // deeper and surface a parse failure qpdf itself would never
         // encounter here.
         let bodies: &[&[u8]] = &[
-            b"1 0 obj\n<< /Type /Catalog >>\nendobj\n",
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
             b"2 0 obj\nnull\nendobj\n",
             b"3 0 obj\nnull\nendobj\n",
             b"4 0 obj\nnull\nendobj\n",

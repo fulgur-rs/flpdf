@@ -748,7 +748,7 @@ fn compat_matrix_baseline() {
 
 #[test]
 fn elide_trailer_id_arrays_classic_trailer_replaced() {
-    let pdf: &[u8] = b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n\
+    let pdf: &[u8] = b"%PDF-1.4\n1 0 obj << /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >> endobj\n\
         xref\n0 2\n0000000000 65535 f \n0000000009 00000 n \n\
         trailer\n<< /Size 2 /Root 1 0 R /ID [<aa><bb>] >>\nstartxref\n55\n%%EOF\n";
     let out = elide_trailer_id_arrays(pdf);
@@ -810,7 +810,7 @@ fn elide_trailer_id_arrays_xref_stream_dict_replaced() {
     // Synthetic xref-stream PDF: the object dict declaring `/Type /XRef`
     // carries the file identifier.  No `trailer` keyword is present.
     let pdf: &[u8] = b"%PDF-1.5\n\
-        1 0 obj\n<< /Type /Catalog >>\nendobj\n\
+        1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n\
         2 0 obj\n<< /Type /XRef /Size 3 /W [1 2 1] /Root 1 0 R \
         /ID [<aabb><ccdd>] /Length 12 >>\nstream\n\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\nendstream\nendobj\n\
         startxref\n40\n%%EOF\n";
@@ -830,7 +830,7 @@ fn elide_trailer_id_arrays_trailer_with_nested_encrypt_dict() {
     // Encrypted PDFs put a nested `<< ... >>` /Encrypt dict inside the
     // trailer; the `>>` of that inner dict must not be mistaken for the
     // trailer's close (the dict-close matcher counts depth).
-    let pdf: &[u8] = b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n\
+    let pdf: &[u8] = b"%PDF-1.4\n1 0 obj << /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >> endobj\n\
         xref\n0 2\n0000000000 65535 f \n0000000009 00000 n \n\
         trailer\n<< /Size 2 /Root 1 0 R \
         /Encrypt << /Filter /Standard /V 1 /R 2 /Length 40 \
