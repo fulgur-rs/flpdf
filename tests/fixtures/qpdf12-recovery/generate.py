@@ -142,6 +142,37 @@ def many_kids(count):
     return damaged_pdf(objects, b"<< /Size %d /Root 1 0 R >>" % (count + 3))
 
 
+def deleted_by_newer_section_pdf():
+    """Two xref streams; the newer one marks object 4 free."""
+    out = b"%PDF-1.5\n"
+    offsets = {}
+    for number, body in standard([(4, b"<< >>")]):
+        offsets[number] = len(out)
+        out += obj(number, body)
+    older = len(out)
+    data = b"\x00\x00\x00\xff"
+    for number in range(1, 5):
+        data += bytes([1]) + offsets[number].to_bytes(2, "big") + b"\x00"
+    data += bytes([1]) + older.to_bytes(2, "big") + b"\x00"
+    out += (
+        b"5 0 obj\n<< /Type /XRef /W [1 2 1] /Size 6 /Root 1 0 R /Length %d >>\n"
+        b"stream\n%s\nendstream\nendobj\n" % (len(data), data)
+    )
+    newer = len(out)
+    data = b"\x00\x00\x00\x00" + bytes([1]) + newer.to_bytes(2, "big") + b"\x00"
+    out += (
+        b"6 0 obj\n<< /Type /XRef /W [1 2 1] /Size 7 /Index [4 1 6 1] /Prev %d "
+        b"/Root 1 0 R /Length %d >>\nstream\n%s\nendstream\nendobj\n"
+        % (older, len(data), data)
+    )
+    out += b"startxref\n%d\n%%%%EOF\n" % newer
+    return out
+
+
+def noisy_objects(count, first):
+    return [(first + n, b"<< /A 1 >>\nfoo") for n in range(count)]
+
+
 CASES = {
     # qpdf 12.4.3 Objects::processXRefW
     "xref-w-short": xref_stream_pdf(w=b"[1 2]"),
@@ -180,6 +211,23 @@ CASES = {
     "reconstruct-long-token": damaged_pdf(standard())
     .replace(b"1 0 obj", b"/" + b"a" * 300 + b"\n1 0 obj", 1)
     .replace(b"startxref", b"trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref", 1),
+    "xref-w-implicit-type": xref_stream_pdf(
+        w=b"[0 2 1]",
+        entries=lambda offsets: b"\x00\x00\x00"
+        + b"".join(offsets[n].to_bytes(2, "big") + b"\x00" for n in range(1, 5)),
+    ),
+    "xref-deleted-by-newer-section": deleted_by_newer_section_pdf(),
+    "reconstruct-candidate-prev-fails": xref_stream_pdf(extra=b"/Prev 3 ").replace(
+        b"startxref\n", b"startxref\n9", 1
+    ),
+    "objstm-id-too-large": object_stream_pdf(b"99999 0 6 11"),
+    "reconstruct-too-many-object-warnings": damaged_pdf(standard(noisy_objects(1001, 4))),
+    "reconstruct-too-many-before-xref-candidate": damaged_pdf(
+        standard(
+            noisy_objects(1001, 4)
+            + [(1005, b"<< /Type /XRef /Size 5 /W [1 2 1] /Length 0 >>\nstream\n\nendstream")]
+        )
+    ),
     # Pages::getAllPagesInternal on a reconstructed file
     "pages-reconstructed-too-many-kid-errors": damaged_pdf(
         [

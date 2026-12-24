@@ -307,7 +307,7 @@ fn hybrid_xref_key_presence_uses_the_resolving_has_key_route() {
 }
 
 #[test]
-fn candidate_recovery_reentry_without_a_trailer_matches_qpdf_failure() {
+fn candidate_recovery_reentry_without_a_trailer_finds_the_catalog_like_qpdf() {
     let fixture = include_bytes!("fixtures/xref-reconstruction-reentrant-before-trailer.pdf");
     assert_eq!(
         fixture,
@@ -328,13 +328,15 @@ fn candidate_recovery_reentry_without_a_trailer_matches_qpdf_failure() {
     });
     let result = open.expect("qpdf rejects this recovery candidate without panicking");
     let error = match result {
-        Ok(_) => panic!("the fixture has no recoverable trailer dictionary"),
+        Ok(_) => panic!("the fixture has no recoverable page tree"),
         Err(error) => error,
     };
+    // qpdf 12.4.3 recovers a trailer from the last Catalog, whose /Pages is
+    // null (verified against the qpdf 12.4.3 binary).
     assert!(
         error
             .to_string()
-            .contains("unable to find trailer dictionary while recovering damaged file"),
+            .contains("root of pages tree has no /Kids array"),
         "expected qpdf's terminal recovery error, got {error}"
     );
 }

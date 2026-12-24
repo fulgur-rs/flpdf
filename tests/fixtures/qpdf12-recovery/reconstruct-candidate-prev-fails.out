@@ -1,0 +1,10 @@
+3
+checking reconstruct-candidate-prev-fails.pdf
+PDF Version: 1.5
+File is not encrypted
+File is not linearized
+WARNING: reconstruct-candidate-prev-fails.pdf: file is damaged
+WARNING: reconstruct-candidate-prev-fails.pdf (offset 9203): xref not found
+WARNING: reconstruct-candidate-prev-fails.pdf: Attempting to reconstruct cross-reference table
+WARNING: reconstruct-candidate-prev-fails.pdf: error decoding candidate xref stream while recovering damaged file
+qpdf: operation succeeded with warnings

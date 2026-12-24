@@ -610,10 +610,16 @@ fn terminal_open_failure_delivers_accumulated_repair_warnings_first() {
         format!(
             "WARNING: broken.pdf: file is damaged\n\
              WARNING: broken.pdf (offset {xref_start}): xref not found\n\
-             WARNING: broken.pdf: Attempting to reconstruct cross-reference table\n"
+             WARNING: broken.pdf: Attempting to reconstruct cross-reference table\n\
+             WARNING: broken.pdf: unable to find trailer dictionary while recovering damaged file\n"
         )
         .as_bytes()
     );
+    // qpdf 12.4.3 finds the Catalog, then has no pages to recover (verified
+    // against the qpdf 12.4.3 binary).
+    assert!(error
+        .to_string()
+        .contains("unable to find any pages while recovering damaged file"));
 }
 
 #[test]
