@@ -4247,7 +4247,7 @@ fn parse_xref_stream_with_canonical_owner(
             context.description(),
             b"xref stream",
             i64::try_from(owner.source_last_offset()).unwrap_or(i64::MAX),
-            b"/Prev key in xref stream dictionary is not an integer".to_vec(),
+            b"/Prev key in xref stream dictionary is not an integer",
         )));
     }
     let state = LoadedXrefState {
