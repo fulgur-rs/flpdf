@@ -347,7 +347,6 @@ fn rewrite_generate_appearances_does_not_repair_page_tree_like_qpdf() {
     let fixtures = [
         "direct-leaf-kid.pdf",
         "shared-page-two-parents.pdf",
-        "shared-page-two-parents-reconstructed.pdf",
         "shared-page-two-parents-pushmint.pdf",
         "shared-leaf-mediabox-default.pdf",
         "mistyped-page-tree.pdf",
@@ -385,6 +384,30 @@ fn rewrite_generate_appearances_does_not_repair_page_tree_like_qpdf() {
         assert!(qpdf.status.success(), "{label}: qpdf failed");
         assert_pdf_outputs_match(&qpdf_output, &flpdf_output, false, &label);
     }
+}
+
+/// qpdf 12.4.3 drops the duplicate leaf of a reconstructed file as a null kid
+/// and then fails to push inherited attributes onto it
+/// (`QPDF_pages.cc:215-222,405-419`).
+#[test]
+fn rewrite_generate_appearances_rejects_a_reconstructed_shared_leaf_like_qpdf_12() {
+    let tempdir = tempfile::tempdir().unwrap();
+    let input = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/compat/shared-page-two-parents-reconstructed.pdf");
+    let output = tempdir.path().join("flpdf.pdf");
+    let flpdf = run_flpdf_quiet(&[
+        "--generate-appearances".to_owned(),
+        "--static-id".to_owned(),
+        "--no-warn".to_owned(),
+        "--warning-exit-0".to_owned(),
+        input.to_str().unwrap().to_owned(),
+        output.to_str().unwrap().to_owned(),
+    ]);
+    assert_eq!(flpdf.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8_lossy(&flpdf.stderr).replace("\r\n", "\n"),
+        "flpdf: operation for dictionary attempted on object of type null: ignoring key replacement request\n"
+    );
 }
 
 #[test]

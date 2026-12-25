@@ -2,17 +2,19 @@ use flpdf::{ObjectHandle, ObjectRef, Pdf};
 
 #[test]
 fn remove_key_resolves_an_indirect_dictionary_before_mutating_it() {
-    let bytes = include_bytes!("../../../tests/fixtures/minimal.pdf").to_vec();
+    // Opening resolves the Catalog and the page tree root, so use the page,
+    // which stays unresolved.
+    let bytes = include_bytes!("../../../tests/fixtures/qpdf-examples/npages/minimal.pdf").to_vec();
     let mut pdf = Pdf::open_mem_owned(bytes).expect("open document");
-    let dictionary = pdf.get_object_handle(ObjectRef::new(2, 0));
+    let dictionary = pdf.get_object_handle(ObjectRef::new(3, 0));
     assert!(!dictionary.is_resolved());
 
     dictionary
-        .remove_key(b"/Count")
+        .remove_key(b"/MediaBox")
         .expect("remove dictionary key");
 
     assert!(!dictionary
-        .try_has_key(b"/Count")
+        .try_has_key(b"/MediaBox")
         .expect("check removed key"));
 }
 

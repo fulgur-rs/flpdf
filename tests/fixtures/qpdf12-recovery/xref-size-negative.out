@@ -1,0 +1,11 @@
+3
+checking xref-size-negative.pdf
+PDF Version: 1.5
+File is not encrypted
+File is not linearized
+WARNING: xref-size-negative.pdf: file is damaged
+WARNING: xref-size-negative.pdf (xref stream, offset 203): Cross-reference stream has a negative /Size key
+WARNING: xref-size-negative.pdf: Attempting to reconstruct cross-reference table
+WARNING: xref-size-negative.pdf, xref stream: object 4 0 at offset 243: unsigned integer value request for negative number; returning 0
+WARNING: xref-size-negative.pdf: error decoding candidate xref stream while recovering damaged file
+qpdf: operation succeeded with warnings

@@ -1,0 +1,10 @@
+3
+checking xref-w-zero.pdf
+PDF Version: 1.5
+File is not encrypted
+File is not linearized
+WARNING: xref-w-zero.pdf: file is damaged
+WARNING: xref-w-zero.pdf (xref stream, offset 203): Cross-reference stream's /W indicates entry size of 0
+WARNING: xref-w-zero.pdf: Attempting to reconstruct cross-reference table
+WARNING: xref-w-zero.pdf: error decoding candidate xref stream while recovering damaged file
+qpdf: operation succeeded with warnings

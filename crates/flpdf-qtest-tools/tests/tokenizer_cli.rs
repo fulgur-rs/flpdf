@@ -253,6 +253,33 @@ fn tokenizer_decodes_objstm_from_canonical_handle_without_replaying_container_re
     assert!(container_warnings[2].contains("offset 916"));
 }
 
+/// Give a spliced page-less fixture a page. The splice shifts the xref
+/// offsets, so opening reconstructs the table, and qpdf 12.4.3 rejects a
+/// reconstructed file without pages (`QPDF_objects.cc:510-514`).
+fn with_recoverable_page(mut bytes: Vec<u8>) -> Vec<u8> {
+    let kids = b"/Count 0 /Kids [ ]";
+    let start = bytes
+        .windows(kids.len())
+        .position(|window| window == kids)
+        .expect("empty page tree");
+    bytes.splice(
+        start..start + kids.len(),
+        b"/Count 1 /Kids [ 3 0 R ]".iter().copied(),
+    );
+    let xref = bytes
+        .windows(b"\nxref\n".len())
+        .rposition(|window| window == b"\nxref\n")
+        .expect("xref table")
+        + 1;
+    bytes.splice(
+        xref..xref,
+        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] /Resources << >> >>\nendobj\n"
+            .iter()
+            .copied(),
+    );
+    bytes
+}
+
 #[test]
 fn tokenizer_flushes_objstm_decode_warning_before_propagating_error() {
     let dir = tempfile::tempdir().expect("create tempdir");
@@ -268,8 +295,11 @@ fn tokenizer_flushes_objstm_decode_warning_before_propagating_error() {
         marker_start..marker_start + marker.len(),
         replacement.iter().copied(),
     );
-    fs::write(dir.path().join("malformed-objstm.pdf"), bytes)
-        .expect("write malformed ObjStm fixture");
+    fs::write(
+        dir.path().join("malformed-objstm.pdf"),
+        with_recoverable_page(bytes),
+    )
+    .expect("write malformed ObjStm fixture");
 
     let output = run(&["malformed-objstm.pdf"], dir.path());
 
@@ -317,8 +347,11 @@ fn tokenizer_aborts_on_unfilterable_objstm_like_qpdf() {
         marker_start..marker_start + marker.len(),
         replacement.iter().copied(),
     );
-    fs::write(dir.path().join("unfilterable-objstm.pdf"), bytes)
-        .expect("write unfilterable ObjStm fixture");
+    fs::write(
+        dir.path().join("unfilterable-objstm.pdf"),
+        with_recoverable_page(bytes),
+    )
+    .expect("write unfilterable ObjStm fixture");
 
     let (status, output) = run_merged(&["unfilterable-objstm.pdf"], dir.path());
 
@@ -619,8 +652,7 @@ fn build_pdf_with_non_dictionary_page_leaf() -> Vec<u8> {
         &mut offsets,
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     );
-    // qpdf still retains this leaf in getAllPages() and calls getKey("/Contents")
-    // when its test tokenizer pipes the page content.
+    // A page leaf that is not a dictionary.
     push_obj(&mut out, &mut offsets, b"42");
 
     let xref_start = out.len() as u64;
@@ -669,8 +701,10 @@ fn tokenizer_repairs_page_tree_and_clones_duplicate_leaf() {
     );
 }
 
+/// qpdf 12.4.3's getAllPages ignores a page leaf that is not a dictionary
+/// (`QPDF_pages.cc:163-167`), so the tokenizer has no page to read.
 #[test]
-fn tokenizer_reads_contents_for_non_dictionary_page_leaf() {
+fn tokenizer_skips_a_non_dictionary_page_leaf() {
     let dir = tempfile::tempdir().expect("create tempdir");
     fs::write(
         dir.path().join("non_dictionary_page.pdf"),
@@ -682,27 +716,19 @@ fn tokenizer_reads_contents_for_non_dictionary_page_leaf() {
 
     assert!(
         output.status.success(),
-        "qpdf retains the repaired page leaf: status={:?}; stderr={:?}",
+        "status={:?}; stderr={:?}",
         output.status,
         String::from_utf8_lossy(&output.stderr),
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.contains("--- BEGIN PAGE 1 ---"),
-        "page output: {stdout}"
-    );
-    assert!(
-        stdout.contains("--- END PAGE 1 ---"),
-        "page output: {stdout}"
-    );
-
+    assert!(!stdout.contains("--- BEGIN PAGE"), "page output: {stdout}");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let key_lookup_warning =
-        "operation for dictionary attempted on object of type integer: returning null for attempted key retrieval";
     assert_eq!(
-        stderr.matches(key_lookup_warning).count(),
-        2,
-        "qpdf 11.9.0 warns for the malformed page's /MediaBox and unconditional /Contents getKey: {stderr}"
+        stderr
+            .matches("Pages tree includes non-dictionary object; ignoring")
+            .count(),
+        1,
+        "{stderr}"
     );
 }
 

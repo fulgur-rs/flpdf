@@ -1649,7 +1649,8 @@ fn raw_argv_show_npages_matches_the_qpdf_11_9_0_boundary() {
 fn matching_in_use_generation_65536_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.4\n".to_vec();
     let objects = [
-        b"1 0 obj\n<< /Type /Catalog >>\nendobj\n".as_slice(),
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n"
+            .as_slice(),
         b"2 0 obj\n42\nendobj\n".as_slice(),
         b"3 0 obj\n43\nendobj\n".as_slice(),
         b"4 0 obj\n44\nendobj\n".as_slice(),
@@ -5694,13 +5695,19 @@ fn json_job_opens_each_attachment_donor_at_its_verbose_boundary() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/minimal.pdf"),
     )
     .unwrap();
+    // The donors have a page: qpdf 12.4.3 rejects the damaged one otherwise
+    // (`QPDF_objects.cc:510-514`).
+    let one_page = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/compat/one-page.pdf"),
+    )
+    .unwrap();
     let write_with_attachment = |name: &str, key: &[u8]| -> std::path::PathBuf {
         let payload = tempdir.path().join(format!("{name}.bin"));
         std::fs::write(&payload, name.as_bytes()).unwrap();
         let mut job = Job::new();
         let mut pdf = job
             .open(
-                Cursor::new(minimal.clone()),
+                Cursor::new(one_page.clone()),
                 "fixture.pdf",
                 PdfOpenOptions::default(),
             )

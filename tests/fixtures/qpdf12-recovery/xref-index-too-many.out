@@ -1,0 +1,10 @@
+3
+checking xref-index-too-many.pdf
+PDF Version: 1.5
+File is not encrypted
+File is not linearized
+WARNING: xref-index-too-many.pdf: file is damaged
+WARNING: xref-index-too-many.pdf (xref stream, offset 203): Cross-reference stream claims to contain too many entries: 2147483000 2147483647 0
+WARNING: xref-index-too-many.pdf: Attempting to reconstruct cross-reference table
+WARNING: xref-index-too-many.pdf: error decoding candidate xref stream while recovering damaged file
+qpdf: operation succeeded with warnings

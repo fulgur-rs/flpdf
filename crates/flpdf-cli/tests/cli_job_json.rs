@@ -2573,17 +2573,25 @@ fn job_json_file_show_npages_rejects_json_output_like_qpdf() {
     }
 }
 
+// qpdf 12.4.3 reads the Catalog while opening, so the /Type repair comes
+// before `checking` and uses getRoot's wording. Expected output is from the
+// qpdf 12.4.3 binary.
 #[test]
-fn job_json_file_check_mode_repairs_catalog_type_like_qpdf() {
-    if !qpdf_available() {
-        return;
-    }
+fn job_json_file_check_mode_repairs_catalog_type_like_qpdf_12() {
     let fixture =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/compat/one-page.pdf");
+    let checking =
+        "checking input.pdf\nPDF Version: 1.3\nFile is not encrypted\nFile is not linearized\n";
 
-    for job_json in [
-        r#"{"inputFile":"input.pdf","check":""}"#,
-        r#"{"inputFile":"input.pdf","check":"","showNpages":""}"#,
+    for (job_json, stdout) in [
+        (
+            r#"{"inputFile":"input.pdf","check":""}"#,
+            checking.to_owned(),
+        ),
+        (
+            r#"{"inputFile":"input.pdf","check":"","showNpages":""}"#,
+            format!("{checking}1\n"),
+        ),
     ] {
         let directory = tempfile::tempdir().unwrap();
         let mut input = fs::read(&fixture).unwrap();
@@ -2596,11 +2604,6 @@ fn job_json_file_check_mode_repairs_catalog_type_like_qpdf() {
         fs::write(directory.path().join("input.pdf"), input).unwrap();
         fs::write(directory.path().join("job.json"), job_json).unwrap();
 
-        let qpdf = ProcessCommand::new("/usr/bin/qpdf")
-            .current_dir(directory.path())
-            .arg("--job-json-file=job.json")
-            .output()
-            .unwrap();
         let flpdf = Command::cargo_bin("flpdf")
             .unwrap()
             .current_dir(directory.path())
@@ -2608,37 +2611,24 @@ fn job_json_file_check_mode_repairs_catalog_type_like_qpdf() {
             .output()
             .unwrap();
 
+        assert_eq!(flpdf.status.code(), Some(3), "{flpdf:?}");
         assert_eq!(
-            qpdf.status.code(),
-            Some(3),
-            "qpdf unexpectedly passed: {qpdf:?}"
+            String::from_utf8_lossy(&flpdf.stdout).replace("\r\n", "\n"),
+            stdout
         );
         assert_eq!(
-            flpdf.status.code(),
-            Some(3),
-            "flpdf unexpectedly passed: {flpdf:?}"
-        );
-        assert_eq!(flpdf.stdout, qpdf.stdout);
-        assert_eq!(
-            flpdf.stderr,
-            String::from_utf8_lossy(&qpdf.stderr)
-                .replace("qpdf", "flpdf")
-                .as_bytes()
-        );
-        assert_eq!(
-            String::from_utf8_lossy(&flpdf.stderr)
-                .matches("catalog /Type entry missing or invalid")
-                .count(),
-            1
+            String::from_utf8_lossy(&flpdf.stderr).replace("\r\n", "\n"),
+            "WARNING: input.pdf: Catalog: setting missing or invalid /Type entry to /Catalog\n\
+             flpdf: operation succeeded with warnings\n"
         );
     }
 }
 
+// The damaged /Count swallows /Kids, so qpdf 12.4.3's getAllPages stops with
+// "root of pages tree has no /Kids array". The parser warning is reported
+// once. Expected output is from the qpdf 12.4.3 binary.
 #[test]
 fn job_json_file_check_does_not_duplicate_repair_warnings_before_show_npages() {
-    if !qpdf_available() {
-        return;
-    }
     let directory = tempfile::tempdir().unwrap();
     let fixture =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/compat/one-page.pdf");
@@ -2656,11 +2646,6 @@ fn job_json_file_check_does_not_duplicate_repair_warnings_before_show_npages() {
     )
     .unwrap();
 
-    let qpdf = ProcessCommand::new("/usr/bin/qpdf")
-        .current_dir(directory.path())
-        .arg("--job-json-file=job.json")
-        .output()
-        .unwrap();
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
         .current_dir(directory.path())
@@ -2668,28 +2653,16 @@ fn job_json_file_check_does_not_duplicate_repair_warnings_before_show_npages() {
         .output()
         .unwrap();
 
+    assert_eq!(flpdf.status.code(), Some(2), "{flpdf:?}");
     assert_eq!(
-        qpdf.status.code(),
-        Some(3),
-        "qpdf unexpectedly passed: {qpdf:?}"
+        String::from_utf8_lossy(&flpdf.stdout).replace("\r\n", "\n"),
+        "checking input.pdf\nPDF Version: 1.3\nFile is not encrypted\nFile is not linearized\n"
     );
     assert_eq!(
-        flpdf.status.code(),
-        Some(3),
-        "flpdf unexpectedly passed: {flpdf:?}"
-    );
-    assert_eq!(flpdf.stdout, qpdf.stdout);
-    assert_eq!(
-        flpdf.stderr,
-        String::from_utf8_lossy(&qpdf.stderr)
-            .replace("qpdf", "flpdf")
-            .as_bytes()
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&flpdf.stderr)
-            .matches("expected dictionary key but found non-name object")
-            .count(),
-        1
+        String::from_utf8_lossy(&flpdf.stderr).replace("\r\n", "\n"),
+        "WARNING: input.pdf (object 6 0, offset 731): expected dictionary key but found non-name object; inserting key /QPDFFake1\n\
+         ERROR: input.pdf: root of pages tree has no /Kids array\n\
+         flpdf: errors detected\n"
     );
 }
 

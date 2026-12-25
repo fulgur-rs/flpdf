@@ -1,0 +1,7 @@
+3
+checking xref-self-referential-objstm.pdf
+PDF Version: 1.5
+File is not encrypted
+File is not linearized
+WARNING: xref-self-referential-objstm.pdf (xref stream, offset 300): self-referential object stream 4
+qpdf: operation succeeded with warnings

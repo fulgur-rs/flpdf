@@ -165,7 +165,12 @@ fn resolving_eof_running_objects_uses_live_qpdf_recovery() {
     bytes.extend_from_slice(
         format!("1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Junk [{refs}] >>\nendobj\n").as_bytes(),
     );
-    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n");
+    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [1000 0 R] /Count 1 >>\nendobj\n");
+    // qpdf 12.4.3 rejects a reconstructed file without pages
+    // (`QPDF_objects.cc:510-514`).
+    bytes.extend_from_slice(
+        b"1000 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] /Resources << >> >>\nendobj\n",
+    );
     for i in 3..3 + N {
         bytes.extend_from_slice(format!("\n{i} 0 obj (").as_bytes());
     }
@@ -408,7 +413,9 @@ fn resolve_returns_null_for_mismatched_indirect_object() {
     let bad_offset = bytes.len();
     bytes.extend_from_slice(b"9 0 obj\ntrue\nendobj\n");
     let root_offset = bytes.len();
-    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    bytes.extend_from_slice(
+        b"2 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
     let xref_offset = bytes.len();
     bytes.extend_from_slice(
         format!(
@@ -2984,7 +2991,9 @@ fn missing_reference_resolves_to_null() {
 fn resolves_compressed_entry_from_xref_stream() {
     let mut bytes = b"%PDF-1.7\n".to_vec();
 
-    let catalog = b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec();
+    let catalog =
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n"
+            .to_vec();
     let obj1_offset = bytes.len();
     bytes.extend_from_slice(&catalog);
 
@@ -3059,7 +3068,7 @@ fn malformed_objstm_header_pair_matches_qpdf_token_read_order_and_offset() {
     }
 
     for repair in [true, false] {
-        let mut pdf = Pdf::open_with_options(
+        let error = Pdf::open_with_options(
             std::io::Cursor::new(fixture.to_vec()),
             PdfOpenOptions {
                 description: b"input.pdf".to_vec(),
@@ -3068,16 +3077,15 @@ fn malformed_objstm_header_pair_matches_qpdf_token_read_order_and_offset() {
                 ..PdfOpenOptions::default()
             },
         )
-        .expect("the malformed ObjStm fixture should open");
-        let member = pdf.get_object_handle(ObjectRef::new(2, 0));
-        assert!(
-            member
-                .try_is_null()
-                .expect("resolve malformed compressed member"),
-            "qpdf resolves the malformed compressed member to null"
-        );
-
-        let diagnostics = pdf.repair_diagnostics();
+        .err()
+        .expect("qpdf 12.4.3 finds no page tree behind the malformed member");
+        let (source, diagnostics) = error
+            .open_failure()
+            .expect("the open failure keeps its diagnostics");
+        // qpdf 12.4.3 resolves the malformed compressed member to null while
+        // checking /Root /Pages at the end of parsing (verified against the
+        // qpdf 12.4.3 binary).
+        assert_eq!(source.to_string(), "input.pdf: unable to find page tree");
         let warning = diagnostics
             .entries()
             .iter()
@@ -3086,7 +3094,10 @@ fn malformed_objstm_header_pair_matches_qpdf_token_read_order_and_offset() {
             })
             .expect("ObjStm header warning should be retained");
         assert_eq!(warning.get_error_code(), ErrorCode::DamagedPdf);
-        assert_eq!(warning.get_object(), b"object 3 0");
+        // qpdf 12.4.3 throws this through resolveObjectsInStream's
+        // `damaged(0, ...)` helper, so the object is `object 0 0` where the
+        // 11.9 oracle above still names the stream.
+        assert_eq!(warning.get_object(), b"object 0 0");
         assert_eq!(warning.get_file_position(), 7);
     }
 }
@@ -3100,7 +3111,10 @@ fn resolves_compressed_entry_with_flate_decode_from_xref_stream() {
         bytes.extend_from_slice(object);
     };
 
-    add_object(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n", &mut bytes);
+    add_object(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        &mut bytes,
+    );
 
     let member1 = format!("<< /Type /Packed /Payload ({}) >>", "A".repeat(400),).into_bytes();
     let member2 = format!("<< /Type /Packed /Payload ({}) >>", "B".repeat(420),).into_bytes();
@@ -3236,7 +3250,9 @@ fn objstm_direct_container_rejects_effective_xref_source_mismatch() {
 fn compressed_entry_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.7\n".to_vec();
 
-    let catalog = b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec();
+    let catalog =
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n"
+            .to_vec();
     let obj1_offset = bytes.len();
     bytes.extend_from_slice(&catalog);
 
@@ -3274,7 +3290,9 @@ fn compressed_entry_pdf() -> Vec<u8> {
 fn compressed_entry_with_missing_parent_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.7\n".to_vec();
     let obj1_offset = bytes.len();
-    bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    bytes.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
 
     let mut xref_entries = Vec::new();
     append_xref_stream_entry(&mut xref_entries, 0, 0, 0);
@@ -3298,7 +3316,9 @@ fn compressed_entry_with_missing_parent_pdf() -> Vec<u8> {
 fn compressed_entry_with_non_stream_parent_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.7\n".to_vec();
     let obj1_offset = bytes.len();
-    bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    bytes.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
     let obj3_offset = bytes.len();
     bytes.extend_from_slice(b"3 0 obj\n<< /Type /NotObjStm >>\nendobj\n");
 
@@ -3324,7 +3344,9 @@ fn compressed_entry_with_non_stream_parent_pdf() -> Vec<u8> {
 fn compressed_entry_with_compressed_parent_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.7\n".to_vec();
     let obj1_offset = bytes.len();
-    bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    bytes.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
     let obj4_offset = bytes.len();
     bytes.extend_from_slice(
         b"4 0 obj\n<< /Type /ObjStm /N 0 /First 0 /Length 0 >>\nstream\n\nendstream\nendobj\n",
@@ -3353,7 +3375,9 @@ fn compressed_entry_with_compressed_parent_pdf() -> Vec<u8> {
 fn compressed_entry_with_mismatched_parent_ref_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.7\n".to_vec();
     let obj1_offset = bytes.len();
-    bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    bytes.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
     let bad_parent_offset = bytes.len();
     bytes.extend_from_slice(
         b"9 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Length 6 >>\nstream\n2 0 42\nendstream\nendobj\n",
@@ -3391,7 +3415,9 @@ fn objstm_direct_container_pdf() -> Vec<u8> {
 fn objstm_direct_container_pdf_with_child_source(child_source: u32) -> Vec<u8> {
     let mut bytes = b"%PDF-1.7\n".to_vec();
     let obj1_offset = bytes.len();
-    bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    bytes.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
 
     let (parent_data, parent_first) =
         encode_plain_objstm(&[(10, b"<< /V 100 >>"), (11, b"<< /V 200 >>")]);

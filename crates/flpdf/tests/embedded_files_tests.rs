@@ -175,7 +175,7 @@ fn build_single_level_pdf() -> Vec<u8> {
     let mut off: BTreeMap<u32, u64> = BTreeMap::new();
 
     off.insert(1, out.len() as u64);
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 99 0 R /Names 2 0 R >>\nendobj\n");
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R >>\nendobj\n");
 
     off.insert(2, out.len() as u64);
     out.extend_from_slice(b"2 0 obj\n<< /EmbeddedFiles 3 0 R >>\nendobj\n");
@@ -198,7 +198,7 @@ fn build_pdfdocencoded_key_pdf() -> Vec<u8> {
     let mut off: BTreeMap<u32, u64> = BTreeMap::new();
 
     off.insert(1, out.len() as u64);
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Names 2 0 R >>\nendobj\n");
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R >>\nendobj\n");
     off.insert(2, out.len() as u64);
     out.extend_from_slice(b"2 0 obj\n<< /EmbeddedFiles 3 0 R >>\nendobj\n");
     off.insert(3, out.len() as u64);
@@ -248,7 +248,7 @@ fn build_multi_level_pdf() -> Vec<u8> {
     let mut off: BTreeMap<u32, u64> = BTreeMap::new();
 
     off.insert(1, out.len() as u64);
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 99 0 R /Names 2 0 R >>\nendobj\n");
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R >>\nendobj\n");
 
     off.insert(2, out.len() as u64);
     out.extend_from_slice(b"2 0 obj\n<< /EmbeddedFiles 3 0 R >>\nendobj\n");
@@ -292,7 +292,7 @@ fn build_multi_level_with_limits_pdf() -> Vec<u8> {
     let mut off: BTreeMap<u32, u64> = BTreeMap::new();
 
     off.insert(1, out.len() as u64);
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 99 0 R /Names 2 0 R >>\nendobj\n");
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R >>\nendobj\n");
 
     off.insert(2, out.len() as u64);
     out.extend_from_slice(b"2 0 obj\n<< /EmbeddedFiles 3 0 R >>\nendobj\n");
@@ -342,7 +342,7 @@ fn build_no_embedded_files_pdf() -> Vec<u8> {
 
     off.insert(1, out.len() as u64);
     // /Names dict present but has no /EmbeddedFiles key
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 99 0 R /Names 2 0 R >>\nendobj\n");
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R >>\nendobj\n");
 
     off.insert(2, out.len() as u64);
     out.extend_from_slice(b"2 0 obj\n<< /Dests 3 0 R >>\nendobj\n");
@@ -389,7 +389,7 @@ fn build_direct_kid_with_broken_names_reference_pdf() -> Vec<u8> {
     let mut off: BTreeMap<u32, u64> = BTreeMap::new();
 
     off.insert(1, out.len() as u64);
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Names 2 0 R >>\nendobj\n");
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R >>\nendobj\n");
     off.insert(2, out.len() as u64);
     out.extend_from_slice(
         b"2 0 obj\n<< /EmbeddedFiles << /Kids [ << /Names 4 0 R >> ] >> >>\nendobj\n",
@@ -410,7 +410,7 @@ fn build_indirect_root_with_broken_names_reference_pdf() -> Vec<u8> {
     let mut off: BTreeMap<u32, u64> = BTreeMap::new();
 
     off.insert(1, out.len() as u64);
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Names 2 0 R >>\nendobj\n");
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R >>\nendobj\n");
     off.insert(2, out.len() as u64);
     out.extend_from_slice(b"2 0 obj\n<< /EmbeddedFiles 3 0 R >>\nendobj\n");
     off.insert(3, out.len() as u64);
@@ -429,7 +429,7 @@ fn build_direct_kid_with_broken_names_reference_after_first_entry_pdf() -> Vec<u
     let mut off: BTreeMap<u32, u64> = BTreeMap::new();
 
     off.insert(1, out.len() as u64);
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Names 2 0 R >>\nendobj\n");
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R >>\nendobj\n");
     off.insert(2, out.len() as u64);
     out.extend_from_slice(
         b"2 0 obj\n<< /EmbeddedFiles << /Kids [ << /Names [ (valid) 5 0 R ] >> << /Names 4 0 R >> ] >> >>\nendobj\n",
@@ -472,33 +472,33 @@ fn direct_catalog_root_accepts_attachment_mutation() {
     );
 }
 
-fn build_no_root_pdf() -> Vec<u8> {
-    let mut out = b"%PDF-1.7\n".to_vec();
-    let object_offset = out.len() as u64;
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
-    let xref = out.len() as u64;
-    out.extend_from_slice(
-        format!(
-            "xref\n0 2\n0000000000 65535 f \n{object_offset:010} 00000 n \n\
-             trailer\n<< /Size 2 >>\nstartxref\n{xref}\n%%EOF\n"
-        )
-        .as_bytes(),
-    );
-    out
+/// Open a document and then drop its trailer `/Root`: qpdf 12.4.3 refuses to
+/// open a rootless file, so the damage is applied in memory.
+fn open_no_root_pdf() -> Pdf<Cursor<Vec<u8>>> {
+    let mut pdf = open(build_no_names_pdf());
+    pdf.trailer().remove_key(b"/Root").expect("remove /Root");
+    pdf
 }
 
-fn build_non_dict_root_pdf() -> Vec<u8> {
-    let mut out = b"%PDF-1.7\n".to_vec();
-    let mut offsets = BTreeMap::new();
-    offsets.insert(1, out.len() as u64);
-    out.extend_from_slice(b"1 0 obj\n[1 2 3]\nendobj\n");
-    finish_pdf(&mut out, &offsets, 1, 1);
-    out
+/// Open a document and then replace its Catalog with an array: qpdf 12.4.3
+/// refuses to open a file whose `/Root` is not a dictionary.
+fn open_non_dict_root_pdf() -> Pdf<Cursor<Vec<u8>>> {
+    let mut pdf = open(build_no_names_pdf());
+    pdf.replace_object(
+        ObjectRef::new(1, 0),
+        handle_array(vec![
+            ObjectHandle::integer(1),
+            ObjectHandle::integer(2),
+            ObjectHandle::integer(3),
+        ]),
+    )
+    .expect("replace the Catalog");
+    pdf
 }
 
 #[test]
 fn writer_handles_missing_and_malformed_catalog_paths() {
-    let mut no_root = open(build_no_root_pdf());
+    let mut no_root = open_no_root_pdf();
     assert!(matches!(
         insert_embedded_file(&mut no_root, b"x", ObjectRef::new(1, 0)),
         Err(Error::Exc(error))
@@ -512,7 +512,7 @@ fn writer_handles_missing_and_malformed_catalog_paths() {
                 && error.get_message_detail() == b"unable to find /Root dictionary"
     ));
 
-    let mut non_dict_root = open(build_non_dict_root_pdf());
+    let mut non_dict_root = open_non_dict_root_pdf();
     assert!(matches!(
         insert_embedded_file(&mut non_dict_root, b"x", ObjectRef::new(1, 0)),
         Err(Error::Exc(error))
@@ -570,7 +570,7 @@ fn build_inline_ef_pdf() -> Vec<u8> {
     off.insert(1, out.len() as u64);
     // /Names is a direct inline dict; /EmbeddedFiles is also a direct inline dict
     out.extend_from_slice(
-        b"1 0 obj\n<< /Type /Catalog /Pages 99 0 R \
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> \
           /Names << /EmbeddedFiles << /Names [ (inline) 2 0 R ] >> >> >>\nendobj\n",
     );
 
@@ -1160,7 +1160,7 @@ fn build_indirect_af_pdf() -> Vec<u8> {
 
     off.insert(1, out.len() as u64);
     out.extend_from_slice(
-        b"1 0 obj\n<< /Type /Catalog /Pages 99 0 R /Names 2 0 R /AF 7 0 R >>\nendobj\n",
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R /AF 7 0 R >>\nendobj\n",
     );
 
     off.insert(2, out.len() as u64);
@@ -1231,7 +1231,7 @@ fn build_non_array_af_pdf() -> Vec<u8> {
 
     off.insert(1, out.len() as u64);
     out.extend_from_slice(
-        b"1 0 obj\n<< /Type /Catalog /Pages 99 0 R /Names 2 0 R /AF 5 0 R >>\nendobj\n",
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R /AF 5 0 R >>\nendobj\n",
     );
 
     off.insert(2, out.len() as u64);
@@ -1282,7 +1282,7 @@ fn build_non_dict_names_pdf() -> Vec<u8> {
     let mut off: BTreeMap<u32, u64> = BTreeMap::new();
 
     off.insert(1, out.len() as u64);
-    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 99 0 R /Names 2 0 R >>\nendobj\n");
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Names 2 0 R >>\nendobj\n");
 
     off.insert(2, out.len() as u64);
     out.extend_from_slice(b"2 0 obj\n[ 1 2 3 ]\nendobj\n");
@@ -1349,7 +1349,7 @@ fn helper_absent_tree_has_no_entries_or_lookup() {
 
 #[test]
 fn helper_reports_invalid_roots_and_treats_missing_tree_paths_as_absent() {
-    let mut no_root = open(build_no_root_pdf());
+    let mut no_root = open_no_root_pdf();
     assert!(matches!(
         no_root.embedded_files().has_embedded_files(),
         Err(Error::Exc(error))
@@ -1357,7 +1357,7 @@ fn helper_reports_invalid_roots_and_treats_missing_tree_paths_as_absent() {
                 && error.get_message_detail() == b"unable to find /Root dictionary"
     ));
 
-    let mut non_dict_catalog = open(build_non_dict_root_pdf());
+    let mut non_dict_catalog = open_non_dict_root_pdf();
     let filespec = make_filespec(&mut non_dict_catalog, b"ignored.txt");
     assert!(matches!(
         non_dict_catalog

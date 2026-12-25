@@ -75,16 +75,23 @@ done
 "$workdir/oracle" "$here/mini-pclm-ext-indirect-in.pdf" \
     "$here/mini-pclm-ext-indirect-objstm.pdf" pclm objstm
 
-# Two shapes of a /Kids leaf that is not a dictionary. QPDF::getAllPagesInternal
-# dispatches on kid.hasKey("/Kids"), not on /Type, so qpdf keeps the integer in
-# the page list and enqueueObjectsPCLm numbers it as the first PCLm object. The
-# -kid- input puts the integer directly in /Kids (qpdf promotes it to an
-# indirect page object); the -page- input puts it in the object /Kids already
-# points at, so the leaf is indirect from the start.
-"$workdir/oracle" "$here/mini-pclm-nondict-kid-in.pdf" \
+# Two shapes of a /Kids leaf that is not a dictionary. qpdf 12.4.3's
+# getAllPagesInternal ignores such a kid ("Pages tree includes non-dictionary
+# object; ignoring") and flattens the tree, so these two goldens come from the
+# same oracle built against qpdf 12.4.3: set QPDF12_PREFIX to an install of it
+# (for example the official qpdf-12.4.3-bin-linux-x86_64.zip, unpacked). The
+# -kid- input puts the integer directly in /Kids; the -page- input puts it in
+# the object /Kids already points at.
+qpdf12_prefix="${QPDF12_PREFIX:?set QPDF12_PREFIX to a qpdf 12.4.3 install}"
+source_dir_12="$("$here/../../../scripts/fetch-qpdf-source.sh" --version 12.4.3 --print-path)"
+g++ -std=c++20 -DPOINTERHOLDER_TRANSITION=4 -I"$source_dir_12/include" \
+    "$workdir/oracle.cc" "$qpdf12_prefix/lib/libqpdf.so.30" \
+    -Wl,-rpath,"$qpdf12_prefix/lib" -o "$workdir/oracle12"
+
+"$workdir/oracle12" "$here/mini-pclm-nondict-kid-in.pdf" \
     "$here/mini-pclm-nondict-kid-out.pdf" pclm
 
-"$workdir/oracle" "$here/mini-pclm-nondict-page-in.pdf" \
+"$workdir/oracle12" "$here/mini-pclm-nondict-page-in.pdf" \
     "$here/mini-pclm-nondict-page-out.pdf" pclm
 
 # A dictionary labeled /Page that also has /Kids is a /Pages subtree to qpdf.

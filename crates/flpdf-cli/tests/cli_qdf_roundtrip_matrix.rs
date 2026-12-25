@@ -761,7 +761,9 @@ fn cell_d_qdf_fix_matches_empty_and_post_xref_holder_goldens() {
 fn qdf_fix_rejects_a_nonsequential_object_after_a_post_tail_holder() {
     let mut input =
         std::fs::read(fixture("qdf-fix").join("corrupt-length-holder-after-xref.qdf")).unwrap();
-    input.extend_from_slice(b"9 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    input.extend_from_slice(
+        b"9 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
 
     let tmp = tempfile::tempdir().unwrap();
     let input_path = tmp.path().join("wrong-object.qdf");

@@ -884,7 +884,9 @@ mod tests {
     fn pclm_reports_qpdf_dictionary_error_for_an_indirect_null_root() {
         let mut bytes = b"%PDF-1.3\n".to_vec();
         let object_offset = bytes.len();
-        bytes.extend_from_slice(b"1 0 obj\nnull\nendobj\n");
+        bytes.extend_from_slice(
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        );
         let xref_offset = bytes.len();
         bytes.extend_from_slice(
             format!("xref\n0 2\n0000000000 65535 f \n{object_offset:010} 00000 n \n").as_bytes(),
@@ -893,7 +895,11 @@ mod tests {
             format!("trailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n")
                 .as_bytes(),
         );
-        let mut pdf = Pdf::open(Cursor::new(bytes)).expect("indirect-null-root fixture must open");
+        // qpdf 12.4.3 cannot open a file whose Root is null, so make it null
+        // after opening.
+        let mut pdf = Pdf::open(Cursor::new(bytes)).expect("open fixture");
+        pdf.replace_object(crate::ObjectRef::new(1, 0), crate::ObjectHandle::null())
+            .expect("make the Root null");
 
         let error =
             write_pclm_bytes(&mut pdf).expect_err("an indirect null Root is not a dictionary");

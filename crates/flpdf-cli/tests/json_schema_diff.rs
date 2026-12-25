@@ -191,46 +191,13 @@ const CORPUS: &[FixtureSpec] = &[
         expected_exit_code: 0,
     },
     // Both tools repair these damaged QDF inputs, return exit code 3, and emit
-    // identical JSON. Nine other corrupt-*.qdf inputs return exit code 2
-    // without JSON from either tool, so they cannot participate in this diff.
+    // identical JSON. The other corrupt-*.qdf inputs return exit code 2
+    // without JSON from either tool, so they cannot participate in this diff
+    // (qpdf 12.4.3 rejects several of them because xref recovery leaves no
+    // page tree).
     FixtureSpec {
         label: "qdf-fix/corrupt-combo.qdf",
         relative_path: "qdf-fix/corrupt-combo.qdf",
-        password: None,
-        compared_top_level_key: None,
-        expected_exit_code: 3,
-    },
-    FixtureSpec {
-        label: "qdf-fix/corrupt-comment-type-xref.qdf",
-        relative_path: "qdf-fix/corrupt-comment-type-xref.qdf",
-        password: None,
-        compared_top_level_key: None,
-        expected_exit_code: 3,
-    },
-    FixtureSpec {
-        label: "qdf-fix/corrupt-decoy-xref-after-last-object.qdf",
-        relative_path: "qdf-fix/corrupt-decoy-xref-after-last-object.qdf",
-        password: None,
-        compared_top_level_key: None,
-        expected_exit_code: 3,
-    },
-    FixtureSpec {
-        label: "qdf-fix/corrupt-decoy-xref-line.qdf",
-        relative_path: "qdf-fix/corrupt-decoy-xref-line.qdf",
-        password: None,
-        compared_top_level_key: None,
-        expected_exit_code: 3,
-    },
-    FixtureSpec {
-        label: "qdf-fix/corrupt-length-holder-after-xref-next-stream.qdf",
-        relative_path: "qdf-fix/corrupt-length-holder-after-xref-next-stream.qdf",
-        password: None,
-        compared_top_level_key: None,
-        expected_exit_code: 3,
-    },
-    FixtureSpec {
-        label: "qdf-fix/corrupt-length-holder-after-xref-second-xref.qdf",
-        relative_path: "qdf-fix/corrupt-length-holder-after-xref-second-xref.qdf",
         password: None,
         compared_top_level_key: None,
         expected_exit_code: 3,
@@ -271,13 +238,6 @@ const CORPUS: &[FixtureSpec] = &[
         expected_exit_code: 3,
     },
     FixtureSpec {
-        label: "qdf-fix/corrupt-nested-type-xref.qdf",
-        relative_path: "qdf-fix/corrupt-nested-type-xref.qdf",
-        password: None,
-        compared_top_level_key: None,
-        expected_exit_code: 3,
-    },
-    FixtureSpec {
         label: "qdf-fix/corrupt-shift.qdf",
         relative_path: "qdf-fix/corrupt-shift.qdf",
         password: None,
@@ -294,20 +254,6 @@ const CORPUS: &[FixtureSpec] = &[
     FixtureSpec {
         label: "qdf-fix/corrupt-startxref.qdf",
         relative_path: "qdf-fix/corrupt-startxref.qdf",
-        password: None,
-        compared_top_level_key: None,
-        expected_exit_code: 3,
-    },
-    FixtureSpec {
-        label: "qdf-fix/corrupt-string-type-xref.qdf",
-        relative_path: "qdf-fix/corrupt-string-type-xref.qdf",
-        password: None,
-        compared_top_level_key: None,
-        expected_exit_code: 3,
-    },
-    FixtureSpec {
-        label: "qdf-fix/corrupt-trailing-garbage.qdf",
-        relative_path: "qdf-fix/corrupt-trailing-garbage.qdf",
         password: None,
         compared_top_level_key: None,
         expected_exit_code: 3,

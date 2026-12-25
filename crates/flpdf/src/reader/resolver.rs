@@ -228,6 +228,8 @@ fn push_object_generation(out: &mut Vec<u8>, prefix: &[u8], object_gen: ObjGen) 
 
 /// Size of [`StreamInput`]'s read window (glibc's stdio `BUFSIZ`).
 const SOURCE_WINDOW: usize = 8192;
+const ZERO_OFFSET_WARNING: &[u8] =
+    b"object has offset 0 - a common error handled correctly by qpdf and most other applications";
 
 impl<R: Read + Seek + 'static> StreamInput<R> {
     fn new(reader: R, header_offset: usize, description: Vec<u8>) -> Self {
@@ -639,6 +641,9 @@ pub(crate) struct ResolverCore<R: Read + Seek + 'static> {
     ///
     /// Written only through [`ResolveMark`], never directly.
     resolving: BTreeSet<ObjGen>,
+    /// qpdf `m->xref_table_max_id` (`QPDF_private.hh:1303`): `INT_MAX - 1`
+    /// until `parse` caps it at a third of the source length.
+    xref_table_max_id: u32,
     /// qpdf `m->in_parse` (`include/qpdf/QPDF.hh:1483`), the flag
     /// `QPDF::inParse` toggles and `QPDF::ParseGuard`
     /// (`include/qpdf/QPDF.hh:797-816`) sets for the duration of one
@@ -683,6 +688,8 @@ pub(crate) struct ResolverCore<R: Read + Seek + 'static> {
     /// Prevents infinite reconstruction loops if parsing a reconstructed object
     /// fails again.
     reconstructed_xref: bool,
+    /// qpdf `m->parsed` (`QPDF_objects.cc:279`).
+    parsed: bool,
     /// qpdf `m->in_read_xref_stream`, set while `read_xrefStream` reads the
     /// xref stream object (`QPDF_objects.cc:893-901`).
     in_read_xref_stream: bool,
@@ -1213,6 +1220,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 allocated_object_refs: BTreeSet::new(),
                 allocated_object_order: Vec::new(),
                 resolving: BTreeSet::new(),
+                xref_table_max_id: i32::MAX as u32 - 1,
                 in_parse: false,
                 resolved_object_streams: BTreeSet::new(),
                 default_xref_entries: BTreeSet::new(),
@@ -1224,6 +1232,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 // so a second full scan is not performed for an object from an
                 // already-recovered table.
                 reconstructed_xref: already_reconstructed,
+                parsed: false,
                 in_read_xref_stream: false,
                 #[cfg(test)]
                 reconstruction_guard_at_first_warning: None,
@@ -1266,12 +1275,14 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 allocated_object_refs: BTreeSet::new(),
                 allocated_object_order: Vec::new(),
                 resolving: BTreeSet::new(),
+                xref_table_max_id: i32::MAX as u32 - 1,
                 in_parse: false,
                 resolved_object_streams: BTreeSet::new(),
                 default_xref_entries: BTreeSet::new(),
                 default_xref_warnings: BTreeSet::new(),
                 attempt_recovery: true,
                 reconstructed_xref: false,
+                parsed: false,
                 in_read_xref_stream: false,
                 #[cfg(test)]
                 reconstruction_guard_at_first_warning: None,
@@ -1730,12 +1741,31 @@ impl<R: Read + Seek> ResolverHandle<R> {
             let core = self.core.borrow();
             let offset = core.input.borrow().last_offset();
             let object = core.last_object_description.clone();
-            Exc::new(
+            Exc::new_with_zero_offset_valid(
                 ErrorCode::DamagedPdf,
                 core.description.clone(),
                 object.into_bytes(),
                 i64::try_from(offset).unwrap_or(i64::MAX),
                 message.into().into_bytes(),
+                true,
+            )
+        };
+        self.push_qpdf_warning(warning)
+    }
+
+    /// qpdf 12.4.3's `damagedPDF("object <n> 0", message)`: the current
+    /// source's last offset with an explicit object description.
+    fn push_damaged_warning_for_object(&self, object_number: u32, message: String) -> Result<()> {
+        let warning = {
+            let core = self.core.borrow();
+            let offset = core.input.borrow().last_offset();
+            Exc::new_with_zero_offset_valid(
+                ErrorCode::DamagedPdf,
+                core.description.clone(),
+                format!("object {object_number} 0").into_bytes(),
+                i64::try_from(offset).unwrap_or(i64::MAX),
+                message.into_bytes(),
+                true,
             )
         };
         self.push_qpdf_warning(warning)
@@ -1902,6 +1932,43 @@ impl<R: Read + Seek> ResolverHandle<R> {
         }
     }
 
+    /// qpdf 12.4.3's last-resort `/Root` search in `reconstruct_xref`: the
+    /// last `/Catalog` dictionary in `m->obj_cache` order, resolving each
+    /// entry as it goes (`QPDF_objects.cc:473-485`). Entries that resolving
+    /// adds to the cache are visited too, as qpdf's map iteration does.
+    pub(crate) fn last_cached_catalog(&self) -> Option<ObjectHandle> {
+        use std::ops::Bound::{Excluded, Unbounded};
+        let mut root = None;
+        let mut last: Option<ObjGen> = None;
+        loop {
+            let next = {
+                let core = self.core.borrow();
+                match last {
+                    None => core.object_cache.keys().next().copied(),
+                    Some(last) => core
+                        .object_cache
+                        .range((Excluded(last), Unbounded))
+                        .next()
+                        .map(|(key, _)| *key),
+                }
+            };
+            let Some(key) = next else {
+                return root;
+            };
+            last = Some(key);
+            let Some(object_ref) = key.to_object_ref() else {
+                continue; // cov:ignore: the cache is keyed by valid object references
+            };
+            let handle = self.get_object_handle(object_ref);
+            if handle
+                .try_is_dictionary_of_type(b"Catalog")
+                .unwrap_or(false)
+            {
+                root = Some(handle);
+            }
+        }
+    }
+
     /// The largest object *number* any canonical handle occupies.
     pub(crate) fn max_object_number(&self) -> Option<u32> {
         max_object_number_from_ordered_keys(self.core.borrow().object_cache.keys())
@@ -1979,7 +2046,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
     fn resolve_raw_xref_entry(&self, object_gen: ObjGen, offset: u64) -> Result<()> {
         if offset == 0 {
             self.set_last_qpdf_obj_gen_description(object_gen, None);
-            self.push_warning_at_with_last_object_description(0, "object has offset 0")?;
+            self.push_zero_offset_warning()?;
             return Ok(());
         }
         // qpdf uses expected object number zero as the xref-stream or
@@ -2294,6 +2361,18 @@ impl<R: Read + Seek> ResolverHandle<R> {
         self.core.borrow().reconstructed_xref
     }
 
+    /// qpdf `m->parsed`: whether `Objects::parse` has finished initializing
+    /// encryption (`QPDF_objects.cc:278-279`).
+    pub(crate) fn parsed(&self) -> bool {
+        self.core.borrow().parsed
+    }
+
+    /// Mark the document parsed, as qpdf does right after
+    /// `m->encp->initialize` (`QPDF_objects.cc:279`).
+    pub(crate) fn set_parsed(&self) {
+        self.core.borrow_mut().parsed = true;
+    }
+
     #[cfg(test)]
     pub(crate) fn reconstruction_guard_at_first_warning(&self) -> Option<bool> {
         self.core.borrow().reconstruction_guard_at_first_warning
@@ -2512,6 +2591,22 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// zero-offset warning its `object N G` context while still omitting
     /// `offset 0` from the rendered location (`QPDF.cc:1561-1574`; qpdf's
     /// formatter is `QPDFExc.cc:19-49`).
+    /// qpdf 12.4.3's warning for a type-1 xref row at offset 0
+    /// (`QPDF_objects.cc:1542-1551`): it carries no file position.
+    fn push_zero_offset_warning(&self) -> Result<()> {
+        let warning = {
+            let core = self.core.borrow();
+            Exc::new(
+                ErrorCode::DamagedPdf,
+                core.description.clone(),
+                core.last_object_description_bytes.clone(),
+                -1,
+                ZERO_OFFSET_WARNING,
+            )
+        };
+        self.push_qpdf_warning(warning)
+    }
+
     fn push_warning_at_with_last_object_description(
         &self,
         offset: u64,
@@ -2641,6 +2736,11 @@ impl<R: Read + Seek> ResolverHandle<R> {
         self.core.borrow().repair_diagnostics.clone()
     }
 
+    /// qpdf's `m->warnings.size()`, without copying the warnings.
+    pub(crate) fn warning_count(&self) -> usize {
+        self.core.borrow().repair_diagnostics.len()
+    }
+
     /// Drain the document warning collection without re-emitting logger output.
     ///
     /// This is qpdf's `QPDF::getWarnings` (`include/qpdf/QPDF.hh:261-266`):
@@ -2760,6 +2860,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         true
     }
 
+    #[cfg(test)]
     fn insert_default_xref_entry(&self, object_ref: ObjectRef) {
         let Ok(object_gen) = ObjGen::try_from_object_ref(object_ref) else {
             return;
@@ -2973,9 +3074,10 @@ impl<R: Read + Seek> ResolverHandle<R> {
             // 2617-2644`). Deliver the warning at this responsibility
             // boundary instead of manufacturing an offset-zero parse error
             // for the outer generic resolver catch.
-            self.push_damaged_warning(format!(
-                "supposed object stream {stream_number} is not a stream"
-            ))
+            self.push_damaged_warning_for_object(
+                stream_number,
+                format!("supposed object stream {stream_number} is not a stream"),
+            )
             .map_err(ObjectStreamResolutionError::WarningDelivery)?;
             return Ok(());
         };
@@ -2984,32 +3086,31 @@ impl<R: Read + Seek> ResolverHandle<R> {
             // qpdf uses damagedPDF(message) here, so the warning carries the
             // current object description and input-source last offset
             // (`QPDF.cc:1760-1779,2630-2644`) rather than a bare message.
-            self.push_damaged_warning(format!(
-                "supposed object stream {stream_number} has wrong type"
-            ))
+            self.push_damaged_warning_for_object(
+                stream_number,
+                format!("supposed object stream {stream_number} has wrong type"),
+            )
             .map_err(ObjectStreamResolutionError::WarningDelivery)?;
         }
 
-        let object_count = match Self::object_stream_integer(&stream_dict, b"/N", "/N") {
-            Ok(value) => value,
-            Err(_) => {
-                self.push_damaged_warning(format!(
-                    "object stream {stream_number} has incorrect keys"
-                ))
-                .map_err(ObjectStreamResolutionError::WarningDelivery)?;
-                return Ok(());
-            }
+        // qpdf 12.4.3 reads `/N` with `getValueAsUInt(unsigned int&)` and
+        // `/First` with `getValueAsInt(int&)`, short-circuiting on `/N`.
+        let object_count = stream_dict
+            .try_get_key(b"/N")?
+            .try_get_value_as_uint_as_uint()?;
+        let first = match object_count {
+            Some(_) => stream_dict
+                .try_get_key(b"/First")?
+                .try_get_value_as_int_as_int()?,
+            None => None,
         };
-        let first = match Self::object_stream_integer(&stream_dict, b"/First", "/First") {
-            Ok(value) => value,
-            Err(_) => {
-                // cov:ignore-start: qtest fuzz-16214 reaches the malformed source-key warning; cargo unit fixtures cover the sibling /N path
-                self.push_damaged_warning(format!(
-                    "object stream {stream_number} has incorrect keys"
-                ))
-                .map_err(ObjectStreamResolutionError::WarningDelivery)?;
-                return Ok(());
-            } // cov:ignore-end
+        let (Some(object_count), Some(first)) = (object_count, first) else {
+            self.push_damaged_warning_for_object(
+                stream_number,
+                format!("object stream {stream_number} has incorrect keys"),
+            )
+            .map_err(ObjectStreamResolutionError::WarningDelivery)?;
+            return Ok(());
         };
         // qpdf validates `/N` and `/First` before it calls
         // `getStreamData(qpdf_dl_specialized)` (`QPDF.cc:1779-1792`). Keep
@@ -3018,53 +3119,125 @@ impl<R: Read + Seek> ResolverHandle<R> {
         // read position.
         let decoded_stream_data =
             stream_handle.get_stream_data(crate::writer::DecodeLevel::Specialized)?;
-        let mut tokenizer = Tokenizer::new(&decoded_stream_data);
-        let mut members = BTreeMap::new();
-        for _ in 0..object_count {
-            let (object_number, object_offset) = tokenizer.next_object_stream_header_pair()?;
-            let object_number = u32::try_from(object_number)
-                .map_err(|_| Error::parse(0, "object stream object number is invalid"))?;
-            let object_offset = usize::try_from(object_offset)
-                .map_err(|_| Error::parse(0, "object stream object offset is invalid"))?;
-            // qpdf stores the header in std::map<int, int>, so an object
-            // number repeated in the header keeps the last offset and the
-            // remaining members are visited in ascending object-number order
-            // (`QPDF.cc:1788-1790`).
-            members.insert(object_number, object_offset);
+        let end_offset = decoded_stream_data.len();
+        // qpdf keeps `/First` signed; a negative value only fails when a
+        // member's buffer is built below.
+        let first = i64::from(first);
+        if first >= end_offset as i64 {
+            return Err(ObjectStreamResolutionError::MemberWarning {
+                stream_number,
+                object_ref: ObjectRef::new(stream_number, 0),
+                offset: self.core.borrow().input.borrow().last_offset(),
+                message: format!("object stream {stream_number} has invalid /First entry"),
+            });
         }
 
-        for (object_number, object_offset) in members {
+        // qpdf 12.4.3 keeps the header entries in file order with each
+        // member's size bounded by the next valid entry's offset
+        // (`QPDF_objects.cc` `resolveObjectsInStream`).
+        let mut tokenizer = Tokenizer::new(&decoded_stream_data);
+        let mut members: Vec<(u32, i64, usize)> = Vec::new();
+        let mut id = 0u32;
+        let mut last_offset: i64 = -1;
+        let mut is_first = true;
+        for _ in 0..object_count {
+            let (object_number, object_offset, id_offset, offset_offset) =
+                match tokenizer.next_object_stream_header_entry()? {
+                    Ok(entry) => entry,
+                    Err(offset) => {
+                        return Err(ObjectStreamResolutionError::MemberWarning {
+                            stream_number,
+                            object_ref: ObjectRef::new(0, 0),
+                            offset: offset as u64,
+                            message: "expected integer in object stream header".to_owned(),
+                        });
+                    }
+                };
+            let warn = |number: i64, offset: usize, message: String| {
+                self.push_object_stream_warning_for_id(
+                    stream_number,
+                    number,
+                    offset as u64,
+                    message,
+                )
+                .map_err(ObjectStreamResolutionError::WarningDelivery)
+            };
+            if object_number == i64::from(stream_number) {
+                warn(
+                    object_number,
+                    id_offset,
+                    "object stream claims to contain itself".to_owned(),
+                )?;
+                continue;
+            }
+            if object_number < 1 {
+                warn(object_number, id_offset, "object id is invalid".to_owned())?;
+                continue;
+            }
+            if object_offset <= last_offset {
+                warn(
+                    object_number,
+                    offset_offset,
+                    format!(
+                        "offset {object_offset} is invalid (must be larger than previous offset {last_offset})"
+                    ),
+                )?;
+                continue;
+            }
+            if object_number > i64::from(self.xref_table_max_id()) {
+                continue;
+            }
+            if first.saturating_add(object_offset) >= end_offset as i64 {
+                warn(
+                    object_number,
+                    offset_offset,
+                    format!("offset {object_offset} is too large"),
+                )?;
+                continue;
+            }
+            if is_first {
+                is_first = false;
+            } else {
+                members.push((
+                    id,
+                    last_offset + first,
+                    (object_offset - last_offset) as usize,
+                ));
+            }
+            last_offset = object_offset;
+            id = object_number as u32;
+        }
+        if !is_first {
+            let start = last_offset + first;
+            members.push((id, start, (end_offset as i64 - start) as usize));
+        }
+
+        for (object_number, member_start, member_size) in members {
             let object_ref = ObjectRef::new(object_number, 0);
             if !matches!(
                 self.xref_entry(object_ref),
                 Some(XrefEntry::Compressed { stream, .. }) if stream == stream_number
             ) {
-                if self.xref_entry(object_ref).is_none() {
-                    // qpdf's `m->xref_table[og]` inserts a default type-0
-                    // entry even when the object-stream header mentions an
-                    // object absent from the effective xref table.
-                    self.insert_default_xref_entry(object_ref);
-                }
                 // qpdf skips an ObjStm member that has since been overridden
-                // by another effective xref entry (`QPDF.cc:1792-1795`).
+                // by another effective xref entry.
                 continue;
             }
 
             let member_handle = self.get_object_handle(object_ref);
+            if member_handle.is_resolved() && !self.is_resolving(object_ref) {
+                // qpdf leaves alone a member that was replaced before this
+                // object stream was read.
+                continue;
+            }
 
-            let member_start = first
-                .checked_add(object_offset)
-                .ok_or_else(|| Error::parse(0, "object stream member offset overflow"))?;
-            // qpdf seeks the member input even when the declared offset is
-            // beyond the decoded ObjStm payload. Let the live parser emit its
-            // normal EOF diagnostic instead of manufacturing a range error
-            // (`QPDF.cc:1825-1828`).
-            let member_data = decoded_stream_data.get(member_start..).unwrap_or_default();
-            // `InputSource::getLastOffset()` remains at the decoded EOF after
-            // that seek/read attempt; use the same offset for the warning.
-            let diagnostic_start = member_start.min(decoded_stream_data.len());
-            let member_start = i64::try_from(diagnostic_start)
-                .map_err(|_| Error::parse(0, "object stream member offset is too large"))?;
+            // qpdf's `is::OffsetBuffer` constructor throws `std::logic_error`
+            // for a negative global offset (`InputSource_private.hh:25-27`).
+            let Ok(data_start) = usize::try_from(member_start) else {
+                return Err(ObjectStreamResolutionError::Operation(Error::Internal(
+                    "is::OffsetBuffer constructed with negative offset".to_owned(),
+                )));
+            };
+            let member_data = &decoded_stream_data[data_start..data_start + member_size];
             let description_template =
                 Rc::new(self.object_stream_description_template(stream_number, object_ref));
             self.set_last_object_description(object_ref, None)?;
@@ -3117,18 +3290,6 @@ impl<R: Read + Seek> ResolverHandle<R> {
             }
         }
         Ok(())
-    }
-
-    fn object_stream_integer(stream_dict: &ObjectHandle, key: &[u8], label: &str) -> Result<usize> {
-        let value = stream_dict.try_get_key(key)?.try_as_integer()?;
-        let Some(value) = value else {
-            return Err(Error::parse(
-                0,
-                format!("object stream {label} is not an integer"),
-            ));
-        };
-        usize::try_from(value)
-            .map_err(|_| Error::parse(0, format!("object stream {label} is invalid")))
     }
 
     fn resolve_object_stream_or_null(
@@ -3681,6 +3842,49 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// header scan.  The source is already owned by this resolver before the
     /// scan starts; changing the offset here is the Rust equivalent of qpdf's
     /// `OffsetInputSource` wrapper (`QPDF.cc:406-409`).
+    pub(crate) fn set_xref_table_max_offset(&self, max_offset: u64) {
+        let mut core = self.core.borrow_mut();
+        if u64::from(core.xref_table_max_id) > max_offset / 3 {
+            core.xref_table_max_id = (max_offset / 3) as u32;
+        }
+    }
+
+    /// qpdf's `m->xref_table_max_id`.
+    pub(crate) fn xref_table_max_id(&self) -> u32 {
+        self.core.borrow().xref_table_max_id
+    }
+
+    /// qpdf's `m->resolving.contains(og)`.
+    fn is_resolving(&self, object_ref: ObjectRef) -> bool {
+        ObjGen::try_from_object_ref(object_ref)
+            .is_ok_and(|object_gen| self.core.borrow().resolving.contains(&object_gen))
+    }
+
+    /// Warn through qpdf 12.4.3's `resolveObjectsInStream` `damaged` helper,
+    /// whose object description is `object <id> 0` for any header id,
+    /// including ids below 1.
+    fn push_object_stream_warning_for_id(
+        &self,
+        stream_number: u32,
+        object_number: i64,
+        offset: u64,
+        message: String,
+    ) -> Result<()> {
+        let mut filename = self.core.borrow().description.clone();
+        if !filename.is_empty() {
+            filename.push(b' ');
+        }
+        filename.extend_from_slice(format!("object stream {stream_number}").as_bytes());
+        self.push_qpdf_warning(Exc::new_with_zero_offset_valid(
+            ErrorCode::DamagedPdf,
+            filename,
+            format!("object {object_number} 0"),
+            i64::try_from(offset).unwrap_or(i64::MAX),
+            message,
+            true,
+        ))
+    }
+
     pub(crate) fn set_header_offset(&self, offset: usize) {
         let mut core = self.core.borrow_mut();
         core.header_offset = offset;
@@ -4123,7 +4327,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
             Vec::new()
         };
         self.seek(offset).map_err(ReadObjectAtOffsetError::Body)?;
-        let (found_raw, parsed, trailing, trailing_start, object_header_offset) = {
+        let (found_raw, parsed, trailing, trailing_start, object_header_offset, parse_description) = {
             let mut input = self.live_input();
             let header_tokens = {
                 let mut tokenizer = LiveTokenSource::new(&mut input);
@@ -4192,6 +4396,10 @@ impl<R: Read + Seek> ResolverHandle<R> {
             // resolver read may overwrite it; that clobber is observable in
             // the trailing expected-endobj warning.
             self.set_last_qpdf_obj_gen_description(found_raw, read_description.as_deref());
+            // qpdf's parser renders its warnings with
+            // `m->last_object_description` (`QPDF_objects.cc:1315-1326`), so a
+            // caller description such as "xref stream" prefixes them.
+            let parse_description = self.core.borrow().last_object_description_bytes.clone();
             // qpdf parses with sanity checks once the xref was reconstructed
             // and while an xref stream is being read
             // (`QPDF_objects.cc:1320-1326`).
@@ -4279,6 +4487,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 trailing,
                 trailing_start,
                 object_header_offset,
+                parse_description,
             )
         };
 
@@ -4305,7 +4514,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
             self.push_qpdf_warning(Exc::new(
                 ErrorCode::DamagedPdf,
                 &warning_filename,
-                format!("object {} {}", found_raw.get_obj(), found_raw.get_gen()),
+                parse_description.clone(),
                 i64::try_from(warning_offset).unwrap_or(i64::MAX),
                 warning.message,
             ))
@@ -5970,7 +6179,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 // into a resolution-time xref-recovery trigger.
                 if offset == 0 {
                     self.set_last_qpdf_obj_gen_description(object_gen, None);
-                    self.push_warning_at_with_last_object_description(0, "object has offset 0")?;
+                    self.push_zero_offset_warning()?;
                     handle.set_resolved(ObjectValue::Null);
                     return Ok(());
                 }
@@ -6781,11 +6990,11 @@ mod tests {
 
         assert_eq!(
             String::from_utf8_lossy(resolver.repair_diagnostics().entries()[0].what_bytes()),
-            "object 7 0: no offset"
+            "object 7 0, offset 0: no offset"
         );
         assert_eq!(
             output.lock().unwrap().as_slice(),
-            b"WARNING: object 7 0: no offset\n"
+            b"WARNING: object 7 0, offset 0: no offset\n"
         );
     }
 
@@ -9292,9 +9501,29 @@ mod tests {
             let path = directory.path().join(format!("{name}.pdf"));
             fs::write(&path, &encrypted).expect("write encrypted stream fixture");
 
+            let mut pdf = Pdf::open_with_options(
+                Cursor::new(encrypted.clone()),
+                crate::PdfOpenOptions {
+                    password: b"user-pw".to_vec(),
+                    ..crate::PdfOpenOptions::default()
+                },
+            )
+            .expect("open encrypted stream fixture");
+            // The fixture helper puts its own Catalog in front of this one,
+            // and the writer renumbers objects, so follow /Probe to the
+            // stream.
+            let mut probe = pdf.root_handle().expect("encrypted Catalog");
+            while !probe.try_is_stream().expect("inspect /Probe") {
+                probe = probe.try_get_key(b"/Probe").expect("resolve /Probe");
+            }
+            let object_ref = probe
+                .qpdf_obj_gen()
+                .and_then(|object_gen| object_gen.to_object_ref())
+                .expect("indirect /Probe stream");
+
             let qpdf = Command::new("/usr/bin/qpdf")
                 .arg("--password=user-pw")
-                .arg("--show-object=3")
+                .arg(format!("--show-object={}", object_ref.number))
                 .arg("--raw-stream-data")
                 .arg(&path)
                 .output()
@@ -9309,15 +9538,6 @@ mod tests {
             }
             assert_eq!(qpdf.stdout, plaintext, "{name}: qpdf oracle bytes");
 
-            let mut pdf = Pdf::open_with_options(
-                Cursor::new(encrypted),
-                crate::PdfOpenOptions {
-                    password: b"user-pw".to_vec(),
-                    ..crate::PdfOpenOptions::default()
-                },
-            )
-            .expect("open encrypted stream fixture");
-            let object_ref = ObjectRef::new(3, 0);
             let stream: ObjectHandle = pdf.get_object_handle(object_ref);
             stream
                 .try_is_scalar()
@@ -9721,7 +9941,7 @@ mod tests {
         assert_eq!(
             handle
                 .peek_as_dictionary()
-                .expect("the catalog is a dictionary")
+                .expect("the page is a dictionary")
                 .get(b"/Type".as_slice())
                 .and_then(crate::ObjectHandle::peek_as_name),
             Some(b"Catalog".to_vec())
@@ -9900,7 +10120,7 @@ mod tests {
     #[test]
     fn a_reference_already_being_resolved_takes_the_loop_branch_and_leaves_the_outer_mark() {
         let mut pdf = Pdf::open_mem_owned(minimal_pdf_bytes()).expect("open");
-        let object_ref = ObjectRef::new(1, 0);
+        let object_ref = ObjectRef::new(3, 0);
         let handle: ObjectHandle = pdf.get_object_handle(object_ref);
         handle.set_parsed_offset_if_unset(100);
 
@@ -9948,7 +10168,7 @@ mod tests {
     #[test]
     fn a_resolution_failure_warns_and_resolves_null_without_leaking_in_progress_mark() {
         let mut pdf = Pdf::open_mem_owned(minimal_pdf_bytes()).expect("open");
-        let object_ref = ObjectRef::new(1, 0);
+        let object_ref = ObjectRef::new(3, 0);
         pdf.resolver.insert_xref_entry(
             object_ref,
             crate::XrefEntry::Compressed {
@@ -9985,7 +10205,7 @@ mod tests {
     /// warning/null path rather than being handed to `Pdf`'s raw-object route.
     #[test]
     fn a_malformed_compressed_class_resolves_to_null_without_the_legacy_route() {
-        let object_ref = ObjectRef::new(1, 0);
+        let object_ref = ObjectRef::new(3, 0);
 
         let mut pdf = Pdf::open_mem_owned(minimal_pdf_bytes()).expect("open");
         pdf.resolver.insert_xref_entry(
@@ -10013,7 +10233,7 @@ mod tests {
     #[test]
     fn an_object_stream_with_incorrect_keys_uses_qpdf_warning_context() {
         let mut pdf = Pdf::open_mem_owned(minimal_pdf_bytes()).expect("open");
-        let member_ref = ObjectRef::new(1, 0);
+        let member_ref = ObjectRef::new(3, 0);
         let stream_ref = ObjectRef::new(4, 0);
         pdf.resolver.insert_xref_entry(
             member_ref,
@@ -10054,7 +10274,8 @@ mod tests {
             })
             .expect("the incorrect-key warning must be recorded");
         assert_eq!(warning.get_file_position(), 11_551);
-        assert_eq!(warning.get_object(), b"object 1 0");
+        // qpdf 12.4.3 names the object stream itself, not the member.
+        assert_eq!(warning.get_object(), b"object 4 0");
         assert_eq!(warning.get_error_code(), ErrorCode::DamagedPdf);
     }
 
@@ -10196,7 +10417,7 @@ mod tests {
     }
 
     #[test]
-    fn an_objstm_duplicate_header_keeps_the_last_offset_like_qpdfs_map() {
+    fn an_objstm_duplicate_header_parses_each_entry_and_keeps_the_last() {
         let stream_ref = ObjectRef::new(4, 0);
         let member_ref = ObjectRef::new(7, 0);
         let rejected_first = b"[ 2147483648 0 R ]";
@@ -10253,12 +10474,14 @@ mod tests {
         let member = resolver.get_object_handle(member_ref);
         member
             .try_dereference()
-            .expect("the duplicate's final header entry is the one qpdf parses");
+            .expect("the duplicate's final header entry is the one qpdf keeps");
         assert_eq!(
             member.try_get_key(b"/Value").unwrap().peek_as_integer(),
             Some(2)
         );
-        assert!(!resolver
+        // qpdf 12.4.3 keeps header entries in file order and parses each,
+        // so the first body's parse warning is still delivered.
+        assert!(resolver
             .repair_diagnostics()
             .entries()
             .iter()
@@ -10371,7 +10594,7 @@ mod tests {
         assert_eq!(warning.get_error_code(), ErrorCode::Unsupported);
         assert_eq!(warning.get_filename(), b"");
         assert_eq!(warning.get_object(), b"");
-        assert_eq!(warning.get_file_position(), -1);
+        assert_eq!(warning.get_file_position(), 0);
         assert_eq!(
             warning.get_message_detail(),
             b"getStreamData called on unfilterable stream"
@@ -10800,7 +11023,7 @@ mod tests {
     }
 
     #[test]
-    fn an_object_stream_reports_eof_for_a_member_offset_out_of_range() {
+    fn an_object_stream_rejects_a_first_entry_beyond_the_decoded_data() {
         let stream_ref = ObjectRef::new(4, 0);
         let member_ref = ObjectRef::new(7, 0);
         let stream_data = b"7 0 << /Value 1 >>".to_vec();
@@ -10846,13 +11069,17 @@ mod tests {
         resolver
             .get_object_handle(member_ref)
             .try_dereference()
-            .expect("qpdf catches an out-of-range member offset and resolves it to null");
+            .expect("qpdf catches an out-of-range /First and resolves the member to null");
         assert!(resolver.get_object_handle(member_ref).peek_is_null());
-        assert!(resolver
-            .repair_diagnostics()
+        let diagnostics = resolver.repair_diagnostics();
+        let warning = diagnostics
             .entries()
             .iter()
-            .any(|diagnostic| diagnostic.message_string().contains("unexpected EOF")));
+            .find(|diagnostic| {
+                diagnostic.get_message_detail() == b"object stream 4 has invalid /First entry"
+            })
+            .expect("qpdf 12.4.3 rejects a /First beyond the decoded data");
+        assert_eq!(warning.get_object(), b"object 4 0");
     }
 
     #[test]
@@ -11494,21 +11721,6 @@ mod tests {
     }
 
     #[test]
-    fn object_stream_integer_rejects_a_non_integer_metadata_value() {
-        let dictionary = ObjectHandle::dictionary(vec![(
-            b"N".to_vec(),
-            ObjectHandle::name(b"not-an-integer".to_vec()),
-        )]);
-        let error =
-            ResolverHandle::<Cursor<Vec<u8>>>::object_stream_integer(&dictionary, b"/N", "/N")
-                .expect_err("object-stream metadata must be integer");
-        assert!(matches!(
-            error,
-            Error::Parse { message, .. } if message == "object stream /N is not an integer"
-        ));
-    }
-
-    #[test]
     fn stream_recovery_without_a_terminator_treats_the_payload_as_empty() {
         for payload in [b"abc".as_slice(), b"e", b"enx", b"end"] {
             let resolver = resolver_over(payload.to_vec());
@@ -11604,7 +11816,7 @@ mod tests {
     }
 
     #[test]
-    fn an_absent_objstm_header_entry_uses_qpdfs_default_xref_and_warns_when_resolved() {
+    fn an_absent_objstm_header_entry_adds_no_xref_entry() {
         let (bytes, stream_offset) = compressed_object_stream_fixture();
         let stream_ref = ObjectRef::new(4, 0);
         let present_ref = ObjectRef::new(7, 0);
@@ -11639,32 +11851,24 @@ mod tests {
             .try_dereference()
             .expect("the present member triggers ObjStm header inspection");
 
-        assert_eq!(
-            resolver.xref_entries().get(&absent_ref),
-            Some(&XrefEntry::Free { next: 0 })
-        );
-        assert!(!resolver.source_xref_entries().contains_key(&absent_ref));
+        // qpdf 12.4.3 looks the header ids up with `find`, so an absent id
+        // gains no default xref entry and later resolves to null silently.
+        assert_eq!(resolver.xref_entries().get(&absent_ref), None);
 
         let absent = resolver.get_object_handle(absent_ref);
         absent
             .try_dereference()
-            .expect("qpdf's default xref entry resolves to null after warning");
+            .expect("an object missing from the xref table resolves to null");
         assert!(absent.peek_is_null());
-        assert!(resolver
-            .repair_diagnostics()
-            .entries()
-            .iter()
-            .any(|diagnostic| diagnostic
-                .message_string()
-                .contains("object 8/0 has unexpected xref entry type")));
+        assert!(resolver.repair_diagnostics().entries().is_empty());
     }
 
     #[test]
-    fn an_objstm_default_xref_warning_delivery_error_propagates() {
+    fn an_objstm_header_warning_delivery_failure_is_caught_by_resolve() {
         let stream_ref = ObjectRef::new(4, 0);
         let member_ref = ObjectRef::new(7, 0);
-        let absent_ref = ObjectRef::new(8, 0);
-        let header = b"7 0 8 14 ";
+        // The stream's own id in its header warns before any member parses.
+        let header = b"4 0 7 0 ";
         let mut stream_data = header.to_vec();
         stream_data.extend_from_slice(b"<< /Value 1 >>");
         let stream_dict = ObjectHandle::dictionary(vec![
@@ -11713,17 +11917,25 @@ mod tests {
                 stream_token_filters: Default::default(),
             })));
 
+        // Like qpdf, the sink failure surfaces through `resolve`'s generic
+        // catch as an "error reading object" warning.
         resolver
             .get_object_handle(member_ref)
             .try_dereference()
-            .expect("the present member creates qpdf's default xref entry");
-        assert!(matches!(
-            resolver
-                .get_object_handle(absent_ref)
-                .try_dereference()
-                .expect_err("default-xref warning delivery must propagate"),
-            Error::System(message) if message == "sink write failure 1"
-        ));
+            .expect("resolve catches the sink failure");
+        let messages: Vec<_> = resolver
+            .repair_diagnostics()
+            .entries()
+            .iter()
+            .map(|diagnostic| diagnostic.message_string())
+            .collect();
+        assert_eq!(
+            messages,
+            [
+                "object stream claims to contain itself",
+                "object 7/0: error reading object: sink write failure 1"
+            ]
+        );
     }
 
     #[test]
@@ -11946,7 +12158,7 @@ mod tests {
     #[test]
     fn a_detected_loop_warns_with_qpdfs_message_text() {
         let mut pdf = Pdf::open_mem_owned(minimal_pdf_bytes()).expect("open");
-        let object_ref = ObjectRef::new(1, 0);
+        let object_ref = ObjectRef::new(3, 0);
         let handle: ObjectHandle = pdf.get_object_handle(object_ref);
         assert!(
             pdf.repair_diagnostics().entries().is_empty(),
@@ -11969,7 +12181,7 @@ mod tests {
             .iter()
             .map(|entry| String::from_utf8_lossy(entry.what_bytes()).into_owned())
             .collect::<Vec<_>>();
-        assert_eq!(messages, ["offset 42: loop detected resolving object 1 0"]);
+        assert_eq!(messages, ["offset 42: loop detected resolving object 3 0"]);
         assert_eq!(
             diagnostics.entries()[0].get_file_position(),
             42,
@@ -11980,7 +12192,7 @@ mod tests {
     #[test]
     fn loop_warning_sink_failure_propagates_after_collection() {
         let mut pdf = Pdf::open_mem_owned(minimal_pdf_bytes()).unwrap();
-        let object_ref = ObjectRef::new(1, 0);
+        let object_ref = ObjectRef::new(3, 0);
         let handle: ObjectHandle = pdf.get_object_handle(object_ref);
         let logger = crate::Logger::create();
         logger.set_warn(Some(crate::pipeline::PipelineHandle::new(
@@ -12012,7 +12224,7 @@ mod tests {
     #[test]
     fn resolver_warnings_and_document_warnings_share_one_ordered_collection() {
         let mut pdf = Pdf::open_mem_owned(minimal_pdf_bytes()).expect("open");
-        let object_ref = ObjectRef::new(1, 0);
+        let object_ref = ObjectRef::new(3, 0);
         let handle: ObjectHandle = pdf.get_object_handle(object_ref);
 
         pdf.resolver.push_warning("before the loop").unwrap();
@@ -12036,7 +12248,7 @@ mod tests {
             messages,
             [
                 "before the loop",
-                "loop detected resolving object 1 0",
+                "loop detected resolving object 3 0",
                 "after the loop"
             ]
         );
@@ -12166,14 +12378,22 @@ mod tests {
             pdf.get_object_handle(ObjectRef::new(2, 0)),
             pdf.get_object_handle(ObjectRef::new(3, 0)),
         ];
-        assert!(members.iter().all(|member| !member.is_resolved()));
+        // qpdf 12.4.3 already read the Catalog and /Pages while parsing;
+        // the object stream map must not resolve anything further.
+        let resolved: Vec<bool> = members.iter().map(ObjectHandle::is_resolved).collect();
         let before = pdf
             .resolver
             .with_reader_mut(|reader| (reader.reads, reader.seeks));
         let mut mapping = BTreeMap::from([(1, 99), (2, 42), (9, 88)]);
         pdf.get_object_stream_data(&mut mapping);
         assert_eq!(mapping, BTreeMap::from([(1, 99), (2, 4), (3, 4), (9, 88)]));
-        assert!(members.iter().all(|member| !member.is_resolved()));
+        assert_eq!(
+            members
+                .iter()
+                .map(ObjectHandle::is_resolved)
+                .collect::<Vec<_>>(),
+            resolved
+        );
         assert_eq!(
             pdf.resolver
                 .with_reader_mut(|reader| (reader.reads, reader.seeks)),
@@ -12286,7 +12506,7 @@ mod tests {
     #[test]
     fn an_uncompressed_object_resolves_and_a_second_dereference_does_not_re_read() {
         let mut pdf = Pdf::open(CountingReader::new(minimal_pdf_bytes())).expect("open");
-        let handle = pdf.get_object_handle(ObjectRef::new(1, 0));
+        let handle = pdf.get_object_handle(ObjectRef::new(3, 0));
         let before = pdf.resolver.with_reader_mut(|reader| reader.reads);
 
         handle
@@ -12304,7 +12524,7 @@ mod tests {
                 .expect("the catalog is a dictionary")
                 .get(b"/Type".as_slice())
                 .and_then(crate::ObjectHandle::peek_as_name),
-            Some(b"Catalog".to_vec())
+            Some(b"Page".to_vec())
         );
 
         handle.try_is_scalar().expect("a resolved slot is terminal");
@@ -12767,7 +12987,8 @@ mod tests {
                 .as_bytes(),
         );
 
-        let mut pdf = Pdf::open_mem_owned(pdf).expect("open");
+        let mut pdf =
+            Pdf::open_mem_owned(crate::test_catalog::with_separate_catalog(&pdf)).expect("open");
         let handle: ObjectHandle = pdf.get_object_handle(ObjectRef::new(1, 0));
         handle.try_is_scalar().expect("resolve");
 
@@ -12807,7 +13028,10 @@ mod tests {
                 .as_bytes(),
         );
 
-        let mut pdf = Pdf::open(CountingReader::new(bytes)).expect("open");
+        let mut pdf = Pdf::open(CountingReader::new(
+            crate::test_catalog::with_separate_catalog(&bytes),
+        ))
+        .expect("open");
         let handle: ObjectHandle = pdf.get_object_handle(ObjectRef::new(1, 0));
         // `Pdf::open`'s own xref load has already pulled; only the resolution
         // is under test.
@@ -12835,6 +13059,9 @@ mod tests {
 
     /// Build a classic-xref document out of already-framed object bodies,
     /// `bodies[i]` being object `i + 1`.
+    /// Objects 1..=N from `bodies`, then a Catalog (object N+1) that holds
+    /// object 1 as `/Probe`. qpdf 12.4.3 resolves the Catalog and its
+    /// `/Pages` while parsing, so the subject objects stay unread at open.
     fn pdf_with_bodies(bodies: &[Vec<u8>]) -> Vec<u8> {
         let mut pdf = Vec::new();
         pdf.extend_from_slice(b"%PDF-1.4\n");
@@ -12843,17 +13070,27 @@ mod tests {
             offsets.push(pdf.len() as u64);
             pdf.extend_from_slice(body);
         }
+        let catalog = bodies.len() + 1;
+        offsets.push(pdf.len() as u64);
+        pdf.extend_from_slice(
+            format!(
+                "{catalog} 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Probe 1 0 R >>\nendobj\n"
+            )
+            .as_bytes(),
+        );
 
         let xref_start = pdf.len() as u64;
-        let size = bodies.len() + 1;
+        let size = bodies.len() + 2;
         let mut xref = format!("xref\n0 {size}\n0000000000 65535 f \n");
         for offset in &offsets {
             xref.push_str(&format!("{offset:010} 00000 n \n"));
         }
         pdf.extend_from_slice(xref.as_bytes());
         pdf.extend_from_slice(
-            format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref_start}\n%%EOF\n")
-                .as_bytes(),
+            format!(
+                "trailer\n<< /Size {size} /Root {catalog} 0 R >>\nstartxref\n{xref_start}\n%%EOF\n"
+            )
+            .as_bytes(),
         );
         pdf
     }
@@ -14833,7 +15070,7 @@ mod tests {
             broken: false,
         })
         .expect("open");
-        let handle: ObjectHandle = pdf.get_object_handle(ObjectRef::new(1, 0));
+        let handle: ObjectHandle = pdf.get_object_handle(ObjectRef::new(3, 0));
         pdf.resolver.with_reader_mut(|reader| reader.broken = true);
 
         handle
@@ -14843,7 +15080,7 @@ mod tests {
         assert!(pdf.repair_diagnostics().entries().iter().any(|warning| {
             warning
                 .get_message_detail()
-                .starts_with(b"object 1/0: error reading object: ")
+                .starts_with(b"object 3/0: error reading object: ")
         }));
         assert!(
             pdf.resolver.core.borrow().resolving.is_empty(),
@@ -14889,7 +15126,7 @@ mod tests {
             options,
         )
         .expect("open");
-        let handle: ObjectHandle = pdf.get_object_handle(ObjectRef::new(1, 0));
+        let handle: ObjectHandle = pdf.get_object_handle(ObjectRef::new(3, 0));
         pdf.resolver.with_reader_mut(|reader| reader.broken = true);
 
         handle
@@ -14908,12 +15145,12 @@ mod tests {
                 "file is damaged",
                 "read 128 bytes",
                 "Attempting to reconstruct cross-reference table",
-                "read 10240 bytes",
+                "read 128 bytes",
             ],
             "qpdf warns the trigger, then propagates the live scan read failure"
         );
         assert_eq!(diagnostics.entries()[1].get_filename(), b"input.pdf");
-        assert_eq!(diagnostics.entries()[1].get_file_position(), 9);
+        assert_eq!(diagnostics.entries()[1].get_file_position(), 115);
         assert_eq!(diagnostics.entries()[3].get_filename(), b"input.pdf");
         assert_eq!(diagnostics.entries()[3].get_file_position(), 0);
         assert_eq!(diagnostics.entries()[3].get_error_code(), ErrorCode::System);
@@ -15421,7 +15658,9 @@ mod tests {
     fn recovered_objstm_member_pdf() -> Vec<u8> {
         let mut pdf = b"%PDF-1.7\n".to_vec();
         let catalog_offset = pdf.len() as u64;
-        pdf.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+        pdf.extend_from_slice(
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        );
 
         let object_stream_offset = pdf.len() as u64;
         let object_stream_data = b"7 0 << /Value 9 >>";
@@ -15462,7 +15701,11 @@ mod tests {
             repair: true,
             ..Default::default()
         };
-        let mut pdf = Pdf::open_mem_owned_with_options(bytes, options).expect("open");
+        let mut pdf = Pdf::open_mem_owned_with_options(
+            crate::test_catalog::with_separate_catalog(&bytes),
+            options,
+        )
+        .expect("open");
 
         assert!(!pdf.reconstructed_xref());
 
@@ -15503,7 +15746,9 @@ mod tests {
             ..Default::default()
         };
         let mut pdf = Pdf::open_mem_owned_with_options(
-            synthetic_mismatch_discovers_unindexed_object_pdf(),
+            crate::test_catalog::with_separate_catalog(
+                &synthetic_mismatch_discovers_unindexed_object_pdf(),
+            ),
             options,
         )
         .expect("open recovery fixture");
@@ -15542,7 +15787,9 @@ mod tests {
         mut replace: impl FnMut(&mut Pdf<std::io::Cursor<Vec<u8>>>, ObjectRef, i64),
     ) {
         let mut pdf = Pdf::open_mem_owned_with_options(
-            synthetic_mismatch_discovers_unindexed_object_pdf(),
+            crate::test_catalog::with_separate_catalog(
+                &synthetic_mismatch_discovers_unindexed_object_pdf(),
+            ),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -15617,7 +15864,9 @@ mod tests {
     #[test]
     fn reconstruction_discards_loaded_free_object_tombstones() {
         let mut pdf = Pdf::open_mem_owned_with_options(
-            synthetic_mismatch_discovers_loaded_tombstone_pdf(),
+            crate::test_catalog::with_separate_catalog(
+                &synthetic_mismatch_discovers_loaded_tombstone_pdf(),
+            ),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -15651,8 +15900,11 @@ mod tests {
             repair: true,
             ..Default::default()
         };
-        let mut pdf =
-            Pdf::open_mem_owned_with_options(synthetic_mismatch_pdf(true), options).expect("open");
+        let mut pdf = Pdf::open_mem_owned_with_options(
+            crate::test_catalog::with_separate_catalog(&synthetic_mismatch_pdf(true)),
+            options,
+        )
+        .expect("open");
 
         let recovered: ObjectHandle = pdf.get_object_handle(ObjectRef::new(1, 0));
         recovered
@@ -15666,7 +15918,7 @@ mod tests {
         assert!(pdf.reconstructed_xref());
 
         let mut second_pdf = Pdf::open_mem_owned_with_options(
-            synthetic_mismatch_pdf(true),
+            crate::test_catalog::with_separate_catalog(&synthetic_mismatch_pdf(true)),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -15686,7 +15938,7 @@ mod tests {
     #[test]
     fn public_resolve_preserves_absent_recovery_as_null() {
         let mut pdf = Pdf::open_mem_owned_with_options(
-            synthetic_mismatch_pdf(false),
+            crate::test_catalog::with_separate_catalog(&synthetic_mismatch_pdf(false)),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -15728,7 +15980,7 @@ mod tests {
     fn public_resolve_recovers_a_malformed_stream_after_xref_reconstruction() {
         let bytes = synthetic_malformed_recovery_mismatch_pdf();
         let mut pdf = Pdf::open_mem_owned_with_options(
-            bytes,
+            crate::test_catalog::with_separate_catalog(&bytes),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -15762,7 +16014,11 @@ mod tests {
             repair: false,
             ..Default::default()
         };
-        let mut pdf = Pdf::open_mem_owned_with_options(bytes, options).expect("open");
+        let mut pdf = Pdf::open_mem_owned_with_options(
+            crate::test_catalog::with_separate_catalog(&bytes),
+            options,
+        )
+        .expect("open");
 
         assert!(!pdf.reconstructed_xref());
 
@@ -15793,7 +16049,11 @@ mod tests {
             repair: true,
             ..Default::default()
         };
-        let mut pdf = Pdf::open_mem_owned_with_options(bytes, options).expect("open");
+        let mut pdf = Pdf::open_mem_owned_with_options(
+            crate::test_catalog::with_separate_catalog(&bytes),
+            options,
+        )
+        .expect("open");
 
         assert!(!pdf.reconstructed_xref());
 
@@ -15839,7 +16099,11 @@ mod tests {
             repair: true,
             ..Default::default()
         };
-        let mut pdf = Pdf::open_mem_owned_with_options(bytes, options).expect("open");
+        let mut pdf = Pdf::open_mem_owned_with_options(
+            crate::test_catalog::with_separate_catalog(&bytes),
+            options,
+        )
+        .expect("open");
 
         let handle: ObjectHandle = pdf.get_object_handle(ObjectRef::new(99, 0));
         handle
@@ -15854,7 +16118,10 @@ mod tests {
 
     #[test]
     fn zero_offset_xref_entry_warns_and_resolves_to_null_without_reconstruction() {
-        let mut pdf = Pdf::open_mem_owned(minimal_pdf_bytes()).expect("open");
+        let mut pdf = Pdf::open_mem_owned(crate::test_catalog::with_separate_catalog(
+            &minimal_pdf_bytes(),
+        ))
+        .expect("open");
         let object_ref = ObjectRef::new(1, 0);
         pdf.resolver
             .insert_xref_entry(object_ref, XrefEntry::Uncompressed { offset: 0 });
@@ -15872,7 +16139,7 @@ mod tests {
         assert!(
             pdf.repair_diagnostics().entries().iter().any(|diagnostic| {
                 diagnostic.get_file_position() == 0
-                    && diagnostic.message_string() == "object has offset 0"
+                    && diagnostic.message_string().as_bytes() == super::ZERO_OFFSET_WARNING
             }),
             "offset-zero resolution must emit qpdf's warning"
         );
@@ -15880,7 +16147,7 @@ mod tests {
         let warning = diagnostics
             .entries()
             .iter()
-            .find(|diagnostic| diagnostic.message_string() == "object has offset 0")
+            .find(|diagnostic| diagnostic.message_string().as_bytes() == super::ZERO_OFFSET_WARNING)
             .expect("the offset-zero warning must be retained");
         assert_eq!(
             warning.get_object(),
@@ -15995,7 +16262,7 @@ mod tests {
             .repair_diagnostics()
             .entries()
             .iter()
-            .any(|entry| entry.message_string() == "object has offset 0"));
+            .any(|entry| entry.message_string().as_bytes() == super::ZERO_OFFSET_WARNING));
     }
 
     #[test]
@@ -16212,7 +16479,7 @@ mod tests {
     #[test]
     fn raw_resolution_recovery_can_cache_the_rebuilt_object() {
         let pdf = Pdf::open_mem_owned_with_options(
-            synthetic_mismatch_pdf(true),
+            crate::test_catalog::with_separate_catalog(&synthetic_mismatch_pdf(true)),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -16233,7 +16500,7 @@ mod tests {
     #[test]
     fn raw_resolution_recovery_warns_when_the_rebuilt_object_is_absent() {
         let pdf = Pdf::open_mem_owned_with_options(
-            synthetic_mismatch_pdf(false),
+            crate::test_catalog::with_separate_catalog(&synthetic_mismatch_pdf(false)),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -16298,7 +16565,7 @@ mod tests {
                 .as_bytes(),
         );
         let pdf = Pdf::open_mem_owned_with_options(
-            bytes,
+            crate::test_catalog::with_separate_catalog(&bytes),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -16486,7 +16753,11 @@ mod tests {
             repair: true,
             ..Default::default()
         };
-        let mut pdf = Pdf::open_mem_owned_with_options(bytes, options).expect("open");
+        let mut pdf = Pdf::open_mem_owned_with_options(
+            crate::test_catalog::with_separate_catalog(&bytes),
+            options,
+        )
+        .expect("open");
 
         // First resolution triggers reconstruction and sets reconstructed_xref = true
         let recovery_trigger: ObjectHandle = pdf.get_object_handle(ObjectRef::new(1, 0));
@@ -16532,7 +16803,11 @@ mod tests {
             repair: true,
             ..Default::default()
         };
-        let pdf = Pdf::open_mem_owned_with_options(bytes, options).expect("open");
+        let pdf = Pdf::open_mem_owned_with_options(
+            crate::test_catalog::with_separate_catalog(&bytes),
+            options,
+        )
+        .expect("open");
 
         let err = Error::file_io(
             "read",
@@ -16600,8 +16875,11 @@ mod tests {
             repair: true,
             ..Default::default()
         };
-        let mut pdf = Pdf::open_mem_owned_with_options(malformed_recovery_pdf(), options)
-            .expect("open malformed-object fixture");
+        let mut pdf = Pdf::open_mem_owned_with_options(
+            crate::test_catalog::with_separate_catalog(&malformed_recovery_pdf()),
+            options,
+        )
+        .expect("open malformed-object fixture");
 
         let handle: ObjectHandle = pdf.get_object_handle(ObjectRef::new(1, 0));
         handle
@@ -16624,7 +16902,11 @@ mod tests {
             repair: true,
             ..Default::default()
         };
-        let mut pdf = Pdf::open_mem_owned_with_options(bytes, options).expect("open fixture");
+        let mut pdf = Pdf::open_mem_owned_with_options(
+            crate::test_catalog::with_separate_catalog(&bytes),
+            options,
+        )
+        .expect("open fixture");
         let object_one: ObjectHandle = pdf.get_object_handle(ObjectRef::new(1, 0));
         object_one
             .try_is_scalar()
@@ -16641,7 +16923,9 @@ mod tests {
     #[test]
     fn handle_recovery_updates_public_object_enumeration() {
         let mut pdf = Pdf::open_mem_owned_with_options(
-            synthetic_mismatch_discovers_unindexed_object_pdf(),
+            crate::test_catalog::with_separate_catalog(
+                &synthetic_mismatch_discovers_unindexed_object_pdf(),
+            ),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -16695,7 +16979,11 @@ mod tests {
     fn reconstruction_warns_and_resolves_to_null_when_the_detected_header_disappears() {
         let prefix = b"prefix\n";
         let mut bytes = prefix.to_vec();
-        bytes.extend_from_slice(&synthetic_mismatch_pdf(true));
+        // Offsets are relative to the header, so add the Catalog before the
+        // prefix.
+        bytes.extend_from_slice(&crate::test_catalog::with_separate_catalog(
+            &synthetic_mismatch_pdf(true),
+        ));
         let options = crate::PdfOpenOptions {
             repair: true,
             ..Default::default()
@@ -16720,7 +17008,9 @@ mod tests {
                 "file is damaged",
                 "expected n n obj",
                 "Attempting to reconstruct cross-reference table",
-                "object 1 0 not found in file after regenerating cross reference table",
+                // qpdf 12.4.3 gives up when the scan finds no objects; resolve
+                // catches the error as a warning (`QPDF_objects.cc:500-503,1700-1701`).
+                "unable to find objects while recovering damaged file",
             ],
             "reconstruction reads the same truncated live source instead of a pre-open snapshot"
         );
@@ -16735,8 +17025,9 @@ mod tests {
 
         assert_eq!(
             pdf.resolver.max_object_number(),
-            Some(1),
-            "the canonical trailer rebind registers /Root during open"
+            Some(3),
+            "qpdf 12.4.3's open-time page-tree check reads /Root and /Pages, \
+             which registers the page they reference"
         );
 
         let first = pdf.get_object_count().expect("prepare object cache");
@@ -16824,7 +17115,9 @@ mod tests {
     #[test]
     fn get_object_count_rescans_after_xref_reconstruction() {
         let mut pdf = Pdf::open_mem_owned_with_options(
-            synthetic_mismatch_discovers_unindexed_object_pdf(),
+            crate::test_catalog::with_separate_catalog(
+                &synthetic_mismatch_discovers_unindexed_object_pdf(),
+            ),
             crate::PdfOpenOptions {
                 repair: true,
                 ..Default::default()
@@ -16832,12 +17125,14 @@ mod tests {
         )
         .expect("open recovery fixture");
 
-        assert_eq!(pdf.get_object_count().expect("prepare after recovery"), 3);
+        // Object 4 is the Catalog the fixture helper adds.
+        assert_eq!(pdf.get_object_count().expect("prepare after recovery"), 4);
         assert!(pdf.reconstructed_xref());
         for object_ref in [
             ObjectRef::new(1, 0),
             ObjectRef::new(2, 0),
             ObjectRef::new(3, 0),
+            ObjectRef::new(4, 0),
         ] {
             let handle = pdf
                 .resolver
@@ -17021,7 +17316,7 @@ mod tests {
         );
 
         let mut pdf = Pdf::open(Breakable {
-            inner: std::io::Cursor::new(bytes),
+            inner: std::io::Cursor::new(crate::test_catalog::with_separate_catalog(&bytes)),
             enabled: false,
             calls_since_enabled: 0,
             fail_from_call: 0,

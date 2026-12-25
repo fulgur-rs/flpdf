@@ -54,7 +54,12 @@ fn test_0_1_fixtures_match_committed_qpdf_merged_output() {
         let expected =
             fs::read(fixture_dir().join(format!("{name}.out"))).expect("read qpdf oracle output");
         let (status, actual) = run_fixture(&name);
-        let expected_status = if name == "open_repair_failure" { 2 } else { 0 };
+        let expected_status = if name == "open_repair_failure" || name == "empty_reconstructed_xref"
+        {
+            2
+        } else {
+            0
+        };
         assert_eq!(status, Some(expected_status), "{name}: unexpected status");
         assert_eq!(actual, expected, "{name}: merged output differs");
     }
@@ -87,12 +92,14 @@ fn open_repair_failure_matches_qpdf_output_and_exit_two() {
 }
 
 #[test]
-fn empty_reconstructed_xref_matches_qpdf_output_and_exit_zero() {
+fn empty_reconstructed_xref_matches_qpdf_output_and_exit_two() {
+    // qpdf 12.4.3 gives up when reconstruction finds neither a trailer with
+    // a /Root nor a catalog (`QPDF_objects.cc:446-499`).
     let expected = fs::read(fixture_dir().join("empty_reconstructed_xref.out"))
         .expect("read qpdf oracle output");
     let (status, actual) = run_fixture("empty_reconstructed_xref");
 
-    assert_eq!(status, Some(0));
+    assert_eq!(status, Some(2));
     assert_eq!(actual, expected);
 }
 

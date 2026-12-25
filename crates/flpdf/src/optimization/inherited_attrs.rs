@@ -26,29 +26,6 @@ use crate::{Error, Pdf, Result};
 
 const INHERITABLE_KEYS: [&[u8]; 4] = [b"/CropBox", b"/MediaBox", b"/Resources", b"/Rotate"];
 
-/// Reproduce qpdf's inherited-page walk boundary when `/Pages` is not a
-/// dictionary. `QPDF_optimization.cc` still asks the null page-tree handle for
-/// its keys and iterates the resulting null `/Kids` handle three times while
-/// preparing inherited attributes (`:57-118,128-150,160-245`).
-pub(crate) fn warn_missing_page_tree<R: Read + Seek>(pdf: &mut Pdf<R>) -> Result<()> {
-    let root = pdf.trailer_key_handle(b"Root");
-    if root.try_is_null()? {
-        return Ok(());
-    }
-    root.try_dereference()?;
-    if !root.try_is_dictionary()? {
-        return Ok(());
-    }
-
-    let pages = root.try_get_key(b"/Pages")?;
-    let _ = pages.try_get_keys()?;
-    let kids = pages.try_get_key(b"/Kids")?;
-    for _ in 0..3 {
-        let _ = kids.try_get_array_n_items()?;
-    }
-    Ok(())
-}
-
 pub(crate) fn push<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     prepared: &PreparedPages,
@@ -210,19 +187,12 @@ fn pop_node_attributes(
     }
 }
 
-#[derive(Clone, Copy)]
-enum InheritedFrameKind {
-    Direct,
-    Indirect,
-}
-
 /// One suspended `pushInheritedAttributesToPageInternal` frame.
 ///
 /// qpdf uses the native call stack for this walk. Keep the same kid order and
 /// the same post-order attribute pop while moving the Rust stack frames to the
 /// heap, so deeply nested valid trees do not hit the thread-stack limit.
 struct InheritedFrame {
-    kind: InheritedFrameKind,
     kids: Vec<ObjectHandle>,
     next_kid: usize,
     own_keys: Vec<&'static [u8]>,
@@ -283,7 +253,6 @@ fn enter_direct_frame<R: Read + Seek>(
         .try_as_array()?
         .unwrap_or_default();
     Ok(Some(InheritedFrame {
-        kind: InheritedFrameKind::Direct,
         kids,
         next_kid: 0,
         own_keys,
@@ -318,7 +287,6 @@ fn enter_indirect_frame<R: Read + Seek>(
         .try_as_array()?
         .unwrap_or_default();
     Ok(Some(InheritedFrame {
-        kind: InheritedFrameKind::Indirect,
         kids,
         next_kid: 0,
         own_keys,
@@ -343,81 +311,47 @@ fn walk_inherited_frames<R: Read + Seek>(
 
         let kid = frame.kids[frame.next_kid].clone();
         frame.next_kid += 1;
-        match frame.kind {
-            InheritedFrameKind::Direct => {
-                if handle_reference(&kid) {
-                    if let Some(child) = push_child_reference(
-                        pdf,
-                        kid,
-                        key_ancestors,
-                        visited,
-                        allow_changes,
-                        warn_skipped_keys,
-                    )? {
-                        frames.push(child);
-                    }
-                } else if kid.try_is_dictionary()? && kid.try_has_key(b"/Kids")? {
-                    if let Some(child) = enter_direct_frame(
-                        pdf,
-                        kid,
-                        key_ancestors,
-                        allow_changes,
-                        warn_skipped_keys,
-                    )? {
-                        frames.push(child);
-                    }
-                } // cov:ignore: LLVM maps the covered direct-reference frame branch terminator separately
-            }
-            InheritedFrameKind::Indirect => {
-                if handle_reference(&kid) {
-                    if let Some(child) = push_child_reference(
-                        pdf,
-                        kid,
-                        key_ancestors,
-                        visited,
-                        allow_changes,
-                        warn_skipped_keys,
-                    )? {
-                        frames.push(child);
-                    }
-                } // cov:ignore: LLVM maps the covered indirect-reference frame branch terminator separately
-            }
+        // qpdf 12.4.3 treats every kid that is not a /Pages dictionary as a
+        // page, including the non-dictionary and null kids getAllPages
+        // ignored (`QPDF_pages.cc:405-419`).
+        let child = if !is_pages_dictionary(&kid)? {
+            push_to_page(&kid, key_ancestors)?;
+            None
+        } else if handle_reference(&kid) {
+            enter_indirect_frame(
+                pdf,
+                kid,
+                key_ancestors,
+                visited,
+                allow_changes,
+                warn_skipped_keys,
+            )?
+        } else {
+            enter_direct_frame(pdf, kid, key_ancestors, allow_changes, warn_skipped_keys)?
+        };
+        if let Some(child) = child {
+            frames.push(child);
         }
     }
     Ok(())
 }
 
-fn push_child_reference<R: Read + Seek>(
-    pdf: &mut Pdf<R>,
-    kid: ObjectHandle,
-    key_ancestors: &mut BTreeMap<&'static [u8], Vec<ObjectHandle>>,
-    visited: &mut BTreeSet<ObjGen>,
-    allow_changes: bool,
-    warn_skipped_keys: bool,
-) -> Result<Option<InheritedFrame>> {
-    if is_pages_dictionary(&kid)? {
-        return enter_indirect_frame(
-            pdf,
-            kid,
-            key_ancestors,
-            visited,
-            allow_changes,
-            warn_skipped_keys,
-        );
-    }
-
-    if !kid.try_is_dictionary()? {
-        return Ok(None); // cov:ignore: page-tree repair guarantees indirect children are dictionaries
-    }
-    for (&key, values) in key_ancestors.iter() {
-        let present = kid.try_has_key(key)?;
-        if !present {
+/// Add each available inherited attribute that `kid` lacks
+/// (`QPDF_pages.cc:409-416`). qpdf's `contains` is silent for a
+/// non-dictionary, whose `replaceKey` then reports the type error.
+fn push_to_page(
+    kid: &ObjectHandle,
+    key_ancestors: &BTreeMap<&'static [u8], Vec<ObjectHandle>>,
+) -> Result<()> {
+    let is_dictionary = kid.try_is_dictionary()?;
+    for (&key, values) in key_ancestors {
+        if !is_dictionary || !kid.try_has_key(key)? {
             if let Some(value) = values.last() {
                 kid.replace_key(key, value.clone())?;
             }
         }
     }
-    Ok(None)
+    Ok(())
 }
 
 fn push_internal<R: Read + Seek>(

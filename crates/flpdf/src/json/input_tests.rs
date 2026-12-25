@@ -694,7 +694,7 @@ fn json_reactor_reports_the_source_offset_of_an_illegal_indirect_value() {
                 .contains("the value of an object may not be an indirect object reference")
         })
         .expect("illegal indirect reference value must be reported");
-    assert_eq!(illegal_reference.get_file_position(), -1);
+    assert_eq!(illegal_reference.get_file_position(), 0);
 }
 
 #[test]
@@ -1137,7 +1137,9 @@ fn json_reactor_reports_a_lazy_source_object_resolution_error() {
     }"#;
     let fail = Rc::new(Cell::new(false));
     let reader = ToggleReader {
-        cursor: Cursor::new(malformed_object_pdf_bytes()),
+        cursor: Cursor::new(crate::test_catalog::with_separate_catalog(
+            &malformed_object_pdf_bytes(),
+        )),
         fail: Rc::clone(&fail),
     };
     let mut pdf = Pdf::open(reader).expect("PDF xref");
@@ -1149,7 +1151,8 @@ fn json_reactor_reports_a_lazy_source_object_resolution_error() {
 }
 
 #[test]
-fn json_reactor_accepts_deep_page_observation_like_qpdf() {
+fn json_reactor_rejects_a_too_deep_page_observation_like_qpdf() {
+    // qpdf 12.4.3's getAllPages stops at 100 levels (`QPDF_pages.cc:111-119`).
     for flag in ["calledgetallpages", "pushedinheritedpageresources"] {
         let mut pdf =
             Pdf::open(Cursor::new(excessive_page_tree_pdf_bytes())).expect("deep page-tree PDF");
@@ -1157,10 +1160,12 @@ fn json_reactor_accepts_deep_page_observation_like_qpdf() {
         let source = Rc::new(RefCell::new(Cursor::new(json.into_bytes())));
         let mut reactor = JsonReactor::new(&mut pdf, Rc::clone(&source), "pages.json", false);
         parse_reader(&mut *source.borrow_mut(), Some(&mut reactor)).expect("JSON update");
+        let error = reactor.fatal_error().map(ToString::to_string);
         assert!(
-            reactor.fatal_error().is_none(),
-            "{flag}: qpdf's unbounded page observation must accept a deep tree; got {:?}",
-            reactor.fatal_error()
+            error.as_deref().is_some_and(
+                |error| error.ends_with("/Pages structure too deeply nested (getAllPages)")
+            ),
+            "{flag}: got {error:?}"
         );
     }
 }

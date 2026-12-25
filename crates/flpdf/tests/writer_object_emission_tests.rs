@@ -1,6 +1,5 @@
 //! qpdf writeObject progress precedes unparse of the live object.
 
-use flpdf::ObjectRef;
 use flpdf::{EncryptParams, ObjectHandle, ObjectStreamMode, Pdf, PdfOpenOptions, PdfWriter};
 use std::cell::Cell;
 use std::io::Cursor;
@@ -1129,18 +1128,36 @@ fn qdf_objstm_pair_offsets_reuse_first_pass_positions_after_member_mutation() {
     );
 
     let output = writer.get_buffer().unwrap();
-    let mut rewritten = Pdf::open(Cursor::new(output)).unwrap();
-    let container = rewritten.get_object_handle(ObjectRef::new(1, 0));
-    let _ = container.get_raw_stream_data().unwrap();
-    let container_dict = container
-        .as_stream_dict()
-        .expect("generated ObjStm is a stream");
-    let first = container_dict
-        .try_get_key(b"/First")
-        .unwrap()
-        .as_integer()
-        .expect("generated QDF ObjStm has /First") as usize;
-    let data = container.get_raw_stream_data().unwrap();
+    // The first-pass member offsets intentionally disagree with the final
+    // bytes, so qpdf 12.4.3 cannot reopen the output (its open-time page
+    // tree check reads the Catalog through them). Read the uncompressed QDF
+    // container directly instead.
+    let container_start = output
+        .windows(b"\n1 0 obj\n".len())
+        .position(|window| window == b"\n1 0 obj\n")
+        .expect("QDF output has object 1");
+    let stream_keyword = output[container_start..]
+        .windows(b"stream\n".len())
+        .position(|window| window == b"stream\n")
+        .map(|offset| container_start + offset)
+        .expect("object 1 is a stream");
+    let dictionary = std::str::from_utf8(&output[container_start..stream_keyword]).unwrap();
+    let dictionary_value = |key: &str| -> usize {
+        dictionary
+            .split(key)
+            .nth(1)
+            .and_then(|rest| rest.split_whitespace().next())
+            .and_then(|value| value.parse().ok())
+            .unwrap_or_else(|| panic!("generated QDF ObjStm has {key}"))
+    };
+    let first = dictionary_value("/First");
+    let data_start = stream_keyword + b"stream\n".len();
+    let data_end = output[data_start..]
+        .windows(b"\nendstream".len())
+        .position(|window| window == b"\nendstream")
+        .map(|offset| data_start + offset)
+        .expect("object 1 has endstream");
+    let data = output[data_start..data_end].to_vec();
     let marker = b"%% Object stream: object ";
     let first_marker_start = data
         .windows(marker.len())

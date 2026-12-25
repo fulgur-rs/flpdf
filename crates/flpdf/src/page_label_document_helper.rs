@@ -1599,15 +1599,19 @@ mod tests {
         let mut bytes = Vec::new();
         bytes.extend_from_slice(b"%PDF-1.7\n");
         let off1 = bytes.len() as u64;
-        bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+        bytes.extend_from_slice(
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        );
         let xref = bytes.len() as u64;
         bytes.extend_from_slice(
             format!(
-                "xref\n0 2\n0000000000 65535 f \n{off1:010} 00000 n \ntrailer\n<< /Size 2 >>\nstartxref\n{xref}\n%%EOF\n"
+                "xref\n0 2\n0000000000 65535 f \n{off1:010} 00000 n \ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
             )
             .as_bytes(),
         );
-        let mut pdf = Pdf::open(Cursor::new(bytes)).expect("rootless trailer still opens");
+        // qpdf 12.4.3 cannot open a rootless file, so remove /Root after opening.
+        let mut pdf = Pdf::open(Cursor::new(bytes)).expect("open fixture");
+        pdf.trailer().remove_key(b"/Root").expect("remove /Root");
         assert!(pdf.root_ref().is_none(), "rootless trailer => no root_ref");
         let mut h = pdf.page_labels();
         let error = h
@@ -1837,15 +1841,19 @@ mod tests {
         let mut bytes = Vec::new();
         bytes.extend_from_slice(b"%PDF-1.7\n");
         let off1 = bytes.len() as u64;
-        bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+        bytes.extend_from_slice(
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        );
         let xref = bytes.len() as u64;
         bytes.extend_from_slice(
             format!(
-                "xref\n0 2\n0000000000 65535 f \n{off1:010} 00000 n \ntrailer\n<< /Size 2 >>\nstartxref\n{xref}\n%%EOF\n"
+                "xref\n0 2\n0000000000 65535 f \n{off1:010} 00000 n \ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
             )
             .as_bytes(),
         );
-        let mut pdf = Pdf::open(Cursor::new(bytes)).expect("rootless trailer still opens");
+        // qpdf 12.4.3 cannot open a rootless file, so remove /Root after opening.
+        let mut pdf = Pdf::open(Cursor::new(bytes)).expect("open fixture");
+        pdf.trailer().remove_key(b"/Root").expect("remove /Root");
         let mut h = pdf.page_labels();
         let error = h
             .write_reconstructed_labels(&[(0, none_range(1))])

@@ -203,8 +203,29 @@ fn json_copy_ignore_xref_streams_matches_qpdf() {
     make_xref_stream_donor(&fixture("attachment-two-page.pdf"), &donor);
     let args = json_copy_args(&[OsString::from("--ignore-xref-streams")], &donor, &[]);
 
-    let (qpdf, _) = assert_pair("JSON donor --ignore-xref-streams", &args);
-    assert_eq!(qpdf.status.code(), Some(2));
+    // qpdf 12.4.3 only warns when the candidate xref stream fails to decode
+    // and then gives up on the missing /Root (`QPDF_objects.cc:457-499`);
+    // qpdf 11.9.0 stopped at the decode error, so this asserts the 12.4.3
+    // output instead of comparing with the pinned binary.
+    let flpdf = Command::cargo_bin("flpdf")
+        .expect("flpdf binary should build")
+        .env("FLPDF_PROGNAME", "qpdf")
+        .args(&args)
+        .output()
+        .expect("flpdf should spawn");
+    let donor = donor.display();
+    assert_eq!(flpdf.status.code(), Some(2));
+    assert!(flpdf.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&flpdf.stderr).replace("\r\n", "\n"),
+        format!(
+            "WARNING: {donor}: file is damaged\n\
+             WARNING: {donor} (offset 1219): xref not found\n\
+             WARNING: {donor}: Attempting to reconstruct cross-reference table\n\
+             WARNING: {donor}: error decoding candidate xref stream while recovering damaged file\n\
+             qpdf: {donor}: unable to find /Root dictionary\n"
+        )
+    );
 }
 
 #[test]

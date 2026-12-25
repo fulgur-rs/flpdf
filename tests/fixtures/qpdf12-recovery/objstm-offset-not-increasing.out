@@ -1,0 +1,7 @@
+3
+checking objstm-offset-not-increasing.pdf
+PDF Version: 1.5
+File is not encrypted
+File is not linearized
+WARNING: objstm-offset-not-increasing.pdf object stream 4 (object 6 0, offset 7): offset 0 is invalid (must be larger than previous offset 11)
+qpdf: operation succeeded with warnings

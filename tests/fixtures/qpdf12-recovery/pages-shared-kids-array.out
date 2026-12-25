@@ -1,0 +1,5 @@
+2
+WARNING: pages-shared-kids-array.pdf: file is damaged
+WARNING: pages-shared-kids-array.pdf (offset 999999): xref not found
+WARNING: pages-shared-kids-array.pdf: Attempting to reconstruct cross-reference table
+qpdf: pages-shared-kids-array.pdf (object 6 0): Loop detected in /Pages structure (getAllPages)

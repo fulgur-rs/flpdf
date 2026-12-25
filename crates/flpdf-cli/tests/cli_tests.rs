@@ -3007,68 +3007,38 @@ fn json_metadata_tracks_page_enumeration_without_pushing_inherited_resources() {
 }
 
 #[test]
-fn json_missing_catalog_pages_matches_qpdf_warning_contract() {
-    if !qpdf_11_9_available() {
-        return;
-    }
-
+fn json_missing_catalog_pages_fails_the_open_like_qpdf_12_4_3() {
+    // qpdf 12.4.3 checks /Root /Pages at the end of parsing, so every JSON
+    // key selection fails before any JSON is written (verified against the
+    // qpdf 12.4.3 binary).
     let mut fixture = tempfile::NamedTempFile::new().unwrap();
     fixture.write_all(&catalog_without_pages_pdf()).unwrap();
 
-    let cases: [(&[&str], usize); 6] = [
-        (&["--json=2", "--json-key=pages"], 1),
-        (&["--json=2", "--json-key=pagelabels"], 1),
-        (&["--json=2", "--json-key=outlines"], 1),
-        (&["--json=2", "--json-key=acroform"], 1),
-        (&["--json=2"], 4),
-        (&["--json=2", "--json-key=qpdf"], 0),
-    ];
-
-    for (args, expected_warning_count) in cases {
-        let qpdf = std::process::Command::new("qpdf")
-            .args(args)
-            .arg(fixture.path())
-            .output()
-            .unwrap();
-        assert_eq!(
-            qpdf.status.code(),
-            Some(if expected_warning_count == 0 { 0 } else { 3 }),
-            "qpdf status for {args:?}: {}",
-            String::from_utf8_lossy(&qpdf.stderr)
-        );
-        let qpdf_json: serde_json::Value = serde_json::from_slice(&qpdf.stdout)
-            .unwrap_or_else(|error| panic!("qpdf JSON for {args:?} was invalid: {error}"));
-
+    for args in [
+        &["--json=2", "--json-key=pages"][..],
+        &["--json=2", "--json-key=pagelabels"],
+        &["--json=2", "--json-key=outlines"],
+        &["--json=2", "--json-key=acroform"],
+        &["--json=2"],
+        &["--json=2", "--json-key=qpdf"],
+    ] {
         let flpdf = Command::cargo_bin("flpdf")
             .unwrap()
+            .env("FLPDF_PROGNAME", "qpdf")
             .args(args)
             .arg(fixture.path())
             .output()
             .unwrap();
+        assert_eq!(flpdf.status.code(), Some(2), "flpdf status for {args:?}");
+        assert!(flpdf.stdout.is_empty(), "flpdf stdout for {args:?}");
         assert_eq!(
-            flpdf.status.code(),
-            Some(if expected_warning_count == 0 { 0 } else { 3 }),
-            "flpdf status for {args:?}: {}",
-            String::from_utf8_lossy(&flpdf.stderr)
+            String::from_utf8_lossy(&flpdf.stderr).replace("\r\n", "\n"),
+            format!(
+                "qpdf: {}: unable to find page tree\n",
+                fixture.path().display()
+            ),
+            "flpdf stderr for {args:?}"
         );
-        let flpdf_json: serde_json::Value = serde_json::from_slice(&flpdf.stdout)
-            .unwrap_or_else(|error| panic!("flpdf JSON for {args:?} was invalid: {error}"));
-
-        assert_eq!(flpdf_json, qpdf_json, "JSON mismatch for {args:?}");
-        let warning = "operation for dictionary attempted on object of type null: \
-                       returning false for a key containment request";
-        assert_eq!(
-            String::from_utf8_lossy(&flpdf.stderr)
-                .matches(warning)
-                .count(),
-            expected_warning_count,
-            "warning count for {args:?}: {}",
-            String::from_utf8_lossy(&flpdf.stderr)
-        );
-        assert!(!flpdf
-            .stderr
-            .windows(b"missing required PDF entry: /Pages".len())
-            .any(|window| window == b"missing required PDF entry: /Pages"));
     }
 }
 
@@ -5676,10 +5646,15 @@ fn encrypted_v1_owner_password_fixture() -> Vec<u8> {
     let obj1_offset = bytes.len();
     bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
     let obj2_offset = bytes.len();
-    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Count 0 >>\nendobj\n");
+    // qpdf 12.4.3 needs a page tree with /Kids and a page.
+    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+    let obj3_offset = bytes.len();
+    bytes.extend_from_slice(
+        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>\nendobj\n",
+    );
     let xref_offset = bytes.len();
-    let trailer = b"trailer\n<< /Size 3 /Root 1 0 R /Encrypt << /Filter /Standard /V 1 /R 2 /Length 40 /P -3904 /O <94e8094419662a774442fb072e3d9f19e9d130ec09a4d0061e78fe920f7ab62f> /U <13f520c882d052bf57b416b747c13979bded7ea31240fe41928852aca3894c49> >> /ID [<000102030405060708090a0b0c0d0e0f><000102030405060708090a0b0c0d0e0f>] >>\nstartxref\n";
-    bytes.extend_from_slice(format!("xref\n0 3\n0000000000 65535 f \n{obj1_offset:010} 00000 n \n{obj2_offset:010} 00000 n \n").as_bytes());
+    let trailer = b"trailer\n<< /Size 4 /Root 1 0 R /Encrypt << /Filter /Standard /V 1 /R 2 /Length 40 /P -3904 /O <94e8094419662a774442fb072e3d9f19e9d130ec09a4d0061e78fe920f7ab62f> /U <13f520c882d052bf57b416b747c13979bded7ea31240fe41928852aca3894c49> >> /ID [<000102030405060708090a0b0c0d0e0f><000102030405060708090a0b0c0d0e0f>] >>\nstartxref\n";
+    bytes.extend_from_slice(format!("xref\n0 4\n0000000000 65535 f \n{obj1_offset:010} 00000 n \n{obj2_offset:010} 00000 n \n{obj3_offset:010} 00000 n \n").as_bytes());
     bytes.extend_from_slice(trailer);
     bytes.extend_from_slice(xref_offset.to_string().as_bytes());
     bytes.extend_from_slice(b"\n%%EOF\n");
@@ -7902,6 +7877,16 @@ fn minimal_pdf_temp() -> tempfile::NamedTempFile {
     f
 }
 
+/// Write a valid one-page PDF to a tempfile and return the path.
+fn one_page_pdf_temp() -> tempfile::NamedTempFile {
+    let mut f = tempfile::NamedTempFile::new().unwrap();
+    f.write_all(include_bytes!(
+        "../../../tests/fixtures/compat/one-page.pdf"
+    ))
+    .unwrap();
+    f
+}
+
 /// Build a valid-xref attachment fixture whose Filespec/name-tree value can
 /// deliberately exercise qpdf's malformed-object paths.
 fn malformed_attachment_pdf(key: &str, filespec_value: &str, stream_value: &str) -> Vec<u8> {
@@ -9310,8 +9295,10 @@ fn copy_attachments_from_corrupt_donor_recovers_without_explicit_repair_flag() {
 fn copy_attachments_from_opens_each_donor_at_its_verbose_boundary() {
     let temp = tempfile::tempdir().unwrap();
     let input = minimal_pdf_temp();
-    let first_seed = minimal_pdf_temp();
-    let second_seed = minimal_pdf_temp();
+    // The donors have a page: qpdf 12.4.3 rejects the damaged one otherwise
+    // (`QPDF_objects.cc:510-514`).
+    let first_seed = one_page_pdf_temp();
+    let second_seed = one_page_pdf_temp();
 
     let first_payload = temp.path().join("first.txt");
     std::fs::write(&first_payload, b"first attachment").unwrap();

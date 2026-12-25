@@ -1,0 +1,13 @@
+3
+checking pages-reconstructed-too-many-kid-errors.pdf
+PDF Version: 1.4
+File is not encrypted
+File is not linearized
+WARNING: pages-reconstructed-too-many-kid-errors.pdf: file is damaged
+WARNING: pages-reconstructed-too-many-kid-errors.pdf (offset 999999): xref not found
+WARNING: pages-reconstructed-too-many-kid-errors.pdf: Attempting to reconstruct cross-reference table
+WARNING: pages-reconstructed-too-many-kid-errors.pdf, object 4 0 at offset 219: kid 1 (from 0) MediaBox is undefined; setting to letter / ANSI A
+WARNING: pages-reconstructed-too-many-kid-errors.pdf, object 4 0 at offset 219: kid 1 (from 0) Annots is not an array; removing
+WARNING: pages-reconstructed-too-many-kid-errors.pdf, object 4 0 at offset 219: /Type key should be /Page but is not; overriding
+WARNING: pages-reconstructed-too-many-kid-errors.pdf, object 2 0 at offset 68: kid 1 (from 0) has too many errors; ignoring page
+qpdf: operation succeeded with warnings

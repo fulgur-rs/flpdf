@@ -102,6 +102,8 @@
 #![deny(unsafe_code)]
 
 #[cfg(test)]
+mod test_catalog;
+#[cfg(test)]
 extern crate self as flpdf;
 
 pub mod acroform_document_helper;

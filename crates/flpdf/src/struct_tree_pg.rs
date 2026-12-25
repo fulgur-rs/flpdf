@@ -744,9 +744,11 @@ mod tests {
     fn non_dict_catalog_is_a_noop() {
         // The /Root points at a non-dictionary object: the walk has no catalog
         // dictionary to read, so it returns early (collecting nothing).
-        let mut objs = base_objs();
-        objs.insert(1, "42".into());
-        let mut pdf = open(&objs);
+        // qpdf 12.4.3 does not open such a file, so damage the Catalog after
+        // opening.
+        let mut pdf = open(&base_objs());
+        pdf.replace_object(ObjectRef::new(1, 0), ObjectHandle::integer(42))
+            .expect("replace the Catalog");
         let targets = drop_struct_elem_dangling_pg(&mut pdf, &keep_3_and_5())
             .expect("non-dict catalog is a noop");
         assert!(targets.is_empty());
@@ -754,9 +756,11 @@ mod tests {
 
     #[test]
     fn unresolved_catalog_is_a_noop() {
-        let mut objs = base_objs();
-        objs.remove(&1);
-        let mut pdf = open(&objs);
+        // qpdf 12.4.3 does not open a file whose Catalog is missing, so
+        // remove it after opening.
+        let mut pdf = open(&base_objs());
+        pdf.replace_object(ObjectRef::new(1, 0), ObjectHandle::null())
+            .expect("remove the Catalog");
         let targets = drop_struct_elem_dangling_pg(&mut pdf, &keep_3_and_5())
             .expect("an unresolved catalog handle must be skipped");
         assert!(targets.is_empty());
@@ -766,8 +770,10 @@ mod tests {
     fn no_catalog_is_a_noop() {
         // A trailer without /Root: root_ref() is None, so the pass returns an
         // empty target list and makes no changes.
-        let pdf_bytes = build_pdf_inner(&base_objs(), false);
-        let mut pdf = Pdf::open(Cursor::new(pdf_bytes)).expect("open rootless fixture");
+        // qpdf 12.4.3 does not open a rootless file, so drop /Root after
+        // opening.
+        let mut pdf = open(&base_objs());
+        pdf.trailer().remove_key(b"/Root").expect("remove /Root");
         assert!(pdf.root_ref().is_none(), "fixture must have no catalog");
         let targets = drop_struct_elem_dangling_pg(&mut pdf, &keep_3_and_5()).expect("noop");
         assert!(

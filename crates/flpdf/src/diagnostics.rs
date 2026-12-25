@@ -74,7 +74,7 @@ mod tests {
         assert_eq!(entries[0], warning);
         assert_eq!(entries[0].get_filename(), b"file-\xff.pdf");
         assert_eq!(entries[0].get_object(), b"object 4 0");
-        assert_eq!(entries[0].get_file_position(), -1);
+        assert_eq!(entries[0].get_file_position(), 0);
         assert_eq!(entries[0].get_message_detail(), b"detail-\xfe");
         assert_eq!(
             entries[0].what_bytes(),

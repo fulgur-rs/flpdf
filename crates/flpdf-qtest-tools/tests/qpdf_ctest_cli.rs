@@ -23,14 +23,16 @@ fn repairable_input_fixture() -> std::path::PathBuf {
 
 fn damaged_encrypted_fixture(directory: &Path) -> PathBuf {
     let input = directory.join("damaged-encrypted.pdf");
-    let mut bytes = fs::read(encrypted_fixture("v1-rc4-40-r2.pdf"))
-        .expect("read encrypted fixture for damage injection");
-    let marker = b"startxref\n323\n";
+    // The fixture has pages: qpdf 12.4.3 rejects a reconstructed file
+    // without them before it checks the password (`QPDF_objects.cc:510-514`).
+    let mut bytes =
+        fs::read(paged_encrypted_fixture()).expect("read encrypted fixture for damage injection");
+    let marker = b"startxref\n2489\n";
     let marker_offset = bytes
         .windows(marker.len())
         .position(|window| window == marker)
         .expect("encrypted fixture startxref marker");
-    bytes[marker_offset + b"startxref\n".len()..][..3].copy_from_slice(b"0  ");
+    bytes[marker_offset + b"startxref\n".len()..][..4].copy_from_slice(b"0   ");
     fs::write(&input, bytes).expect("write damaged encrypted fixture");
     input
 }
@@ -86,6 +88,13 @@ fn stream_pdf_without_trailing_payload_newline() -> Vec<u8> {
         format!("trailer\n<< /Root 1 0 R /Size 5 >>\nstartxref\n{xref_offset}\n%%EOF\n").as_bytes(),
     );
     pdf
+}
+
+/// A three-page RC4 fixture whose user password is empty.
+fn paged_encrypted_fixture() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("tests/fixtures/compat/encrypted-r4-three-page.pdf")
 }
 
 fn encrypted_fixture(name: &str) -> std::path::PathBuf {
@@ -231,11 +240,11 @@ fn qpdf_ctest_2_reports_an_output_open_failure_through_the_c_api_error_surface()
 
 #[test]
 fn qpdf_ctest_2_replays_repair_warnings_before_a_bad_password_error() {
-    let mut input_bytes =
-        fs::read(encrypted_fixture("v5-aes-256-r6.pdf")).expect("read encrypted fixture");
+    // See `damaged_encrypted_fixture` for why the fixture has pages.
+    let mut input_bytes = fs::read(paged_encrypted_fixture()).expect("read encrypted fixture");
     let xref_header = input_bytes
-        .windows(b"xref\n0 4\n".len())
-        .position(|window| window == b"xref\n0 4\n")
+        .windows(b"xref\n0 13\n".len())
+        .position(|window| window == b"xref\n0 13\n")
         .expect("xref header");
     input_bytes[xref_header + b"xref\n0 ".len()] = b'X';
 
@@ -338,7 +347,7 @@ fn qpdf_ctest_2_replays_open_warnings_before_writer_open_failure() {
 }
 
 #[test]
-fn qpdf_ctest_2_reports_writer_failure_through_the_c_api_error_surface() {
+fn qpdf_ctest_2_reports_a_rootless_read_failure_through_the_c_api_error_surface() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let input = missing_root_fixture(directory.path());
     let output = directory.path().join("partial-output.pdf");
@@ -359,11 +368,12 @@ fn qpdf_ctest_2_reports_writer_failure_through_the_c_api_error_surface() {
         )
     );
     assert!(result.stderr.is_empty());
+    // qpdf 12.4.3 resolves /Root while reading, so qpdf_read fails and
+    // test02 never reaches qpdf_init_write.
     assert!(
-        output.is_file(),
-        "qpdf creates the output at init_write time"
+        !output.exists(),
+        "qpdf creates the output only at init_write time"
     );
-    assert_eq!(fs::metadata(output).unwrap().len(), 0);
 }
 
 #[test]

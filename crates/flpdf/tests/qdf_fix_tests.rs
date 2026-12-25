@@ -202,7 +202,9 @@ fn empty_object_table_without_a_recognized_xref_is_rejected() {
 #[test]
 fn resumed_post_tail_scan_rejects_a_nonsequential_object_number() {
     let mut input = read("corrupt-length-holder-after-xref.qdf");
-    input.extend_from_slice(b"9 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    input.extend_from_slice(
+        b"9 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
 
     let err = flpdf::fix_qdf(&input)
         .expect_err("qpdf resumes st_top after rewriting the post-tail holder");
@@ -254,7 +256,9 @@ fn post_tail_holder_without_endobj_does_not_swallow_a_later_object() {
         .rposition(|window| window == terminator)
         .expect("the fixture ends with the holder's endobj");
     let mut input = complete[..cut].to_vec();
-    input.extend_from_slice(b"4 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    input.extend_from_slice(
+        b"4 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
     input.extend_from_slice(b"5 0 obj\n<< >>\nendobj\n");
 
     flpdf::fix_qdf(&input)

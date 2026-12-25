@@ -1,0 +1,10 @@
+3
+checking reconstruct-no-trailer.pdf
+PDF Version: 1.4
+File is not encrypted
+File is not linearized
+WARNING: reconstruct-no-trailer.pdf: file is damaged
+WARNING: reconstruct-no-trailer.pdf (offset 999999): xref not found
+WARNING: reconstruct-no-trailer.pdf: Attempting to reconstruct cross-reference table
+WARNING: reconstruct-no-trailer.pdf: unable to find trailer dictionary while recovering damaged file
+qpdf: operation succeeded with warnings

@@ -478,7 +478,7 @@ mod tests {
     fn reachable_objstm_with_indirect_length() -> Vec<u8> {
         let mut pdf = b"%PDF-1.5\n".to_vec();
         let catalog_offset = pdf.len();
-        pdf.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /ObjStm 4 0 R >>\nendobj\n");
+        pdf.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /ObjStm 4 0 R >>\nendobj\n");
         let objstm_offset = pdf.len();
         pdf.extend_from_slice(
             b"4 0 obj\n<< /Type /ObjStm /N 0 /First 0 /Length 5 0 R >>\nstream\n\nendstream\nendobj\n",
@@ -517,10 +517,11 @@ mod tests {
     #[test]
     fn indirect_null_type_is_not_signature_eligible() {
         let bytes = b"%PDF-1.5\n\
-1 0 obj\n<< /Type /Catalog /Sig 2 0 R >>\nendobj\n\
+1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [9 0 R] /Count 1 >> /Sig 2 0 R >>\nendobj\n\
 2 0 obj\n<< /Type 3 0 R /ByteRange [0 1 2 3] /Contents <00> >>\nendobj\n\
 3 0 obj\nnull\nendobj\n\
-trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n";
+9 0 obj\n<< /Type /Page /MediaBox [0 0 1 1] /Resources << >> >>\nendobj\n\
+trailer\n<< /Size 10 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n";
         let mut pdf = Pdf::open(Cursor::new(bytes.as_slice())).expect("open signature fixture");
         let signature = pdf.get_object_handle(ObjectRef::new(2, 0));
         assert!(
@@ -532,9 +533,10 @@ trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n";
     #[test]
     fn signed_signature_dictionary_is_not_objstm_eligible() {
         let bytes = b"%PDF-1.5\n\
-1 0 obj\n<< /Type /Catalog /Sig 2 0 R >>\nendobj\n\
+1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [9 0 R] /Count 1 >> /Sig 2 0 R >>\nendobj\n\
 2 0 obj\n<< /Type /Sig /ByteRange [0 1 2 3] /Contents <00> >>\nendobj\n\
-trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n";
+9 0 obj\n<< /Type /Page /MediaBox [0 0 1 1] /Resources << >> >>\nendobj\n\
+trailer\n<< /Size 10 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n";
         let mut pdf = Pdf::open(Cursor::new(bytes.as_slice())).expect("open signature fixture");
         let signature_ref = ObjectRef::new(2, 0);
         let signature = pdf.get_object_handle(signature_ref);

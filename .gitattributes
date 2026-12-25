@@ -47,3 +47,7 @@ tests/fixtures/test_driver/fixture-names.txt text eol=lf
 tests/fixtures/fuzz_regressions/qpdf/*.fuzz -text -diff
 fuzz/seeds/json/* -text -diff
 fuzz/seeds/qpdf_filters/** -text -diff
+
+# Damaged PDFs and qpdf 12.4.3 --check output, compared byte for byte.
+tests/fixtures/qpdf12-recovery/*.pdf -text -diff
+tests/fixtures/qpdf12-recovery/*.out -text

@@ -902,12 +902,14 @@ mod tests {
 
     #[test]
     fn qpdf_get_key_uses_the_canonical_accessor_and_keeps_child_lazy() {
+        // Opening resolves the Catalog and the page tree root, so read the
+        // page's lazy /Contents instead.
         let mut pdf = Pdf::open_mem_owned_with_options(
-            include_bytes!("../../../../tests/fixtures/minimal.pdf").to_vec(),
+            include_bytes!("../../../../tests/fixtures/qpdf-examples/npages/minimal.pdf").to_vec(),
             PdfOpenOptions::default(),
         )
         .expect("open minimal fixture");
-        let root = pdf.root_handle().expect("resolve catalog root");
+        let root = pdf.get_object_handle(flpdf::ObjectRef::new(3, 0));
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         let mut diagnostics_written = pdf.repair_diagnostics().entries().len();
@@ -915,7 +917,7 @@ mod tests {
         let child = qpdf_get_key(
             &mut pdf,
             &root,
-            b"/Pages",
+            b"/Contents",
             b"minimal.pdf",
             &mut diagnostics_written,
             &mut stdout,

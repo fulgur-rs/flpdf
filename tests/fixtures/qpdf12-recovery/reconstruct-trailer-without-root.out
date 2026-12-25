@@ -1,0 +1,11 @@
+3
+checking reconstruct-trailer-without-root.pdf
+PDF Version: 1.4
+File is not encrypted
+File is not linearized
+WARNING: reconstruct-trailer-without-root.pdf: file is damaged
+WARNING: reconstruct-trailer-without-root.pdf (offset 999999): xref not found
+WARNING: reconstruct-trailer-without-root.pdf: Attempting to reconstruct cross-reference table
+WARNING: reconstruct-trailer-without-root.pdf (trailer, offset 210): recovered trailer has no /Root entry
+WARNING: reconstruct-trailer-without-root.pdf: unable to find trailer dictionary while recovering damaged file
+qpdf: operation succeeded with warnings

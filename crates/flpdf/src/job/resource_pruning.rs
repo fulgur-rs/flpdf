@@ -250,13 +250,28 @@ mod tests {
                 (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
                 (3, "<< /Type /Page /MediaBox [0 0 100 100] >>"),
             ],
-            None,
+            Some(1),
         );
+        // qpdf 12.4.3 opens neither a rootless file nor a null /Pages, so
+        // damage those documents after opening.
         let mut rootless = Pdf::open(Cursor::new(rootless)).unwrap();
+        rootless.trailer().remove_key(b"/Root").unwrap();
         assert!(!should_remove_unreferenced_resources(&mut rootless).unwrap());
 
-        let pages_null = build_pdf(&[(1, "<< /Type /Catalog /Pages null >>")], Some(1));
+        let pages_null = build_pdf(
+            &[(
+                1,
+                "<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>",
+            )],
+            Some(1),
+        );
         let mut pages_null = Pdf::open(Cursor::new(pages_null)).unwrap();
+        pages_null
+            .replace_object(
+                crate::ObjectRef::new(1, 0),
+                crate::ObjectHandle::parse(b"<< /Type /Catalog /Pages null >>").unwrap(),
+            )
+            .unwrap();
         assert!(!should_remove_unreferenced_resources(&mut pages_null).unwrap());
 
         let duplicate_nodes = build_pdf(

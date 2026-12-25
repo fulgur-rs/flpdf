@@ -7,11 +7,19 @@ fn classic_xref_with_free_generation(generation: u32) -> Vec<u8> {
 fn classic_xref_with_free_generation_field(generation: &str) -> Vec<u8> {
     let mut bytes = b"%PDF-1.4\n".to_vec();
     let object_offset = bytes.len();
-    bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    bytes.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [2 0 R] /Count 1 >> >>\nendobj\n",
+    );
+    // The page keeps the reconstructed document valid for qpdf 12.4.3
+    // (`QPDF_objects.cc:510-514`).
+    let page_offset = bytes.len();
+    bytes.extend_from_slice(
+        b"2 0 obj\n<< /Type /Page /MediaBox [0 0 1 1] /Resources << >> >>\nendobj\n",
+    );
     let xref_offset = bytes.len();
     bytes.extend_from_slice(
         format!(
-            "xref\n0 2\n0000000000 {generation} f \n{object_offset:010} 00000 n \ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n"
+            "xref\n0 3\n0000000000 {generation} f \n{object_offset:010} 00000 n \n{page_offset:010} 00000 n \ntrailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n"
         )
         .as_bytes(),
     );

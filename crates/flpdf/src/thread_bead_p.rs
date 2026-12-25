@@ -866,9 +866,11 @@ mod tests {
         // /Root resolves to a non-dictionary: the /Threads walk bails out, but
         // the /B seeding (independent of the catalog) still drops the dangling
         // bead /P.
-        let mut objs = base_objs();
-        objs.insert(1, "42".into());
-        let mut pdf = open(&objs);
+        // qpdf 12.4.3 does not open such a file, so damage the Catalog after
+        // opening.
+        let mut pdf = open(&base_objs());
+        pdf.replace_object(ObjectRef::new(1, 0), ObjectHandle::integer(42))
+            .expect("replace the Catalog");
         drop_thread_bead_dangling_p(&mut pdf, &keep_3_and_5()).expect("non-dict catalog");
         assert!(
             bead_dict(&mut pdf, 12).get("P").is_none(),
@@ -881,10 +883,12 @@ mod tests {
         // A trailer without /Root: root_ref() is None, so the /Threads walk
         // bails out, but /B seeding (driven by the rebuild result, not the
         // catalog) still drops the dangling bead /P.
-        let mut objs = base_objs();
-        objs.remove(&1); // drop the catalog
-        let raw = build_pdf_inner(&objs, false);
-        let mut pdf = Pdf::open(Cursor::new(raw)).expect("open no-root fixture");
+        // qpdf 12.4.3 does not open a rootless file, so drop the catalog
+        // and /Root after opening.
+        let mut pdf = open(&base_objs());
+        pdf.replace_object(ObjectRef::new(1, 0), ObjectHandle::null())
+            .expect("drop the catalog");
+        pdf.trailer().remove_key(b"/Root").expect("remove /Root");
         assert!(pdf.root_ref().is_none(), "fixture must have no /Root");
 
         drop_thread_bead_dangling_p(&mut pdf, &keep_3_and_5()).expect("no-root /B seeding");

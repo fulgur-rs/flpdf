@@ -17,7 +17,9 @@ fn one_page() -> Vec<u8> {
 fn matching_raw_generation_orphan_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.4\n".to_vec();
     let catalog_offset = bytes.len();
-    bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    bytes.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
     let orphan_offset = bytes.len();
     bytes.extend_from_slice(b"5 65536 obj\n45\nendobj\n");
     let xref_offset = bytes.len();

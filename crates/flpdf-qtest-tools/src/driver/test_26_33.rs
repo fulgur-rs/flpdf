@@ -632,7 +632,9 @@ mod tests {
         let mut bytes = b"%PDF-1.7\n".to_vec();
         let mut offsets = [0usize; 6];
         offsets[1] = bytes.len();
-        bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+        bytes.extend_from_slice(
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        );
         offsets[5] = bytes.len();
         bytes.extend_from_slice(b"5 0 obj\n16059\nendobj\n");
 
@@ -655,7 +657,9 @@ mod tests {
     fn pdf_with_qtest_object() -> Vec<u8> {
         let mut bytes = b"%PDF-1.4\n".to_vec();
         let catalog_offset = bytes.len();
-        bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+        bytes.extend_from_slice(
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        );
         let qtest_offset = bytes.len();
         bytes.extend_from_slice(b"2 0 obj\n<< /Marker true >>\nendobj\n");
         let xref_offset = bytes.len();
@@ -676,7 +680,7 @@ mod tests {
 
     fn pdf_with_malformed_stream() -> Vec<u8> {
         let objects: [&[u8]; 3] = [
-            b"1 0 obj\n<< /Type /Catalog >>\nendobj\n",
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
             b"2 0 obj\n<< /Marker true >>\nendobj\n",
             b"3 0 obj\n<< /Length 8 /Filter /FlateDecode >>\nstream\nnot-zlib\nendstream\nendobj\n",
         ];

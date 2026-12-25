@@ -1336,11 +1336,13 @@ mod tests {
     fn rootless_fixture_bytes() -> Vec<u8> {
         let mut bytes = b"%PDF-1.4\n".to_vec();
         let object_offset = bytes.len();
-        bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+        bytes.extend_from_slice(
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        );
         let xref_offset = bytes.len();
         bytes.extend_from_slice(
             format!(
-                "xref\n0 2\n0000000000 65535 f \n{object_offset:010} 00000 n \ntrailer\n<< /Size 2 >>\nstartxref\n{xref_offset}\n%%EOF\n"
+                "xref\n0 2\n0000000000 65535 f \n{object_offset:010} 00000 n \ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n"
             )
             .as_bytes(),
         );
@@ -1350,6 +1352,8 @@ mod tests {
     #[test]
     fn set_attachment_page_mode_rejects_a_pdf_without_catalog_root() {
         let mut pdf = Pdf::open(Cursor::new(rootless_fixture_bytes())).expect("open fixture");
+        // qpdf 12.4.3 cannot open a rootless file, so remove /Root after opening.
+        pdf.trailer().remove_key(b"/Root").expect("remove /Root");
         assert!(
             pdf.root_ref().is_none(),
             "fixture must have no catalog root"
@@ -1368,6 +1372,8 @@ mod tests {
         std::fs::write(&attachment, b"payload").expect("write payload");
         let (mut job, _, _) = job_with_captures();
         let mut pdf = Pdf::open(Cursor::new(rootless_fixture_bytes())).expect("open fixture");
+        // qpdf 12.4.3 cannot open a rootless file, so remove /Root after opening.
+        pdf.trailer().remove_key(b"/Root").expect("remove /Root");
 
         let error = job
             .add_attachment(&mut pdf, add_options(attachment, b"payload-key"))
@@ -1797,21 +1803,15 @@ mod tests {
 
     #[test]
     fn copy_attachments_records_source_warnings_even_with_no_attachments() {
-        // A `startxref` offset past EOF forces `repair: true` recovery,
-        // which records a warning repair diagnostic on the
-        // opened document (qpdf: "file is damaged" / "Attempting to
-        // reconstruct cross-reference table").
-        let mut bytes = minimal_fixture_bytes();
-        // The fixture's own trailer/startxref tail is replaced with one
-        // pointing far beyond the file's length.
-        let cut = bytes
-            .windows(4)
-            .rposition(|w| w == b"xref")
-            .expect("fixture must contain an xref keyword");
-        bytes.truncate(cut);
-        bytes.extend_from_slice(
-            b"xref\n0 1\n0000000000 65535 f \ntrailer\n<< /Size 1 /Root 1 0 R >>\nstartxref\n999999\n%%EOF\n",
-        );
+        // A file without `startxref` forces `repair: true` recovery, which
+        // records a warning repair diagnostic on the opened document (qpdf:
+        // "file is damaged" / "Attempting to reconstruct cross-reference
+        // table"). The donor has a page so that the recovery succeeds.
+        let bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/test_driver/missing_startxref.pdf"
+        ))
+        .to_vec();
         let source_options = PdfOpenOptions {
             repair: true,
             ..PdfOpenOptions::default()

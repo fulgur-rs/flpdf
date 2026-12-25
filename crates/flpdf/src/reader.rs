@@ -1794,24 +1794,26 @@ mod lazy_open_tests {
     use std::io::BufReader;
 
     #[test]
-    fn opens_pdf_without_resolving_any_object_body() {
+    fn opens_pdf_resolving_only_the_catalog_and_its_page_tree() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/minimal.pdf");
         let file = File::open(path).unwrap();
         let mut pdf = Pdf::open(BufReader::new(file)).unwrap();
 
+        // qpdf 12.4.3 checks /Root /Pages at the end of parsing, which
+        // resolves the Catalog and the page tree root and nothing else.
         assert_eq!(
             pdf.resolver.resolved_object_count_for_test(),
-            0,
-            "opening must leave every cached object body unresolved"
+            2,
+            "opening must resolve only the Catalog and the page tree root"
         );
         assert_eq!(pdf.version(), "1.7");
         let root = pdf.trailer().try_get_key(b"/Root").unwrap();
         assert_eq!(root.object_ref(), Some(ObjectRef::new(1, 0)));
         assert_eq!(
             pdf.resolver.resolved_object_count_for_test(),
-            0,
-            "reading the trailer root reference must not resolve its body"
+            2,
+            "reading the trailer root reference must not resolve anything else"
         );
     }
 }

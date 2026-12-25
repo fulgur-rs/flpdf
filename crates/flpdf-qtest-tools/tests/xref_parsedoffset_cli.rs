@@ -151,7 +151,9 @@ fn test_parsedoffset_walks_direct_children_and_formats_qpdf_offsets() {
 fn test_parsedoffset_attributes_empty_object_warnings_to_the_object() {
     let mut input_bytes = b"%PDF-1.7\n".to_vec();
     let object1_offset = input_bytes.len();
-    input_bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    input_bytes.extend_from_slice(
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+    );
     let object2_offset = input_bytes.len();
     input_bytes.extend_from_slice(b"2 0 obj\nendobj\n");
     let empty_offset = object2_offset + b"2 0 obj\n".len();
@@ -357,11 +359,16 @@ fn test_parsedoffset_preserves_repair_warnings_before_post_enumeration_failure()
 
 #[test]
 fn encrypted_authentication_failure_preserves_repair_warnings() {
-    let mut input_bytes =
-        fs::read(fixture_path("encrypted/v5-aes-256-r6.pdf")).expect("read encrypted fixture");
+    // The fixture has pages: qpdf 12.4.3 rejects a reconstructed file
+    // without them before it checks the password (`QPDF_objects.cc:510-514`).
+    // test_xref opens with no password, which this fixture rejects.
+    let mut input_bytes = fs::read(fixture_path(
+        "compat/encrypted-r6-user-password-one-page.pdf",
+    ))
+    .expect("read encrypted fixture");
     let xref_header = input_bytes
-        .windows(b"xref\n0 4\n".len())
-        .position(|window| window == b"xref\n0 4\n")
+        .windows(b"xref\n0 9\n".len())
+        .position(|window| window == b"xref\n0 9\n")
         .expect("xref header");
     input_bytes[xref_header + b"xref\n0 ".len()] = b'X';
 
@@ -400,6 +407,7 @@ fn test_xref_matches_qpdf_recovered_xref_and_warning_order() {
         .stdout(concat!(
             "1/0, uncompressed, offset = 9 (0x9)\n",
             "2/0, uncompressed, offset = 58 (0x3a)\n",
+            "3/0, uncompressed, offset = 117 (0x75)\n",
         ))
         .stderr(concat!(
             "WARNING: ",

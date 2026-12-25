@@ -220,7 +220,6 @@ const NO_PAGES_FOUND_FIXTURES: &[&str] = &[
     "make-indirect-historical-trailer",
     "nonmonotonic-objstm-index",
     "ocproperties-multiconfig",
-    "one-page-ext-indirect",
     "one-page-no-ext",
     "one-page-xyzw-only",
     "preserve-no-source-objstm-xref",
@@ -235,4 +234,33 @@ fn linearize_matches_qpdf_no_pages_found_framing_across_compat_fixtures() {
         let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("read {name}: {e}"));
         assert_linearize_rejected_like_qpdf(&bytes, name);
     }
+}
+
+/// qpdf 12.4.3 reads the Catalog and the page tree root while opening, so
+/// the input's last read offset when linearization stops is the xref
+/// position, not the Extensions object read later by qpdf 11.9.0 (offset
+/// 128). The offset was verified against the qpdf 12.4.3 binary, whose
+/// message for this case comes from its newer linearization checks.
+#[test]
+fn linearize_no_pages_found_reports_the_offset_qpdf_12_4_3_last_read() {
+    let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/compat/one-page-ext-indirect.pdf");
+    let tempdir = tempfile::tempdir().unwrap();
+    let output = Command::cargo_bin("flpdf")
+        .unwrap()
+        .env("FLPDF_PROGNAME", "qpdf")
+        .args(["--deterministic-id", "--linearize"])
+        .arg(&input)
+        .arg(tempdir.path().join("flpdf-output.pdf"))
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr).replace("\r\n", "\n"),
+        format!(
+            "qpdf: {} (offset 245): no pages found while calculating linearization data\n",
+            input.display()
+        )
+    );
 }

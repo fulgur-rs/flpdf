@@ -2640,7 +2640,7 @@ mod appearance_matrix_accessor_tests {
 
     fn pdf_with_indirect_matrix_components() -> Pdf<Cursor<Vec<u8>>> {
         let objects: [&[u8]; 7] = [
-            b"1 0 obj\n<< /Type /Catalog /Matrix [2 0 R 3 0 R 4 0 R 5 0 R 6 0 R 7 0 R] >>\nendobj\n",
+            b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Matrix [2 0 R 3 0 R 4 0 R 5 0 R 6 0 R 7 0 R] >>\nendobj\n",
             b"2 0 obj\n2\nendobj\n",
             b"3 0 obj\n0.5\nendobj\n",
             b"4 0 obj\n0\nendobj\n",
