@@ -12,7 +12,10 @@ use crate::linearization::{
     LinearizationParameterCheck,
 };
 use crate::pipeline::Discard;
-use crate::{DecodeLevel, PageDocumentHelper, PageObjectHelper, Pdf, PdfWriter};
+use crate::{
+    AcroFormDocumentHelper, DecodeLevel, EmbeddedFileDocumentHelper, OutlineDocumentHelper,
+    PageDocumentHelper, PageLabelDocumentHelper, PageObjectHelper, Pdf, PdfWriter,
+};
 use crate::{ErrorCode, Exc, Logger, ObjectHandle, Result};
 use std::fmt;
 use std::io::{Read, Seek};
@@ -461,11 +464,72 @@ fn check_document_with_suppression<R: Read + Seek + 'static>(
     }
     // cov:ignore-end
 
+    // qpdf 12.4.3 doCheck reads the page list and creates every document
+    // helper before writing, so their validation warnings come first
+    // (`QPDFJob.cc:754-766`).
+    let page_tree_diagnostics_seen = diagnostic_count(pdf);
+    let pages = match PageDocumentHelper::new(pdf).get_all_pages() {
+        Ok(pages) => pages,
+        Err(error) => {
+            return Err(finish_check_error(
+                logger,
+                message_prefix,
+                map_in_try_error(
+                    logger,
+                    error,
+                    logger_failure_since(pdf, page_tree_diagnostics_seen),
+                ),
+                report_final_errors,
+            ));
+        }
+    };
+    let helpers_diagnostics_seen = diagnostic_count(pdf);
+    if let Err(error) = create_document_helpers(pdf, pages.first()) {
+        return Err(finish_check_error(
+            logger,
+            message_prefix,
+            map_in_try_error(
+                logger,
+                error,
+                logger_failure_since(pdf, helpers_diagnostics_seen),
+            ),
+            report_final_errors,
+        ));
+    }
+    let (new_warnings, new_errors) = inspect_new_diagnostics(
+        pdf,
+        diagnostics_seen,
+        logger,
+        message_prefix,
+        input_name,
+        suppress_warnings,
+        replay_diagnostics,
+    )?;
+    warnings |= new_warnings;
+    diagnostics_seen = pdf.repair_diagnostics().entries().len();
+    // cov:ignore-start: current qpdf-shaped PDF repair diagnostics have warning severity only
+    if new_errors {
+        return Err(final_check_error(
+            logger,
+            message_prefix,
+            report_final_errors,
+        ));
+    }
+    // cov:ignore-end
+    let mut page_errors = false;
+    if pages.is_empty() {
+        page_errors = true;
+        logger.error("ERROR: file does not contain any pages\n")?;
+    }
+
     let writer_diagnostics_seen = diagnostic_count(pdf);
     let writer_result = (|| -> Result<()> {
         let mut writer = PdfWriter::new(pdf);
         writer.set_output_pipeline(Discard)?;
         writer.set_decode_level(DecodeLevel::All);
+        // qpdf 12.4.3 only confirms that streams decode, so it does not
+        // compress them again (`QPDFJob.cc:774-776`).
+        writer.set_compress_streams(false);
         writer.write()
     })();
     if let Err(error) = writer_result {
@@ -502,28 +566,6 @@ fn check_document_with_suppression<R: Read + Seek + 'static>(
     }
     // cov:ignore-end
 
-    let page_tree_diagnostics_seen = diagnostic_count(pdf);
-    let pages_result = PageDocumentHelper::new(pdf).get_all_pages();
-    let pages = match pages_result {
-        Ok(pages) => pages,
-        // cov:ignore-start: check's qpdf-shaped discard writer above runs the
-        // same page-tree preparation with DecodeLevel::All before this second
-        // page-list read; a failure in this defensive repeat is therefore
-        // unreachable for a live document state.
-        Err(error) => {
-            return Err(finish_check_error(
-                logger,
-                message_prefix,
-                map_in_try_error(
-                    logger,
-                    error,
-                    logger_failure_since(pdf, page_tree_diagnostics_seen),
-                ),
-                report_final_errors,
-            ));
-        } // cov:ignore-end
-    };
-    let mut page_errors = false;
     for (index, page_handle) in pages.into_iter().enumerate() {
         let page_diagnostics_seen = diagnostic_count(pdf);
         let page_result = {
@@ -574,6 +616,26 @@ fn check_document_with_suppression<R: Read + Seek + 'static>(
     }
 
     Ok(CheckOutcome { warnings })
+}
+
+/// Create every document helper, as qpdf 12.4.3 `QPDFJob::doCheck` does to
+/// run their validation (`QPDFJob.cc:754-766`).
+fn create_document_helpers<R: Read + Seek + 'static>(
+    pdf: &mut Pdf<R>,
+    first_page: Option<&ObjectHandle>,
+) -> Result<()> {
+    AcroFormDocumentHelper::new(pdf)?;
+    EmbeddedFileDocumentHelper::new(pdf);
+    PageLabelDocumentHelper::new(pdf);
+    let mut outlines = OutlineDocumentHelper::new(pdf);
+    let tree = outlines.get_tree()?;
+    outlines.resolve_named_dest(ObjectHandle::string(b"dummy".to_vec()))?;
+    if let Some(page) = first_page {
+        let page = page.qpdf_obj_gen().unwrap_or_default();
+        tree.get_outlines_for_page(&mut outlines, page)?
+            .for_each(drop);
+    }
+    Ok(())
 }
 
 fn page_error_line(index: usize, error: &crate::Error) -> Vec<u8> {

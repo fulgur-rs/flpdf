@@ -204,6 +204,10 @@ pub struct Pdf<R: Read + Seek + 'static> {
     /// self-referential borrow of this Pdf. Transient page-selection helpers
     /// use their own cache instead.
     pub(crate) acroform_cache: Rc<RefCell<Option<AcroFormCache>>>,
+    /// Whether qpdf 12.4.3's per-document outline helper has run its
+    /// validation, which warns about loops only once per document
+    /// (`QPDF::Doc::outlines`, `QPDFOutlineDocumentHelper.cc:28-63`).
+    pub(crate) outlines_validated: bool,
     /// Optional replacement used by the JSON importer while it is building a
     /// new document trailer. Ordinary parsed documents use `trailer` directly.
     pub(crate) trailer_handle_memo: Option<ObjectHandle>,
