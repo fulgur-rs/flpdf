@@ -689,4 +689,24 @@ mod tests {
             .unwrap()
             .is_none());
     }
+
+    #[test]
+    fn loop_warnings_are_issued_by_the_first_tree_build_only() {
+        // qpdf 12.4.3 validates the outlines once per document, in the
+        // helper's constructor (`QPDFOutlineDocumentHelper.cc:28-63`).
+        let mut pdf = Pdf::open(Cursor::new(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/qpdf12-recovery/outlines-top-level-item-seen-as-child.pdf"
+        ))))
+        .unwrap();
+        let before = pdf.repair_diagnostics().entries().len();
+
+        let first = pdf.outline().get_tree().unwrap();
+        let after_first = pdf.repair_diagnostics().entries().len();
+        let second = pdf.outline().get_tree().unwrap();
+
+        assert_eq!(after_first, before + 1);
+        assert_eq!(pdf.repair_diagnostics().entries().len(), after_first);
+        assert_eq!(first.roots().len(), second.roots().len());
+    }
 }

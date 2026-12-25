@@ -1927,6 +1927,29 @@ mod tests {
     }
 
     #[test]
+    fn document_helper_warning_replay_failure_stops_the_check() {
+        let info = Arc::new(Mutex::new(Vec::new()));
+        let logger = Logger::create();
+        logger.set_output_streams(
+            Some(PipelineHandle::new(Capture {
+                bytes: Arc::clone(&info),
+            })),
+            Some(PipelineHandle::new(FailingCapture)),
+        );
+        let mut pdf = Pdf::open(Cursor::new(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/qpdf12-recovery/outlines-child-sibling-loop.pdf"
+        ))))
+        .expect("outline loop fixture should open");
+        pdf.set_logger(logger_with_capture(Arc::new(Mutex::new(Vec::new()))));
+
+        assert!(matches!(
+            check_document(&mut pdf, &logger, "qpdf", "outline-loop.pdf"),
+            Err(CheckError::Operation(Error::System(message))) if message == "logger failure"
+        ));
+    }
+
+    #[test]
     fn document_check_accepts_direct_root_fixture_like_qpdf() {
         let output = Arc::new(Mutex::new(Vec::new()));
         let logger = logger_with_capture(Arc::clone(&output));
