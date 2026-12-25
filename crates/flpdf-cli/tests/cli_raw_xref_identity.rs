@@ -753,7 +753,7 @@ fn show_xref_keeps_an_xref_stm_free_row_out_like_qpdf_12() {
     // the qpdf 12.4.3 binary's output; the 11.9.0 oracle reconstructed.
     assert_eq!(flpdf.status.code(), Some(0));
     assert_eq!(
-        String::from_utf8_lossy(&flpdf.stdout),
+        String::from_utf8_lossy(&flpdf.stdout).replace("\r\n", "\n"),
         "1/0: uncompressed; offset = 9\n\
          2/0: uncompressed; offset = 58\n\
          3/0: uncompressed; offset = 115\n\

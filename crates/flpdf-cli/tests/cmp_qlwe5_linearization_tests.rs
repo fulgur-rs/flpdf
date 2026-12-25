@@ -158,7 +158,7 @@ fn pages_loop_names_the_repeated_node_like_qpdf_12() {
 
     assert_eq!(flpdf.status.code(), Some(2));
     assert_eq!(
-        String::from_utf8_lossy(&flpdf.stderr),
+        String::from_utf8_lossy(&flpdf.stderr).replace("\r\n", "\n"),
         format!(
             "qpdf: {} (object 2 0): Loop detected in /Pages structure (getAllPages)\n",
             input.display()
