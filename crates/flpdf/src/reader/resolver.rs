@@ -9501,9 +9501,29 @@ mod tests {
             let path = directory.path().join(format!("{name}.pdf"));
             fs::write(&path, &encrypted).expect("write encrypted stream fixture");
 
+            let mut pdf = Pdf::open_with_options(
+                Cursor::new(encrypted.clone()),
+                crate::PdfOpenOptions {
+                    password: b"user-pw".to_vec(),
+                    ..crate::PdfOpenOptions::default()
+                },
+            )
+            .expect("open encrypted stream fixture");
+            // The fixture helper puts its own Catalog in front of this one,
+            // and the writer renumbers objects, so follow /Probe to the
+            // stream.
+            let mut probe = pdf.root_handle().expect("encrypted Catalog");
+            while !probe.try_is_stream().expect("inspect /Probe") {
+                probe = probe.try_get_key(b"/Probe").expect("resolve /Probe");
+            }
+            let object_ref = probe
+                .qpdf_obj_gen()
+                .and_then(|object_gen| object_gen.to_object_ref())
+                .expect("indirect /Probe stream");
+
             let qpdf = Command::new("/usr/bin/qpdf")
                 .arg("--password=user-pw")
-                .arg("--show-object=3")
+                .arg(format!("--show-object={}", object_ref.number))
                 .arg("--raw-stream-data")
                 .arg(&path)
                 .output()
@@ -9518,15 +9538,6 @@ mod tests {
             }
             assert_eq!(qpdf.stdout, plaintext, "{name}: qpdf oracle bytes");
 
-            let mut pdf = Pdf::open_with_options(
-                Cursor::new(encrypted),
-                crate::PdfOpenOptions {
-                    password: b"user-pw".to_vec(),
-                    ..crate::PdfOpenOptions::default()
-                },
-            )
-            .expect("open encrypted stream fixture");
-            let object_ref = ObjectRef::new(3, 0);
             let stream: ObjectHandle = pdf.get_object_handle(object_ref);
             stream
                 .try_is_scalar()
