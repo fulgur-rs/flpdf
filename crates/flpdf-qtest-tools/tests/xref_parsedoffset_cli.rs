@@ -304,7 +304,10 @@ fn test_parsedoffset_rejects_an_enumerated_object_missing_from_xref() {
         .assert()
         .code(2)
         .stdout("")
-        .stderr("99/0 is not found in xref table\n");
+        // qpdf 12.4.3 warns about each `0 0 R` while parsing the objects.
+        .stderr(predicates::str::ends_with(
+            "): treating bad indirect reference (0 0 R) as null\n99/0 is not found in xref table\n",
+        ));
 }
 
 #[test]

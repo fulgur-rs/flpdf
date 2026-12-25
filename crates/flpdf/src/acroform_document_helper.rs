@@ -3780,7 +3780,7 @@ mod final_handle_tests {
     }
 
     #[test]
-    fn foreign_default_appearance_hard_parse_failure_rewarns_through_field() {
+    fn foreign_default_appearance_integer_overflow_warns_and_keeps_parsing() {
         let mut pdf = fixture("form-fields-and-annotations-with-defaults.pdf");
         let field = pdf
             .make_indirect_object_handle(ObjectHandle::dictionary(vec![(
@@ -3809,13 +3809,17 @@ mod final_handle_tests {
                     renames,
                 },
             )
-            .expect("hard parser failure is caught and re-warned through the field");
+            .expect("an integer overflow is a parser warning");
 
+        // qpdf 12's parser turns the conversion failure into a warning and
+        // keeps parsing (`QPDFParser.cc:161-176`), so the /DA catch is not
+        // reached.
         let warning_bytes = warnings.lock().expect("acroform warning trace lock");
         let warnings = String::from_utf8_lossy(&warning_bytes);
         assert!(
-            warnings.contains("Unable to parse /DA:"),
-            "qpdf's /DA catch warning must be delivered: {warnings}"
+            warnings.contains("treating object as null because of error during parsing: overflow/underflow converting 999999999999999999999999 to 64-bit integer")
+                && !warnings.contains("Unable to parse /DA:"),
+            "qpdf's parser warning must be delivered: {warnings}"
         );
     }
 

@@ -1261,12 +1261,17 @@ fn canonical_unterminated_dictionary_resolves_to_null_with_diagnostics() {
         .iter()
         .map(|entry| String::from_utf8_lossy(entry.get_message_detail()).into_owned())
         .collect();
+    // qpdf 12.4.3 reads the trailing `endobj` and later words as strings
+    // inside the open dictionary until the error budget runs out.
+    assert!(
+        messages
+            .iter()
+            .any(|message| message
+                .ends_with("unknown token while reading object; treating as string"))
+    );
     assert!(messages
         .iter()
-        .any(|message| message.ends_with("parse error while reading object")));
-    assert!(messages
-        .iter()
-        .any(|message| message.ends_with("unexpected EOF")));
+        .any(|message| message.ends_with("too many errors; giving up on reading object")));
 }
 
 #[test]

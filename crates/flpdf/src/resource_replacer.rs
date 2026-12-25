@@ -430,12 +430,13 @@ mod tests {
     }
 
     #[test]
-    fn detached_hard_parser_error_discards_collected_prefix_replacement() {
+    fn detached_integer_overflow_keeps_the_replacement() {
+        // qpdf 12's parser warns about the overflow and keeps parsing
+        // (`QPDFParser.cc:161-176`).
         let renames = font_renames(b"F1", b"F2");
-        assert!(
-            replace_resource_names(b"/F1 12 Tf 999999999999999999999999", &renames)
-                .unwrap()
-                .is_none()
+        assert_eq!(
+            replace_resource_names(b"/F1 12 Tf 999999999999999999999999", &renames).unwrap(),
+            Some(b"/F2 12 Tf 999999999999999999999999".to_vec())
         );
     }
 }

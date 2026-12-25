@@ -1793,8 +1793,15 @@ fn reconstruction_live_trailer_parser_preserves_token_warning_offsets() {
         format!("{description}: Attempting to reconstruct cross-reference table"),
         format!("{description} (trailer, offset 150): invalid character (g) in hexstring"),
         format!("{description} (trailer, offset 152): unexpected >"),
-        format!("{description} (trailer, offset 120): expected dictionary key but found non-name object; inserting key /QPDFFake1"),
+        format!("{description} (trailer, offset 120): expected dictionary keys but found non-name objects; ignoring"),
     ];
+    // qpdf 11.9.0 repairs the orphan value under a fake key; qpdf 12.4.3
+    // (what flpdf follows) drops it because the trailer is read after
+    // reconstruction with sanity checks on.
+    let mut qpdf_11_9_warnings = expected_warnings.clone();
+    if let Some(last) = qpdf_11_9_warnings.last_mut() {
+        *last = format!("{description} (trailer, offset 120): expected dictionary key but found non-name object; inserting key /QPDFFake1");
+    }
 
     let qpdf_rows = if qpdf_available() {
         let qpdf = Command::new("qpdf")
@@ -1808,7 +1815,7 @@ fn reconstruction_live_trailer_parser_preserves_token_warning_offsets() {
             .filter_map(|line| line.strip_prefix("WARNING: "))
             .map(str::to_owned)
             .collect();
-        assert_eq!(qpdf_warnings, expected_warnings);
+        assert_eq!(qpdf_warnings, qpdf_11_9_warnings);
         Some(
             String::from_utf8_lossy(&qpdf.stdout)
                 .lines()

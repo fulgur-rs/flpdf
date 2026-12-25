@@ -4957,6 +4957,13 @@ impl Job {
             message.push(b'\n');
             self.logger.warn(message)?;
         }
+        if !self.suppress_warnings && crate::global::Limits::errors() != 0 {
+            let mut message = self.message_prefix_bytes.clone();
+            message.extend_from_slice(
+                b": some configurable limits were exceeded; for more details see https://qpdf.readthedocs.io/en/stable/cli.html#global-limits\n",
+            );
+            self.logger.warn(message)?;
+        }
 
         Ok(())
     }

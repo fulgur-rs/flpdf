@@ -38,8 +38,8 @@
 use crate::input_source::{find_first, find_last};
 use crate::object_handle::ObjectValue;
 use crate::parser::{
-    parse_live_file_object, parse_qpdf_file_object_handle_with_diagnostics, HandleResolver,
-    LiveInput, LiveTokenSource, ParserDiagnostic, SliceLiveInput,
+    initialized_or_null, parse_live_file_object, parse_qpdf_file_object_handle_with_diagnostics,
+    HandleResolver, LiveInput, LiveTokenSource, ParserDiagnostic, SliceLiveInput,
 };
 use crate::qpdf_obj_gen::ObjGen;
 use crate::qutil::{
@@ -91,6 +91,10 @@ pub(crate) trait CanonicalTrailerOwner {
     /// also resets the fixed-dangling-reference cache before warnings or scan
     /// work begins.
     fn begin_xref_reconstruction(&self) -> bool;
+    /// qpdf `m->reconstructed_xref` (`QPDF_objects.cc:330`), which
+    /// `readTrailer` passes as the parser's `sanity_checks`
+    /// (`QPDF_objects.cc:1298-1304`).
+    fn reconstructed_xref(&self) -> bool;
     /// qpdf's `m->attempt_recovery` (`QPDF.hh:1461`), consulted at parse
     /// entry (`QPDF.cc:463`) and during the resolve-time retry
     /// (`QPDF.cc:1614-1637`) against the same `QPDF` instance. Xref loading
@@ -162,6 +166,10 @@ impl Drop for ReconstructedXrefTableUpdateScope<'_> {
 }
 
 impl<R: Read + Seek + 'static> CanonicalTrailerOwner for ResolverHandle<R> {
+    fn reconstructed_xref(&self) -> bool {
+        ResolverHandle::reconstructed_xref(self)
+    }
+
     fn xref_registration(&self) -> XrefRegistration {
         ResolverHandle::xref_registration(self)
     }
@@ -1654,6 +1662,7 @@ fn parse_xref_from_start_with_owner_and_build_diagnostics(
                 base,
                 &options.description,
                 &mut trailer_parser,
+                canonical_trailer_owner.reconstructed_xref(),
             )?
         };
         let trailer_diags = trailer_parser_diagnostics;
@@ -3317,6 +3326,7 @@ fn read_trailer(
     base: usize,
     filename: &[u8],
     resolver: &mut dyn HandleResolver,
+    sanity_checks: bool,
 ) -> Result<(ObjectHandle, Vec<Exc>)> {
     let local_start = start.checked_sub(base).unwrap_or(input.len());
     let slice = input
@@ -3327,9 +3337,12 @@ fn read_trailer(
         i64::try_from(start).unwrap_or(i64::MAX),
         None,
         resolver,
+        sanity_checks,
     )
     .map_err(|error| error.rebase_offset(start))?;
-    let trailer = parsed.value;
+    // qpdf's `readTrailer` returns the parser's uninitialized result, which
+    // every caller treats as a non-dictionary.
+    let trailer = initialized_or_null(parsed.value);
     // QPDFParser is constructed with the literal description "trailer". The
     // value keeps that source boundary for later accessor warnings, which
     // qpdf renders as `input, trailer at offset N`. Attach the equivalent live
@@ -3340,13 +3353,7 @@ fn read_trailer(
     );
 
     let mut diagnostics = trailer_diagnostics(start, parsed.diagnostics, filename, Some(slice));
-    if let Some(empty_offset) = parsed.empty_offset {
-        diagnostics.push(trailer_warning(
-            filename,
-            "empty object treated as null",
-            Some(start.saturating_add(empty_offset) as u64),
-        ));
-    } else if trailer.try_is_dictionary()? {
+    if trailer.try_is_dictionary()? {
         let mut tokenizer = Tokenizer::new(slice);
         tokenizer
             .set_position(parsed.next_offset)
@@ -3379,14 +3386,14 @@ fn read_trailer_from_live_source(
 ) -> Result<(ObjectHandle, Vec<Exc>)> {
     let mut input = owner.source_live_input();
     input.seek(start)?;
-    let parsed = match parse_live_file_object(&mut input, resolver) {
+    let parsed = match parse_live_file_object(&mut input, resolver, owner.reconstructed_xref()) {
         Ok(parsed) => parsed,
         Err(error) => {
             input.finish()?;
             return Err(error);
         }
     };
-    let trailer = parsed.value;
+    let trailer = initialized_or_null(parsed.value);
     let start_offset = i64::try_from(start).unwrap_or(i64::MAX);
     trailer.set_shared_description(trailer_description_template(filename), start_offset);
 
@@ -3395,13 +3402,7 @@ fn read_trailer_from_live_source(
     // optional slice used by `trailer_diagnostics` is only needed by the
     // window-backed wrapper when it reconstructs a lossy hex-string byte.
     let mut diagnostics = trailer_diagnostics(0, parsed.diagnostics, filename, None);
-    if let Some(empty_offset) = parsed.empty {
-        diagnostics.push(trailer_warning(
-            filename,
-            "empty object treated as null",
-            Some(empty_offset),
-        ));
-    } else {
+    {
         // cov:ignore-start: the live file-object parser always creates an initialized handle, and qpdf's isDictionary is a non-fallible type predicate
         let is_dictionary = match trailer.try_is_dictionary() {
             Ok(is_dictionary) => is_dictionary,
@@ -5295,10 +5296,11 @@ mod final_handle_tests {
         let resolver = canonical_test_resolver(bytes, BTreeMap::new(), false, 9);
         let error = load_xref_state_from_source(resolver.as_ref(), XrefLoadOptions::default())
             .expect_err("an overflowing trailer integer must fail the canonical parser");
+        // qpdf 12 `Parser::parse` turns the overflow into a warning and an
+        // uninitialized trailer, which `read_xrefTable` then rejects.
         assert!(matches!(
             error,
-            Error::System(message)
-                if message == "overflow/underflow converting 999999999999999999999999 to 64-bit integer"
+            Error::Exc(exc) if exc.get_message_detail() == b"expected trailer dictionary"
         ));
     }
 
@@ -6692,6 +6694,10 @@ mod final_handle_tests {
 
         fn current_trailer(&self) -> Option<ObjectHandle> {
             None
+        }
+
+        fn reconstructed_xref(&self) -> bool {
+            false
         }
 
         fn set_trailer_if_uninitialized(&self, _trailer: ObjectHandle) -> bool {

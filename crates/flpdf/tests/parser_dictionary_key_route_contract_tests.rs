@@ -16,8 +16,8 @@ fn function_body<'a>(source: &'a str, start: &str, end: &str) -> &'a str {
 #[test]
 fn parser_dictionary_warnings_use_canonical_raw_key_bytes() {
     let source = parser_source();
-    let finish_dictionary = function_body(&source, "fn finish_dictionary", "fn parse_scalar_token");
-    let duplicate = function_body(&source, "fn insert_dictionary_value", "fn real");
+    let finish_dictionary = function_body(&source, "fn finish_dictionary", "fn fix_missing_keys");
+    let duplicate = function_body(&source, "fn insert_dictionary_value", "fn direct(");
 
     for body in [finish_dictionary, duplicate] {
         for forbidden in [
@@ -37,7 +37,7 @@ fn parser_dictionary_warnings_use_canonical_raw_key_bytes() {
 #[test]
 fn parser_signature_probe_uses_type_only_handle_predicates() {
     let source = parser_source();
-    let finish_dictionary = function_body(&source, "fn finish_dictionary", "fn parse_scalar_token");
+    let finish_dictionary = function_body(&source, "fn finish_dictionary", "fn fix_missing_keys");
 
     assert!(
         finish_dictionary.contains("try_is_name_and_equals(b\"Sig\")"),

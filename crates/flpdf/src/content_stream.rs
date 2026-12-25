@@ -17,6 +17,7 @@
 //! warning sink, so the first recoverable diagnostic is returned as the
 //! corresponding `QPDFExc` error.
 
+use crate::global::Limits;
 use crate::parser::{parse_live_content_stream_object, ContentHandleResolver, SliceLiveInput};
 use crate::tokenizer::{TokenType, Tokenizer, TokenizerStateError};
 use crate::{
@@ -149,6 +150,13 @@ fn parse_content_stream_handles_internal<C: ObjectHandleParserCallbacks>(
     // resynchronized at each loop boundary.
     let mut live_input = SliceLiveInput::new(input);
     let mut stopped_on_container_eof = false;
+    // qpdf `parseContentStream_data` (`QPDFObjectHandle.cc:1781-1821`): an
+    // error budget shared by the whole stream, and sanity checks once the
+    // owning document reconstructed its xref table.
+    let mut max_bad_count = Limits::parser_max_errors();
+    let sanity_checks = context
+        .as_ref()
+        .is_some_and(|context| context.reconstructed_xref());
 
     while tokenizer.position() < input.len() {
         let probe = tokenizer.read_token_with_options(true, 0)?;
@@ -156,11 +164,12 @@ fn parse_content_stream_handles_internal<C: ObjectHandleParserCallbacks>(
         tokenizer.set_position(offset)?;
         live_input.seek_to(offset)?;
 
-        let (object, length, diagnostics) = {
+        let (object, empty, length, diagnostics) = {
             let mut resolver = ContentHandleResolver::new(context.clone());
-            let parsed = parse_live_content_stream_object(&mut live_input, &mut resolver)?;
+            let parsed =
+                parse_live_content_stream_object(&mut live_input, &mut resolver, sanity_checks)?;
             let length = live_input.position() - offset;
-            (parsed.value, length, parsed.diagnostics)
+            (parsed.value, parsed.empty, length, parsed.diagnostics)
         };
         tokenizer.set_position(live_input.position())?;
         for diagnostic in diagnostics {
@@ -175,9 +184,31 @@ fn parse_content_stream_handles_internal<C: ObjectHandleParserCallbacks>(
                 &diagnostic.message,
             )?; // cov:ignore: LLVM attributes this successful diagnostic-delivery terminator to the fallible error edge.
         }
-        if !object.is_initialized() {
+        if empty.is_some() {
+            // EOF
             break;
         }
+        let object = if object.is_initialized() {
+            object
+        } else {
+            // qpdf `if (max_bad_count && --max_bad_count == 0)`.
+            let exhausted = max_bad_count != 0 && {
+                max_bad_count -= 1;
+                max_bad_count == 0
+            };
+            if exhausted {
+                Limits::error();
+                deliver_diagnostic(
+                    context.as_ref(),
+                    source_description,
+                    "stream data",
+                    live_input.position(),
+                    b"limits error(parser-max-errors): too many errors during content stream parsing",
+                )?; // cov:ignore: LLVM attributes this successful diagnostic-delivery terminator to the fallible error edge.
+                return Ok(stopped_on_container_eof);
+            }
+            ObjectHandle::null()
+        };
         let is_id = object.as_operator().as_deref() == Some(b"ID");
 
         if callbacks.handle_object(object, offset, length)? == ParseControl::Stop {
@@ -435,7 +466,9 @@ mod tests {
             )
             .expect("content EOF is a warning, not a hard parser error");
 
-            assert_eq!(callbacks.objects, 3, "qpdf keeps the complete prefix");
+            // qpdf 12 hands the truncated object to the callbacks as a null
+            // after the complete prefix (`QPDFObjectHandle.cc:1807-1824`).
+            assert_eq!(callbacks.objects, 4, "qpdf keeps the complete prefix");
             assert!(
                 callbacks.eof,
                 "qpdf invokes handleEOF after the truncated object"
@@ -455,6 +488,38 @@ mod tests {
     }
 
     #[test]
+    fn fifteen_bad_top_level_tokens_stop_content_parsing_with_a_limits_error() {
+        let input = b"} } } } } } } } } } } } } } } } q Q";
+        let resolver = Rc::new(RecordingResolver::default());
+        let context: Rc<dyn DocumentResolver> = resolver.clone();
+        let mut callbacks = RecordingCallbacks::default();
+        let errors_before = crate::global::Limits::errors();
+
+        parse_content_stream_handles(
+            input,
+            Some(context),
+            "page object 3 0 stream 4 0",
+            &mut callbacks,
+        )
+        .expect("qpdf 12.4.3 reports the limit as a warning");
+
+        // qpdf 12.4.3 output for the same stream: fourteen nulls reach the
+        // callbacks, the fifteenth bad token ends the parse without handleEOF.
+        assert_eq!(callbacks.objects, 14);
+        assert!(!callbacks.eof);
+        assert_eq!(crate::global::Limits::errors(), errors_before + 1);
+        let warnings = resolver.warnings.borrow();
+        assert_eq!(warnings.len(), 16);
+        let last = String::from_utf8_lossy(warnings.last().unwrap());
+        assert!(
+            last.contains(
+                "page object 3 0 stream 4 0 (stream data, offset 29): limits error(parser-max-errors): too many errors during content stream parsing"
+            ),
+            "{last}"
+        );
+    }
+
+    #[test]
     fn nested_container_eof_propagates_to_the_outer_content_parse() {
         for input in [
             b"<< /A [".as_slice(),
@@ -469,8 +534,8 @@ mod tests {
                 .expect("nested content EOF is a warning, not a hard parser error");
 
             assert_eq!(
-                callbacks.objects, 0,
-                "the incomplete outer object is discarded"
+                callbacks.objects, 1,
+                "the incomplete outer object is handed over as a null"
             );
             assert!(callbacks.eof, "qpdf completes the scan after the warning");
             let warnings = resolver.warnings.borrow();

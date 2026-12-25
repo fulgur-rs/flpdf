@@ -517,6 +517,14 @@ pub(crate) trait DocumentResolver {
         None
     }
 
+    /// qpdf `context->doc().reconstructed_xref()`, which content-stream
+    /// parsing passes as the parser's `sanity_checks`
+    /// (`libqpdf/QPDFParser.cc:76-87`). Resolvers without a document never
+    /// reconstructed an xref table.
+    fn reconstructed_xref(&self) -> bool {
+        false
+    }
+
     /// The byte-preserving input name carried by qpdf's `InputSource`, used
     /// when a stream accessor constructs a `QPDFExc` at the document boundary.
     fn input_description(&self) -> Vec<u8> {
@@ -714,7 +722,7 @@ mod parse_tests {
 
         assert_eq!(
             error.to_string(),
-            "QPDFParser::parse called without context on an object with indirect references"
+            "Parser::parse called without context on an object with indirect references"
         );
     }
 
@@ -795,7 +803,7 @@ mod parse_tests {
                 if warning.get_filename() == b"parsed object"
                     && warning.get_object().is_empty()
                     && warning.get_message_detail()
-                        == b"ignoring excessively deeply nested data structure"
+                        == b"limits error(parser-max-nesting): ignoring excessively deeply nested data structure"
         ));
     }
 

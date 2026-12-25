@@ -936,7 +936,7 @@ mod tests {
     }
 
     #[test]
-    fn appearance_hard_parse_failure_rewarns_and_preserves_content() {
+    fn appearance_integer_overflow_warns_and_keeps_rewriting() {
         let mut pdf = open_minimal();
         let ap_ref = set_stream(
             &mut pdf,
@@ -956,8 +956,13 @@ mod tests {
             &dr_map_with(b"Font", b"F1", b"F1_1"),
             &stream,
         )
-        .expect("appearance parse failure is caught and re-warned");
-        assert_eq!(rewritten.as_slice(), decoded.as_slice());
+        .expect("an integer overflow is a parser warning");
+        // qpdf 12 keeps parsing past the overflow (`QPDFParser.cc:161-176`),
+        // so the resource rename still applies.
+        assert_eq!(
+            rewritten.as_slice(),
+            b"/F1_1 18 Tf 999999999999999999999999".as_slice()
+        );
     }
 
     #[test]
