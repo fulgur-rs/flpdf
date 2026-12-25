@@ -550,12 +550,12 @@ fn text_rewrite_verbose_does_not_announce_standard_output() {
 
 #[test]
 fn text_check_success_stays_on_info_route() {
-    let output = flpdf().args(["--check", MINIMAL]).output().unwrap();
+    let output = flpdf().args(["--check", ONE_PAGE]).output().unwrap();
 
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.starts_with(&format!("checking {MINIMAL}{EOL}")));
+    assert!(stdout.starts_with(&format!("checking {ONE_PAGE}{EOL}")));
     assert!(stdout.ends_with(&format!("errors that qpdf cannot detect{}", EOL)));
 }
 
@@ -569,8 +569,8 @@ fn qpdf_differential_matches_routed_output_matrix() {
     let cases: &[(&str, &[&str], &[&str], bool)] = &[
         (
             "clean check",
-            &["--check", MINIMAL],
-            &["--check", MINIMAL],
+            &["--check", ONE_PAGE],
+            &["--check", ONE_PAGE],
             true,
         ),
         (
@@ -902,7 +902,7 @@ fn cli_accepts_a_non_utf8_input_path_without_panicking() {
     let input = directory
         .path()
         .join(std::ffi::OsString::from_vec(b"input-\xff.pdf".to_vec()));
-    std::fs::copy(MINIMAL, &input).expect("copy fixture to non-UTF-8 path");
+    std::fs::copy(ONE_PAGE, &input).expect("copy fixture to non-UTF-8 path");
 
     let output = ProcessCommand::new(assert_cmd::cargo::cargo_bin!("flpdf"))
         .env("FLPDF_PROGNAME", "qpdf")

@@ -1914,10 +1914,13 @@ mod tests {
         ))))
         .expect("direct-root fixture should open");
 
-        let outcome = check_document(&mut pdf, &logger, "qpdf", "direct-root-adbe.pdf")
-            .expect("direct-root fixture should check cleanly");
+        // The fixture has no pages, which qpdf 12.4.3's check reports after
+        // the direct root has been read.
+        let Err(error) = check_document(&mut pdf, &logger, "qpdf", "direct-root-adbe.pdf") else {
+            panic!("a file without pages fails the check");
+        };
 
-        assert!(!outcome.warnings);
+        assert!(matches!(error, CheckError::ErrorsDetected), "{error:?}");
         let output = String::from_utf8(output.lock().expect("capture output").clone()).unwrap();
         assert_eq!(
             output,
@@ -1926,8 +1929,8 @@ mod tests {
                 "PDF Version: 1.7 extension level 8\n",
                 "File is not encrypted\n",
                 "File is not linearized\n",
-                "No syntax or stream encoding errors found; the file may still contain\n",
-                "errors that qpdf cannot detect\n",
+                "ERROR: file does not contain any pages\n",
+                "qpdf: errors detected\n",
             )
         );
     }
@@ -3047,9 +3050,9 @@ mod tests {
             .open(
                 Cursor::new(include_bytes!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
-                    "/../../tests/fixtures/minimal.pdf"
+                    "/../../tests/fixtures/compat/one-page.pdf"
                 ))),
-                "minimal.pdf",
+                "one-page.pdf",
                 PdfOpenOptions::default(),
             )
             .expect("open fixture");
@@ -3059,7 +3062,7 @@ mod tests {
         assert_eq!(status, JobExitCode::Success);
         assert_eq!(
             *info.lock().expect("info capture"),
-            b"checking minimal.pdf\nPDF Version: 1.7\nFile is not encrypted\nFile is not linearized\nNo syntax or stream encoding errors found; the file may still contain\nerrors that qpdf cannot detect\n"
+            b"checking one-page.pdf\nPDF Version: 1.3\nFile is not encrypted\nFile is not linearized\nNo syntax or stream encoding errors found; the file may still contain\nerrors that qpdf cannot detect\n"
         );
     }
 
@@ -3089,9 +3092,13 @@ mod tests {
             )
             .expect("encrypted fixture should open");
 
-        let status = job.check(&mut pdf).expect("check should succeed");
+        // The fixture has no pages, which qpdf 12.4.3's check reports after
+        // the encryption report.
+        let error = job
+            .check(&mut pdf)
+            .expect_err("a file without pages fails the check");
 
-        assert_eq!(status, JobExitCode::Success);
+        assert!(matches!(error, CheckError::ErrorsDetected), "{error:?}");
         assert_eq!(
             *info.lock().expect("info capture"),
             concat!(
@@ -3111,8 +3118,6 @@ mod tests {
                 "modify other: allowed\n",
                 "modify anything: allowed\n",
                 "File is not linearized\n",
-                "No syntax or stream encoding errors found; the file may still contain\n",
-                "errors that qpdf cannot detect\n",
             )
             .as_bytes()
         );
@@ -3255,9 +3260,13 @@ mod tests {
             )
             .expect("hex-key open should succeed");
 
-        let status = job.check(&mut pdf).expect("check should succeed");
+        // The fixture has no pages, which qpdf 12.4.3's check reports after
+        // the encryption report.
+        let error = job
+            .check(&mut pdf)
+            .expect_err("a file without pages fails the check");
 
-        assert_eq!(status, JobExitCode::Success);
+        assert!(matches!(error, CheckError::ErrorsDetected), "{error:?}");
         assert_eq!(
             *info.lock().expect("info capture"),
             concat!(
@@ -3279,8 +3288,6 @@ mod tests {
                 "string encryption method: AESv3\n",
                 "file encryption method: AESv3\n",
                 "File is not linearized\n",
-                "No syntax or stream encoding errors found; the file may still contain\n",
-                "errors that qpdf cannot detect\n",
             )
             .as_bytes()
         );

@@ -619,11 +619,16 @@ fn cell_c_qdf_to_normal_round_trip() {
             spec.rel
         );
 
-        // It must parse and be page-equivalent to the original.
-        flpdf()
-            .args(["--check", normal.to_str().unwrap()])
-            .assert()
-            .success();
+        // It must parse and be page-equivalent to the original. qpdf 12.4.3's
+        // check reports a file with no pages as an error.
+        let check = flpdf().args(["--check", normal.to_str().unwrap()]).assert();
+        if page_count(&input) == 0 {
+            check.code(2).stderr(predicates::str::contains(
+                "ERROR: file does not contain any pages",
+            ));
+        } else {
+            check.success();
+        }
         assert_eq!(
             page_count(&input),
             page_count(&normal),

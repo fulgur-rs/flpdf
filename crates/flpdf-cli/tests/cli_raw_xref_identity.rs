@@ -20,9 +20,10 @@ fn qpdf_available() -> bool {
 fn in_use_generation_65536_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.4\n".to_vec();
     let objects = [
-        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n"
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [2 0 R] /Count 1 >> >>\nendobj\n"
             .as_slice(),
-        b"2 0 obj\n42\nendobj\n".as_slice(),
+        // qpdf 12.4.3's check reports a file without pages as an error.
+        b"2 0 obj\n<< /Type /Page /MediaBox [0 0 10 10] /Resources << >> >>\nendobj\n".as_slice(),
         b"3 0 obj\n43\nendobj\n".as_slice(),
         b"4 0 obj\n44\nendobj\n".as_slice(),
         b"5 0 obj\n45\nendobj\n".as_slice(),
@@ -47,9 +48,10 @@ fn in_use_generation_65536_pdf() -> Vec<u8> {
 fn matching_in_use_generation_65536_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.4\n".to_vec();
     let objects = [
-        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n"
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [2 0 R] /Count 1 >> >>\nendobj\n"
             .as_slice(),
-        b"2 0 obj\n42\nendobj\n".as_slice(),
+        // qpdf 12.4.3's check reports a file without pages as an error.
+        b"2 0 obj\n<< /Type /Page /MediaBox [0 0 10 10] /Resources << >> >>\nendobj\n".as_slice(),
         b"3 0 obj\n43\nendobj\n".as_slice(),
         b"4 0 obj\n44\nendobj\n".as_slice(),
         b"5 65536 obj\n45\nendobj\n".as_slice(),
@@ -74,9 +76,10 @@ fn matching_in_use_generation_65536_pdf() -> Vec<u8> {
 fn previous_generation_pdf() -> Vec<u8> {
     let mut bytes = b"%PDF-1.4\n".to_vec();
     let objects = [
-        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n"
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [2 0 R] /Count 1 >> >>\nendobj\n"
             .as_slice(),
-        b"2 0 obj\n42\nendobj\n".as_slice(),
+        // qpdf 12.4.3's check reports a file without pages as an error.
+        b"2 0 obj\n<< /Type /Page /MediaBox [0 0 10 10] /Resources << >> >>\nendobj\n".as_slice(),
         b"3 0 obj\n43\nendobj\n".as_slice(),
         b"4 0 obj\n44\nendobj\n".as_slice(),
         b"5 0 obj\n45\nendobj\n".as_slice(),

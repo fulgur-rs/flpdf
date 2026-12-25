@@ -802,8 +802,9 @@ fn top_level_image_thresholds_keep_qpdf_unsigned_prefix_semantics() {
     }
 
     let directory = tempfile::tempdir().unwrap();
+    // qpdf 12.4.3's check reports a file without pages as an error.
     fs::copy(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/minimal.pdf"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/compat/one-page.pdf"),
         directory.path().join("input.pdf"),
     )
     .unwrap();
@@ -2120,8 +2121,9 @@ fn job_json_file_show_npages_preserves_qpdf_inspection_order() {
         return;
     }
     let directory = tempfile::tempdir().unwrap();
+    // qpdf 12.4.3's check reports a file without pages as an error.
     let fixture =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/minimal.pdf");
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/compat/one-page.pdf");
     fs::copy(fixture, directory.path().join("input.pdf")).unwrap();
     fs::write(
         directory.path().join("job.json"),
@@ -2145,7 +2147,7 @@ fn job_json_file_show_npages_preserves_qpdf_inspection_order() {
     assert!(flpdf.status.success(), "flpdf job JSON failed: {flpdf:?}");
     assert_eq!(flpdf.stdout, qpdf.stdout);
     assert_eq!(flpdf.stderr, qpdf.stderr);
-    assert!(flpdf.stdout.ends_with(format!("0{EOL}").as_bytes()));
+    assert!(flpdf.stdout.ends_with(format!("1{EOL}").as_bytes()));
 }
 
 #[test]

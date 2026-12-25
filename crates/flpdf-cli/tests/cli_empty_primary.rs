@@ -112,12 +112,26 @@ fn empty_primary_update_from_json_write_matches_qpdf() {
     );
 }
 
+/// qpdf 12.4.3's check reports that the empty document has no pages.
+/// Expected output is from the qpdf 12.4.3 binary.
+fn assert_empty_check_matches_qpdf_12(args: &[&str]) {
+    let flpdf = run_flpdf(args);
+    assert_eq!(flpdf.status.code(), Some(2), "{args:?}");
+    assert_eq!(
+        normalize_text_newlines(&flpdf.stdout),
+        b"checking \nPDF Version: 1.3\nFile is not encrypted\nFile is not linearized\n",
+        "{args:?}"
+    );
+    assert_eq!(
+        normalize_text_newlines(&flpdf.stderr),
+        b"ERROR: file does not contain any pages\nqpdf: errors detected\n",
+        "{args:?}"
+    );
+}
+
 #[test]
-fn empty_primary_check_matches_qpdf() {
-    if !qpdf_available() {
-        return;
-    }
-    assert_same_process_result(&["--empty", "--check"]);
+fn empty_primary_check_matches_qpdf_12() {
+    assert_empty_check_matches_qpdf_12(&["--empty", "--check"]);
 }
 
 #[test]
@@ -149,10 +163,7 @@ fn empty_primary_json_output_file_matches_qpdf() {
 }
 
 #[test]
-fn empty_primary_update_from_json_check_matches_qpdf() {
-    if !qpdf_available() {
-        return;
-    }
+fn empty_primary_update_from_json_check_matches_qpdf_12() {
     let temp = tempfile::tempdir().expect("temporary directory");
     let update = temp.path().join("update.json");
     fs::write(
@@ -161,7 +172,7 @@ fn empty_primary_update_from_json_check_matches_qpdf() {
     )
     .expect("write JSON update");
     let update_arg = format!("--update-from-json={}", update.display());
-    assert_same_process_result(&["--empty", update_arg.as_str(), "--check"]);
+    assert_empty_check_matches_qpdf_12(&["--empty", update_arg.as_str(), "--check"]);
 }
 
 #[test]

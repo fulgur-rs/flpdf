@@ -2058,7 +2058,8 @@ fn encrypt_with_check_inspection_matches_qpdf() {
         return;
     }
 
-    let input = fixture(UNENCRYPTED_FIXTURE);
+    // qpdf 12.4.3's check reports a file without pages as an error.
+    let input = fixture("../../tests/fixtures/compat/one-page.pdf");
     let args = ["--check", "--encrypt", "u", "o", "128", "--use-aes=y", "--"];
     let qpdf = ShellCommand::new("qpdf")
         .args(args)

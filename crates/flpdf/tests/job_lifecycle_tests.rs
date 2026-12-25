@@ -4624,7 +4624,9 @@ fn linearized_output_sink_error_propagates_without_job_reporting() {
 
 #[test]
 fn write_qpdf_without_an_output_runs_inspection() {
-    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/minimal.pdf");
+    // qpdf 12.4.3's check reports a file without pages as an error.
+    let input =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/compat/one-page.pdf");
     let args = vec![
         "qpdfjob".to_owned(),
         input.to_string_lossy().into_owned(),
@@ -4929,7 +4931,9 @@ fn run_propagates_copy_encryption_error_with_qpdf_source_context() {
 
 #[test]
 fn run_check_operation_failure_propagates_to_its_caller() {
-    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/minimal.pdf");
+    // qpdf 12.4.3's check reports a file without pages as an error.
+    let input =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/compat/one-page.pdf");
     let args = vec![
         "qpdfjob".to_owned(),
         input.to_string_lossy().into_owned(),

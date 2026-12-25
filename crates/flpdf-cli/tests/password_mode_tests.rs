@@ -256,7 +256,10 @@ fn auto_mode_authenticates_composed_nfc_password() {
     // The fixture was qpdf-encrypted with user password "café" (NFC composed).
     check_cmd("v5-aes-256-r6-utf8.pdf", "café", None)
         .assert()
-        .success();
+        .code(2)
+        .stderr(predicates::str::contains(
+            "ERROR: file does not contain any pages",
+        ));
 }
 
 #[test]
@@ -305,7 +308,10 @@ fn unicode_mode_reads_non_utf8_password_file_as_raw_bytes() {
         ])
         .arg(&input)
         .assert()
-        .success();
+        .code(2)
+        .stderr(predicates::str::contains(
+            "ERROR: file does not contain any pages",
+        ));
 }
 
 /// qpdf's `getTrimmedUserPassword()`/`QPDFJob::showEncryption` report the raw
@@ -355,7 +361,10 @@ fn top_level_show_encryption_preserves_non_utf8_password_bytes() {
 fn explicit_unicode_mode_authenticates_composed_password() {
     check_cmd("v5-aes-256-r6-utf8.pdf", "café", Some("unicode"))
         .assert()
-        .success();
+        .code(2)
+        .stderr(predicates::str::contains(
+            "ERROR: file does not contain any pages",
+        ));
 }
 
 #[test]
@@ -381,7 +390,10 @@ fn hex_bytes_mode_decodes_password() {
     // Composed UTF-8 "café" = 0x63 0x61 0x66 0xC3 0xA9.
     check_cmd("v5-aes-256-r6-utf8.pdf", "636166c3a9", Some("hex-bytes"))
         .assert()
-        .success();
+        .code(2)
+        .stderr(predicates::str::contains(
+            "ERROR: file does not contain any pages",
+        ));
 }
 
 #[test]
@@ -392,28 +404,40 @@ fn hex_bytes_mode_tolerates_whitespace_separators() {
         Some("hex-bytes"),
     )
     .assert()
-    .success();
+    .code(2)
+    .stderr(predicates::str::contains(
+        "ERROR: file does not contain any pages",
+    ));
 }
 
 #[test]
 fn auto_mode_is_regression_free_for_ascii_password() {
     check_cmd("v5-aes-256-r6.pdf", "user-v5-r6", None)
         .assert()
-        .success();
+        .code(2)
+        .stderr(predicates::str::contains(
+            "ERROR: file does not contain any pages",
+        ));
 }
 
 #[test]
 fn bytes_mode_is_regression_free_for_ascii_password_on_v5() {
     check_cmd("v5-aes-256-r6.pdf", "user-v5-r6", Some("bytes"))
         .assert()
-        .success();
+        .code(2)
+        .stderr(predicates::str::contains(
+            "ERROR: file does not contain any pages",
+        ));
 }
 
 #[test]
 fn unicode_mode_works_for_ascii_password_on_v5() {
     check_cmd("v5-aes-256-r6.pdf", "user-v5-r6", Some("unicode"))
         .assert()
-        .success();
+        .code(2)
+        .stderr(predicates::str::contains(
+            "ERROR: file does not contain any pages",
+        ));
 }
 
 #[test]
@@ -424,7 +448,9 @@ fn unicode_mode_is_raw_on_legacy_revision() {
         .arg("--password=user-v2")
         .arg("--allow-weak-crypto")
         .arg("--password-mode=unicode");
-    cmd.assert().success();
+    cmd.assert().code(2).stderr(predicates::str::contains(
+        "ERROR: file does not contain any pages",
+    ));
 }
 
 #[test]
@@ -435,8 +461,10 @@ fn auto_mode_is_regression_free_for_legacy_ascii_password() {
         .arg("--password=user-v2")
         .arg("--allow-weak-crypto");
     // The legacy ASCII password authenticates under auto mode, so `check`
-    // inspects the file and exits 0. `check` treats weak (RC4) files as a
-    // read-only inspection with no weak-crypto warning, matching qpdf (which
-    // exits 0 here with or without --allow-weak-crypto).
-    cmd.assert().code(0);
+    // inspects the file. `check` treats weak (RC4) files as a read-only
+    // inspection with no weak-crypto warning, matching qpdf. The fixture has
+    // no pages, which qpdf 12.4.3's check reports as an error.
+    cmd.assert().code(2).stderr(predicates::str::contains(
+        "ERROR: file does not contain any pages",
+    ));
 }
