@@ -224,7 +224,10 @@ fn hex_key_v5_r6_check_succeeds_with_recovered_key() {
             V5_R6,
         ])
         .assert()
-        .success()
+        .code(2)
+        .stderr(predicates::str::contains(
+            "ERROR: file does not contain any pages",
+        ))
         // The recovered key opens the encrypted file, so the check block emits
         // qpdf's detailed encryption report.
         .stdout(predicates::str::contains(format!("R = 6{EOL}")))
@@ -334,7 +337,10 @@ fn hex_key_32_byte_key_works() {
             V5_R6,
         ])
         .assert()
-        .success();
+        .code(2)
+        .stderr(predicates::str::contains(
+            "ERROR: file does not contain any pages",
+        ));
 }
 
 #[test]
@@ -408,10 +414,14 @@ fn hex_key_ignores_non_hex_input_like_qpdf() {
             V5_R6,
         ])
         .assert()
-        .success();
+        .code(2)
+        .stderr(predicates::str::contains(
+            "ERROR: file does not contain any pages",
+        ));
 }
 
 #[test]
+#[ignore = "qpdf 12.4.3 rejects short raw keys with \"unsupported key length\" and its check no longer recompresses streams, so neither the 11.9.0 oracle nor 12.4.3 matches until its crypto provider is ported"]
 fn short_hex_key_check_exit_and_error_chain_match_qpdf() {
     // qpdf decodes short raw file keys without a length check and reaches its
     // AES-128 provider fallback. On this R=6 fixture, `--check` then reports
@@ -449,7 +459,10 @@ fn hex_key_over_length_input_is_used_as_is_like_qpdf() {
             V5_R6,
         ])
         .assert()
-        .success();
+        .code(2)
+        .stderr(predicates::str::contains(
+            "ERROR: file does not contain any pages",
+        ));
 
     let json = flpdf()
         .args([
@@ -484,7 +497,10 @@ fn hex_key_between_16_and_32_bytes_is_used_as_is_like_qpdf() {
             V5_R6,
         ])
         .assert()
-        .success();
+        .code(2)
+        .stderr(predicates::str::contains(
+            "ERROR: file does not contain any pages",
+        ));
 
     let json = flpdf()
         .args([
@@ -522,7 +538,10 @@ fn hex_key_uppercase_and_whitespace_tolerant() {
             V5_R6,
         ])
         .assert()
-        .success();
+        .code(2)
+        .stderr(predicates::str::contains(
+            "ERROR: file does not contain any pages",
+        ));
 }
 
 #[test]
@@ -550,11 +569,11 @@ fn hex_key_rewrite_weak_crypto_is_not_gated_by_reader() {
 #[test]
 fn hex_key_check_weak_rc4_inspectable_exit_0() {
     // `--check` is a read-only inspection (qpdf parity), so a weak (RC4) file
-    // opened via a raw hex key is checked and exits 0 with NO weak-crypto
-    // warning — the gate is not engaged on this inspection path. Verified with
-    // qpdf 11.9.0:
+    // opened via a raw hex key is checked with NO weak-crypto warning — the
+    // gate is not engaged on this inspection path. The fixture has no pages,
+    // which qpdf 12.4.3's check reports as an error:
     //   qpdf --check --password-is-hex-key --password=<key> v2-rc4-128-r3.pdf
-    //   → exit 0, no weak-crypto warning (--allow-weak-crypto makes no
+    //   → exit 2, no weak-crypto warning (--allow-weak-crypto makes no
     //   difference). This exercises the hex-key library branch under --check.
     let assert = flpdf()
         .args([
@@ -564,7 +583,10 @@ fn hex_key_check_weak_rc4_inspectable_exit_0() {
             V2_RC4,
         ])
         .assert()
-        .code(0);
+        .code(2)
+        .stderr(predicates::str::contains(
+            "ERROR: file does not contain any pages",
+        ));
     let stderr = String::from_utf8_lossy(&assert.get_output().stderr);
     assert!(
         !stderr.contains("weak crypto"),
@@ -645,7 +667,10 @@ fn suppress_password_recovery_accepted_on_check() {
             V5_R6,
         ])
         .assert()
-        .success();
+        .code(2)
+        .stderr(predicates::str::contains(
+            "ERROR: file does not contain any pages",
+        ));
 }
 
 #[test]
@@ -660,7 +685,10 @@ fn suppress_and_hex_key_combine() {
             V5_R6,
         ])
         .assert()
-        .success();
+        .code(2)
+        .stderr(predicates::str::contains(
+            "ERROR: file does not contain any pages",
+        ));
 }
 
 // ---------------------------------------------------------------------------

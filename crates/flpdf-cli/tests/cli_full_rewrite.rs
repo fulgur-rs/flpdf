@@ -145,9 +145,12 @@ fn rewrite_output_is_valid_pdf() {
     let output = temp.path().join("out.pdf");
 
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    cmd.args(["../../tests/fixtures/minimal.pdf", output.to_str().unwrap()])
-        .assert()
-        .success();
+    cmd.args([
+        "../../tests/fixtures/compat/one-page.pdf",
+        output.to_str().unwrap(),
+    ])
+    .assert()
+    .success();
 
     let bytes = std::fs::read(&output).unwrap();
     let mut check = Command::cargo_bin("flpdf").unwrap();

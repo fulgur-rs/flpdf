@@ -109,4 +109,11 @@ cases! {
     pages_reconstructed_too_many_kid_errors => "pages-reconstructed-too-many-kid-errors",
     pages_shared_kids_array => "pages-shared-kids-array",
     pages_reconstructed_too_many_warnings => "pages-reconstructed-too-many-warnings",
+    classic_prev_negative => "classic-prev-negative",
+    xref_stream_prev_negative => "xref-stream-prev-negative",
+    xref_stream_prev_not_integer => "xref-stream-prev-not-integer",
+    outlines_child_sibling_loop => "outlines-child-sibling-loop",
+    outlines_top_level_item_seen_as_child => "outlines-top-level-item-seen-as-child",
+    outlines_direct_child => "outlines-direct-child",
+    outlines_child_loops_to_ancestor => "outlines-child-loops-to-ancestor",
 }

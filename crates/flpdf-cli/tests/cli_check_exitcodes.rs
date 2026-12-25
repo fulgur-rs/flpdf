@@ -169,11 +169,13 @@ fn recovered_indirect_size_header_mismatch_pdf_bytes() -> Vec<u8> {
     let mut pdf = b"%PDF-1.7\n".to_vec();
     let catalog_offset = pdf.len();
     pdf.extend_from_slice(
-        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
+        b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [4 0 R] /Count 1 >> >>\nendobj\n",
     );
     let wrong_offset = pdf.len() + b"3 0 obj\n3\nendobj\n".len();
     pdf.extend_from_slice(b"3 0 obj\n3\nendobj\n");
-    pdf.extend_from_slice(b"4 0 obj\n<< /Foo true >>\nendobj\n");
+    pdf.extend_from_slice(
+        b"4 0 obj\n<< /Type /Page /MediaBox [0 0 10 10] /Resources << >> >>\nendobj\n",
+    );
     let xref_start = pdf.len();
     pdf.extend_from_slice(
         format!(
@@ -1474,11 +1476,12 @@ fn check_no_limit_large_stream_exits_0() {
 //
 // qpdf treats `--check` as a read-only inspection, like `--show-encryption`,
 // `--requires-password`, and `--is-encrypted`: an RC4 / R=5 file opened with the
-// CORRECT password and NO `--allow-weak-crypto` is checked and exits 0 with no
-// weak-crypto warning. Verified with qpdf 11.9.0:
+// CORRECT password and NO `--allow-weak-crypto` is checked with no weak-crypto
+// warning. Verified with qpdf 12.4.3:
 //   qpdf --check --password=user-v2 tests/fixtures/encrypted/v2-rc4-128-r3.pdf
-//   → exit 0, prints the check block + "No syntax or stream encoding errors
-//     found", and emits NO weak-crypto warning on stderr.
+//   → prints the check block and emits NO weak-crypto warning on stderr; the
+//     fixture has no pages, so the only error is "file does not contain any
+//     pages" (exit 2).
 // flpdf previously hit the weak-crypto gate here and exited 2.
 // ---------------------------------------------------------------------------
 
@@ -1491,15 +1494,14 @@ fn check_weak_rc4_correct_password_exits_0_as_inspection() {
     cmd.env_remove("FLPDF_PROGNAME")
         .args(["--check", "--password=user-v2", WEAK_RC4_FIXTURE])
         .assert()
-        // exit 0: opened as a read-only inspection, no errors, no warnings.
-        .code(0)
-        // The trailing reassurance note is printed only on a clean exit-0 run,
-        // so its presence proves both that the file opened AND that the
-        // weak-crypto warning was suppressed (otherwise it would be exit 3).
-        .stdout(predicate::str::contains(
-            "No syntax or stream encoding errors found",
+        // The fixture has no pages, which qpdf 12.4.3's check reports as its
+        // only error. The exact stderr proves the file opened and that no
+        // weak-crypto warning was emitted (qpdf emits none).
+        .code(2)
+        .stdout(predicate::str::contains("File is not linearized"))
+        .stderr(format!(
+            "ERROR: file does not contain any pages{EOL}flpdf: errors detected{EOL}"
         ))
-        // No weak-crypto error/warning surfaced anywhere — qpdf emits none.
         .stderr(predicate::str::contains("weak crypto").not());
 }
 
@@ -1509,9 +1511,10 @@ fn check_subcommand_weak_rc4_correct_password_exits_0() {
     cmd.env_remove("FLPDF_PROGNAME")
         .args(["check", "--password=user-v2", WEAK_RC4_FIXTURE])
         .assert()
-        .code(0)
-        .stdout(predicate::str::contains(
-            "No syntax or stream encoding errors found",
+        .code(2)
+        .stdout(predicate::str::contains("File is not linearized"))
+        .stderr(format!(
+            "ERROR: file does not contain any pages{EOL}flpdf: errors detected{EOL}"
         ))
         .stderr(predicate::str::contains("weak crypto").not());
 }

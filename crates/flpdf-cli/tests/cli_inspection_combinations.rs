@@ -783,13 +783,21 @@ fn overlay_inspection_attributes_donor_open_errors_to_the_donor_path() {
 
 #[test]
 fn empty_primary_combined_inspection_uses_the_job_lifecycle() {
-    if !qpdf_available() {
-        return;
-    }
-
-    assert_matches_qpdf_exact(&[
+    // qpdf 12.4.3's check stops the job because the empty document has no
+    // pages, so --show-pages never runs. Expected output is from the qpdf
+    // 12.4.3 binary.
+    let flpdf = run_flpdf_exact(&[
         "--empty".to_owned(),
         "--check".to_owned(),
         "--show-pages".to_owned(),
     ]);
+    assert_eq!(flpdf.status.code(), Some(2));
+    assert_eq!(
+        normalize_text_newlines(&flpdf.stdout),
+        b"checking \nPDF Version: 1.3\nFile is not encrypted\nFile is not linearized\n"
+    );
+    assert_eq!(
+        normalize_text_newlines(&flpdf.stderr),
+        b"ERROR: file does not contain any pages\nqpdf: errors detected\n"
+    );
 }

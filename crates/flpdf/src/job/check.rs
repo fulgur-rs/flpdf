@@ -12,7 +12,10 @@ use crate::linearization::{
     LinearizationParameterCheck,
 };
 use crate::pipeline::Discard;
-use crate::{DecodeLevel, PageDocumentHelper, PageObjectHelper, Pdf, PdfWriter};
+use crate::{
+    AcroFormDocumentHelper, DecodeLevel, EmbeddedFileDocumentHelper, OutlineDocumentHelper,
+    PageDocumentHelper, PageLabelDocumentHelper, PageObjectHelper, Pdf, PdfWriter,
+};
 use crate::{ErrorCode, Exc, Logger, ObjectHandle, Result};
 use std::fmt;
 use std::io::{Read, Seek};
@@ -461,11 +464,72 @@ fn check_document_with_suppression<R: Read + Seek + 'static>(
     }
     // cov:ignore-end
 
+    // qpdf 12.4.3 doCheck reads the page list and creates every document
+    // helper before writing, so their validation warnings come first
+    // (`QPDFJob.cc:754-766`).
+    let page_tree_diagnostics_seen = diagnostic_count(pdf);
+    let pages = match PageDocumentHelper::new(pdf).get_all_pages() {
+        Ok(pages) => pages,
+        Err(error) => {
+            return Err(finish_check_error(
+                logger,
+                message_prefix,
+                map_in_try_error(
+                    logger,
+                    error,
+                    logger_failure_since(pdf, page_tree_diagnostics_seen),
+                ),
+                report_final_errors,
+            ));
+        }
+    };
+    let helpers_diagnostics_seen = diagnostic_count(pdf);
+    if let Err(error) = create_document_helpers(pdf, pages.first()) {
+        return Err(finish_check_error(
+            logger,
+            message_prefix,
+            map_in_try_error(
+                logger,
+                error,
+                logger_failure_since(pdf, helpers_diagnostics_seen),
+            ),
+            report_final_errors,
+        ));
+    }
+    let (new_warnings, new_errors) = inspect_new_diagnostics(
+        pdf,
+        diagnostics_seen,
+        logger,
+        message_prefix,
+        input_name,
+        suppress_warnings,
+        replay_diagnostics,
+    )?;
+    warnings |= new_warnings;
+    diagnostics_seen = pdf.repair_diagnostics().entries().len();
+    // cov:ignore-start: current qpdf-shaped PDF repair diagnostics have warning severity only
+    if new_errors {
+        return Err(final_check_error(
+            logger,
+            message_prefix,
+            report_final_errors,
+        ));
+    }
+    // cov:ignore-end
+    let mut page_errors = false;
+    if pages.is_empty() {
+        page_errors = true;
+        logger.error("ERROR: file does not contain any pages\n")?;
+    }
+
     let writer_diagnostics_seen = diagnostic_count(pdf);
     let writer_result = (|| -> Result<()> {
         let mut writer = PdfWriter::new(pdf);
         writer.set_output_pipeline(Discard)?;
         writer.set_decode_level(DecodeLevel::All);
+        // qpdf 12.4.3 only confirms that streams decode, so it does not
+        // compress them again (`QPDFJob.cc:774-776`).
+        writer.set_compress_streams(false);
         writer.write()
     })();
     if let Err(error) = writer_result {
@@ -502,28 +566,6 @@ fn check_document_with_suppression<R: Read + Seek + 'static>(
     }
     // cov:ignore-end
 
-    let page_tree_diagnostics_seen = diagnostic_count(pdf);
-    let pages_result = PageDocumentHelper::new(pdf).get_all_pages();
-    let pages = match pages_result {
-        Ok(pages) => pages,
-        // cov:ignore-start: check's qpdf-shaped discard writer above runs the
-        // same page-tree preparation with DecodeLevel::All before this second
-        // page-list read; a failure in this defensive repeat is therefore
-        // unreachable for a live document state.
-        Err(error) => {
-            return Err(finish_check_error(
-                logger,
-                message_prefix,
-                map_in_try_error(
-                    logger,
-                    error,
-                    logger_failure_since(pdf, page_tree_diagnostics_seen),
-                ),
-                report_final_errors,
-            ));
-        } // cov:ignore-end
-    };
-    let mut page_errors = false;
     for (index, page_handle) in pages.into_iter().enumerate() {
         let page_diagnostics_seen = diagnostic_count(pdf);
         let page_result = {
@@ -574,6 +616,26 @@ fn check_document_with_suppression<R: Read + Seek + 'static>(
     }
 
     Ok(CheckOutcome { warnings })
+}
+
+/// Create every document helper, as qpdf 12.4.3 `QPDFJob::doCheck` does to
+/// run their validation (`QPDFJob.cc:754-766`).
+fn create_document_helpers<R: Read + Seek + 'static>(
+    pdf: &mut Pdf<R>,
+    first_page: Option<&ObjectHandle>,
+) -> Result<()> {
+    AcroFormDocumentHelper::new(pdf)?;
+    EmbeddedFileDocumentHelper::new(pdf);
+    PageLabelDocumentHelper::new(pdf);
+    let mut outlines = OutlineDocumentHelper::new(pdf);
+    let tree = outlines.get_tree()?;
+    outlines.resolve_named_dest(ObjectHandle::string(b"dummy".to_vec()))?;
+    if let Some(page) = first_page {
+        let page = page.qpdf_obj_gen().unwrap_or_default();
+        tree.get_outlines_for_page(&mut outlines, page)?
+            .for_each(drop);
+    }
+    Ok(())
 }
 
 fn page_error_line(index: usize, error: &crate::Error) -> Vec<u8> {
@@ -1843,6 +1905,51 @@ mod tests {
     }
 
     #[test]
+    fn document_helper_warning_logger_failure_stops_the_check() {
+        // qpdf 12.4.3 doCheck creates the outline helper before writing; a
+        // loop warning that the document logger cannot write fails the check
+        // there (`QPDFJob.cc:754-766`).
+        let output = Arc::new(Mutex::new(Vec::new()));
+        let logger = logger_with_capture(Arc::clone(&output));
+        let mut pdf = Pdf::open(Cursor::new(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/qpdf12-recovery/outlines-child-sibling-loop.pdf"
+        ))))
+        .expect("outline loop fixture should open");
+        let failing_pdf_logger = Logger::create();
+        failing_pdf_logger.set_output_streams(None, Some(PipelineHandle::new(FailingCapture)));
+        pdf.set_logger(failing_pdf_logger);
+
+        assert!(matches!(
+            check_document(&mut pdf, &logger, "qpdf", "outline-loop.pdf"),
+            Err(CheckError::Operation(Error::System(message))) if message == "logger failure"
+        ));
+    }
+
+    #[test]
+    fn document_helper_warning_replay_failure_stops_the_check() {
+        let info = Arc::new(Mutex::new(Vec::new()));
+        let logger = Logger::create();
+        logger.set_output_streams(
+            Some(PipelineHandle::new(Capture {
+                bytes: Arc::clone(&info),
+            })),
+            Some(PipelineHandle::new(FailingCapture)),
+        );
+        let mut pdf = Pdf::open(Cursor::new(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/qpdf12-recovery/outlines-child-sibling-loop.pdf"
+        ))))
+        .expect("outline loop fixture should open");
+        pdf.set_logger(logger_with_capture(Arc::new(Mutex::new(Vec::new()))));
+
+        assert!(matches!(
+            check_document(&mut pdf, &logger, "qpdf", "outline-loop.pdf"),
+            Err(CheckError::Operation(Error::System(message))) if message == "logger failure"
+        ));
+    }
+
+    #[test]
     fn document_check_accepts_direct_root_fixture_like_qpdf() {
         let output = Arc::new(Mutex::new(Vec::new()));
         let logger = logger_with_capture(Arc::clone(&output));
@@ -1852,10 +1959,13 @@ mod tests {
         ))))
         .expect("direct-root fixture should open");
 
-        let outcome = check_document(&mut pdf, &logger, "qpdf", "direct-root-adbe.pdf")
-            .expect("direct-root fixture should check cleanly");
+        // The fixture has no pages, which qpdf 12.4.3's check reports after
+        // the direct root has been read.
+        let error = check_document(&mut pdf, &logger, "qpdf", "direct-root-adbe.pdf")
+            .err()
+            .expect("a file without pages fails the check");
 
-        assert!(!outcome.warnings);
+        assert!(matches!(error, CheckError::ErrorsDetected), "{error:?}");
         let output = String::from_utf8(output.lock().expect("capture output").clone()).unwrap();
         assert_eq!(
             output,
@@ -1864,8 +1974,8 @@ mod tests {
                 "PDF Version: 1.7 extension level 8\n",
                 "File is not encrypted\n",
                 "File is not linearized\n",
-                "No syntax or stream encoding errors found; the file may still contain\n",
-                "errors that qpdf cannot detect\n",
+                "ERROR: file does not contain any pages\n",
+                "qpdf: errors detected\n",
             )
         );
     }
@@ -2985,9 +3095,9 @@ mod tests {
             .open(
                 Cursor::new(include_bytes!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
-                    "/../../tests/fixtures/minimal.pdf"
+                    "/../../tests/fixtures/compat/one-page.pdf"
                 ))),
-                "minimal.pdf",
+                "one-page.pdf",
                 PdfOpenOptions::default(),
             )
             .expect("open fixture");
@@ -2997,7 +3107,7 @@ mod tests {
         assert_eq!(status, JobExitCode::Success);
         assert_eq!(
             *info.lock().expect("info capture"),
-            b"checking minimal.pdf\nPDF Version: 1.7\nFile is not encrypted\nFile is not linearized\nNo syntax or stream encoding errors found; the file may still contain\nerrors that qpdf cannot detect\n"
+            b"checking one-page.pdf\nPDF Version: 1.3\nFile is not encrypted\nFile is not linearized\nNo syntax or stream encoding errors found; the file may still contain\nerrors that qpdf cannot detect\n"
         );
     }
 
@@ -3027,9 +3137,13 @@ mod tests {
             )
             .expect("encrypted fixture should open");
 
-        let status = job.check(&mut pdf).expect("check should succeed");
+        // The fixture has no pages, which qpdf 12.4.3's check reports after
+        // the encryption report.
+        let error = job
+            .check(&mut pdf)
+            .expect_err("a file without pages fails the check");
 
-        assert_eq!(status, JobExitCode::Success);
+        assert!(matches!(error, CheckError::ErrorsDetected), "{error:?}");
         assert_eq!(
             *info.lock().expect("info capture"),
             concat!(
@@ -3049,8 +3163,6 @@ mod tests {
                 "modify other: allowed\n",
                 "modify anything: allowed\n",
                 "File is not linearized\n",
-                "No syntax or stream encoding errors found; the file may still contain\n",
-                "errors that qpdf cannot detect\n",
             )
             .as_bytes()
         );
@@ -3193,9 +3305,13 @@ mod tests {
             )
             .expect("hex-key open should succeed");
 
-        let status = job.check(&mut pdf).expect("check should succeed");
+        // The fixture has no pages, which qpdf 12.4.3's check reports after
+        // the encryption report.
+        let error = job
+            .check(&mut pdf)
+            .expect_err("a file without pages fails the check");
 
-        assert_eq!(status, JobExitCode::Success);
+        assert!(matches!(error, CheckError::ErrorsDetected), "{error:?}");
         assert_eq!(
             *info.lock().expect("info capture"),
             concat!(
@@ -3217,8 +3333,6 @@ mod tests {
                 "string encryption method: AESv3\n",
                 "file encryption method: AESv3\n",
                 "File is not linearized\n",
-                "No syntax or stream encoding errors found; the file may still contain\n",
-                "errors that qpdf cannot detect\n",
             )
             .as_bytes()
         );

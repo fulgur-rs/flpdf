@@ -299,16 +299,9 @@ fn update_from_json_show_pages_applies_coalesce_contents_like_qpdf() {
 }
 
 #[test]
-fn update_from_json_check_matches_qpdf_11_9() {
-    if skip_if_qpdf_missing() {
-        return;
-    }
-
-    let qpdf = ShellCommand::new("qpdf")
-        .arg(format!("--update-from-json={UPDATE_JSON}"))
-        .args(["--check", MINIMAL_PDF])
-        .output()
-        .unwrap();
+fn update_from_json_check_matches_qpdf_12() {
+    // The updated file still has no pages, which qpdf 12.4.3's check reports
+    // as an error. Expected output is from the qpdf 12.4.3 binary.
     let flpdf = ShellCommand::new(assert_cmd::cargo_bin!("flpdf"))
         .env("FLPDF_PROGNAME", "qpdf")
         .arg(format!("--update-from-json={UPDATE_JSON}"))
@@ -316,13 +309,17 @@ fn update_from_json_check_matches_qpdf_11_9() {
         .output()
         .unwrap();
 
-    assert!(qpdf.status.success(), "qpdf failed: {qpdf:?}");
-    assert_eq!(flpdf.status.code(), qpdf.status.code());
+    assert_eq!(flpdf.status.code(), Some(2));
     assert_eq!(
-        normalize_program_prefix(&flpdf.stdout),
-        normalize_program_prefix(&qpdf.stdout)
+        String::from_utf8_lossy(&flpdf.stdout).replace("\r\n", "\n"),
+        format!(
+            "checking {MINIMAL_PDF}\nPDF Version: 1.7\nFile is not encrypted\nFile is not linearized\n"
+        )
     );
-    assert_eq!(flpdf.stderr, qpdf.stderr);
+    assert_eq!(
+        String::from_utf8_lossy(&flpdf.stderr).replace("\r\n", "\n"),
+        "ERROR: file does not contain any pages\nqpdf: errors detected\n"
+    );
 }
 
 #[test]
@@ -657,15 +654,23 @@ fn json_create_and_update_support_qdf_output() {
         .assert()
         .success();
 
-    for path in [created, updated] {
+    // The update is applied to a file without pages, which qpdf 12.4.3's
+    // check reports as an error.
+    for (path, has_pages) in [(created, true), (updated, false)] {
         let bytes = fs::read(&path).unwrap();
         assert!(bytes.windows(b"%QDF-1.0".len()).any(|w| w == b"%QDF-1.0"));
-        Command::cargo_bin("flpdf")
+        let assert = Command::cargo_bin("flpdf")
             .unwrap()
             .args(["--check"])
             .arg(&path)
-            .assert()
-            .success();
+            .assert();
+        if has_pages {
+            assert.success();
+        } else {
+            assert.code(2).stderr(predicate::str::contains(
+                "ERROR: file does not contain any pages",
+            ));
+        }
     }
 }
 
@@ -1006,7 +1011,8 @@ const NOOP_UPDATE_JSON: &str = r#"{"qpdf":[{"jsonversion":2,"calledgetallpages":
 
 /// qpdf treats `--check` as a read-only inspection (like
 /// `--show-encryption`): an RC4/R=5 file opened with the correct password
-/// checks cleanly without `--allow-weak-crypto` (verified qpdf 11.9.0).
+/// is checked without `--allow-weak-crypto` and without a weak-crypto warning
+/// (verified qpdf 12.4.3).
 /// `--update-from-json --check` also uses this same warning-aggregation path
 /// rather than the ordinary inspection route.
 #[test]
@@ -1024,7 +1030,9 @@ fn update_from_json_check_inspects_rc4_encrypted_input_by_default() {
             RC4_ENCRYPTED_PDF,
         ])
         .assert()
-        .code(0)
+        // The fixture has no pages, which qpdf 12.4.3's check reports as an
+        // error.
+        .code(2)
         .stdout(predicate::str::contains(format!("R = 2{EOL}")))
         .stderr(predicate::str::contains("weak crypto").not());
 }

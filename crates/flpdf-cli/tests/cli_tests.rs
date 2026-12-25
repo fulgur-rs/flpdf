@@ -85,7 +85,7 @@ fn json_qpdf_metadata(json: &serde_json::Value) -> &serde_json::Value {
 #[test]
 fn check_valid_fixture_exits_successfully() {
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    cmd.args(["--check", "../../tests/fixtures/minimal.pdf"])
+    cmd.args(["--check", "../../tests/fixtures/compat/one-page.pdf"])
         .assert()
         .success()
         .stdout(predicate::str::contains(format!(
@@ -100,7 +100,7 @@ fn check_accepts_ignore_xref_streams_on_a_clean_pdf() {
         .args([
             "--ignore-xref-streams",
             "--check",
-            "../../tests/fixtures/minimal.pdf",
+            "../../tests/fixtures/compat/one-page.pdf",
         ])
         .assert()
         .success()
@@ -786,12 +786,15 @@ fn recovery_help_text_matches_qpdf_wording() {
 #[test]
 fn check_accepts_qpdf_bare_flag_with_discarded_equals_value() {
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    cmd.args(["--check=ignored", "../../tests/fixtures/minimal.pdf"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains(format!(
-            "File is not encrypted{EOL}"
-        )));
+    cmd.args([
+        "--check=ignored",
+        "../../tests/fixtures/compat/one-page.pdf",
+    ])
+    .assert()
+    .success()
+    .stdout(predicate::str::contains(format!(
+        "File is not encrypted{EOL}"
+    )));
 }
 
 #[test]
@@ -1395,7 +1398,7 @@ fn rewrite_repaired_fixture_with_repair_flag() {
 #[test]
 fn check_subcommand_succeeds() {
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
-    cmd.args(["check", "../../tests/fixtures/minimal.pdf"])
+    cmd.args(["check", "../../tests/fixtures/compat/one-page.pdf"])
         .assert()
         .success()
         .stdout(predicate::str::contains(format!(
@@ -1835,7 +1838,7 @@ fn preserve_unreferenced_is_accepted_for_inspection_only_check() {
         .args([
             "--preserve-unreferenced",
             "--check",
-            "../../tests/fixtures/minimal.pdf",
+            "../../tests/fixtures/compat/one-page.pdf",
         ])
         .assert()
         .success();

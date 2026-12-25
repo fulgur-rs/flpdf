@@ -2028,6 +2028,7 @@ fn merge_previous_xref_sections_with_observer(
     }
 
     while let Some(offset) = previous_offset {
+        let offset = previous_xref_seek_offset(canonical_trailer_owner, offset)?;
         // A canonical xref window starts at the newest section. For an older
         // `/Prev`, fetch only that section from the same live source rather
         // than falling back to a complete input snapshot.
@@ -2161,12 +2162,29 @@ fn merge_previous_xref_sections_with_observer(
     Ok(())
 }
 
+/// qpdf 12.4.3 `Objects::read_xref` seeks to each `/Prev` offset before
+/// reading the section there (`QPDF_objects.cc:530-534`). A negative offset
+/// makes that seek fail, so seek the source to report the same error.
+fn previous_xref_seek_offset(owner: &dyn CanonicalTrailerOwner, offset: i64) -> Result<u64> {
+    match u64::try_from(offset) {
+        Ok(offset) => Ok(offset),
+        Err(_) => {
+            owner.source_seek(offset)?;
+            // cov:ignore-start: qpdf's file and buffer input sources both reject negative seeks
+            Err(Error::Internal(format!(
+                "seek to negative offset {offset} succeeded"
+            )))
+            // cov:ignore-end
+        }
+    }
+}
+
 fn resolve_previous_xref_offset(
     options: XrefLoadOptions,
     trailer: &ObjectHandle,
     trailer_offset: Option<usize>,
     canonical_trailer_owner: &dyn CanonicalTrailerOwner,
-) -> Result<(Option<u64>, Diagnostics, Option<Error>)> {
+) -> Result<(Option<i64>, Diagnostics, Option<Error>)> {
     let mut context =
         CanonicalXrefContext::new(canonical_trailer_owner, options.description.clone());
     resolve_previous_xref_offset_with_context(&mut context, trailer, trailer_offset)
@@ -2176,7 +2194,7 @@ fn resolve_previous_xref_offset_with_context(
     context: &mut dyn XrefObjectContext,
     trailer: &ObjectHandle,
     trailer_offset: Option<usize>,
-) -> Result<(Option<u64>, Diagnostics, Option<Error>)> {
+) -> Result<(Option<i64>, Diagnostics, Option<Error>)> {
     context.ensure_source_for_resolution(trailer);
     if let Some(previous) = trailer
         .peek_as_dictionary()
@@ -2189,17 +2207,21 @@ fn resolve_previous_xref_offset_with_context(
     let previous = has_previous
         .then(|| context.resolve_dictionary_value(trailer, "Prev"))
         .flatten();
+    // qpdf 12.4.3 `Objects::read_xrefTable` / `processXRefStream` return the
+    // signed `/Prev` value, and `read_xref` seeks to it on the next pass
+    // (`QPDF_objects.cc:526-534,879-883,1116-1121`). The non-integer check for
+    // xref streams runs in `parse_xref_stream_with_canonical_owner`.
     let (offset, validation_error) = match previous {
-        Some(offset) => match parse_non_negative_u64_handle(&offset, "/Prev") {
-            Ok(offset) => (Some(offset).filter(|&offset| offset != 0), None),
-            Err(_) if trailer_offset.is_some() => (
+        Some(offset) => match offset.try_as_integer()? {
+            Some(offset) => (Some(offset).filter(|&offset| offset != 0), None),
+            None if trailer_offset.is_some() => (
                 None,
                 Some(Error::parse(
                     trailer_offset.expect("classic trailer offset is present"),
                     "/Prev key in trailer dictionary is not an integer",
                 )),
             ),
-            Err(_) => (None, None),
+            None => (None, None),
         },
         None => (None, None),
     };
@@ -4215,6 +4237,19 @@ fn parse_xref_stream_with_canonical_owner(
     // qpdf's per-row mutation of m->xref_table before a later row can fail.
     owner.set_trailer_if_uninitialized(trailer.clone());
     owner.install_xref_entries(registration.snapshot());
+    // qpdf 12.4.3 `Objects::processXRefStream` checks `/Prev` after it has
+    // set the trailer, and reports the input's last offset, which is where
+    // `pipeStreamData` read the stream data (`QPDF_objects.cc:1112-1121`,
+    // `QPDF.cc:722`).
+    if trailer.try_has_key(b"/Prev")? && !trailer.try_get_key(b"/Prev")?.try_is_integer()? {
+        return Err(Error::Exc(Exc::new(
+            ErrorCode::DamagedPdf,
+            context.description(),
+            b"xref stream",
+            i64::try_from(owner.source_last_offset()).unwrap_or(i64::MAX),
+            b"/Prev key in xref stream dictionary is not an integer",
+        )));
+    }
     let state = LoadedXrefState {
         loaded: LoadedXref {
             version,
@@ -4265,16 +4300,6 @@ fn is_xref_stream_handle(
     let type_value = stream_dict.try_get_key(b"/Type")?;
     context.ensure_source_for_resolution(&type_value);
     Ok(type_value.try_as_name()?.as_deref() == Some(b"XRef"))
-}
-
-fn parse_non_negative_u64_handle(value: &ObjectHandle, name: &str) -> Result<u64> {
-    let integer = value
-        .try_as_integer()?
-        .ok_or_else(|| Error::parse(0, format!("{name} is not integer")))?;
-    if integer < 0 {
-        return Err(Error::parse(0, format!("{name} is negative")));
-    }
-    Ok(integer as u64)
 }
 
 type XrefDamaged<'a> = dyn Fn(&dyn XrefObjectContext, String) -> Error + 'a;
@@ -6855,10 +6880,6 @@ mod final_handle_tests {
             source_read_failure: false,
             accept_warnings: None,
         };
-        assert!(
-            parse_non_negative_u64_handle(&ObjectHandle::integer(-1), "/Prev")
-                .is_err_and(|error| error.to_string().contains("/Prev is negative"))
-        );
         assert_eq!(owner.warning_count(), 0);
         assert!(owner.last_cached_catalog().is_none());
         assert!(!owner.parsed());

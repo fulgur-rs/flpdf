@@ -5,7 +5,9 @@ use std::io::Cursor;
 use std::path::Path;
 
 fn encrypted_fixture_with_raw_password(password: &[u8]) -> Vec<u8> {
-    let input_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/minimal.pdf");
+    // qpdf 12.4.3's check reports a file without pages as an error.
+    let input_path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/compat/one-page.pdf");
     let input = fs::read(input_path).unwrap();
     let mut pdf = Pdf::open(Cursor::new(input)).unwrap();
     let mut writer = PdfWriter::new(&mut pdf);

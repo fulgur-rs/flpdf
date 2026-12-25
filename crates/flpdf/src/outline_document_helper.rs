@@ -55,6 +55,7 @@ use std::collections::BTreeSet;
 use std::io::{Read, Seek};
 
 const QPDF_MAX_EXPANDED_OUTLINE_DEPTH: usize = 50;
+const OUTLINE_LOOP_WARNING: &str = "Loop detected loop in /Outlines tree";
 
 fn object_key(object: &ObjectHandle, key: &[u8]) -> Result<Option<ObjectHandle>> {
     let value = object.try_get_key(key)?;
@@ -212,6 +213,7 @@ impl<'a, R: Read + Seek> OutlineDocumentHelper<'a, R> {
         &mut self,
         cursor: ObjectHandle,
         seen: &mut SiblingSeen,
+        warn: bool,
     ) -> Result<Option<ObjectHandle>> {
         let cursor = self.resolve_value_handle(cursor)?;
         if let Some(object_gen) = cursor
@@ -219,6 +221,9 @@ impl<'a, R: Read + Seek> OutlineDocumentHelper<'a, R> {
             .filter(|object_gen| object_gen.is_indirect())
         {
             if !seen.seen.insert(object_gen) {
+                if warn {
+                    cursor.warn_if_possible(OUTLINE_LOOP_WARNING)?;
+                }
                 return Ok(None);
             }
         } else if !mark_direct_sibling_seen(&mut seen.direct_seen, &cursor) {
@@ -252,6 +257,10 @@ impl<'a, R: Read + Seek> OutlineDocumentHelper<'a, R> {
     ///
     /// Propagates outline-resolution errors.
     pub fn get_tree(&mut self) -> Result<OutlineTree> {
+        // qpdf 12.4.3 builds the tree once per document and warns about
+        // loops then (`QPDFOutlineDocumentHelper::validate`).
+        let warn = !self.pdf.outlines_validated;
+        self.pdf.outlines_validated = true;
         let mut tree = OutlineTree::new();
         let Some(outlines) = self.catalog_outlines()? else {
             return Ok(tree);
@@ -282,11 +291,12 @@ impl<'a, R: Read + Seek> OutlineDocumentHelper<'a, R> {
         let mut top_level_seen = SiblingSeen::default();
         let mut constructor_seen = BTreeSet::new();
         loop {
-            let Some(chased) = self.chase_and_mark_seen(cursor, &mut top_level_seen)? else {
+            let Some(chased) = self.chase_and_mark_seen(cursor, &mut top_level_seen, warn)? else {
                 break;
             };
 
-            let Some(id) = self.build_item(chased, None, &mut tree, &mut constructor_seen)? else {
+            let Some(id) = self.build_item(chased, None, &mut tree, &mut constructor_seen, warn)?
+            else {
                 break;
             };
             tree.roots.push(id);
@@ -307,6 +317,7 @@ impl<'a, R: Read + Seek> OutlineDocumentHelper<'a, R> {
         parent: Option<OutlineId>,
         tree: &mut OutlineTree,
         constructor_seen: &mut BTreeSet<ObjGen>,
+        warn: bool,
     ) -> Result<Option<OutlineId>> {
         let Some(root) = self.materialize_item(cursor, parent, tree)? else {
             return Ok(None);
@@ -317,6 +328,9 @@ impl<'a, R: Read + Seek> OutlineDocumentHelper<'a, R> {
             .filter(|object_gen| object_gen.is_indirect())
         {
             if !constructor_seen.insert(object_gen) {
+                if warn {
+                    tree[root].object.warn_if_possible(OUTLINE_LOOP_WARNING)?;
+                }
                 return Ok(Some(root));
             }
         }
@@ -345,13 +359,22 @@ impl<'a, R: Read + Seek> OutlineDocumentHelper<'a, R> {
                 frames.pop();
                 continue;
             };
+            // qpdf 12.4.3 follows a child `/First`/`/Next` chain only while it
+            // is indirect (`QPDFOutlineObjectHelper.cc:27-29`).
+            if !cursor
+                .qpdf_obj_gen()
+                .is_some_and(|object_gen| object_gen.is_indirect())
+            {
+                frames.pop();
+                continue;
+            }
             let (owner, child_depth, chased) = {
                 let frame = frames
                     .last_mut()
                     .expect("outline construction frame exists");
                 let owner = frame.owner;
                 let child_depth = frame.depth;
-                let chased = self.chase_and_mark_seen(cursor, &mut frame.seen)?;
+                let chased = self.chase_and_mark_seen(cursor, &mut frame.seen, warn)?;
                 (owner, child_depth, chased)
             };
             let Some(cursor) = chased else {
@@ -373,7 +396,11 @@ impl<'a, R: Read + Seek> OutlineDocumentHelper<'a, R> {
                 .qpdf_obj_gen()
                 .filter(|object_gen| object_gen.is_indirect())
             {
-                constructor_seen.insert(object_gen)
+                let first_visit = constructor_seen.insert(object_gen);
+                if !first_visit && warn {
+                    tree[child].object.warn_if_possible(OUTLINE_LOOP_WARNING)?;
+                }
+                first_visit
             } else {
                 true
             };
@@ -654,12 +681,32 @@ mod tests {
         let mut helper = pdf.outline();
 
         assert!(helper
-            .chase_and_mark_seen(raw.clone(), &mut seen)
+            .chase_and_mark_seen(raw.clone(), &mut seen, false)
             .unwrap()
             .is_some());
         assert!(helper
-            .chase_and_mark_seen(raw, &mut seen)
+            .chase_and_mark_seen(raw, &mut seen, false)
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn loop_warnings_are_issued_by_the_first_tree_build_only() {
+        // qpdf 12.4.3 validates the outlines once per document, in the
+        // helper's constructor (`QPDFOutlineDocumentHelper.cc:28-63`).
+        let mut pdf = Pdf::open(Cursor::new(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/qpdf12-recovery/outlines-top-level-item-seen-as-child.pdf"
+        ))))
+        .unwrap();
+        let before = pdf.repair_diagnostics().entries().len();
+
+        let first = pdf.outline().get_tree().unwrap();
+        let after_first = pdf.repair_diagnostics().entries().len();
+        let second = pdf.outline().get_tree().unwrap();
+
+        assert_eq!(after_first, before + 1);
+        assert_eq!(pdf.repair_diagnostics().entries().len(), after_first);
+        assert_eq!(first.roots().len(), second.roots().len());
     }
 }

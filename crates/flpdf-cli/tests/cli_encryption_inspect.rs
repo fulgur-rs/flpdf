@@ -264,13 +264,13 @@ fn password_file_uses_only_the_first_line() {
     let password_arg = format!("--password-file={}", password_file.display());
 
     let qpdf = ShellCommand::new("qpdf")
-        .args(["--check", &password_arg, V4_AES])
+        .args(["--show-npages", &password_arg, V4_AES])
         .output()
         .unwrap();
     assert!(qpdf.status.success());
 
     let flpdf = flpdf()
-        .args(["--check", &password_arg, V4_AES])
+        .args(["--show-npages", &password_arg, V4_AES])
         .output()
         .unwrap();
     assert!(flpdf.status.success());
@@ -288,7 +288,7 @@ fn password_file_dash_reads_from_stdin() {
     }
 
     let mut child = ShellCommand::new(env!("CARGO_BIN_EXE_flpdf"))
-        .args(["--check", "--password-file=-", V4_AES])
+        .args(["--show-npages", "--password-file=-", V4_AES])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -437,36 +437,46 @@ fn ensure_qpdf_or_skip() -> bool {
 }
 
 #[test]
-fn check_show_encryption_key_matches_qpdf() {
-    if !ensure_qpdf_or_skip() {
-        return;
-    }
+fn check_show_encryption_key_matches_qpdf_12() {
+    // The fixture has no pages, which qpdf 12.4.3's check reports after the
+    // encryption report. Expected output is from the qpdf 12.4.3 binary.
     let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(V5_R6);
-    let qpdf = ShellCommand::new("qpdf")
-        .args(["--check", "--show-encryption-key", "--password=user-v5-r6"])
-        .arg(&input)
-        .output()
-        .expect("run qpdf --check --show-encryption-key");
-    assert!(
-        qpdf.status.success(),
-        "qpdf oracle failed: {:?}",
-        qpdf.status
-    );
-
     let flpdf = ShellCommand::new(env!("CARGO_BIN_EXE_flpdf"))
+        .env("FLPDF_PROGNAME", "qpdf")
         .args(["--check", "--show-encryption-key", "--password=user-v5-r6"])
         .arg(&input)
         .output()
         .expect("run flpdf --check --show-encryption-key");
 
-    assert_eq!(flpdf.status, qpdf.status);
+    assert_eq!(flpdf.status.code(), Some(2));
+    let stdout = String::from_utf8(normalize_text_newlines(&flpdf.stdout)).unwrap();
     assert_eq!(
-        normalize_text_newlines(&flpdf.stdout),
-        normalize_text_newlines(&qpdf.stdout)
+        stdout.split_once('\n').map(|(_, rest)| rest),
+        Some(
+            "PDF Version: 1.7 extension level 8\n\
+             R = 6\n\
+             P = -4\n\
+             User password = user-v5-r6\n\
+             Encryption key = fc459408a5282b7c59daa5162f860e82315679cc04942ef57993bfd287f30290\n\
+             Supplied password is user password\n\
+             extract for accessibility: allowed\n\
+             extract for any purpose: allowed\n\
+             print low resolution: allowed\n\
+             print high resolution: allowed\n\
+             modify document assembly: allowed\n\
+             modify forms: allowed\n\
+             modify annotations: allowed\n\
+             modify other: allowed\n\
+             modify anything: allowed\n\
+             stream encryption method: AESv3\n\
+             string encryption method: AESv3\n\
+             file encryption method: AESv3\n\
+             File is not linearized\n"
+        )
     );
     assert_eq!(
         normalize_text_newlines(&flpdf.stderr),
-        normalize_text_newlines(&qpdf.stderr)
+        b"ERROR: file does not contain any pages\nqpdf: errors detected\n"
     );
 }
 

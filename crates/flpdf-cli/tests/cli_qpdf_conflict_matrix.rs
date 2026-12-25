@@ -1128,7 +1128,7 @@ fn qpdf_password_file_overrides_password_in_argv_order() {
         &[
             OsString::from("--password=wrong"),
             OsString::from(format!("--password-file={}", password_file.display())),
-            OsString::from("--check"),
+            OsString::from("--show-npages"),
             input.as_os_str().to_owned(),
         ],
     );

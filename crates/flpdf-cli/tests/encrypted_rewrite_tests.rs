@@ -326,7 +326,10 @@ fn remove_restrictions_on_unencrypted_input_is_a_noop_rewrite() {
         .arg("check")
         .arg(&output)
         .assert()
-        .success()
+        .code(2)
+        .stderr(predicates::str::contains(
+            "ERROR: file does not contain any pages",
+        ))
         .stdout(predicates::str::contains("File is not encrypted"));
 }
 
@@ -416,7 +419,10 @@ fn decrypt_on_unencrypted_input_is_a_silent_noop_rewrite() {
         .arg("check")
         .arg(&output)
         .assert()
-        .success()
+        .code(2)
+        .stderr(predicates::str::contains(
+            "ERROR: file does not contain any pages",
+        ))
         .stdout(predicates::str::contains("File is not encrypted"));
 }
 
@@ -492,7 +498,9 @@ fn decrypt_with_check_inspection_matches_qpdf() {
         return;
     }
 
-    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join(UNENCRYPTED_FIXTURE);
+    // qpdf 12.4.3's check reports a file without pages as an error.
+    let input =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/compat/one-page.pdf");
     let qpdf = ShellCommand::new("qpdf")
         .args(["--check", "--decrypt"])
         .arg(&input)

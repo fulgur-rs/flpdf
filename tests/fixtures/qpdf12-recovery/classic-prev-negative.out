@@ -1,0 +1,9 @@
+3
+checking classic-prev-negative.pdf
+PDF Version: 1.4
+File is not encrypted
+File is not linearized
+WARNING: classic-prev-negative.pdf: file is damaged
+WARNING: classic-prev-negative.pdf: error reading xref: seek to classic-prev-negative.pdf, offset -1 (0): Invalid argument
+WARNING: classic-prev-negative.pdf: Attempting to reconstruct cross-reference table
+qpdf: operation succeeded with warnings
