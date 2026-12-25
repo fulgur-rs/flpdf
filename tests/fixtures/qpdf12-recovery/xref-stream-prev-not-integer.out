@@ -1,0 +1,9 @@
+3
+checking xref-stream-prev-not-integer.pdf
+PDF Version: 1.5
+File is not encrypted
+File is not linearized
+WARNING: xref-stream-prev-not-integer.pdf: file is damaged
+WARNING: xref-stream-prev-not-integer.pdf (xref stream, offset 288): /Prev key in xref stream dictionary is not an integer
+WARNING: xref-stream-prev-not-integer.pdf: Attempting to reconstruct cross-reference table
+qpdf: operation succeeded with warnings

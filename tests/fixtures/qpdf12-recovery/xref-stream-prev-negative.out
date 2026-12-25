@@ -1,0 +1,9 @@
+3
+checking xref-stream-prev-negative.pdf
+PDF Version: 1.5
+File is not encrypted
+File is not linearized
+WARNING: xref-stream-prev-negative.pdf: file is damaged
+WARNING: xref-stream-prev-negative.pdf: error reading xref: seek to xref-stream-prev-negative.pdf, offset -5 (0): Invalid argument
+WARNING: xref-stream-prev-negative.pdf: Attempting to reconstruct cross-reference table
+qpdf: operation succeeded with warnings
