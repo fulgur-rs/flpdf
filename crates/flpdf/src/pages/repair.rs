@@ -223,6 +223,7 @@ struct RepairFrame {
     kid_count: usize,
     level: usize,
     media_box: bool,
+    resources: bool,
 }
 
 /// Canonical qpdf 12.4.3 `Pages::getAllPagesInternal` walk
@@ -237,7 +238,7 @@ fn repair_page_tree_handle<R: Read + Seek>(
     max_depth: Option<usize>,
 ) -> Result<()> {
     let mut frames = vec![repair_page_tree_frame(
-        pdf, node, state, 0, false, max_depth,
+        pdf, node, state, 0, false, false, max_depth,
     )?];
 
     while let Some(frame) = frames.last_mut() {
@@ -252,6 +253,7 @@ fn repair_page_tree_handle<R: Read + Seek>(
         let kids = frame.kids.clone();
         let level = frame.level;
         let media_box = frame.media_box;
+        let resources = frame.resources;
         let Some(mut kid) = kids.try_array_item(index)? else {
             continue; // cov:ignore: the walk never shortens a /Kids array it is iterating
         };
@@ -272,7 +274,7 @@ fn repair_page_tree_handle<R: Read + Seek>(
         }
         if kid.try_has_key(b"/Kids")? {
             frames.push(repair_page_tree_frame(
-                pdf, kid, state, level, media_box, max_depth,
+                pdf, kid, state, level, media_box, resources, max_depth,
             )?);
             continue;
         }
@@ -294,9 +296,14 @@ fn repair_page_tree_handle<R: Read + Seek>(
             )?; // cov:ignore: canonical page owners make this replacement infallible here
             errors += 1;
         }
-        // qpdf 12.4.3 also repairs a missing or invalid leaf /Resources here
-        // (`QPDF_pages.cc:184-193`). That step is not ported yet: most test
-        // fixtures lack /Resources and their goldens are qpdf 11.9.0 output.
+        if !resources && !kid.try_get_key(b"/Resources")?.try_is_dictionary()? {
+            errors += 1;
+            kid.warn_if_possible(
+                format!("kid {index} (from 0) Resources is missing or invalid; repairing").as_str(),
+            )?; // cov:ignore: warning-sink failure is not injectable through the qpdf success oracle
+            replace_handle_key(&kid, b"/Resources", ObjectHandle::dictionary(Vec::new()))?;
+            // cov:ignore: canonical page owners make this replacement infallible here
+        }
         let annots = kid.try_get_key(b"/Annots")?;
         if !annots.try_is_null()? {
             if let Some(count) = annots.try_array_len()? {
@@ -396,6 +403,7 @@ fn repair_page_tree_frame<R: Read + Seek>(
     state: &mut CanonicalRepairState,
     level: usize,
     media_box: bool,
+    resources: bool,
     max_depth: Option<usize>,
 ) -> Result<RepairFrame> {
     if let Some(max_depth) = max_depth.filter(|max_depth| level >= *max_depth) {
@@ -437,6 +445,7 @@ fn repair_page_tree_frame<R: Read + Seek>(
     }
 
     let media_box = media_box || is_rectangle_handle(&node.try_get_key(b"/MediaBox")?)?;
+    let resources = resources || node.try_get_key(b"/Resources")?.try_is_dictionary()?;
     let kids = node.try_get_key(b"/Kids")?;
     if let Some(object_gen) = kids
         .qpdf_obj_gen()
@@ -459,6 +468,7 @@ fn repair_page_tree_frame<R: Read + Seek>(
         kid_count,
         level,
         media_box,
+        resources,
     })
 }
 
@@ -552,7 +562,7 @@ mod tests {
             let objects = [
                 "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
                 format!("<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox {pages_media_box} >>"),
-                "<< /Type /Page /Parent 2 0 R >>".to_string(),
+                "<< /Resources << >> /Type /Page /Parent 2 0 R >>".to_string(),
                 "foo".to_string(),
             ];
             let mut bytes = b"%PDF-1.4\n".to_vec();
@@ -589,6 +599,74 @@ mod tests {
                 ],
                 "{pages_media_box}"
             );
+        }
+    }
+
+    #[test]
+    fn leaf_without_inherited_resources_dictionary_is_repaired_like_qpdf_12() {
+        // QPDF_pages.cc:184-193: a leaf whose ancestors carry no /Resources
+        // dictionary gets an empty one when its own value is missing or not a
+        // dictionary. A /Resources dictionary on an intermediate node covers
+        // its whole subtree. Probed with qpdf 12.4.3 `--check`.
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 /MediaBox [0 0 1 1] >>",
+            "<< /Type /Page /Parent 2 0 R >>",
+            "<< /Type /Page /Parent 2 0 R /Resources [ ] >>",
+            "<< /Type /Pages /Parent 2 0 R /Kids [6 0 R] /Count 1 /Resources << >> >>",
+            "<< /Type /Page /Parent 5 0 R >>",
+        ];
+        let mut bytes = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        for (index, body) in objects.iter().enumerate() {
+            offsets.push(bytes.len());
+            bytes.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
+        }
+        let xref_offset = bytes.len();
+        bytes.extend_from_slice(b"xref\n0 7\n0000000000 65535 f \n");
+        for offset in offsets {
+            bytes.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        bytes.extend_from_slice(
+            format!("trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n")
+                .as_bytes(),
+        );
+        let mut pdf = Pdf::open(Cursor::new(bytes)).expect("fixture should open");
+        prepare_for_optimization(&mut pdf)
+            .expect("page repair succeeds")
+            .expect("the fixture has a page tree");
+
+        let details = pdf
+            .repair_diagnostics()
+            .entries()
+            .iter()
+            .map(|warning| warning.get_message_detail().to_vec())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            details,
+            vec![
+                b"kid 0 (from 0) Resources is missing or invalid; repairing".to_vec(),
+                b"kid 1 (from 0) Resources is missing or invalid; repairing".to_vec(),
+            ]
+        );
+        for (object, repaired) in [(3, true), (4, true), (6, false)] {
+            let resources = pdf
+                .get_object_handle(crate::ObjectRef::new(object, 0))
+                .try_get_key(b"/Resources")
+                .expect("read page /Resources");
+            if repaired {
+                assert!(resources.try_is_dictionary().expect("inspect /Resources"));
+                assert!(
+                    resources
+                        .try_dict_items()
+                        .expect("repaired /Resources")
+                        .begin()
+                        .is_end(),
+                    "object {object}"
+                );
+            } else {
+                assert!(resources.try_is_null().expect("inspect /Resources"));
+            }
         }
     }
 
