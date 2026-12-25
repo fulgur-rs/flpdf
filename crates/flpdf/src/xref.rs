@@ -2170,9 +2170,11 @@ fn previous_xref_seek_offset(owner: &dyn CanonicalTrailerOwner, offset: i64) -> 
         Ok(offset) => Ok(offset),
         Err(_) => {
             owner.source_seek(offset)?;
+            // cov:ignore-start: qpdf's file and buffer input sources both reject negative seeks
             Err(Error::Internal(format!(
                 "seek to negative offset {offset} succeeded"
-            ))) // cov:ignore: qpdf's file and buffer input sources both reject negative seeks
+            )))
+            // cov:ignore-end
         }
     }
 }
