@@ -1905,6 +1905,28 @@ mod tests {
     }
 
     #[test]
+    fn document_helper_warning_logger_failure_stops_the_check() {
+        // qpdf 12.4.3 doCheck creates the outline helper before writing; a
+        // loop warning that the document logger cannot write fails the check
+        // there (`QPDFJob.cc:754-766`).
+        let output = Arc::new(Mutex::new(Vec::new()));
+        let logger = logger_with_capture(Arc::clone(&output));
+        let mut pdf = Pdf::open(Cursor::new(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/qpdf12-recovery/outlines-child-sibling-loop.pdf"
+        ))))
+        .expect("outline loop fixture should open");
+        let failing_pdf_logger = Logger::create();
+        failing_pdf_logger.set_output_streams(None, Some(PipelineHandle::new(FailingCapture)));
+        pdf.set_logger(failing_pdf_logger);
+
+        assert!(matches!(
+            check_document(&mut pdf, &logger, "qpdf", "outline-loop.pdf"),
+            Err(CheckError::Operation(Error::System(message))) if message == "logger failure"
+        ));
+    }
+
+    #[test]
     fn document_check_accepts_direct_root_fixture_like_qpdf() {
         let output = Arc::new(Mutex::new(Vec::new()));
         let logger = logger_with_capture(Arc::clone(&output));
@@ -1916,9 +1938,9 @@ mod tests {
 
         // The fixture has no pages, which qpdf 12.4.3's check reports after
         // the direct root has been read.
-        let Err(error) = check_document(&mut pdf, &logger, "qpdf", "direct-root-adbe.pdf") else {
-            panic!("a file without pages fails the check");
-        };
+        let error = check_document(&mut pdf, &logger, "qpdf", "direct-root-adbe.pdf")
+            .err()
+            .expect("a file without pages fails the check");
 
         assert!(matches!(error, CheckError::ErrorsDetected), "{error:?}");
         let output = String::from_utf8(output.lock().expect("capture output").clone()).unwrap();

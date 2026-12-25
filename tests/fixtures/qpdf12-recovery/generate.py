@@ -184,6 +184,26 @@ def classic_pdf(trailer_extra=b""):
     return out
 
 
+def outline_pdf(items):
+    """A sound file whose catalog has /Outlines 4 0 R and the given items."""
+    out = b"%PDF-1.4\n"
+    objects = [
+        (1, b"<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>"),
+        (2, PAGES),
+        (3, PAGE),
+    ] + items
+    offsets = []
+    for number, body in objects:
+        offsets.append(len(out))
+        out += obj(number, body)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\n" % (len(objects) + 1)
+    out += b"startxref\n%d\n%%%%EOF\n" % xref
+    return out
+
+
 def noisy_objects(count, first):
     return [(first + n, b"<< /A 1 >>\nfoo") for n in range(count)]
 
@@ -284,6 +304,36 @@ CASES = {
         b"<< /Size 7 /Root 1 0 R >>",
     ),
     "pages-reconstructed-too-many-warnings": many_kids(1001),
+    # QPDFOutlineDocumentHelper::validate and the QPDFOutlineObjectHelper
+    # constructor, run by doCheck
+    "outlines-child-sibling-loop": outline_pdf(
+        [
+            (4, b"<< /Type /Outlines /First 5 0 R >>"),
+            (5, b"<< /Title (a) /First 6 0 R >>"),
+            (6, b"<< /Title (b) /Next 7 0 R >>"),
+            (7, b"<< /Title (c) /Next 6 0 R >>"),
+        ]
+    ),
+    "outlines-top-level-item-seen-as-child": outline_pdf(
+        [
+            (4, b"<< /Type /Outlines /First 5 0 R >>"),
+            (5, b"<< /Title (a) /First 6 0 R /Next 6 0 R >>"),
+            (6, b"<< /Title (b) >>"),
+        ]
+    ),
+    "outlines-direct-child": outline_pdf(
+        [
+            (4, b"<< /Type /Outlines /First 5 0 R >>"),
+            (5, b"<< /Title (a) /First << /Title (b) >> >>"),
+        ]
+    ),
+    "outlines-child-loops-to-ancestor": outline_pdf(
+        [
+            (4, b"<< /Type /Outlines /First 5 0 R >>"),
+            (5, b"<< /Title (a) /First 6 0 R >>"),
+            (6, b"<< /Title (b) /First 5 0 R >>"),
+        ]
+    ),
 }
 
 

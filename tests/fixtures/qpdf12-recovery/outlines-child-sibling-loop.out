@@ -1,0 +1,7 @@
+3
+checking outlines-child-sibling-loop.pdf
+PDF Version: 1.4
+File is not encrypted
+File is not linearized
+WARNING: outlines-child-sibling-loop.pdf, object 6 0 at offset 324: Loop detected loop in /Outlines tree
+qpdf: operation succeeded with warnings

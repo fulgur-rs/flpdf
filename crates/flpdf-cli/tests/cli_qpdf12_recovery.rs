@@ -112,4 +112,8 @@ cases! {
     classic_prev_negative => "classic-prev-negative",
     xref_stream_prev_negative => "xref-stream-prev-negative",
     xref_stream_prev_not_integer => "xref-stream-prev-not-integer",
+    outlines_child_sibling_loop => "outlines-child-sibling-loop",
+    outlines_top_level_item_seen_as_child => "outlines-top-level-item-seen-as-child",
+    outlines_direct_child => "outlines-direct-child",
+    outlines_child_loops_to_ancestor => "outlines-child-loops-to-ancestor",
 }
