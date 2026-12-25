@@ -405,7 +405,7 @@ fn rewrite_generate_appearances_rejects_a_reconstructed_shared_leaf_like_qpdf_12
     ]);
     assert_eq!(flpdf.status.code(), Some(2));
     assert_eq!(
-        String::from_utf8_lossy(&flpdf.stderr),
+        String::from_utf8_lossy(&flpdf.stderr).replace("\r\n", "\n"),
         "flpdf: operation for dictionary attempted on object of type null: ignoring key replacement request\n"
     );
 }

@@ -217,7 +217,7 @@ fn json_copy_ignore_xref_streams_matches_qpdf() {
     assert_eq!(flpdf.status.code(), Some(2));
     assert!(flpdf.stdout.is_empty());
     assert_eq!(
-        String::from_utf8_lossy(&flpdf.stderr),
+        String::from_utf8_lossy(&flpdf.stderr).replace("\r\n", "\n"),
         format!(
             "WARNING: {donor}: file is damaged\n\
              WARNING: {donor} (offset 1219): xref not found\n\

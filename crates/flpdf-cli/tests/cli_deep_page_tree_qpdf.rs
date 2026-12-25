@@ -159,7 +159,7 @@ fn page_tree_past_a_hundred_levels_fails_check_like_qpdf_12() {
 
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stderr).replace("\r\n", "\n"),
         format!(
             "ERROR: {input} (object 102 0): /Pages structure too deeply nested (getAllPages)\n\
              flpdf: errors detected\n"

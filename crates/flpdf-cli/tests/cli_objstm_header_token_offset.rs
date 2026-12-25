@@ -86,7 +86,7 @@ fn objstm_header_warning_offset_matches_qpdf_with_and_without_recovery() {
         );
         let input_name = input.display();
         assert_eq!(
-            String::from_utf8_lossy(&flpdf.stderr),
+            String::from_utf8_lossy(&flpdf.stderr).replace("\r\n", "\n"),
             format!(
                 "WARNING: {input_name} {FLPDF_HEADER_WARNING}\n\
                  flpdf: {input_name}: unable to find page tree\n"

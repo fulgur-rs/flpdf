@@ -2612,9 +2612,12 @@ fn job_json_file_check_mode_repairs_catalog_type_like_qpdf_12() {
             .unwrap();
 
         assert_eq!(flpdf.status.code(), Some(3), "{flpdf:?}");
-        assert_eq!(String::from_utf8_lossy(&flpdf.stdout), stdout);
         assert_eq!(
-            String::from_utf8_lossy(&flpdf.stderr),
+            String::from_utf8_lossy(&flpdf.stdout).replace("\r\n", "\n"),
+            stdout
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&flpdf.stderr).replace("\r\n", "\n"),
             "WARNING: input.pdf: Catalog: setting missing or invalid /Type entry to /Catalog\n\
              flpdf: operation succeeded with warnings\n"
         );
@@ -2652,11 +2655,11 @@ fn job_json_file_check_does_not_duplicate_repair_warnings_before_show_npages() {
 
     assert_eq!(flpdf.status.code(), Some(2), "{flpdf:?}");
     assert_eq!(
-        String::from_utf8_lossy(&flpdf.stdout),
+        String::from_utf8_lossy(&flpdf.stdout).replace("\r\n", "\n"),
         "checking input.pdf\nPDF Version: 1.3\nFile is not encrypted\nFile is not linearized\n"
     );
     assert_eq!(
-        String::from_utf8_lossy(&flpdf.stderr),
+        String::from_utf8_lossy(&flpdf.stderr).replace("\r\n", "\n"),
         "WARNING: input.pdf (object 6 0, offset 731): expected dictionary key but found non-name object; inserting key /QPDFFake1\n\
          ERROR: input.pdf: root of pages tree has no /Kids array\n\
          flpdf: errors detected\n"

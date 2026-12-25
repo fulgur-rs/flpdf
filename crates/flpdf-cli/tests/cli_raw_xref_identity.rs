@@ -258,7 +258,7 @@ fn show_xref_recovery_range_error_matches_qpdf() {
     assert_eq!(flpdf.status.code(), Some(2));
     assert!(flpdf.stdout.is_empty());
     assert_eq!(
-        String::from_utf8_lossy(&flpdf.stderr),
+        String::from_utf8_lossy(&flpdf.stderr).replace("\r\n", "\n"),
         format!(
             "WARNING: {input}: file is damaged\n\
              WARNING: {input}: can't find startxref\n\
@@ -459,7 +459,7 @@ fn check_reports_missing_indirect_size_after_reconstruction_like_qpdf() {
     assert_eq!(flpdf.status.code(), Some(2));
     assert!(flpdf.stdout.is_empty());
     assert_eq!(
-        String::from_utf8_lossy(&flpdf.stderr),
+        String::from_utf8_lossy(&flpdf.stderr).replace("\r\n", "\n"),
         format!(
             "WARNING: {path}: file is damaged\n\
              WARNING: {path} (object 2 0, offset 9): expected 2 0 obj\n\

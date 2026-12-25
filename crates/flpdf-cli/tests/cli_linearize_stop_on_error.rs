@@ -257,7 +257,7 @@ fn linearize_no_pages_found_reports_the_offset_qpdf_12_4_3_last_read() {
 
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stderr).replace("\r\n", "\n"),
         format!(
             "qpdf: {} (offset 245): no pages found while calculating linearization data\n",
             input.display()

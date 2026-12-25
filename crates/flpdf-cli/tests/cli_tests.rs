@@ -3032,7 +3032,7 @@ fn json_missing_catalog_pages_fails_the_open_like_qpdf_12_4_3() {
         assert_eq!(flpdf.status.code(), Some(2), "flpdf status for {args:?}");
         assert!(flpdf.stdout.is_empty(), "flpdf stdout for {args:?}");
         assert_eq!(
-            String::from_utf8_lossy(&flpdf.stderr),
+            String::from_utf8_lossy(&flpdf.stderr).replace("\r\n", "\n"),
             format!(
                 "qpdf: {}: unable to find page tree\n",
                 fixture.path().display()
