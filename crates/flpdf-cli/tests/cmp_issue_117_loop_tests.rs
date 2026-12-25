@@ -44,7 +44,7 @@ fn issue_117_fixture() -> Vec<u8> {
     bytes.extend_from_slice(b"3 0 obj\n<< /Type /Pages /Kids [4 0 R] /Count 1 >>\nendobj\n");
     offsets[4] = bytes.len();
     bytes.extend_from_slice(
-        b"4 0 obj\n<< /Type /Page /Parent 3 0 R /MediaBox [0 0 612 792] /Contents 2 0 R >>\nendobj\n",
+        b"4 0 obj\n<< /Resources << >> /Type /Page /Parent 3 0 R /MediaBox [0 0 612 792] /Contents 2 0 R >>\nendobj\n",
     );
 
     let xref_offset = bytes.len();

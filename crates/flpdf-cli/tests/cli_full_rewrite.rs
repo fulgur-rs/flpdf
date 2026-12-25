@@ -83,7 +83,7 @@ fn build_signed_acroform_pdf() -> Vec<u8> {
             2,
             b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>",
         ),
-        (3, b"<< /Type /Page /Parent 2 0 R /Annots [5 0 R] >>"),
+        (3, b"<< /Resources << >> /Type /Page /Parent 2 0 R /Annots [5 0 R] >>"),
         (4, b"<< /Fields [5 0 R] /SigFlags 3 >>"),
         (
             5,
@@ -107,7 +107,7 @@ fn build_two_page_signed_acroform_pdf() -> Vec<u8> {
             2,
             b"<< /Type /Pages /Kids [3 0 R 9 0 R] /Count 2 /MediaBox [0 0 612 792] >>",
         ),
-        (3, b"<< /Type /Page /Parent 2 0 R /Annots [5 0 R] >>"),
+        (3, b"<< /Resources << >> /Type /Page /Parent 2 0 R /Annots [5 0 R] >>"),
         (4, b"<< /Fields [5 0 R] /SigFlags 3 >>"),
         (
             5,
@@ -117,7 +117,7 @@ fn build_two_page_signed_acroform_pdf() -> Vec<u8> {
             6,
             b"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 10 20 30] /Contents <00> >>",
         ),
-        (9, b"<< /Type /Page /Parent 2 0 R >>"),
+        (9, b"<< /Resources << >> /Type /Page /Parent 2 0 R >>"),
     ];
     build_pdf(&objects)
 }
@@ -180,7 +180,7 @@ fn full_rewrite_drops_source_prev_history_but_reader_keeps_it_readable() {
         (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
         (
             3,
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+            b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
         ),
     ]);
     let input_bytes = append_incremental_revision(base);

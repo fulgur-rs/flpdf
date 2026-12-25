@@ -70,7 +70,7 @@ compressed = zlib.compress(xmp)
 objects = [
     b'1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R >>\nendobj\n',
     b'2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n',
-    b'3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n',
+    b'3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n',
     (f'4 0 obj\n<< /Type /Metadata /Subtype /XML /Filter /FlateDecode /Length {len(compressed)} >>\nstream\n'.encode()
      + compressed + b'\nendstream\nendobj\n'),
 ]
@@ -328,7 +328,7 @@ m7 = b"<< /Type /Foo /Marker (seven) >>"
 pairs = b"6 0 7 %d " % (len(m6) + 1)
 add(2, stream(b"/Type /ObjStm /N 2 /First %d" % len(pairs), pairs + m6 + b" " + m7))
 add(4, b"<< /Type /Catalog /Pages 8 0 R /A 6 0 R /B 7 0 R /C 1 0 R >>")
-add(5, b"<< /Type /Page /Parent 8 0 R /MediaBox [0 0 10 10] /Contents 9 0 R >>")
+add(5, b"<< /Resources << >> /Type /Page /Parent 8 0 R /MediaBox [0 0 10 10] /Contents 9 0 R >>")
 add(8, b"<< /Type /Pages /Kids [5 0 R] /Count 1 >>")
 add(9, stream(b"", b"BT ET"))
 
@@ -393,7 +393,7 @@ m7 = b"<< /Type /Foo /Marker (seven) >>"
 pairs = b"6 0 7 %d " % (len(m6) + 1)
 add(2, stream(b"/Type /ObjStm /N 2 /First %d" % len(pairs), pairs + m6 + b" " + m7))
 add(4, b"<< /Type /Catalog /Pages 8 0 R /B 7 0 R /C 1 0 R >>")
-add(5, b"<< /Type /Page /Parent 6 0 R /MediaBox [0 0 10 10] /Contents 9 0 R >>")
+add(5, b"<< /Resources << >> /Type /Page /Parent 6 0 R /MediaBox [0 0 10 10] /Contents 9 0 R >>")
 add(8, b"<< /Type /Pages /Kids [6 0 R] /Count 1 >>")
 add(9, stream(b"", b"BT ET"))
 
@@ -458,8 +458,8 @@ m6 = b"<< /Type /Pages /Parent 12 0 R /Kids [10 0 R] /Count 1 >>"
 m8 = b"<< /Type /Foo /Marker (eight) >>"
 pairs = b"6 0 8 %d " % (len(m6) + 1)
 add(7, stream(b"/Type /ObjStm /N 2 /First %d" % len(pairs), pairs + m6 + b" " + m8))
-add(9, b"<< /Type /Page /Parent 5 0 R /MediaBox [0 0 10 10] /Contents 11 0 R >>")
-add(10, b"<< /Type /Page /Parent 6 0 R /MediaBox [0 0 10 10] /Contents 13 0 R >>")
+add(9, b"<< /Resources << >> /Type /Page /Parent 5 0 R /MediaBox [0 0 10 10] /Contents 11 0 R >>")
+add(10, b"<< /Resources << >> /Type /Page /Parent 6 0 R /MediaBox [0 0 10 10] /Contents 13 0 R >>")
 add(11, stream(b"", b"BT ET"))
 add(12, b"<< /Type /Pages /Kids [5 0 R 6 0 R] /Count 2 >>")
 add(13, stream(b"", b"BT ET"))
@@ -505,7 +505,7 @@ import sys
 body = b"%PDF-1.4\n"; offs = []
 for n, d in ((1, b"<< /Type /Catalog /Pages 2 0 R >>"),
              (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
-             (3, b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>")):
+             (3, b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>")):
     offs.append(len(body)); body += b"%d 0 obj\n" % n + d + b"\nendobj\n"
 xref = len(body)
 body += b"xref\n0 4\n0000000000 65535 f \n"
@@ -592,7 +592,7 @@ boundary_objects = [
     (1, b"<< /Type /Catalog /Pages 2 0 R /ADrop 4 0 R /ZCandidates ["
         + candidate_refs + b" 4 0 R] >>"),
     (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
-    (3, b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
+    (3, b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
     (4, b"null"),
 ]
 boundary_objects.extend(
@@ -615,7 +615,7 @@ offsets = {}
 objects = [
     (1, 0, b"<< /Type /Catalog /Pages 2 0 R /Candidates [4 0 R 4 1 R] >>"),
     (2, 0, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
-    (3, 0, b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
+    (3, 0, b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
     (4, 1, b"<< /Current true >>"),
 ]
 for number, generation, object_body in objects:
@@ -759,7 +759,7 @@ import zlib
 members = [
     (1, b"<< /Type /Catalog /Pages 2 0 R /Candidates [4 0 R 4 1 R] >>"),
     (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
-    (3, b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
+    (3, b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
 ]
 pair_table = b""
 member_body = b""
@@ -1071,7 +1071,7 @@ junk = "".join("/J%d %d 0 R " % (i, 10 + i) for i in range(100))
 body = b"%PDF-1.4\n"; offs = {}
 for n, d in ((1, b"<< /Type /Catalog /Pages 2 0 R >>"),
              (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
-             (3, b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
+             (3, b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
              (4, b"<< /Producer (flpdf-test) >>")):
     offs[n] = len(body); body += b"%d 0 obj\n" % n + d + b"\nendobj\n"
 xref = len(body)
@@ -1848,7 +1848,7 @@ import sys
 objs = {
   1: b"<< /Type /Catalog /Pages 2 0 R /Perms << /DocMDP 4 0 R >> >>",
   2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-  3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+  3: b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
   4: b"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 10 20 30] /Contents <00> >>",
 }
 order=[1,2,3,4]
@@ -1871,7 +1871,7 @@ import sys
 objs = {
   1: b"<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>",
   2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-  3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+  3: b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
   4: b"<< /Fields [5 0 R] /SigFlags 3 >>",
   5: b"<< /FT /Sig /T (Approval) /V 6 0 R /Rect [0 0 0 0] >>",
   6: b"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 10 20 30] /Contents <00> >>",
@@ -1896,7 +1896,7 @@ import sys
 objs = {
   1: b"<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>",
   2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-  3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>",
+  3: b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>",
   4: b"<< /Fields [5 0 R] /SigFlags 3 >>",
   5: b"<< /Type /Annot /Subtype /Widget /FT /Sig /T (Approval) /V 6 0 R /Rect [10 20 30 40] /P 3 0 R >>",
   6: b"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 10 20 30] /Contents <00> >>",
@@ -1932,7 +1932,7 @@ import sys
 objs = {
   1: b"<< /Type /Catalog /Pages 2 0 R /AcroForm 6 0 R >>",
   2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-  3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>",
+  3: b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>",
   4: b"<< /FT /Sig /T (Sig1) /V 7 0 R /Kids [5 0 R] >>",
   5: b"<< /Type /Annot /Subtype /Widget /Rect [10 20 30 40] /P 3 0 R /Parent 4 0 R >>",
   6: b"<< /Fields [4 0 R] /SigFlags 3 >>",
@@ -1959,7 +1959,7 @@ import sys
 objs = {
   1: b"<< /Type /Catalog /Pages 2 0 R /AcroForm 6 0 R >>",
   2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-  3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+  3: b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
   4: b"<< /FT /Sig /T (Sig1) /V 7 0 R >>",
   6: b"<< /Fields [4 0 R] /SigFlags 3 >>",
   7: b"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 10 20 30] /Contents <00> >>",
@@ -1985,7 +1985,7 @@ import sys
 objs = {
   1: b"<< /Type /Catalog /Pages 2 0 R /AcroForm 6 0 R >>",
   2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-  3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>",
+  3: b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>",
   5: b"<< /Type /Annot /Subtype /Widget /FT /Sig /T (Orphan) /V 7 0 R /Rect [10 20 30 40] /P 3 0 R >>",
   6: b"<< /Fields [] /SigFlags 3 >>",
   7: b"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 10 20 30] /Contents <00> >>",
@@ -2011,7 +2011,7 @@ import sys
 objs = {
   1: b"<< /Type /Catalog /Pages 2 0 R /AcroForm 6 0 R >>",
   2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-  3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>",
+  3: b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>",
   5: b"<< /Type /Annot /Subtype /Widget /FT /Sig /T (Unsigned) /Rect [10 20 30 40] /P 3 0 R >>",
   6: b"<< /Fields [5 0 R] >>",
 }
@@ -2036,7 +2036,7 @@ import sys
 objs = {
   1: b"<< /Type /Catalog /Pages 2 0 R /AcroForm 6 0 R >>",
   2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-  3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>",
+  3: b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>",
   4: b"<< /FT /Sig /T (Sig1) /V 7 0 R /Kids [5 0 R] >>",
   5: b"<< /Type /Annot /Subtype /Widget /Rect [10 20 30 40] /P 3 0 R >>",
   6: b"<< /Fields [4 0 R] /SigFlags 3 >>",
@@ -2073,7 +2073,7 @@ import sys
 objs = {
   1: b"<< /Type /Catalog /Pages 2 0 R /AcroForm 6 0 R /DSS << /Sigs [7 0 R] >> >>",
   2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-  3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>",
+  3: b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>",
   5: b"<< /Type /Annot /Subtype /Widget /FT /Sig /T (S) /V 7 0 R /Rect [10 20 30 40] /P 3 0 R >>",
   6: b"<< /Fields [5 0 R] /SigFlags 3 >>",
   7: b"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 10 20 30] /Contents <00> >>",
@@ -2099,7 +2099,7 @@ import sys
 objs = {
   1: b"<< /Type /Catalog /Pages 2 0 R /AcroForm 6 0 R >>",
   2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-  3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>",
+  3: b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>",
   5: b"<< /Type /Annot /Subtype /Widget /FT /Sig /T (S) /V 7 0 R /Rect [10 20 30 40] /P 3 0 R >>",
   6: b"<< /Fields 8 0 R /SigFlags 3 >>",
   7: b"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 10 20 30] /Contents <00> >>",
@@ -2131,7 +2131,7 @@ import sys
 objs = {
   1: b"<< /Type /Catalog /Pages 2 0 R >>",
   2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-  3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+  3: b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
 }
 order=sorted(objs)
 out=bytearray(b"%PDF-1.4\n"); offs={}
@@ -2583,7 +2583,7 @@ qpdf --linearize --deterministic-id --warning-exit-0 \
     "$FIX/missing-mediabox-leaf.pdf" "$REF/missing-mediabox-leaf/linearize.pdf"
 echo "missing-mediabox-leaf/linearize.pdf"
 
-# --- deep-nesting-257-resources: one page whose direct /Resources is a
+# --- deep-nesting-257-resources: one page whose direct /Resources holds, under /Deep, a
 # 257-level nested array (below qpdf's parser limit, QPDFParser.cc:290
 # `stack.size() > 499`) and a direct Catalog /Outlines that optimization
 # promotes. qpdf 11.9.0 has no writer/optimization nesting limit, so it

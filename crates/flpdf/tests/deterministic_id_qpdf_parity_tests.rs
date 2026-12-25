@@ -34,7 +34,7 @@ fn one_page_with_info_fixture() -> Vec<u8> {
     let objs: [&[u8]; 4] = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
         b"<< /Title (Hello\\)World) /Author (Bob) /Count 3 >>",
     ];
     let mut out = b"%PDF-1.4\n".to_vec();
@@ -72,7 +72,7 @@ fn one_page_with_utf16_nul_info_fixture() -> Vec<u8> {
     let objs: [&[u8]; 4] = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
         b"<< /Title <feff00480049> >>",
     ];
     let mut out = b"%PDF-1.4\n".to_vec();
@@ -106,7 +106,7 @@ fn one_page_non16_id0_fixture() -> Vec<u8> {
     let objs: [&[u8]; 3] = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
     ];
     let mut out = b"%PDF-1.4\n".to_vec();
     let mut offsets = Vec::new();
@@ -213,11 +213,11 @@ fn extract_id_words(bytes: &[u8]) -> (String, String) {
 
 // Golden values captured from qpdf 11.9.0 (`qpdf --deterministic-id
 // --object-streams=disable`) on `one_page_with_info_fixture()`.
-const GOLDEN_ID0: &str = "28ad45ebf68aa2a6d29aa8aec13979d0";
-const GOLDEN_ID1: &str = "28ad45ebf68aa2a6d29aa8aec13979d0";
+const GOLDEN_ID0: &str = "4f870a759321ac30fc303fe62510ba2e";
+const GOLDEN_ID1: &str = "4f870a759321ac30fc303fe62510ba2e";
 /// `hex(md5(output[0..=bracket]))` — the seed's first component. Pinning this
 /// proves the digest range includes the `[` (the off-by-one qpdf cares about).
-const GOLDEN_DET_DATA: &str = "670b3a737b03ae2af5774e7e73b26a0e";
+const GOLDEN_DET_DATA: &str = "5feaaa5fed4452cbf57f9525504e90c4";
 
 #[test]
 fn deterministic_id_matches_qpdf_golden_id_words() {
@@ -264,8 +264,8 @@ fn deterministic_id_matches_live_qpdf_when_available() {
 // first NUL (the high byte of 'H'), so /ID[1] hashes only the seed up to and
 // including the BOM bytes. Without truncation flpdf would compute a different
 // value, so pinning this golden proves the NUL cut matches qpdf.
-const GOLDEN_NUL_ID0: &str = "60d21a67ea0876d606835017f9ad4e25";
-const GOLDEN_NUL_ID1: &str = "60d21a67ea0876d606835017f9ad4e25";
+const GOLDEN_NUL_ID0: &str = "7a76721cdddab80d827f046874cb3ba9";
+const GOLDEN_NUL_ID1: &str = "7a76721cdddab80d827f046874cb3ba9";
 
 #[test]
 fn deterministic_id_nul_info_matches_qpdf_golden() {
@@ -306,7 +306,7 @@ fn deterministic_id_nul_info_matches_live_qpdf_when_available() {
 // independent of /ID[0]'s content/length, so /ID[1] equals the value qpdf
 // would compute for any /ID[0].)
 const GOLDEN_NON16_ID0: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"; // 40 hex = 20 bytes, preserved
-const GOLDEN_NON16_ID1: &str = "31934e8255a9535b3f842c42bdef7bfc"; // 32 hex md5
+const GOLDEN_NON16_ID1: &str = "98d7b175abbda194c416e26ebdf8f6d7"; // 32 hex md5
 
 #[test]
 fn deterministic_id_non16_id0_matches_qpdf_golden_id_words() {

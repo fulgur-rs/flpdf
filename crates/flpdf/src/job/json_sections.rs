@@ -1124,6 +1124,7 @@ mod tests {
         pdf.replace_object(
             raw_page_ref,
             ObjectHandle::dictionary(vec![
+                (b"/Resources".to_vec(), ObjectHandle::dictionary(Vec::new())),
                 (b"/Type".to_vec(), ObjectHandle::name(b"Page".to_vec())),
                 (b"/Parent".to_vec(), pages.clone()),
                 (

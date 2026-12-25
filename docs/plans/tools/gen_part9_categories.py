@@ -65,11 +65,11 @@ def build(n_outlines: int, n_rest: int, thumbnail_mode: int) -> bytes:
     )
     thumb_ref = b" /Thumb %d 0 R" % thumbnail if thumbnail is not None else b""
     objs[page0] = (
-        b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /Contents %d 0 R%s >>"
+        b"<< /Resources << >> /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /Contents %d 0 R%s >>"
         % (pages, contents0, thumb_ref)
     )
     objs[page1] = (
-        b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /Contents %d 0 R%s >>"
+        b"<< /Resources << >> /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /Contents %d 0 R%s >>"
         % (pages, contents1, thumb_ref)
     )
 

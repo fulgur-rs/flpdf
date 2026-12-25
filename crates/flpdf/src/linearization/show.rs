@@ -1948,7 +1948,7 @@ mod tests {
         pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
         let off3 = pdf.len();
         pdf.extend_from_slice(
-            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
+            b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
         );
         let xref_start = pdf.len();
         let xref = format!(
@@ -1985,7 +1985,7 @@ mod tests {
         pdf.extend_from_slice(b"3 0 obj\n<< /Type /Pages /Kids [4 0 R] /Count 1 >>\nendobj\n");
         let off4 = pdf.len();
         pdf.extend_from_slice(
-            b"4 0 obj\n<< /Type /Page /Parent 3 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
+            b"4 0 obj\n<< /Resources << >> /Type /Page /Parent 3 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
         );
         let xref_start = pdf.len();
         let xref = format!(
@@ -2113,7 +2113,7 @@ mod tests {
         pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
         let off3 = pdf.len();
         pdf.extend_from_slice(
-            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
+            b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
         );
         let xref_start = pdf.len();
         let xref = format!(
@@ -2371,7 +2371,7 @@ mod tests {
         bytes.extend_from_slice(b"3 0 obj\n<< /Type /Pages /Kids [4 0 R] /Count 1 >>\nendobj\n");
         let off4 = bytes.len();
         bytes.extend_from_slice(
-            b"4 0 obj\n<< /Type /Page /Parent 3 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
+            b"4 0 obj\n<< /Resources << >> /Type /Page /Parent 3 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
         );
 
         let h0_offset = bytes.len();
@@ -3120,7 +3120,7 @@ mod tests {
         pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
         let off3 = pdf.len();
         pdf.extend_from_slice(
-            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
+            b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
         );
         let xref_start = pdf.len();
         let xref = format!(

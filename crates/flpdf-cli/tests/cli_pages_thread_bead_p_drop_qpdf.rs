@@ -397,17 +397,17 @@ fn combined_outline_dest_thread_fixture() -> tempfile::NamedTempFile {
     add(
         &mut buf,
         3,
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
     );
     add(
         &mut buf,
         4,
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /B [11 0 R] >>",
+        "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /B [11 0 R] >>",
     );
     add(
         &mut buf,
         5,
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
     );
     add(&mut buf, 10, "<< /Type /Thread /F 11 0 R >>");
     add(

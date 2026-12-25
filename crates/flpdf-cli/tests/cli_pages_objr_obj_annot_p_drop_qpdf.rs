@@ -139,17 +139,17 @@ fn objr_obj_annot_fixture() -> tempfile::NamedTempFile {
     add(
         &mut buf,
         3,
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [31 0 R] >>",
+        "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [31 0 R] >>",
     );
     add(
         &mut buf,
         4,
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [30 0 R] >>",
+        "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [30 0 R] >>",
     );
     add(
         &mut buf,
         5,
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
     );
     add(&mut buf, 10, "<< /Type /StructTreeRoot /K 20 0 R >>");
     add(
@@ -377,17 +377,17 @@ fn combined_outline_dest_objr_fixture() -> tempfile::NamedTempFile {
     add(
         &mut buf,
         3,
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
     );
     add(
         &mut buf,
         4,
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [30 0 R] >>",
+        "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [30 0 R] >>",
     );
     add(
         &mut buf,
         5,
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
     );
     add(&mut buf, 10, "<< /Type /StructTreeRoot /K 20 0 R >>");
     add(

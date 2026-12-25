@@ -2615,7 +2615,7 @@ fn page_label_fixture(root_body: Option<&str>) -> Vec<u8> {
     for object in [
         format!("1 0 obj\n{root}\nendobj\n"),
         "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".to_string(),
-        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".to_string(),
+        "3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".to_string(),
     ] {
         offsets.push(bytes.len());
         bytes.extend_from_slice(object.as_bytes());
@@ -3906,7 +3906,7 @@ fn build_outline_fixture() -> Vec<u8> {
     for n in 3..=4 {
         objs.insert(
             n,
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>".into(),
+            "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>".into(),
         );
     }
     objs.insert(
@@ -3949,7 +3949,10 @@ fn build_direct_root_outline_fixture() -> Vec<u8> {
     use std::collections::BTreeMap;
     let mut objects: BTreeMap<u32, &str> = BTreeMap::new();
     objects.insert(1, "<< /Type /Pages /Kids [2 0 R] /Count 1 >>");
-    objects.insert(2, "<< /Type /Page /Parent 1 0 R /MediaBox [0 0 612 792] >>");
+    objects.insert(
+        2,
+        "<< /Resources << >> /Type /Page /Parent 1 0 R /MediaBox [0 0 612 792] >>",
+    );
     objects.insert(5, "<< /chapter [2 0 R /Fit] >>");
     objects.insert(
         10,
@@ -5161,7 +5164,7 @@ fn a_check_failure_propagates_after_qpdf_check_diagnostics() {
     for object in [
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n"
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n"
             .to_vec(),
         b"4 0 obj\n<< /Length 16 /Filter /FlateDecode >>\nstream\nNOT-DEFLATE-DATA\nendstream\nendobj\n"
             .to_vec(),

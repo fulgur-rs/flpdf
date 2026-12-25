@@ -1931,7 +1931,7 @@ fn one_page_pdf_bytes() -> Vec<u8> {
     pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     let off3 = pdf.len();
     pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
     );
     let xref_start = pdf.len();
     let xref = format!(
@@ -1953,7 +1953,7 @@ fn one_page_pdf_with_unknown_intermediate_pages_key() -> Vec<u8> {
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
         b"3 0 obj\n<< /Type /Pages /Parent 2 0 R /Kids [4 0 R] /Count 1 /UserUnit 2 >>\nendobj\n",
-        b"4 0 obj\n<< /Type /Page /Parent 3 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
+        b"4 0 obj\n<< /Resources << >> /Type /Page /Parent 3 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
     ])
 }
 
@@ -4614,7 +4614,7 @@ fn fixture_with_short_first_name_tree_pair() -> tempfile::NamedTempFile {
     let objects = [
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R /Names << /Dests << /Names [(m)] >> >> >>\nendobj\n".as_slice(),
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".as_slice(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".as_slice(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".as_slice(),
         b"4 0 obj\n<< /Type /Outlines /First 5 0 R /Last 5 0 R /Count 1 >>\nendobj\n".as_slice(),
         b"5 0 obj\n<< /Title (One) /Parent 4 0 R /Dest (m) >>\nendobj\n".as_slice(),
     ];
@@ -4647,7 +4647,7 @@ fn fixture_with_name_tree_repair_allocations() -> tempfile::NamedTempFile {
     let objects = vec![
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R /Names << /Dests << /Kids [8 0 R] >> >> >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".to_vec(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".to_vec(),
         b"4 0 obj\n<< /Type /Outlines /First 5 0 R /Last 5 0 R /Count 1 >>\nendobj\n".to_vec(),
         b"5 0 obj\n<< /Title (One) /Parent 4 0 R /Dest (k17) >>\nendobj\n".to_vec(),
         b"6 0 obj\nnull\nendobj\n".to_vec(),
@@ -4683,7 +4683,7 @@ fn fixture_with_repaired_name_tree_and_stream() -> tempfile::NamedTempFile {
     let objects = [
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R /Names << /Dests << /Kids [8 0 R] >> >> >>\nendobj\n".as_slice(),
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".as_slice(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R >>\nendobj\n".as_slice(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R >>\nendobj\n".as_slice(),
         b"4 0 obj\n<< /Type /Outlines /First 5 0 R /Last 5 0 R /Count 1 >>\nendobj\n".as_slice(),
         b"5 0 obj\n<< /Title (One) /Parent 4 0 R /Dest (shape) >>\nendobj\n".as_slice(),
         b"6 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n".as_slice(),
@@ -4731,7 +4731,7 @@ fn fixture_with_orphan_object() -> tempfile::NamedTempFile {
 
     let object1 = b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
     let object2 = b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n";
-    let object3 = b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R >>\nendobj\n";
+    let object3 = b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R >>\nendobj\n";
     let content_data = b"Hello PDF";
     let object4 = format!(
         "4 0 obj\n<< /Length {} >>\nstream\n{}\nendstream\nendobj\n",
@@ -4781,10 +4781,10 @@ fn fixture_with_nested_pages() -> tempfile::NamedTempFile {
 
     let object1 = b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
     let object2 = b"2 0 obj\n<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] /MediaBox [0 0 595.28 841.89] >>\nendobj\n";
-    let object3 = b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 842] /Contents 5 0 R >>\nendobj\n";
+    let object3 = b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 842] /Contents 5 0 R >>\nendobj\n";
     let object4 = b"4 0 obj\n<< /Type /Pages /Count 1 /Kids [6 0 R] /Rotate 90 >>\nendobj\n";
     let object5 = b"5 0 obj\n<< /Length 14 >>\nstream\nBT (one) Tj ET\nendstream\nendobj\n";
-    let object6 = b"6 0 obj\n<< /Type /Page /Parent 4 0 R /Rotate 90 /MediaBox [0 0 200 100] /Contents 7 0 R >>\nendobj\n";
+    let object6 = b"6 0 obj\n<< /Resources << >> /Type /Page /Parent 4 0 R /Rotate 90 /MediaBox [0 0 200 100] /Contents 7 0 R >>\nendobj\n";
     let object7 = b"7 0 obj\n<< /Length 15 >>\nstream\nBT (two) Tj ET\nendstream\nendobj\n";
     let objects = vec![
         object1.to_vec(),
@@ -4828,7 +4828,7 @@ fn corrupt_xref_pdf() -> Vec<u8> {
 
     let obj1 = b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec();
     let obj2 = b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec();
-    let obj3 = b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R >>\nendobj\n".to_vec();
+    let obj3 = b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R >>\nendobj\n".to_vec();
     let obj4 = b"4 0 obj\n<< /Length 0 >>\nstream\nendstream\nendobj\n".to_vec();
 
     let mut offsets = Vec::new();
@@ -4867,7 +4867,7 @@ fn signed_acroform_pdf() -> Vec<u8> {
     let objects: Vec<&[u8]> = vec![
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>\nendobj\n",
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n",
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
         b"4 0 obj\n<< /Fields [5 0 R] /SigFlags 3 >>\nendobj\n",
         b"5 0 obj\n<< /FT /Sig /T (Approval) /V 6 0 R /Rect [0 0 0 0] >>\nendobj\n",
         b"6 0 obj\n<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 10 20 30] /Contents <00> >>\nendobj\n",
@@ -4901,7 +4901,7 @@ fn signed_perms_docmdp_pdf() -> Vec<u8> {
     let objects: Vec<&[u8]> = vec![
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Perms << /DocMDP 4 0 R >> >>\nendobj\n",
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n",
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
         b"4 0 obj\n<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 10 20 30] /Contents <00> >>\nendobj\n",
     ];
     build_classic_pdf(&objects)
@@ -4917,7 +4917,7 @@ fn signed_widget_acroform_pdf() -> Vec<u8> {
     let objects: Vec<&[u8]> = vec![
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>\nendobj\n",
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n",
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>\nendobj\n",
         b"4 0 obj\n<< /Fields [5 0 R] /SigFlags 3 >>\nendobj\n",
         b"5 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Sig /T (Approval) /V 6 0 R /Rect [10 20 30 40] /P 3 0 R >>\nendobj\n",
         b"6 0 obj\n<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 10 20 30] /Contents <00> >>\nendobj\n",
@@ -4960,7 +4960,7 @@ fn one_page_pdf_with_content(content: &[u8]) -> Vec<u8> {
     build_classic_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>\nendobj\n",
         stream.as_slice(),
     ])
 }
@@ -5125,7 +5125,7 @@ fn one_page_pdf_with_indirect_contents_array(content: &[u8]) -> Vec<u8> {
     build_classic_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>\nendobj\n",
         b"4 0 obj\n[5 0 R]\nendobj\n",
         stream.as_slice(),
     ])
@@ -5145,7 +5145,7 @@ fn one_page_pdf_with_indirect_filtered_contents_array(content: &[u8]) -> Vec<u8>
     build_classic_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>\nendobj\n",
         b"4 0 obj\n[5 0 R]\nendobj\n",
         stream.as_slice(),
     ])
@@ -5161,7 +5161,7 @@ fn one_page_pdf_with_duplicate_content_array(content: &[u8]) -> Vec<u8> {
     build_classic_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents [4 0 R 4 0 R] >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents [4 0 R 4 0 R] >>\nendobj\n",
         stream.as_slice(),
     ])
 }
@@ -5174,7 +5174,7 @@ fn one_page_pdf_with_mixed_content_array(content: &[u8], extra: &[u8]) -> Vec<u8
     ]
     .concat();
     let page = [
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents [4 0 R ".as_slice(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents [4 0 R ".as_slice(),
         extra,
         b"] >>\nendobj\n".as_slice(),
     ]
@@ -5197,7 +5197,7 @@ fn one_page_pdf_with_stale_length_and_content(content: &[u8]) -> Vec<u8> {
     build_classic_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>\nendobj\n",
         stream.as_slice(),
     ])
 }
@@ -5212,8 +5212,8 @@ fn two_page_pdf_with_shared_content(content: &[u8]) -> Vec<u8> {
     let objects: [&[u8]; 5] = [
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>\nendobj\n",
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 5 0 R >>\nendobj\n",
-        b"4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 5 0 R >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 5 0 R >>\nendobj\n",
+        b"4 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 5 0 R >>\nendobj\n",
         stream.as_slice(),
     ];
     build_classic_pdf(&objects)
@@ -5229,8 +5229,8 @@ fn two_page_pdf_with_indirect_content_aliases(content: &[u8]) -> Vec<u8> {
     build_classic_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>\nendobj\n",
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 5 0 R >>\nendobj\n",
-        b"4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 6 0 R >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 5 0 R >>\nendobj\n",
+        b"4 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 6 0 R >>\nendobj\n",
         b"5 0 obj\n[7 0 R]\nendobj\n",
         b"6 0 obj\n[7 0 R]\nendobj\n",
         stream.as_slice(),
@@ -5241,7 +5241,7 @@ fn empty_object_json_pdf() -> Vec<u8> {
     build_classic_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Probe 7 0 R >>\nendobj\n",
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
         b"4 0 obj\nnull\nendobj\n",
         b"5 0 obj\nnull\nendobj\n",
         b"6 0 obj\nnull\nendobj\n",
@@ -5266,7 +5266,7 @@ fn dangling_container_json_pdf() -> Vec<u8> {
     build_classic_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Nested << /Drop 99 2 R /Array [99 2 R 0 0 R] >> >>\nendobj\n",
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
         b"4 0 obj\n<< /Length 0 /Drop 99 2 R >>\nstream\nendstream\nendobj\n",
         b"5 0 obj\n<< /Held 99 2 R >>\nendobj\n",
         b"6 0 obj\n<< /Next 7 0 R >>\nendobj\n",
@@ -5286,7 +5286,7 @@ fn dangling_generation_free_json_pdf() -> Vec<u8> {
         (
             3,
             0,
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+            b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
         ),
         (8, 1, b"<< /Value 1 >>"),
         (9, 0, b"<< /Lazy 88 4 R >>"),
@@ -5343,7 +5343,7 @@ fn trailer_dangling_json_pdf() -> Vec<u8> {
         (
             3,
             0,
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+            b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
         ),
     ];
     let mut offsets = Vec::new();
@@ -5423,7 +5423,10 @@ fn incremental_json_base(trailer_extra: &str) -> Vec<u8> {
     let objects: [(u32, &[u8]); 3] = [
         (1, b"<< /Type /Catalog /Pages 2 0 R >>"),
         (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
-        (3, b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>"),
+        (
+            3,
+            b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        ),
     ];
     let mut offsets = Vec::new();
     for (number, body) in objects {
@@ -5478,7 +5481,10 @@ fn historical_xref_stream_json_pdf_with_options(
     for (number, body) in [
         (1u32, "<< /Type /Catalog /Pages 2 0 R >>"),
         (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
-        (3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>"),
+        (
+            3,
+            "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        ),
     ] {
         offsets.push(bytes.len() as u32);
         bytes.extend_from_slice(format!("{number} 0 obj\n{body}\nendobj\n").as_bytes());
@@ -5571,7 +5577,10 @@ fn repeated_historical_xref_stream_json_pdf() -> Vec<u8> {
     for (number, body) in [
         (1u32, "<< /Type /Catalog /Pages 2 0 R >>"),
         (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
-        (3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>"),
+        (
+            3,
+            "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        ),
     ] {
         offsets.push(bytes.len() as u32);
         bytes.extend_from_slice(format!("{number} 0 obj\n{body}\nendobj\n").as_bytes());
@@ -5722,7 +5731,7 @@ fn two_page_pdf_with_multi_contents() -> Vec<u8> {
     let obj1 = b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
     let obj2 = b"2 0 obj\n<< /Type /Pages /Count 2 /Kids [3 0 R 6 0 R] >>\nendobj\n";
     // Page 1: two /Contents streams (4 0 R and 5 0 R).
-    let obj3 = b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents [4 0 R 5 0 R] >>\nendobj\n";
+    let obj3 = b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents [4 0 R 5 0 R] >>\nendobj\n";
     let c1 = b"q Q";
     let obj4 = format!(
         "4 0 obj\n<< /Length {} >>\nstream\n{}\nendstream\nendobj\n",
@@ -5736,7 +5745,7 @@ fn two_page_pdf_with_multi_contents() -> Vec<u8> {
         String::from_utf8_lossy(c2)
     );
     // Page 2: single /Contents (7 0 R).
-    let obj6 = b"6 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 7 0 R >>\nendobj\n";
+    let obj6 = b"6 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 7 0 R >>\nendobj\n";
     let c3 = b"q Q";
     let obj7 = format!(
         "7 0 obj\n<< /Length {} >>\nstream\n{}\nendstream\nendobj\n",
@@ -7650,7 +7659,7 @@ fn pages_duplicate_selection_preserves_empty_indirect_annots_like_qpdf() {
     let bytes = build_classic_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots 5 0 R >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots 5 0 R >>\nendobj\n",
         b"4 0 obj\nnull\nendobj\n",
         b"5 0 obj\n[]\nendobj\n",
     ]);
@@ -7896,7 +7905,7 @@ fn malformed_attachment_pdf(key: &str, filespec_value: &str, stream_value: &str)
     let objects = [
         b"<< /Type /Catalog /Pages 2 0 R /Names 4 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>".to_vec(),
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>".to_vec(),
         b"<< /EmbeddedFiles 6 0 R >>".to_vec(),
         filespec_value.as_bytes().to_vec(),
         format!("<< /Names [({key}) 5 0 R] >>").into_bytes(),
@@ -9216,7 +9225,7 @@ fn corrupt_xref_with_info_pdf() -> Vec<u8> {
 
     let obj1 = b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Info 5 0 R >>\nendobj\n".to_vec();
     let obj2 = b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec();
-    let obj3 = b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R >>\nendobj\n".to_vec();
+    let obj3 = b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R >>\nendobj\n".to_vec();
     let obj4 = b"4 0 obj\n<< /Length 0 >>\nstream\nendstream\nendobj\n".to_vec();
     let obj5 = b"5 0 obj\n<< /Title (Corrupt fixture) /Creator (flpdf) >>\nendobj\n".to_vec();
 
@@ -9558,7 +9567,7 @@ fn rotated_page_pdf() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /Rotate 90 \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /Rotate 90 \
           /MediaBox [0 0 200 100] /Contents 4 0 R >>\nendobj\n"
             .to_vec(),
         // /Length is the exact byte count of `BT (hi) Tj ET\n` (14 bytes); the
@@ -9575,7 +9584,7 @@ fn tx_form_pdf_without_ap() -> Vec<u8> {
           << /Fields [4 0 R] /NeedAppearances true /DR << >> /DA (/Helv 12 Tf 0 g) >> >>\nendobj\n"
             .to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Contents 5 0 R /Annots [4 0 R] >>\nendobj\n"
             .to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (field1) \
@@ -9593,7 +9602,7 @@ fn tx_form_pdf_with_ap() -> Vec<u8> {
           << /Fields [4 0 R] /DR << >> /DA (/Helv 12 Tf 0 g) >> >>\nendobj\n"
             .to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Contents 5 0 R /Annots [4 0 R] >>\nendobj\n"
             .to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (field1) \
@@ -9617,7 +9626,7 @@ fn tx_form_pdf_with_null_ap_n() -> Vec<u8> {
           << /Fields [4 0 R] /NeedAppearances true /DR << >> /DA (/Helv 12 Tf 0 g) >> >>\nendobj\n"
             .to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Contents 5 0 R /Annots [4 0 R] >>\nendobj\n"
             .to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (field1) \

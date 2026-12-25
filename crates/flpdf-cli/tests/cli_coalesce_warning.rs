@@ -19,7 +19,7 @@ fn build_malformed_contents_pdf() -> Vec<u8> {
         ),
         (
             3,
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents [4 0 R 8 0 R 6 0 R] >>".to_vec(),
+            b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents [4 0 R 8 0 R 6 0 R] >>".to_vec(),
         ),
         (4, stream_object(b"q Q")),
         (6, stream_object(b"BT ET")),

@@ -37,7 +37,7 @@ fn one_page_pdf_with_version(version: &str) -> Vec<u8> {
             (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned()),
             (
                 3,
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>".to_owned(),
+                "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>".to_owned(),
             ),
         ],
         1,
@@ -132,7 +132,7 @@ fn linearize_omits_size_and_prev_when_the_trailer_key_is_misspelled() {
             (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned()),
             (
                 3,
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>".to_owned(),
+                "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>".to_owned(),
             ),
         ],
         1,
@@ -223,7 +223,7 @@ fn one_page_pdf_with_extension_level(version: &str, level: &str) -> Vec<u8> {
             (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned()),
             (
                 3,
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>".to_owned(),
+                "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>".to_owned(),
             ),
         ],
         1,

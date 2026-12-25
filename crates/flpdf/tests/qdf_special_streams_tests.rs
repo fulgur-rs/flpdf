@@ -194,7 +194,7 @@ fn qdf_stream_discovery_uses_the_prepared_dictionary() -> flpdf::Result<()> {
             (2, "<< /Count 1 /Kids [3 0 R] /Type /Pages >>".to_owned()),
             (
                 3,
-                "<< /Contents 4 0 R /MediaBox [0 0 10 10] /Parent 2 0 R /Type /Page >>".to_owned(),
+                "<< /Resources << >> /Contents 4 0 R /MediaBox [0 0 10 10] /Parent 2 0 R /Type /Page >>".to_owned(),
             ),
             (
                 4,

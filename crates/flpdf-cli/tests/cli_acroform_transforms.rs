@@ -95,7 +95,7 @@ fn tx_widget_without_ap() -> Vec<u8> {
           /AcroForm << /Fields [4 0 R] /DR << >> /DA (/Helv 12 Tf 0 g) >> >>\nendobj\n"
             .to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Contents 5 0 R /Annots [4 0 R] >>\nendobj\n"
             .to_vec(),
         // Widget: /FT /Tx, /V (Hello), /DA, /Rect with non-degenerate size
@@ -115,7 +115,7 @@ fn tx_widget_without_ap_needing_appearances() -> Vec<u8> {
           /AcroForm << /Fields [4 0 R] /NeedAppearances true /DR << >> /DA (/Helv 12 Tf 0 g) >> >>\nendobj\n"
             .to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Contents 5 0 R /Annots [4 0 R] >>\nendobj\n"
             .to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (name1) \
@@ -135,7 +135,7 @@ fn tx_widget_with_reversed_bbox() -> Vec<u8> {
           /AcroForm << /Fields [4 0 R] /NeedAppearances true /DR << >> /DA (/Helv 12 Tf 0 g) >> >>\nendobj\n"
             .to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Contents 5 0 R /Annots [4 0 R] >>\nendobj\n"
             .to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (name1) \
@@ -158,7 +158,7 @@ fn tx_widget_with_null_ap_n_needing_appearances() -> Vec<u8> {
           /AcroForm << /Fields [4 0 R] /NeedAppearances true /DR << >> /DA (/Helv 12 Tf 0 g) >> >>\nendobj\n"
             .to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Contents 5 0 R /Annots [4 0 R] >>\nendobj\n"
             .to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (name1) \
@@ -196,7 +196,7 @@ fn tx_widget_with_ap_needing(need_appearances: bool) -> Vec<u8> {
     assemble_pdf(&[
         acroform,
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Contents 5 0 R /Annots [4 0 R] >>\nendobj\n"
             .to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (name1) \
@@ -222,7 +222,7 @@ fn nested_tx_widget_with_local_value() -> Vec<u8> {
           /DR << /Font << /Helv 7 0 R >> >> /DA (/Helv 12 Tf 0 g) >> >>\nendobj\n"
             .to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Contents 6 0 R /Annots [5 0 R] >>\nendobj\n"
             .to_vec(),
         b"4 0 obj\n<< /FT /Tx /T (parent) /V (parent-value) /DA (/Helv 12 Tf 0 g) \
@@ -262,7 +262,7 @@ fn checkbox_widget_without_ap() -> Vec<u8> {
           /AcroForm << /Fields [4 0 R] /DR << >> >> >>\nendobj\n"
             .to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Contents 5 0 R /Annots [4 0 R] >>\nendobj\n"
             .to_vec(),
         // Checkbox: /Ff 0 (no pushbutton bit 17, no radio bit 16)
@@ -282,7 +282,7 @@ fn checkbox_widget_with_value_without_ap_needing_appearances() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /NeedAppearances true /DR << >> >> >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Annots [4 0 R] >>\nendobj\n".to_vec(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Annots [4 0 R] >>\nendobj\n".to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Btn /T (cb1) /Ff 0 /V /On /AS /Off /Rect [100 700 120 720] /P 3 0 R >>\nendobj\n".to_vec(),
         b"5 0 obj\n<< /Length 14 >>\nstream\nBT (pg) Tj ET\nendstream\nendobj\n".to_vec(),
     ])
@@ -294,7 +294,7 @@ fn checkbox_widget_with_ap_needing_appearances() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /NeedAppearances true /DR << >> >> >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Annots [4 0 R] >>\nendobj\n".to_vec(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Annots [4 0 R] >>\nendobj\n".to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Btn /T (cb1) /Ff 0 /V /Yes /AS /Off /Rect [100 700 120 720] /P 3 0 R /AP << /N << /Off 6 0 R /Yes 7 0 R >> >> >>\nendobj\n".to_vec(),
         b"5 0 obj\n<< /Length 14 >>\nstream\nBT (pg) Tj ET\nendstream\nendobj\n".to_vec(),
         b"6 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 20 20] /Length 0 >>\nstream\n\nendstream\nendobj\n".to_vec(),
@@ -308,7 +308,7 @@ fn direct_radio_widget_with_ap_needing_appearances() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /NeedAppearances true /DR << >> >> >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Annots [4 0 R] >>\nendobj\n".to_vec(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Annots [4 0 R] >>\nendobj\n".to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Btn /T (rd1) /Ff 32768 /V /Yes /AS /Off /Rect [100 700 120 720] /P 3 0 R /AP << /N << /Off 6 0 R /Yes 7 0 R >> >> >>\nendobj\n".to_vec(),
         b"5 0 obj\n<< /Length 14 >>\nstream\nBT (pg) Tj ET\nendstream\nendobj\n".to_vec(),
         b"6 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 20 20] /Length 0 >>\nstream\n\nendstream\nendobj\n".to_vec(),
@@ -324,7 +324,7 @@ fn radio_widget_without_ap() -> Vec<u8> {
           /AcroForm << /Fields [4 0 R] /DR << >> >> >>\nendobj\n"
             .to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Contents 5 0 R /Annots [4 0 R] >>\nendobj\n"
             .to_vec(),
         // Radio: /Ff 32768 (0x8000 = bit 16 set, bit 17 clear)
@@ -344,7 +344,7 @@ fn combo_widget_without_ap() -> Vec<u8> {
           /AcroForm << /Fields [4 0 R] /NeedAppearances true /DR << >> /DA (/Helv 10 Tf 0 g) >> >>\nendobj\n"
             .to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Contents 5 0 R /Annots [4 0 R] >>\nendobj\n"
             .to_vec(),
         // Combo: /FT /Ch, /Ff 131072 (0x20000 = bit 18), /V = selected option
@@ -365,7 +365,7 @@ fn two_annots_print_and_non_print() -> Vec<u8> {
         // 1=Catalog (no AcroForm needed; these are plain annotations)
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Contents 8 0 R /Annots [4 0 R 5 0 R] >>\nendobj\n"
             .to_vec(),
         // Annot with Print bit (/F = 4 = 0x4)
@@ -1198,11 +1198,11 @@ fn flatten_rotation_processes_all_pages() {
     let input_bytes = assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /Rotate 90 \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /Rotate 90 \
           /MediaBox [0 0 200 100] /Contents 4 0 R >>\nendobj\n"
             .to_vec(),
         b"4 0 obj\n<< /Length 14 >>\nstream\nBT (p1) Tj ET\nendstream\nendobj\n".to_vec(),
-        b"5 0 obj\n<< /Type /Page /Parent 2 0 R /Rotate 180 \
+        b"5 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /Rotate 180 \
           /MediaBox [0 0 612 792] /Contents 6 0 R >>\nendobj\n"
             .to_vec(),
         b"6 0 obj\n<< /Length 14 >>\nstream\nBT (p2) Tj ET\nendstream\nendobj\n".to_vec(),

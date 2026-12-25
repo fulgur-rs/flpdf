@@ -70,7 +70,10 @@ fn deep_nested_pages_pdf(depth: usize) -> Vec<u8> {
         let body = format!("<< /Type /Pages /Count 1 /Kids [{child} 0 R] >>");
         write_object(number, body.as_bytes());
     }
-    write_object(depth + 2, b"<< /Type /Page /MediaBox [0 0 612 792] >>");
+    write_object(
+        depth + 2,
+        b"<< /Resources << >> /Type /Page /MediaBox [0 0 612 792] >>",
+    );
 
     let xref_offset = bytes.len();
     writeln!(&mut bytes, "xref\n0 {}", offsets.len()).unwrap();

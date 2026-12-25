@@ -23,7 +23,7 @@ def main() -> None:
         indirect(2, b"<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] >>"),
         indirect(
             3,
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+            b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
         ),
         indirect(
             4,
@@ -34,7 +34,7 @@ def main() -> None:
         ),
         indirect(
             5,
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
             + f"/Thumb << /Image {thumbnail_font} 0 R >> >>".encode(),
         ),
     ]

@@ -4077,7 +4077,7 @@ fn job_json_appearance_fixture() -> Vec<u8> {
     assemble_pdf(&[
         b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /NeedAppearances true /DR << >> /DA (/Helv 12 Tf 0 g) >> >>\n",
         b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>\n",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Annots [4 0 R] >>\n",
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Annots [4 0 R] >>\n",
         b"<< /Type /Annot /Subtype /Widget /FT /Tx /T (name1) /V (Hello) /DA (/Helv 12 Tf 0 g) /Rect [100 700 300 720] /P 3 0 R >>\n",
         b"<< /Length 14 >>\nstream\nBT (pg) Tj ET\nendstream\n",
     ])
@@ -4087,7 +4087,7 @@ fn job_json_flatten_annotation_fixture() -> Vec<u8> {
     assemble_pdf(&[
         b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /DR << >> /DA (/Helv 12 Tf 0 g) >> >>\n",
         b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>\n",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Annots [4 0 R] >>\n",
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Annots [4 0 R] >>\n",
         b"<< /Type /Annot /Subtype /Widget /FT /Tx /T (field1) /V (Hello) /Rect [100 700 300 720] /P 3 0 R /AP << /N 6 0 R >> >>\n",
         b"<< /Length 14 >>\nstream\nBT (pg) Tj ET\nendstream\n",
         b"<< /Type /XObject /Subtype /Form /BBox [0 0 200 20] /Length 17 >>\nstream\nBT (Hello) Tj ET\nendstream\n",
@@ -4098,7 +4098,7 @@ fn job_json_flagged_annotations_fixture() -> Vec<u8> {
     assemble_pdf(&[
         b"<< /Type /Catalog /Pages 2 0 R >>\n",
         b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>\n",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 7 0 R /Annots [4 0 R 5 0 R 6 0 R] >>\n",
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 7 0 R /Annots [4 0 R 5 0 R 6 0 R] >>\n",
         b"<< /Type /Annot /Subtype /Text /Rect [10 10 30 30] /F 0 /AP << /N 8 0 R >> >>\n",
         b"<< /Type /Annot /Subtype /Text /Rect [40 10 60 30] /F 4 /AP << /N 8 0 R >> >>\n",
         b"<< /Type /Annot /Subtype /Text /Rect [70 10 90 30] /F 32 /AP << /N 8 0 R >> >>\n",

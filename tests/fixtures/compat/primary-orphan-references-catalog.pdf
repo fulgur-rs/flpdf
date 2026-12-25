@@ -6,7 +6,7 @@ endobj
 << /Type /Pages /Kids [3 0 R] /Count 1 >>
 endobj
 3 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>
+<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>
 endobj
 4 0 obj
 << /Label (unreachable root referencing catalog) /Owner 1 0 R >>
@@ -17,9 +17,9 @@ xref
 0000000009 00000 n 
 0000000058 00000 n 
 0000000115 00000 n 
-0000000186 00000 n 
+0000000203 00000 n 
 trailer
 << /Size 5 /Root 1 0 R >>
 startxref
-266
+283
 %%EOF

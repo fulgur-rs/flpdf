@@ -26,7 +26,7 @@ for n in page_nums:
     # carries the source object number so the page stays identifiable after
     # qpdf renumbers it — lets us recover DFS stream grouping from output.
     objs[n] = (
-        b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /PageMark %d >>"
+        b"<< /Resources << >> /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /PageMark %d >>"
         % (pages_num, n)
     )
 

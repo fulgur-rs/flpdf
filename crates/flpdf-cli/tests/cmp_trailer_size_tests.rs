@@ -36,7 +36,7 @@ fn malformed_trailer_fixture() -> Vec<u8> {
     bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     offsets[3] = bytes.len();
     bytes.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
     );
 
     let xref_offset = bytes.len();
@@ -63,7 +63,7 @@ fn null_size_trailer_fixture() -> Vec<u8> {
     bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     offsets[3] = bytes.len();
     bytes.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
     );
 
     let xref_offset = bytes.len();

@@ -1164,7 +1164,7 @@ mod tests {
             (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
             (
                 3,
-                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R 6 0 R] >>",
+                b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R 6 0 R] >>",
             ),
             (
                 4,
@@ -1214,7 +1214,7 @@ mod tests {
             (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
             (
                 3,
-                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+                b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
             ),
             (4, b"<< /Fields 5 0 R >>"),
             (5, b"42"),
@@ -1271,7 +1271,7 @@ mod tests {
             (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
             (
                 3,
-                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [6 0 R] >>",
+                b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [6 0 R] >>",
             ),
             (4, b"<< /Fields [6 0 R] >>"),
             (5, parent_value),
@@ -1324,7 +1324,7 @@ mod tests {
             (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
             (
                 3,
-                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [<< /Type /Annot /Subtype /Widget /Rect [0 0 10 10] >> << /Type /Annot /Subtype /Widget /Rect [20 20 30 30] >>] >>",
+                b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [<< /Type /Annot /Subtype /Widget /Rect [0 0 10 10] >> << /Type /Annot /Subtype /Widget /Rect [20 20 30 30] >>] >>",
             ),
             (4, b"<< /Fields [] >>"),
         ];
@@ -1369,7 +1369,7 @@ mod tests {
             (2, b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>"),
             (
                 3,
-                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>",
+                b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>",
             ),
             (4, b"<< /Length 0 >>\nstream\n\nendstream"),
         ];
@@ -1509,7 +1509,7 @@ mod tests {
             .filter(|line| line.starts_with("WARNING: , trailer at offset "))
             .count();
         assert!(contextual_warning_count > 0);
-        assert!(warning_text.contains("WARNING: , trailer at offset 400:"));
+        assert!(warning_text.contains("WARNING: , trailer at offset 417:"));
         let normalized_warning_text = warning_text
             .lines()
             .map(|line| {
@@ -1577,7 +1577,7 @@ mod tests {
                 "WARNING:  -> null returned from invalid array access: operation for string attempted on object of type null: returning empty string\n",
                 "One error\n",
                 "WARNING: operation for string attempted on object of type name: returning empty string\n",
-                "WARNING: , object 4 0 at offset 212 -> dictionary key /Potato: operation for name attempted on object of type null: returning dummy name\n",
+                "WARNING: , object 4 0 at offset 229 -> dictionary key /Potato: operation for name attempted on object of type null: returning dummy name\n",
             )
         );
         assert!(!warning_text.contains("test 42 done"));

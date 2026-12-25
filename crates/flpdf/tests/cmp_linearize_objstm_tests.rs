@@ -211,7 +211,7 @@ fn source_objstm_part9_order_pdf() -> Vec<u8> {
         &mut pdf,
         &mut offsets,
         4,
-        b"<< /Type /Page /Parent 7 0 R /MediaBox [0 0 10 10] /Contents 5 0 R >>",
+        b"<< /Resources << >> /Type /Page /Parent 7 0 R /MediaBox [0 0 10 10] /Contents 5 0 R >>",
     );
     append_object(
         &mut pdf,
@@ -297,13 +297,13 @@ fn source_objstm_thumbnail_before_plain_rest_pdf() -> Vec<u8> {
         &mut pdf,
         &mut offsets,
         3,
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 6 0 R >>",
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 6 0 R >>",
     );
     append_object(
         &mut pdf,
         &mut offsets,
         4,
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 9 0 R /Thumb 8 0 R >>",
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 9 0 R /Thumb 8 0 R >>",
     );
     append_object(&mut pdf, &mut offsets, 5, b"<< /Kind /DocumentOther >>");
     append_object(
@@ -397,13 +397,13 @@ fn plain_thumbnail_before_container_thumbnail_pdf() -> Vec<u8> {
         &mut pdf,
         &mut offsets,
         3,
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 6 0 R /Thumb 5 0 R >>",
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 6 0 R /Thumb 5 0 R >>",
     );
     append_object(
         &mut pdf,
         &mut offsets,
         4,
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 9 0 R /Thumb 8 0 R >>",
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 9 0 R /Thumb 8 0 R >>",
     );
     append_object(
         &mut pdf,
@@ -505,7 +505,7 @@ fn source_objstm_extends_linearization_pdf() -> Vec<u8> {
         &mut pdf,
         &mut offsets,
         6,
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 7 0 R >>",
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 7 0 R >>",
     );
     append_object(
         &mut pdf,

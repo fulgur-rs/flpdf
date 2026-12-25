@@ -376,7 +376,7 @@ fn tokenizer_reuses_canonical_page_stream_resolution_without_replaying_warnings(
     let cases = [
         (
             "chained-indirect-contents.pdf",
-            "(object 5 0, offset 232): expected endobj",
+            "(object 5 0, offset 249): expected endobj",
             None,
         ),
         (
@@ -459,7 +459,7 @@ fn build_pdf_with_page_content(content: &[u8]) -> Vec<u8> {
     push_obj(
         &mut out,
         &mut offsets,
-        b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /MediaBox [0 0 1 1] >>",
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /Contents 4 0 R /MediaBox [0 0 1 1] >>",
     );
     let mut stream_obj = format!("<< /Length {} >>\nstream\n", content.len()).into_bytes();
     stream_obj.extend_from_slice(content);
@@ -495,7 +495,7 @@ fn build_pdf_with_page_contents_value(value: &[u8]) -> Vec<u8> {
         &mut offsets,
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     );
-    let mut page = b"<< /Type /Page /Parent 2 0 R /Contents ".to_vec();
+    let mut page = b"<< /Resources << >> /Type /Page /Parent 2 0 R /Contents ".to_vec();
     page.extend_from_slice(value);
     page.extend_from_slice(b" /MediaBox [0 0 1 1] >>");
     push_obj(&mut out, &mut offsets, &page);
@@ -532,7 +532,7 @@ fn build_pdf_with_page_contents_array_cycle() -> Vec<u8> {
     push_obj(
         &mut out,
         &mut offsets,
-        b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /MediaBox [0 0 1 1] >>",
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /Contents 4 0 R /MediaBox [0 0 1 1] >>",
     );
     // Object 4 resolves to an array that refers to itself. The collector must
     // stop on the active recursion path rather than growing the call stack
@@ -579,7 +579,7 @@ fn build_pdf_with_nested_page_contents_array() -> Vec<u8> {
     push_obj(
         &mut out,
         &mut offsets,
-        b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /MediaBox [0 0 1 1] >>",
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /Contents 4 0 R /MediaBox [0 0 1 1] >>",
     );
     push_obj(&mut out, &mut offsets, b"[5 0 R 6 0 R]");
     push_obj(&mut out, &mut offsets, b"[7 0 R]");
@@ -620,7 +620,7 @@ fn build_pdf_with_duplicate_page_leaf() -> Vec<u8> {
     push_obj(
         &mut out,
         &mut offsets,
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] >>",
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] >>",
     );
 
     let xref_start = out.len() as u64;

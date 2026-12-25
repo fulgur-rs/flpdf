@@ -581,7 +581,7 @@ fn selected_page_back_reference_to_primary_catalog_resolves_to_target_catalog() 
             (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
             (
                 3,
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Owner 1 0 R >>",
+                "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Owner 1 0 R >>",
             ),
         ],
         1,
@@ -658,7 +658,7 @@ fn selected_page_indirect_null_is_retained_by_preserve_unreferenced() {
             (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
             (
                 3,
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Foo 4 0 R >>",
+                "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Foo 4 0 R >>",
             ),
             (4, "null"),
         ],
