@@ -2478,7 +2478,7 @@ fn canonical_stream_filter_probe(
         }
         if outer_filter {
             handle.set_filter_on_write(false)?;
-        }
+        } // cov:ignore: without an outer filter the stream is an unmodified source piped raw, which does not report a filtering failure
     }
 
     unreachable!("the two-attempt stream filter probe always returns") // cov:ignore: the bounded two-attempt loop returns from both attempts
