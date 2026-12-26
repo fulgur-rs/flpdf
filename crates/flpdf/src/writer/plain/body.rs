@@ -2890,6 +2890,118 @@ mod final_handle_tests {
         pdf
     }
 
+    fn filtering_options() -> WriterOptions {
+        WriterOptions {
+            compress_streams: crate::CompressStreams::Yes,
+            decode_level: crate::DecodeLevel::Generalized,
+            ..WriterOptions::default()
+        }
+    }
+
+    fn provider_stream(
+        pdf: &mut crate::Pdf<std::io::Cursor<Vec<u8>>>,
+        failure: fn() -> crate::Error,
+        failures: usize,
+    ) -> (ObjectHandle, Rc<RefCell<usize>>) {
+        let stream = pdf.new_stream().expect("new stream");
+        let calls = Rc::new(RefCell::new(0));
+        let observed = Rc::clone(&calls);
+        stream
+            .replace_stream_data_with_retry_callback(
+                move |pipeline, _suppress_warnings, _will_retry| {
+                    *observed.borrow_mut() += 1;
+                    if *observed.borrow() <= failures {
+                        return Err(failure());
+                    }
+                    pipeline.write(b"data")?;
+                    pipeline.finish()?;
+                    Ok(true)
+                },
+                None,
+                None,
+            )
+            .expect("install provider");
+        (stream, calls)
+    }
+
+    /// qpdf 12.4.3 `willFilterStream` (`QPDFWriter.cc:1587-1612`): a
+    /// `runtime_error` on the first filtered attempt turns filtering off and
+    /// pipes the stream again without filters.
+    #[test]
+    fn linearization_probe_retries_a_runtime_error_unfiltered_like_qpdf_12() {
+        let mut pdf = crate::Pdf::empty().expect("empty PDF");
+        let (stream, calls) =
+            provider_stream(&mut pdf, || crate::Error::System("provider".to_owned()), 1);
+
+        assert!(!canonical_stream_filter_probe_for_linearization(
+            &stream,
+            &filtering_options(),
+            false
+        )
+        .expect("the unfiltered retry succeeds"));
+        assert_eq!(*calls.borrow(), 2);
+        assert!(!stream.get_filter_on_write().unwrap());
+    }
+
+    #[test]
+    fn linearization_probe_reports_a_second_runtime_error_like_qpdf_12() {
+        let mut pdf = crate::Pdf::empty().expect("empty PDF");
+        let (stream, calls) =
+            provider_stream(&mut pdf, || crate::Error::System("provider".to_owned()), 2);
+        let error =
+            canonical_stream_filter_probe_for_linearization(&stream, &filtering_options(), false)
+                .expect_err("the unfiltered retry fails too");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "error while getting stream data for {}: provider",
+                stream.object_ref().unwrap()
+            )
+        );
+        assert_eq!(*calls.borrow(), 2);
+    }
+
+    /// qpdf catches only `std::runtime_error`; a `logic_error` escapes the
+    /// first attempt without a retry.
+    #[test]
+    fn linearization_probe_does_not_retry_a_logic_error_like_qpdf_12() {
+        let mut pdf = crate::Pdf::empty().expect("empty PDF");
+        let (stream, calls) =
+            provider_stream(&mut pdf, || crate::Error::Internal("logic".to_owned()), 1);
+        let error =
+            canonical_stream_filter_probe_for_linearization(&stream, &filtering_options(), false)
+                .expect_err("logic errors are not retried");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "error while getting stream data for {}: logic",
+                stream.object_ref().unwrap()
+            )
+        );
+        assert_eq!(*calls.borrow(), 1);
+    }
+
+    /// A filter that fails without an exception makes `pipeStreamData` return
+    /// false; qpdf then turns filtering off before the raw attempt.
+    #[test]
+    fn linearization_probe_turns_filtering_off_after_a_failed_decode() {
+        let mut pdf = crate::Pdf::open(std::io::Cursor::new(unfiltered_stream_probe_pdf()))
+            .expect("probe PDF");
+        let stream = pdf.get_object_handle(ObjectRef::new(4, 0));
+        stream.try_dereference().expect("resolve stream framing");
+        // Uncompressing asks for the lone /FlateDecode to be decoded.
+        let options = WriterOptions {
+            compress_streams: crate::CompressStreams::No,
+            ..filtering_options()
+        };
+
+        assert!(
+            !canonical_stream_filter_probe_for_linearization(&stream, &options, false)
+                .expect("the raw retry succeeds")
+        );
+        assert!(!stream.get_filter_on_write().unwrap());
+    }
+
     #[test]
     fn linearization_probe_pipes_an_unfiltered_stream_like_qpdf() {
         let mut pdf = crate::Pdf::open(std::io::Cursor::new(unfiltered_stream_probe_pdf()))
