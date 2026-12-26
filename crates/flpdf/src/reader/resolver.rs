@@ -1321,6 +1321,11 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// generation-zero identity; keeping the allocation and registration here
     /// lets `ObjectHandle::copy_stream` use the same path as `Pdf::new_stream`.
     pub(crate) fn new_stream_handle(&self) -> Result<ObjectHandle> {
+        // qpdf's `QPDF::newStream` passes `nextObjGen()` to the stream
+        // constructor, which describes the stream as "<file>, stream object
+        // N G" with parsed offset 0 (`QPDF.cc:386-390`,
+        // `QPDF_Stream.cc:281-289`).
+        let object_gen = ObjGen::try_from_object_ref(self.next_obj_gen()?)?;
         let stream = self.direct_object_handle(ObjectValue::Stream(Box::new(StreamValue {
             stream_dict: self.new_stream_dictionary_handle(),
             stream_data: None,
@@ -1329,7 +1334,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
             filter_on_write: true,
             stream_token_filters: Default::default(),
         })));
-        stream.set_parsed_offset_if_unset(0);
+        stream.set_shared_description(Rc::new(self.stream_description_qpdf_obj_gen(object_gen)), 0);
         self.make_indirect_from_object_handle(stream)
     }
 
@@ -4368,8 +4373,21 @@ impl<R: Read + Seek> ResolverHandle<R> {
                         ));
                     }
                 };
-                if found_raw.get_obj() == 0 {
-                    return Err(Error::parse(offset as usize, "object with ID 0"));
+                // qpdf 12.4.3 `Objects::read_object_start`
+                // (`QPDF_objects.cc:1520-1527`).
+                if found_raw.get_obj() <= 0
+                    || i64::from(found_raw.get_obj()) >= i64::from(self.xref_table_max_id())
+                    || found_raw.get_gen() < 0
+                    || found_raw.get_gen() >= 65535
+                {
+                    return Err(Error::parse(
+                        offset as usize,
+                        format!(
+                            "object {} {} has an invalid or impossibly large ID or generation",
+                            found_raw.get_obj(),
+                            found_raw.get_gen()
+                        ),
+                    ));
                 }
                 if try_recovery && expected.is_indirect() && found_raw != expected {
                     return Err(Error::parse(
@@ -4877,7 +4895,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         warning?;
 
         let terminator = self.find_stream_recovery_terminator(stream_offset)?;
-        let (length, next_position) = match terminator {
+        let (mut length, next_position) = match terminator {
             Some((position, next_position)) => {
                 (
                     usize::try_from(position.saturating_sub(stream_offset)).map_err(|_| {
@@ -4891,6 +4909,28 @@ impl<R: Read + Seek> ResolverHandle<R> {
         };
         if let Some(next_position) = next_position {
             self.seek(next_position)?;
+        }
+
+        // qpdf 12.4.3 `Objects::recoverStreamLength`
+        // (`QPDF_objects.cc:1457-1479`): the recovered data must not reach
+        // past the start of another object, so the type-1 entry with the
+        // highest offset below the recovered end must be this object (or
+        // there must be none, as when recovering an xref stream).
+        if length != 0 {
+            let end = stream_offset.saturating_add(length as u64);
+            let mut found_offset = 0;
+            let mut found_object_gen = ObjGen::default();
+            for (current_object_gen, entry) in self.effective_xref_entries() {
+                if let XrefEntry::Uncompressed { offset } = entry {
+                    if found_offset < offset && offset < end {
+                        found_offset = offset;
+                        found_object_gen = current_object_gen;
+                    }
+                }
+            }
+            if found_offset != 0 && found_object_gen != object_gen {
+                length = 0;
+            }
         }
 
         if length == 0 {

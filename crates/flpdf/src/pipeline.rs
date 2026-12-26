@@ -142,12 +142,6 @@ impl PipelineError {
             Self::Logic(message) | Self::Runtime(message) => message.as_bytes(),
         }
     }
-
-    pub(crate) fn into_string_lossy(self) -> std::string::String {
-        match self {
-            Self::Logic(message) | Self::Runtime(message) => message.into_string_lossy(),
-        }
-    }
 }
 
 pub trait Pipeline {

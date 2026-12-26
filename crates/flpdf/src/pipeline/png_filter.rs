@@ -34,11 +34,9 @@ pub(crate) struct PngFilter<'a> {
 impl<'a> PngFilter<'a> {
     /// Construct the stage for a row geometry.
     ///
-    /// The row width is computed with 32-bit wrapping arithmetic because qpdf
-    /// evaluates `((columns * bits_per_sample * samples_per_pixel) + 7) / 8` in
-    /// `unsigned int` before widening the result. A geometry large enough to
-    /// wrap that product therefore reaches the zero-width rejection, and qpdf's
-    /// additional `> UINT_MAX - 1` guard is unreachable.
+    /// The row width is computed in 64 bits, and a geometry whose bits per
+    /// pixel or bytes per row (plus the filter-type byte) does not fit in 32
+    /// bits is rejected, as qpdf does.
     pub(crate) fn new(
         identifier: impl Into<String>,
         next: impl Into<PipelineRef<'a>>,
@@ -57,16 +55,21 @@ impl<'a> PngFilter<'a> {
                 "PNGFilter created with invalid bits_per_sample not 1, 2, 4, 8, or 16",
             ));
         }
-        let bytes_per_pixel = bits_per_sample
-            .wrapping_mul(samples_per_pixel)
-            .wrapping_add(7)
-            / 8;
-        let bytes_per_row = columns
-            .wrapping_mul(bits_per_sample)
-            .wrapping_mul(samples_per_pixel)
-            .wrapping_add(7)
-            / 8;
-        if bytes_per_row == 0 {
+        // qpdf 12.4.3 widens the row geometry to 64 bits and rejects values
+        // that do not fit in 32 bits (`Pl_PNGFilter.cc:40-50`). Its
+        // `columns` overflow check cannot fail for a `u32` argument, and the
+        // memory-limit check is only active with a nonzero `png_max_memory`,
+        // which is zero unless qpdf runs in fuzz mode.
+        let bits_per_pixel = u64::from(bits_per_sample) * u64::from(samples_per_pixel);
+        if u32::try_from(bits_per_pixel + 7).is_err() {
+            return Err(PipelineError::runtime(
+                "PNGFilter created with bits_per_sample and samples_per_pixel values that cause \
+                 overflow",
+            ));
+        }
+        let bytes_per_pixel = bits_per_pixel.div_ceil(8);
+        let bytes_per_row = (u64::from(columns) * bits_per_pixel).div_ceil(8);
+        if bytes_per_row == 0 || u32::try_from(bytes_per_row + 1).is_err() {
             return Err(PipelineError::runtime(
                 "PNGFilter created with invalid columns value",
             ));

@@ -2422,7 +2422,7 @@ fn canonical_stream_filter_probe(
     apply_full_rewrite_metadata_policy: bool,
     normalize_content: bool,
 ) -> crate::Result<bool> {
-    let Some((encode_flags, decode_level, _normalized_content, _outer_filter)) =
+    let Some((encode_flags, decode_level, _normalized_content, outer_filter)) =
         canonical_stream_filter_plan(
             handle,
             options,
@@ -2458,18 +2458,26 @@ fn canonical_stream_filter_probe(
         } else {
             (0, crate::writer::DecodeLevel::None)
         };
-        let success = handle
-            .pipe_stream_data(
-                &mut discard,
-                &mut filtering_attempted,
-                attempt_encode_flags,
-                attempt_decode_level,
-                false,
-                attempt == 1,
-            )
-            .map_err(|error| stream_data_error(handle, error))?;
+        let success = match handle.pipe_stream_data(
+            &mut discard,
+            &mut filtering_attempted,
+            attempt_encode_flags,
+            attempt_decode_level,
+            false,
+            attempt == 1,
+        ) {
+            Ok(success) => success,
+            Err(error) if outer_filter && attempt == 1 => {
+                warn_damaged_stream_retry(handle, error)?;
+                continue;
+            }
+            Err(error) => return Err(stream_data_error(handle, error)),
+        };
         if success || attempt == 2 {
             return Ok(filtering_attempted && success);
+        }
+        if outer_filter {
+            handle.set_filter_on_write(false)?;
         }
     }
 
@@ -2570,24 +2578,32 @@ fn canonical_stream_data_with_rewrite_policy(
                 } else {
                     (0, crate::writer::DecodeLevel::None)
                 };
-                let source_success = source_for_pipe
-                    .pipe_stream_data(
-                        &mut buffer,
-                        &mut actual_filtering_attempted,
-                        attempt_encode_flags,
-                        attempt_decode_level,
-                        false,
-                        attempt == 1,
-                    )
-                    .map_err(|error| stream_data_error(&source_for_pipe, error))?; // cov:ignore: filter-pipeline failures are covered at the pipeline boundary, not by this validated emitter
+                let source_success = match source_for_pipe.pipe_stream_data(
+                    &mut buffer,
+                    &mut actual_filtering_attempted,
+                    attempt_encode_flags,
+                    attempt_decode_level,
+                    false,
+                    attempt == 1,
+                ) {
+                    Ok(source_success) => source_success,
+                    Err(error) if outer_filter && attempt == 1 => {
+                        warn_damaged_stream_retry(&source_for_pipe, error)?;
+                        attempt = 2;
+                        continue;
+                    }
+                    Err(error) => return Err(stream_data_error(&source_for_pipe, error)),
+                };
 
                 if outer_filter && !actual_filtering_attempted && attempt == 1 {
                     // qpdf tests the separate `filtered` result returned by
                     // QPDFObjectHandle::pipeStreamData, not its source
                     // success result. A successful source/provider call that
                     // did not pass through an actual filter stage therefore
-                    // receives exactly one fresh raw retry
-                    // (`QPDFWriter.cc:1287-1314`).
+                    // receives exactly one fresh raw retry, and qpdf 12.4.3
+                    // also turns off the stream's filter-on-write flag
+                    // (`QPDFWriter.cc:1587-1615`).
+                    source_for_pipe.set_filter_on_write(false)?;
                     attempt = 2;
                     continue;
                 }
@@ -2645,6 +2661,19 @@ fn canonical_stream_source_data(handle: &ObjectHandle) -> crate::Result<Vec<u8>>
         true,
     )?; // cov:ignore: LLVM attributes this covered qpdf-shaped multiline call terminator without an executable counter
     Ok(buffer.get_buffer()?)
+}
+
+/// qpdf 12.4.3 `Writer::will_filter_stream` (`QPDFWriter.cc:1600-1613`):
+/// a `std::runtime_error` from the first filtered attempt is reported as two
+/// warnings on the stream, which is then written raw with filtering turned
+/// off. A `std::logic_error` (`Error::Internal`) is not caught.
+fn warn_damaged_stream_retry(handle: &ObjectHandle, error: crate::Error) -> crate::Result<()> {
+    if matches!(error, crate::Error::Internal(_)) {
+        return Err(stream_data_error(handle, error));
+    }
+    handle.warn_if_possible(&format!("error while getting stream data: {error}"))?;
+    handle.warn_if_possible("qpdf will attempt to write the damaged stream unchanged")?;
+    handle.set_filter_on_write(false)
 }
 
 fn stream_data_error(handle: &ObjectHandle, error: crate::Error) -> crate::Error {

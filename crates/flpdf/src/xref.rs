@@ -3829,14 +3829,28 @@ fn parse_xref_table(
             match parsed.in_use {
                 b'f' => {
                     let _next = offset;
-                    entries.push(ParsedXrefEntry::Free { object_ref });
+                    // qpdf 12.4.3 `insertFreeXrefEntry` ignores object
+                    // numbers above `xref_table_max_id`
+                    // (`QPDF_objects.cc:1192-1197`).
+                    if i64::from(object_number) <= i64::from(warning_owner.xref_table_max_id()) {
+                        entries.push(ParsedXrefEntry::Free { object_ref });
+                    }
                 }
                 b'n' => {
                     entries.push(ParsedXrefEntry::Live);
                     // The xref row grammar above accepts digits only, so the
                     // qpdf `qpdf_offset_t` result is nonnegative here.
                     let offset = offset as u64;
-                    registration.insert_xref_entry(object_ref, XrefEntry::Uncompressed { offset });
+                    // qpdf 12.4.3 `insertXrefEntry` silently ignores invalid
+                    // or impossibly large object ids and generations
+                    // (`QPDF_objects.cc:1142-1148`).
+                    if object_number > 0
+                        && i64::from(object_number) <= i64::from(warning_owner.xref_table_max_id())
+                        && (0..65535).contains(&generation)
+                    {
+                        registration
+                            .insert_xref_entry(object_ref, XrefEntry::Uncompressed { offset });
+                    }
                 }
                 // cov:ignore-start: parse_xref_entry_line accepts only the
                 // two in-use markers handled above.

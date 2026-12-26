@@ -1066,8 +1066,7 @@ impl<'pdf, R: Read + Seek + 'static> PdfWriter<'pdf, R> {
     ///
     /// qpdf performs this part of setup after all public setters have run:
     /// explicit encryption/copy parameters win over preservation; qdf,
-    /// content normalization, non-none decoding, and PCLm disable source
-    /// preservation; and a forced header version can disable an otherwise
+    /// content normalization, and PCLm disable source preservation; and a forced header version can disable an otherwise
     /// valid encryption scheme. Keeping the preparation in one method makes
     /// `get_final_version` and `write` observe the same plan.
     fn prepared_write_options(&mut self) -> Result<WriterOptions> {
@@ -1097,7 +1096,6 @@ impl<'pdf, R: Read + Seek + 'static> PdfWriter<'pdf, R> {
             && options.copy_encryption.is_none()
             && !options.qdf
             && !options.content_normalization
-            && options.decode_level == DecodeLevel::None
             && !self.settings.pclm;
         if can_preserve {
             options.copy_encryption = self.pdf.writer_copy_encryption_source()?;
@@ -1912,8 +1910,8 @@ fn initialize_special_streams<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     options: &WriterOptions,
 ) -> Result<Option<SpecialStreams>> {
-    if !(options.qdf || options.content_normalization || options.decode_level != DecodeLevel::None)
-    {
+    // qpdf 12.4.3 `Writer::doWriteSetup` (`QPDFWriter.cc:2361-2363`).
+    if !(options.qdf || options.content_normalization) {
         return Ok(None);
     }
 

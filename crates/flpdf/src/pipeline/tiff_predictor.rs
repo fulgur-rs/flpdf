@@ -5,8 +5,9 @@
 //! It covers horizontal differencing, row buffering, packed samples, and
 //! finish-time padding.
 //!
-//! Row width uses qpdf 11.9.0's unsigned-32-bit arithmetic, including wrap
-//! before the resulting byte count is validated (`Pl_TIFFPredictor.cc:30-34`).
+//! Row width uses qpdf 12.4.3's 64-bit arithmetic and rejects geometries
+//! whose bits per pixel or bytes per row do not fit in 32 bits
+//! (`Pl_TIFFPredictor.cc:38-45`).
 
 use super::{Pipeline, PipelineError, PipelineRef, PipelineResult};
 use crate::bit_stream::{BitStream, BitStreamError};
@@ -34,8 +35,7 @@ pub(crate) struct TiffPredictor<'a> {
 }
 
 impl<'a> TiffPredictor<'a> {
-    /// Construct a TIFF predictor with qpdf's constructor validation and
-    /// 32-bit-wrapping row geometry.
+    /// Construct a TIFF predictor with qpdf's constructor validation.
     pub(crate) fn new(
         identifier: impl Into<String>,
         next: impl Into<PipelineRef<'a>>,
@@ -55,14 +55,19 @@ impl<'a> TiffPredictor<'a> {
             ));
         }
 
-        // The operands are unsigned int in qpdf, so multiplication and the
-        // addition wrap before division and constructor validation.
-        let bytes_per_row = columns
-            .wrapping_mul(bits_per_sample)
-            .wrapping_mul(samples_per_pixel)
-            .wrapping_add(7)
-            / 8;
-        if bytes_per_row == 0 || bytes_per_row > u32::MAX - 1 {
+        // qpdf 12.4.3 widens the row geometry to 64 bits and rejects values
+        // that do not fit in 32 bits (`Pl_TIFFPredictor.cc:38-45`). The
+        // memory-limit check that follows is only active with a nonzero
+        // memory limit, which is zero unless qpdf runs in fuzz mode.
+        let bits_per_pixel = u64::from(bits_per_sample) * u64::from(samples_per_pixel);
+        if u32::try_from(bits_per_pixel + 7).is_err() {
+            return Err(PipelineError::runtime(
+                "TIFFPredictor created with bits_per_sample and samples_per_pixel values that \
+                 cause overflow",
+            ));
+        }
+        let bytes_per_row = (u64::from(columns) * bits_per_pixel).div_ceil(8);
+        if bytes_per_row == 0 || u32::try_from(bytes_per_row).is_err() {
             return Err(PipelineError::runtime(
                 "TIFFPredictor created with invalid columns value",
             ));
