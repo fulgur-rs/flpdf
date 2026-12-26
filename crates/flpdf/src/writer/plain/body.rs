@@ -2702,20 +2702,21 @@ fn canonical_stream_filter_plan(
         apply_full_rewrite_metadata_policy,
         normalize_content,
     )?;
-    let stream_dict = handle.as_stream_dict().ok_or_else(|| {
-        // cov:ignore-start: canonical_stream_filter_request already rejected a non-stream handle
-        crate::Error::Internal("canonical stream dictionary is missing".into())
-        // cov:ignore-end
-    })?;
     // qpdf 12.4.3 disables compression for empty streams after every other
     // filtering decision, including the `filter_on_write` veto
     // (`QPDFWriter.cc:1581-1585`): a stream whose `/Length` is the integer 0
-    // is filtered at the configured decode level with no encoding.
-    if stream_dict
-        .try_get_key(b"/Length")?
-        .try_get_value_as_int()?
-        == Some(0)
-    {
+    // is filtered at the configured decode level with no encoding. The
+    // request above has already rejected a handle that is not a stream.
+    let empty = match handle.as_stream_dict() {
+        Some(stream_dict) => {
+            stream_dict
+                .try_get_key(b"/Length")?
+                .try_get_value_as_int()?
+                == Some(0)
+        }
+        None => false, // cov:ignore: the request already rejected a non-stream handle
+    };
+    if empty {
         let decode_level = match plan {
             Some((_, decode_level, _, _)) => decode_level,
             None => options.decode_level,
@@ -2888,7 +2889,8 @@ fn planned_member_body_violation(
 #[cfg(test)]
 mod final_handle_tests {
     use super::{
-        canonical_stream_filter_probe_for_linearization, canonical_stream_output_for_rewrite,
+        canonical_stream_filter_plan, canonical_stream_filter_probe_for_linearization,
+        canonical_stream_output_for_rewrite,
         emit_content_container_from_handle_with_qpdf_obj_gen_map,
         emit_content_container_from_handle_with_ref_map,
         emit_content_container_from_handle_with_ref_map_and_string_writer,
@@ -3040,6 +3042,18 @@ mod final_handle_tests {
                 .expect("the raw retry succeeds")
         );
         assert!(!stream.get_filter_on_write().unwrap());
+    }
+
+    #[test]
+    fn stream_filter_plan_rejects_a_handle_that_is_not_a_stream() {
+        let error = canonical_stream_filter_plan(
+            &crate::ObjectHandle::integer(1),
+            &WriterOptions::default(),
+            false,
+            false,
+        )
+        .expect_err("a non-stream handle has no stream dictionary");
+        assert!(matches!(error, crate::Error::Internal(_)), "{error}");
     }
 
     #[test]
