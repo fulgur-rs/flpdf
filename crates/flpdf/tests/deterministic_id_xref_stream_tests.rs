@@ -26,7 +26,7 @@ fn one_page_with_info_fixture() -> Vec<u8> {
     let objs: [&[u8]; 4] = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
         b"<< /Title (Hello World) /Author (Bob) /Count 3 >>",
     ];
     let mut out = b"%PDF-1.5\n".to_vec();
@@ -127,11 +127,11 @@ fn id_words(bytes: &[u8]) -> (String, String) {
 // from `Yes` to `Never` (qpdf-parity default). Bodies no longer carry a `\n`
 // before each `endstream`, so the digest over the write output shifts.
 #[cfg(not(feature = "qpdf-zlib-compat"))]
-const GOLDEN_SHA256: &str = "a348ebd012621cc7c5700c2a4c335da27c70d5b7734e7e382a999a2bb6967a0d";
+const GOLDEN_SHA256: &str = "d869f4b7284b10122de46a68fa8425802e59bc70ca2700cba46ca58b4409dadb";
 #[cfg(not(feature = "qpdf-zlib-compat"))]
-const GOLDEN_ID0: &str = "4b2f80f3a45e4d60d2731eb7604f831d";
+const GOLDEN_ID0: &str = "8985bc2b12ef4d63136d9be9b67d7269";
 #[cfg(not(feature = "qpdf-zlib-compat"))]
-const GOLDEN_ID1: &str = "4b2f80f3a45e4d60d2731eb7604f831d";
+const GOLDEN_ID1: &str = "8985bc2b12ef4d63136d9be9b67d7269";
 
 #[test]
 fn xref_stream_deterministic_id_has_no_zero_placeholder() {

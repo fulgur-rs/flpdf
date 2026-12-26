@@ -77,7 +77,7 @@ def build(n1: int, n2: int, add_p9: bool, add_s8: bool) -> bytes:
     p1res = b" ".join(b"/A%04d %d 0 R" % (i + 1, f1_0 + i) for i in range(n1))
     p2res = b" ".join(b"/B%04d %d 0 R" % (i + 1, f2_0 + i) for i in range(n2))
     xobj = b" /XObject << /Xs %d 0 R >>" % s8 if add_s8 else b""
-    objs[3] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R >>" % c0
+    objs[3] = b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R >>" % c0
     objs[4] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << %s >>%s >> /Contents %d 0 R >>" % (p1res, xobj, c1)
     objs[5] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << %s >>%s >> /Contents %d 0 R >>" % (p2res, xobj, c2)
     for i in range(n1):

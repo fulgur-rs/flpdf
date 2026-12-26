@@ -59,7 +59,7 @@ fn warnings_only_corrupt_xref_bytes() -> (Vec<u8>, usize) {
     for object in [
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".as_slice(),
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".as_slice(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".as_slice(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".as_slice(),
     ] {
         offsets.push(pdf.len());
         pdf.extend_from_slice(object);
@@ -275,7 +275,7 @@ fn malformed_filter_pdf() -> Vec<u8> {
         (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
         (
             3,
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>",
+            b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>",
         ),
         (4, b"<< /Length 3 /Filter 7 >>\nstream\nabc\nendstream"),
     ] {
@@ -825,7 +825,7 @@ fn warning_routes_lazy_resolution_immediately_and_only_once() {
 
     assert_eq!(
         output.lock().unwrap().as_slice(),
-        b"WARNING: lazy.pdf (object 5 0, offset 232): expected endobj\n"
+        b"WARNING: lazy.pdf (object 5 0, offset 249): expected endobj\n"
     );
     assert_eq!(pdf.repair_diagnostics().entries().len(), 1);
 }
@@ -875,7 +875,7 @@ fn live_logger_replacement_routes_only_to_the_replacement() {
     assert!(original_output.lock().unwrap().is_empty());
     assert_eq!(
         replacement_output.lock().unwrap().as_slice(),
-        b"WARNING: live.pdf (object 5 0, offset 232): expected endobj\n"
+        b"WARNING: live.pdf (object 5 0, offset 249): expected endobj\n"
     );
 }
 

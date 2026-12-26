@@ -57,12 +57,15 @@ fn open_encrypted(bytes: &[u8], password: &[u8]) -> Pdf<Cursor<Vec<u8>>> {
 /// string and whose Catalog-reachable stream dictionary contains another one.
 /// The stream keeps the QDF indirect `/Length` holder route observable while
 /// the nested `/Info` value is eligible for generated ObjStm membership.
-///
-/// The page intentionally has no `/Resources`. qpdf 11.9.0 preserves that
-/// omission in standard, QDF, and generated-ObjStm writes: only the linearized
-/// writer calls `QPDF::optimize()`, and inherited-attribute pushing copies an
-/// ancestor value rather than synthesizing an empty resource dictionary.
 fn nested_string_fixture(info_value: &[u8]) -> Vec<u8> {
+    nested_string_fixture_with_page(
+        info_value,
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] >>",
+    )
+}
+
+/// [`nested_string_fixture`] with a caller-supplied page dictionary.
+fn nested_string_fixture_with_page(info_value: &[u8], page: &[u8]) -> Vec<u8> {
     let mut info_hex = String::with_capacity(info_value.len() * 2);
     for byte in info_value {
         use std::fmt::Write as _;
@@ -72,7 +75,7 @@ fn nested_string_fixture(info_value: &[u8]) -> Vec<u8> {
     let objects = vec![
         b"<< /Type /Catalog /Pages 2 0 R /Metadata 5 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] >>".to_vec(),
+        page.to_vec(),
         format!("<< /Nested << /Marker <{info_hex}> >> >>").into_bytes(),
         [
             format!(
@@ -96,7 +99,7 @@ fn rc4_printable_ciphertext_fixture() -> Vec<u8> {
     let objects = vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] >>".to_vec(),
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] >>".to_vec(),
         format!("<< /Nested <<{candidates} >> >>").into_bytes(),
     ];
     fixture_from_objects(&objects, 4)
@@ -328,9 +331,16 @@ fn qpdf_check_acceptance_allows_only_qpdf_12_missing_resources_warning() {
     assert!(!qpdf_check_result_is_acceptable(Some(2), resource_warning));
 }
 
+/// qpdf 12.4.3 `Pages::getAllPagesInternal` (`QPDF_pages.cc:184-193`) gives a
+/// leaf page without an inherited `/Resources` dictionary an empty one, and
+/// every write reaches that walk, so standard, QDF, and generated-ObjStm
+/// writes all carry the repaired dictionary.
 #[test]
-fn encrypted_standard_writes_preserve_missing_page_resources_like_qpdf_11_9() {
-    let input = nested_string_fixture(INFO_PLAINTEXT);
+fn encrypted_standard_writes_repair_missing_page_resources_like_qpdf_12() {
+    let input = nested_string_fixture_with_page(
+        INFO_PLAINTEXT,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] >>",
+    );
     for (qdf, object_streams) in [
         (false, ObjectStreamMode::Disable),
         (true, ObjectStreamMode::Disable),
@@ -348,10 +358,15 @@ fn encrypted_standard_writes_preserve_missing_page_resources_like_qpdf_11_9() {
         let page = reopened
             .resolve_canonical_object(pages[0].object_ref().expect("valid page reference"))
             .expect("resolve rewritten page");
-        assert!(
-            page.as_dictionary()
-                .is_some_and(|dict| !dict.contains_key(b"/Resources".as_slice())),
-            "qdf={qdf}, object_streams={object_streams:?}: qpdf 11.9 standard writes do not synthesize /Resources"
+        let resources = page
+            .as_dictionary()
+            .and_then(|dict| dict.get(b"/Resources".as_slice()).cloned())
+            .and_then(|resources| resources.as_dictionary())
+            .map(|resources| resources.len());
+        assert_eq!(
+            resources,
+            Some(0),
+            "qdf={qdf}, object_streams={object_streams:?}: qpdf 12.4.3 writes an empty /Resources"
         );
     }
 }

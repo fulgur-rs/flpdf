@@ -85,7 +85,7 @@ endobj
 endobj
 "#,
         br#"3 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>
+<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>
 endobj
 "#,
         br#"4 0 obj
@@ -152,14 +152,14 @@ endobj
 "#
         .to_vec(),
         br#"3 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]
+<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]
    /Contents 7 0 R /Annots [4 0 R] >>
 endobj
 "#
         .to_vec(),
         widget,
         br#"5 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]
+<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]
    /Contents 8 0 R /Annots [6 0 R] >>
 endobj
 "#

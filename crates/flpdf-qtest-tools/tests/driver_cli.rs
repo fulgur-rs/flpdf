@@ -172,19 +172,19 @@ fn swap_replace_fixture_with_qdict_body(qdict_body: &[u8]) -> Vec<u8> {
         ),
         (
             3,
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /OrigPage 9 0 R >>".as_slice(),
+            b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /OrigPage 9 0 R >>".as_slice(),
         ),
         (
             4,
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /OrigPage 10 0 R >>".as_slice(),
+            b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /OrigPage 10 0 R >>".as_slice(),
         ),
         (
             5,
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /OrigPage 11 0 R >>".as_slice(),
+            b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /OrigPage 11 0 R >>".as_slice(),
         ),
         (
             6,
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /OrigPage 12 0 R >>".as_slice(),
+            b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /OrigPage 12 0 R >>".as_slice(),
         ),
         (7, qdict_body),
         (8, b"[ /Array ]".as_slice()),
@@ -917,7 +917,7 @@ fn test_14_drains_the_repair_warning_from_resolving_qdict() {
             "array and dictionary contents are correct\ntest 14 done\n",
         ))
         .stderr(predicates::str::contains(
-            "(object 7 0, offset 498): expected endobj",
+            "(object 7 0, offset 566): expected endobj",
         ));
 }
 
@@ -2525,7 +2525,7 @@ fn test_45_lazy_writer_warning_pdf() -> (Vec<u8>, usize) {
         (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".as_slice()),
         (
             3,
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>".as_slice(),
+            b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>".as_slice(),
         ),
         (4, b"42".as_slice()),
     ] {

@@ -525,8 +525,14 @@ mod tests {
         let objects: &[(u32, &[u8])] = &[
             (1, b"<< /Type /Catalog /Pages 2 0 R >>"),
             (2, b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>"),
-            (3, b"<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>"),
-            (4, b"<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>"),
+            (
+                3,
+                b"<< /Resources << >> /Type /Page /Parent 2 0 R /Contents 5 0 R >>",
+            ),
+            (
+                4,
+                b"<< /Resources << >> /Type /Page /Parent 2 0 R /Contents 6 0 R >>",
+            ),
             (5, b"<< /Length 0 >>\nstream\n\nendstream"),
             (6, b"<< /Length 0 >>\nstream\n\nendstream"),
         ];

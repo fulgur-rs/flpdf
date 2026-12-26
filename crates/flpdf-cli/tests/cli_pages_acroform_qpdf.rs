@@ -825,7 +825,7 @@ fn acroform_no_fields_array_pdf() -> Vec<u8> {
           /AcroForm << /NeedAppearances true >> >>\nendobj\n"
             .to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".to_vec(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".to_vec(),
     ])
 }
 
@@ -837,8 +837,8 @@ fn acroform_all_fields_on_page_two_pdf() -> Vec<u8> {
           /AcroForm << /Fields [5 0 R] /NeedAppearances true >> >>\nendobj\n"
             .to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".to_vec(),
-        b"4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".to_vec(),
+        b"4 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Annots [5 0 R] >>\nendobj\n"
             .to_vec(),
         b"5 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (Orphan) \
@@ -854,10 +854,10 @@ fn acroform_primary_with_unselected_collision_name_pdf() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 6 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Annots [5 0 R] >>\nendobj\n"
             .to_vec(),
-        b"4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"4 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Annots [7 0 R] >>\nendobj\n"
             .to_vec(),
         b"5 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (F) \
@@ -881,10 +881,10 @@ fn acroform_primary_with_unselected_utf16_collision_name_pdf() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 6 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Annots [5 0 R] >>\nendobj\n"
             .to_vec(),
-        b"4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"4 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Annots [7 0 R] >>\nendobj\n"
             .to_vec(),
         b"5 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (F) \
@@ -903,7 +903,7 @@ fn acroform_secondary_collision_pdf() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Annots [4 0 R] >>\nendobj\n"
             .to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (F) \
@@ -920,7 +920,7 @@ fn acroform_secondary_bad_da_pdf() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Annots [4 0 R] >>\nendobj\n"
             .to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx \
@@ -941,7 +941,7 @@ fn acroform_secondary_eof_da_pdf() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Annots [4 0 R] >>\nendobj\n"
             .to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx \
@@ -961,7 +961,7 @@ fn acroform_secondary_eof_appearance_pdf() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Annots [4 0 R] >>\nendobj\n"
             .to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx \
@@ -985,7 +985,7 @@ fn acroform_secondary_bad_appearance_pdf() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Annots [4 0 R] >>\nendobj\n"
             .to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx \
@@ -1013,7 +1013,8 @@ fn acroform_primary_inherited_media_box_warning_pdf() -> Vec<u8> {
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 612 792] >>\nendobj\n"
             .to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /Annots [4 0 R] >>\nendobj\n".to_vec(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /Annots [4 0 R] >>\nendobj\n"
+            .to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (ForeignBadTokens) \
           /DA (0.29803 0.29803 0.29803 rg ] /F1 12 Tf) /DR 6 0 R \
           /AP << /N 8 0 R >> /Rect [0 0 10 10] /P 3 0 R >>\nendobj\n"
@@ -1043,7 +1044,7 @@ fn acroform_secondary_appearance_pdf() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Annots [4 0 R] >>\nendobj\n"
             .to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx \
@@ -1066,7 +1067,7 @@ fn acroform_need_appearances_source_pdf() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Annots [4 0 R] >>\nendobj\n"
             .to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (f1) \
@@ -1087,7 +1088,7 @@ fn acroform_primary_with_dr_pdf() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Annots [4 0 R] >>\nendobj\n"
             .to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx \
@@ -1140,7 +1141,7 @@ fn plain_page_pdf() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".to_vec(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".to_vec(),
     ])
 }
 
@@ -1153,10 +1154,10 @@ fn acroform_inline_primary_pdf() -> Vec<u8> {
           /AcroForm << /Fields [5 0 R] /NeedAppearances true >> >>\nendobj\n"
             .to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Annots [5 0 R] >>\nendobj\n"
             .to_vec(),
-        b"4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".to_vec(),
+        b"4 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".to_vec(),
         b"5 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (Inline) \
           /Rect [0 0 10 10] /P 3 0 R >>\nendobj\n"
             .to_vec(),
@@ -1171,7 +1172,7 @@ fn acroform_inline_primary_with_dr_pdf() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /DR 5 0 R /NeedAppearances true >> >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] >>\nendobj\n".to_vec(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] >>\nendobj\n".to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (ForeignOnly) /DA (/F1 12 Tf) /Rect [0 0 100 20] /P 3 0 R >>\nendobj\n".to_vec(),
         b"5 0 obj\n<< /Font << /F1 6 0 R >> >>\nendobj\n".to_vec(),
         b"6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n".to_vec(),
@@ -1185,7 +1186,7 @@ fn acroform_existing_nonzero_bbox_appearance_pdf() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /NeedAppearances true /DR 5 0 R >> >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] >>\nendobj\n".to_vec(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] >>\nendobj\n".to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (NonzeroBBox) /V (Value) /DA (/F1 18 Tf) /AP << /N 7 0 R >> /Rect [0 0 118.8 14.148] /P 3 0 R >>\nendobj\n".to_vec(),
         b"5 0 obj\n<< /Font << /F1 6 0 R >> >>\nendobj\n".to_vec(),
         b"6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n".to_vec(),
@@ -1200,7 +1201,7 @@ fn acroform_without_fields_array_with_dr_pdf() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /DR 5 0 R /NeedAppearances true >> >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".to_vec(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".to_vec(),
         b"4 0 obj\n<<>>\nendobj\n".to_vec(),
         b"5 0 obj\n<< /Font << /F1 6 0 R >> >>\nendobj\n".to_vec(),
         b"6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n".to_vec(),
@@ -1213,7 +1214,7 @@ fn acroform_with_indirect_fields_array_pdf() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields 5 0 R >> >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] >>\nendobj\n".to_vec(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] >>\nendobj\n".to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (IndirectFields) /Rect [0 0 10 10] /P 3 0 R >>\nendobj\n".to_vec(),
         b"5 0 obj\n[4 0 R]\nendobj\n".to_vec(),
     ])
@@ -1279,7 +1280,7 @@ fn acroform_original_indirect_widget_with_dangling_page_pdf() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 6 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] >>\nendobj\n".to_vec(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] >>\nendobj\n".to_vec(),
         b"4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (Malformed) /Rect [0 0 10 10] /P 99 0 R >>\nendobj\n".to_vec(),
         b"5 0 obj\n<< >>\nendobj\n".to_vec(),
         b"6 0 obj\n<< /Fields [4 0 R] >>\nendobj\n".to_vec(),
@@ -2298,11 +2299,11 @@ fn acroform_original_direct_widget_with_dropped_sibling_page_pdf() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
           /Annots [<< /Type /Annot /Subtype /Widget /FT /Tx /T (DirectField) \
           /P 4 0 R /Rect [0 0 10 10] >>] >>\nendobj\n"
             .to_vec(),
-        b"4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".to_vec(),
+        b"4 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".to_vec(),
         b"5 0 obj\n<< /Fields [] /DA (/Helvetica 12 Tf 0 g) >>\nendobj\n".to_vec(),
     ])
 }
@@ -2314,7 +2315,7 @@ fn acroform_scalar_parent_field_pdf() -> Vec<u8> {
     assemble_pdf(&[
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [7 0 R] >>\nendobj\n".to_vec(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [7 0 R] >>\nendobj\n".to_vec(),
         b"4 0 obj\n<< /Type /Unused >>\nendobj\n".to_vec(),
         b"5 0 obj\n<< /Fields [6 0 R] >>\nendobj\n".to_vec(),
         b"6 0 obj\n<< /FT /Tx /T (Top) /Parent 42 /Kids [7 0 R] >>\nendobj\n".to_vec(),
@@ -2516,7 +2517,7 @@ fn a_dangling_high_object_number_does_not_drive_allocation() {
     let objects = [
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Dangling 100000000 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>\nendobj\n".to_vec(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>\nendobj\n".to_vec(),
     ];
     let mut offsets = Vec::with_capacity(objects.len());
     for object in &objects {

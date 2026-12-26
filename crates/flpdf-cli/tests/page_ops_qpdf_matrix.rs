@@ -187,7 +187,7 @@ fn one_page_pdf_with_content(content: &[u8]) -> Vec<u8> {
     let objects: [&[u8]; 4] = [
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>\nendobj\n",
         &stream,
     ];
     let mut bytes = b"%PDF-1.4\n".to_vec();
@@ -458,7 +458,7 @@ fn top_level_dict_keys_ignores_a_name_valued_extension_entry() {
     // the bare Name /Rotate (e.g. /Foo /Rotate) must not be reported as if
     // the page dictionary owned a /Rotate key: PDF dictionaries strictly
     // alternate key/value, and /Rotate here is in value position.
-    let output = "<< /Foo /Rotate /Type /Page >>";
+    let output = "<< /Resources << >> /Foo /Rotate /Type /Page >>";
     let keys = top_level_dict_keys(output);
     assert!(
         !keys.contains(&"/Rotate"),
@@ -478,7 +478,7 @@ fn top_level_dict_keys_consumes_a_multi_word_literal_string_value() {
     // multiple `split_whitespace` tokens (e.g. "(two words)" -> "(two",
     // "words)"). The real key that follows it must still be recognized as
     // a key, not consumed as if it were a second value token.
-    let output = "<< /Foo (two words) /MediaBox [ 0 0 612 792 ] /Type /Page >>";
+    let output = "<< /Resources << >> /Foo (two words) /MediaBox [ 0 0 612 792 ] /Type /Page >>";
     let keys = top_level_dict_keys(output);
     assert!(
         keys.contains(&"/MediaBox"),

@@ -996,7 +996,7 @@ fn classic_table_whose_xref_stm_commits_a_free_row_then_fails() -> (Vec<u8>, [us
         &mut bytes,
         &mut offsets,
         3,
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
     );
     object(&mut bytes, &mut offsets, 4, b"42");
     object(&mut bytes, &mut offsets, 6, b"43");
@@ -1115,7 +1115,7 @@ fn reconstruction_candidate_with_overlong_generation_token() -> Vec<u8> {
     for object in [
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".as_slice(),
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".as_slice(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".as_slice(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".as_slice(),
     ] {
         bytes.extend_from_slice(object);
     }
@@ -1948,7 +1948,7 @@ fn classic_xref_document(between: &[u8], startxref_value: Option<&[u8]>) -> Vec<
     for object in [
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".as_slice(),
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".as_slice(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".as_slice(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".as_slice(),
     ] {
         offsets.push(bytes.len());
         bytes.extend_from_slice(object);
@@ -2072,7 +2072,7 @@ fn classic_xref_document_with_header_prefix(prefix: &[u8], startxref: &[u8]) -> 
     for object in [
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".as_slice(),
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".as_slice(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".as_slice(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".as_slice(),
     ] {
         offsets.push(bytes.len() - header_offset);
         bytes.extend_from_slice(object);
@@ -2324,7 +2324,7 @@ fn classic_xref_without_subsection() -> Vec<u8> {
     for object in [
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".as_slice(),
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".as_slice(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".as_slice(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n".as_slice(),
     ] {
         bytes.extend_from_slice(object);
     }
@@ -2358,7 +2358,7 @@ fn classic_xref_read_token_lookahead_matches_qpdf() {
             classic_xref_document(b")\n", None),
             vec![
                 "file is damaged".to_owned(),
-                "(xref table, offset 275): xref syntax invalid".to_owned(),
+                "(xref table, offset 292): xref syntax invalid".to_owned(),
                 "Attempting to reconstruct cross-reference table".to_owned(),
             ],
         ),
@@ -2376,7 +2376,7 @@ fn classic_xref_read_token_lookahead_matches_qpdf() {
             classic_xref_document(b"\n   )\n", None),
             vec![
                 "file is damaged".to_owned(),
-                "(xref table, offset 276): xref syntax invalid".to_owned(),
+                "(xref table, offset 293): xref syntax invalid".to_owned(),
                 "Attempting to reconstruct cross-reference table".to_owned(),
             ],
         ),
@@ -2385,7 +2385,7 @@ fn classic_xref_read_token_lookahead_matches_qpdf() {
             classic_xref_without_subsection(),
             vec![
                 "file is damaged".to_owned(),
-                "(xref table, offset 191): xref syntax invalid".to_owned(),
+                "(xref table, offset 208): xref syntax invalid".to_owned(),
                 "Attempting to reconstruct cross-reference table".to_owned(),
             ],
         ),

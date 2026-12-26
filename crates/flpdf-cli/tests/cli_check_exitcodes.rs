@@ -106,7 +106,7 @@ fn clean_pdf_bytes() -> Vec<u8> {
     pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     let off3 = pdf.len();
     pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
     );
     let xref_start = pdf.len();
     pdf.extend_from_slice(
@@ -131,7 +131,7 @@ fn warnings_only_corrupt_xref_bytes() -> Vec<u8> {
         let objects: &[&[u8]] = &[
             b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
             b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
+            b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
         ];
         let mut offs = Vec::new();
         for obj in objects {
@@ -195,7 +195,7 @@ fn indirect_length_expected_endobj_pdf_bytes() -> Vec<u8> {
     let objects = [
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".as_slice(),
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".as_slice(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>\nendobj\n"
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>\nendobj\n"
             .as_slice(),
         b"4 0 obj\n<< /Length 5 0 R >>\nstream\nabc\nendstream\nendobX\n".as_slice(),
         b"5 0 obj\n3\nendobj\n".as_slice(),
@@ -230,7 +230,7 @@ fn stream_length_warning_pdf_bytes(length: &[u8], indirect_length_value: &[u8]) 
     let objects = [
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>\nendobj\n"
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>\nendobj\n"
             .to_vec(),
         format!(
             "4 0 obj\n<< /Length {} >>\nstream\nabc\nendstream\nendobj\n",
@@ -290,7 +290,7 @@ fn corrupt_content_stream_pdf_bytes() -> Vec<u8> {
 
     let off3 = pdf.len();
     pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n",
     );
 
     let off4 = pdf.len();
@@ -331,7 +331,7 @@ fn unfilterable_content_stream_pdf_bytes() -> Vec<u8> {
     pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     let off3 = pdf.len();
     pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n",
     );
     let off4 = pdf.len();
     pdf.extend_from_slice(
@@ -370,7 +370,7 @@ fn recovered_content_stream_pdf_bytes() -> Vec<u8> {
     pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     let off3 = pdf.len();
     pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n",
     );
     let off4 = pdf.len();
     pdf.extend_from_slice(b"4 0 obj\n<< /Length 99 >>\nstream\nq\nQ\nendstream\nendobj\n");
@@ -403,7 +403,7 @@ fn bomb_content_stream_pdf_bytes(decoded_len: usize) -> Vec<u8> {
     pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     let off3 = pdf.len();
     pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n",
     );
     let off4 = pdf.len();
     pdf.extend_from_slice(
@@ -462,7 +462,7 @@ fn extension_level_pdf_bytes() -> Vec<u8> {
     pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     let off3 = pdf.len();
     pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
     );
     let xref_start = pdf.len();
     pdf.extend_from_slice(
@@ -492,7 +492,7 @@ fn late_extension_warning_pdf_bytes() -> Vec<u8> {
     pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     let off3 = pdf.len();
     pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
     );
     let off4 = pdf.len();
     // Deliberately omit `endobj`; resolving this object is the late warning.
@@ -1135,7 +1135,7 @@ fn check_object_warning_uses_qpdf_space_before_object_context() {
         .assert()
         .code(3)
         .stderr(predicate::str::contains(format!(
-            "WARNING: {input} (object 5 0, offset 232): expected endobj{EOL}"
+            "WARNING: {input} (object 5 0, offset 249): expected endobj{EOL}"
         )))
         .stderr(predicate::str::contains(
             format!(
@@ -1150,13 +1150,13 @@ fn check_object_warning_uses_qpdf_space_before_object_context() {
         )
         .stderr(
             predicate::str::contains(format!(
-                "WARNING: {input}: (object 5 0, offset 232): expected endobj"
+                "WARNING: {input}: (object 5 0, offset 249): expected endobj"
             ))
             .not(),
         )
         .stderr(
             predicate::str::contains(format!(
-                "WARNING: {input} (offset 232) (object 5 0, offset 232): expected endobj"
+                "WARNING: {input} (offset 249) (object 5 0, offset 249): expected endobj"
             ))
             .not(),
         );

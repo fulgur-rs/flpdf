@@ -40,7 +40,7 @@ fn direct_kid_boundary_fixture(eligible: usize) -> Vec<u8> {
     );
     objects.insert(
         2,
-        b"<< /Type /Pages /Kids [<< /Type /Page /MediaBox [0 0 1 1] >>] /Count 1 >>".to_vec(),
+        b"<< /Type /Pages /Kids [<< /Resources << >> /Type /Page /MediaBox [0 0 1 1] >>] /Count 1 >>".to_vec(),
     );
     for object in 3..(3 + eligible) {
         objects.insert(object, format!("<< /K {object} >>").into_bytes());

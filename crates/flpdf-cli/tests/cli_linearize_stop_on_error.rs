@@ -43,7 +43,7 @@ fn first_page_shared_by_trailer_pdf() -> Vec<u8> {
     pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     let page = pdf.len();
     pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
     );
     let xref = pdf.len();
     pdf.extend_from_slice(
@@ -120,11 +120,11 @@ fn other_page_shared_by_trailer_pdf() -> Vec<u8> {
     pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>\nendobj\n");
     let page1 = pdf.len();
     pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
     );
     let page2 = pdf.len();
     pdf.extend_from_slice(
-        b"4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
+        b"4 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
     );
     let xref = pdf.len();
     pdf.extend_from_slice(
@@ -153,7 +153,9 @@ fn direct_pages_tree_pdf() -> Vec<u8> {
         b"1 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [3 0 R] /Count 1 >> >>\nendobj\n",
     );
     let page = pdf.len();
-    pdf.extend_from_slice(b"3 0 obj\n<< /Type /Page /MediaBox [0 0 10 10] >>\nendobj\n");
+    pdf.extend_from_slice(
+        b"3 0 obj\n<< /Resources << >> /Type /Page /MediaBox [0 0 10 10] >>\nendobj\n",
+    );
     let xref = pdf.len();
     pdf.extend_from_slice(
         format!(

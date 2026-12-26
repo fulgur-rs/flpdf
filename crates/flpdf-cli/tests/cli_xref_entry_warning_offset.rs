@@ -60,7 +60,7 @@ fn entry0_leading_and_double_space_pdf() -> Vec<u8> {
     pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     let page = pdf.len();
     pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
     );
     let xref = pdf.len();
     pdf.extend_from_slice(b"xref\n0 4\n");
@@ -85,7 +85,7 @@ fn entry2_leading_and_double_space_pdf() -> Vec<u8> {
     pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     let page = pdf.len();
     pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
     );
     let xref = pdf.len();
     pdf.extend_from_slice(b"xref\n0 4\n");
@@ -111,7 +111,7 @@ fn entry2_short_offset_field_pdf() -> Vec<u8> {
     pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     let page = pdf.len();
     pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
     );
     let xref = pdf.len();
     pdf.extend_from_slice(b"xref\n0 4\n");

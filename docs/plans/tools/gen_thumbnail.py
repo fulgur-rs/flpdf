@@ -42,18 +42,18 @@ objs[pages] = b"<< /Type /Pages /Count 4 /Kids [ %d 0 R %d 0 R %d 0 R %d 0 R ] >
     page0, page1, page2, page3
 )
 objs[page0] = (
-    b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /Contents %d 0 R >>" % (pages, c0)
+    b"<< /Resources << >> /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /Contents %d 0 R >>" % (pages, c0)
 )
 objs[page1] = (
-    b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
+    b"<< /Resources << >> /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
     b"/Thumb %d 0 R >>" % (pages, c1, thumb_priv)
 )
 objs[page2] = (
-    b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
+    b"<< /Resources << >> /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
     b"/Thumb %d 0 R >>" % (pages, c2, thumb_shared)
 )
 objs[page3] = (
-    b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
+    b"<< /Resources << >> /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
     b"/Thumb %d 0 R >>" % (pages, c3, thumb_shared)
 )
 objs[c0] = make_content(b"Page0")

@@ -49,17 +49,19 @@ fn build_fixture_inner(with_threads: bool) -> Vec<u8> {
     );
     objs.insert(
         3,
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /B [11 0 R] >>".into(),
+        "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /B [11 0 R] >>"
+            .into(),
     );
     objs.insert(
         4,
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /B [12 0 R] \
+        "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /B [12 0 R] \
          /Secret (UNREFERENCED_PAGE2) >>"
             .into(),
     );
     objs.insert(
         5,
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /B [13 0 R] >>".into(),
+        "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /B [13 0 R] >>"
+            .into(),
     );
     objs.insert(10, "<< /Type /Thread /F 11 0 R >>".into());
     objs.insert(

@@ -52,7 +52,7 @@ fn malformed_extensions_pdf() -> Vec<u8> {
         &mut bytes,
         &mut offsets,
         3,
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
     );
     offsets.insert(4, bytes.len());
     bytes.extend_from_slice(b"4 0 obj\n<< /ADBE << /BaseVersion /1.7 /ExtensionLevel 8 >> >>\n");
@@ -87,7 +87,7 @@ fn assert_extensions_read_failure_was_recorded(pdf: &mut Pdf<Cursor<Vec<u8>>>) {
         messages,
         [
             b"object 1 0, offset 69: expected endobj".to_vec(),
-            b"object 4 0, offset 259: expected endobj".to_vec(),
+            b"object 4 0, offset 276: expected endobj".to_vec(),
             b"object 4/0: error reading object: sink write failure 1".to_vec(),
         ]
     );

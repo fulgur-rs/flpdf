@@ -1118,22 +1118,22 @@ mod test_94_tests {
                 2,
                 "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 6 0 R 7 0 R] /Count 5 /MediaBox [0 0 612 792] >>",
             ),
-            (3, "<< /Type /Page /Parent 2 0 R >>"),
+            (3, "<< /Resources << >> /Type /Page /Parent 2 0 R >>"),
             (
                 4,
-                "<< /Type /Page /Parent 2 0 R /CropBox [1 2 3 4] >>",
+                "<< /Resources << >> /Type /Page /Parent 2 0 R /CropBox [1 2 3 4] >>",
             ),
             (
                 5,
-                "<< /Type /Page /Parent 2 0 R /MediaBox [5 6 7 8] /CropBox [1 2 3 4] >>",
+                "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [5 6 7 8] /CropBox [1 2 3 4] >>",
             ),
             (
                 6,
-                "<< /Type /Page /Parent 2 0 R /MediaBox [5 6 7 8] /CropBox 8 0 R /TrimBox [1 2 3 4] /BleedBox [5 6 7 8] >>",
+                "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [5 6 7 8] /CropBox 8 0 R /TrimBox [1 2 3 4] /BleedBox [5 6 7 8] >>",
             ),
             (
                 7,
-                "<< /Type /Page /Parent 2 0 R /TrimBox [1 2 3 4] /ArtBox [5 6 7 8] >>",
+                "<< /Resources << >> /Type /Page /Parent 2 0 R /TrimBox [1 2 3 4] /ArtBox [5 6 7 8] >>",
             ),
             (8, "[10 20 30 40]"),
         ];

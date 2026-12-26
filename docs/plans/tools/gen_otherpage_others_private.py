@@ -46,7 +46,7 @@ def build(n1: int, n2: int) -> bytes:
     # deterministic and matches ascending object number.
     p1res = b" ".join(b"/A%04d %d 0 R" % (i + 1, f1_0 + i) for i in range(n1))
     p2res = b" ".join(b"/B%04d %d 0 R" % (i + 1, f2_0 + i) for i in range(n2))
-    objs[3] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R >>" % c0
+    objs[3] = b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R >>" % c0
     objs[4] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << %s >> >> /Contents %d 0 R >>" % (p1res, c1)
     objs[5] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << %s >> >> /Contents %d 0 R >>" % (p2res, c2)
     for i in range(n1):

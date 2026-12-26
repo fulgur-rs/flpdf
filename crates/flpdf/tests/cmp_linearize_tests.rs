@@ -261,9 +261,11 @@ fn three_page_linearized_is_byte_identical_to_qpdf() {
 }
 
 /// qpdf 11.9.0 has no writer/optimization nesting limit beyond its parser's
-/// (`QPDFParser.cc:290`), so a 257-level direct `/Resources` array linearizes
-/// like any other value; this pins the removal of flpdf's former 256-level
-/// graph-walker cap byte-for-byte.
+/// (`QPDFParser.cc:290`), so a 257-level direct array inside the page's
+/// `/Resources` dictionary linearizes like any other value; this pins the
+/// removal of flpdf's former 256-level graph-walker cap byte-for-byte. The
+/// array sits under a `/Resources` key so that qpdf 12.4.3's page-tree repair
+/// keeps the dictionary instead of replacing an invalid `/Resources`.
 #[test]
 fn deep_nesting_257_resources_linearized_is_byte_identical_to_qpdf() {
     assert_linearize_byte_identical(

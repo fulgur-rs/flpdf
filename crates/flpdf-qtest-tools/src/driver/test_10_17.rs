@@ -939,7 +939,7 @@ mod tests {
                 &mut bytes,
                 page_num,
                 format!(
-                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+                    "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
                      /Contents {content_num} 0 R >>"
                 )
                 .as_bytes(),
@@ -976,11 +976,11 @@ mod tests {
             (2, b"<< /Type /Pages /Kids [3 0 R 3 0 R 4 0 R] /Count 3 >>"),
             (
                 3,
-                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R >>",
+                b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R >>",
             ),
             (
                 4,
-                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R >>",
+                b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R >>",
             ),
             (5, b"<< /Length 7 >>\nstream\npage 0\nendstream"),
             (6, b"<< /Length 7 >>\nstream\npage 2\nendstream"),
@@ -1011,11 +1011,11 @@ mod tests {
             (2, b"<< /Type /Pages /Kids 7 0 R /Count 3 >>"),
             (
                 3,
-                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R >>",
+                b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R >>",
             ),
             (
                 4,
-                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R >>",
+                b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R >>",
             ),
             (5, b"<< /Length 7 >>\nstream\npage 0\nendstream"),
             (6, b"<< /Length 7 >>\nstream\npage 2\nendstream"),

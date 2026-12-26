@@ -248,7 +248,7 @@ fn one_page_pdf_with_stream() -> Vec<u8> {
     pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     let off3 = pdf.len();
     pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n",
     );
     let off4 = pdf.len();
     pdf.extend_from_slice(stream_obj.as_bytes());
@@ -335,7 +335,7 @@ fn short_name_tree_pair_pdf() -> Vec<u8> {
             (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
             (
                 3,
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+                "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
             ),
             (4, "<< /Type /Outlines /First 5 0 R /Last 5 0 R /Count 1 >>"),
             (5, "<< /Title (One) /Parent 4 0 R /Dest (m) >>"),
@@ -349,7 +349,10 @@ fn lazy_malformed_orphan_pdf() -> Vec<u8> {
         &[
             (1, "<< /Type /Catalog /Pages 2 0 R >>"),
             (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
-            (3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
+            (
+                3,
+                "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+            ),
             (4, "<< /Broken [1 2"),
         ],
         1,
@@ -366,7 +369,7 @@ fn escaped_raw_dictionary_names_pdf() -> Vec<u8> {
     pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     let off3 = pdf.len();
     pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n",
     );
     let off4 = pdf.len();
     pdf.extend_from_slice(
@@ -1933,7 +1936,7 @@ fn one_page_pdf_with_flate_stream(content: &[u8]) -> Vec<u8> {
     pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     let off3 = pdf.len();
     pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n",
     );
     let off4 = pdf.len();
     pdf.extend_from_slice(
@@ -1975,7 +1978,7 @@ fn one_page_pdf_with_run_length_stream(content: &[u8]) -> Vec<u8> {
     pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     let off3 = pdf.len();
     pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n",
     );
     let off4 = pdf.len();
     pdf.extend_from_slice(
@@ -2011,7 +2014,7 @@ fn one_page_pdf_with_unsupported_stream(content: &[u8]) -> Vec<u8> {
     pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     let off3 = pdf.len();
     pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n",
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n",
     );
     let off4 = pdf.len();
     pdf.extend_from_slice(

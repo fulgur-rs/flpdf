@@ -13,7 +13,7 @@ BT /F1 12 Tf 72 720 Td (Hi) Tj ET
 endstream
 endobj
 10 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 3 0 R >>
+<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 3 0 R >>
 endobj
 xref
 0 11
@@ -31,5 +31,5 @@ xref
 trailer
 << /Size 11 /Root 1 0 R >>
 startxref
-293
+310
 %%EOF

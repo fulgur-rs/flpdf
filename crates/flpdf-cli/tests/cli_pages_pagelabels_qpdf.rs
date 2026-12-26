@@ -50,10 +50,22 @@ fn labeled_four_page_pdf() -> Vec<u8> {
             2,
             "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 6 0 R] /Count 4 >>",
         ),
-        (3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
-        (4, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
-        (5, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
-        (6, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
+        (
+            3,
+            "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        ),
+        (
+            4,
+            "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        ),
+        (
+            5,
+            "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        ),
+        (
+            6,
+            "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        ),
     ];
     let mut out: Vec<u8> = b"%PDF-1.7\n".to_vec();
     let mut offsets = std::collections::BTreeMap::new();
@@ -81,8 +93,8 @@ fn prefixed_two_page_pdf() -> Vec<u8> {
             "<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << /S /D /P (Chapter-) /St 1 >>] >> >>",
         ),
         (2, "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>"),
-        (3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
-        (4, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
+        (3, "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
+        (4, "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
     ];
     let mut out: Vec<u8> = b"%PDF-1.7\n".to_vec();
     let mut offsets = std::collections::BTreeMap::new();
@@ -110,8 +122,14 @@ fn indirect_style_and_prefix_two_page_pdf() -> Vec<u8> {
     let objects: &[(u32, &str)] = &[
         (1, "<< /Type /Catalog /Pages 2 0 R /PageLabels 5 0 R >>"),
         (2, "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>"),
-        (3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
-        (4, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
+        (
+            3,
+            "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        ),
+        (
+            4,
+            "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        ),
         (5, "<< /Nums [0 6 0 R] >>"),
         (6, "<< /S 7 0 R /P 8 0 R /St 1 >>"),
         (7, "/D"),
@@ -146,11 +164,11 @@ fn non_string_prefix_two_page_pdf(prefix: &str) -> Vec<u8> {
         ),
         (
             3,
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>".to_owned(),
+            "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>".to_owned(),
         ),
         (
             4,
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>".to_owned(),
+            "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>".to_owned(),
         ),
         (5, format!("<< /S /D /P {prefix} /St 1 >>")),
     ];
@@ -614,8 +632,14 @@ fn cli_pages_without_source_labels_has_none() {
     let objects: &[(u32, &str)] = &[
         (1, "<< /Type /Catalog /Pages 2 0 R >>"),
         (2, "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>"),
-        (3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
-        (4, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
+        (
+            3,
+            "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        ),
+        (
+            4,
+            "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        ),
     ];
     let mut bytes: Vec<u8> = b"%PDF-1.7\n".to_vec();
     let mut offsets = std::collections::BTreeMap::new();

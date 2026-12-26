@@ -40,7 +40,7 @@ objs[page0] = (
     % (pages, X, c0)
 )
 objs[page1] = (
-    b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
+    b"<< /Resources << >> /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
     b"/Thumb %d 0 R >>" % (pages, c1, X)
 )
 objs[X] = make_thumb_stream()

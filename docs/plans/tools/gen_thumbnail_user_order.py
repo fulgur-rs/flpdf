@@ -60,7 +60,7 @@ def main() -> None:
                     b"/Contents 6 0 R >>"
                 ),
                 4: (
-                    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                    b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
                     b"/Contents 7 0 R /Thumb << /Image 5 0 R >> >>"
                 ),
                 5: image,
@@ -75,7 +75,7 @@ def main() -> None:
                 1: b"<< /Type /Catalog /Pages 2 0 R >>",
                 2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
                 3: (
-                    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                    b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
                     b"/Contents 4 0 R /Thumb 5 0 R /Zzz 5 0 R >>"
                 ),
                 4: content0,
@@ -93,7 +93,7 @@ def main() -> None:
                 1: b"<< /Type /Catalog /Pages 2 0 R >>",
                 2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
                 3: (
-                    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                    b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
                     b"/Contents 4 0 R /Thumb [5 0 R] /Zzz [5 0 R] >>"
                 ),
                 4: content0,

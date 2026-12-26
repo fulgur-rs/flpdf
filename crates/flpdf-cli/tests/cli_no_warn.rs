@@ -52,7 +52,7 @@ fn corrupt_xref_with_page_pdf() -> Vec<u8> {
     let objects = [
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".as_slice(),
         b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".as_slice(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n".as_slice(),
+        b"3 0 obj\n<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n".as_slice(),
         b"4 0 obj\n<< /Length 0 >>\nstream\nendstream\nendobj\n".as_slice(),
     ];
     let mut offsets = Vec::new();
@@ -605,7 +605,8 @@ fn bad_content_pdf() -> Vec<u8> {
     let objects: Vec<Vec<u8>> = vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>".to_vec(),
+        b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>"
+            .to_vec(),
         [
             format!("<< /Length {} >>\nstream\n", content.len()).into_bytes(),
             content.to_vec(),

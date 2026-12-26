@@ -798,7 +798,7 @@ mod tests {
             (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".as_slice()),
             (
                 3,
-                b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /MediaBox [0 0 612 792] >>"
+                b"<< /Resources << >> /Type /Page /Parent 2 0 R /Contents 4 0 R /MediaBox [0 0 612 792] >>"
                     .as_slice(),
             ),
         ];
@@ -838,7 +838,8 @@ mod tests {
             (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".as_slice()),
             (
                 3,
-                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>".as_slice(),
+                b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>"
+                    .as_slice(),
             ),
         ];
         let mut offsets = [0usize; 5];
@@ -872,7 +873,8 @@ mod tests {
             (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".as_slice()),
             (
                 3,
-                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>".as_slice(),
+                b"<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>"
+                    .as_slice(),
             ),
             (4, b"<< /ADBE 5 0 R >>".as_slice()),
             (
@@ -986,7 +988,7 @@ mod tests {
         assert_eq!(stdout, b"42\n");
         assert_eq!(
             stderr,
-            b"WARNING: lazy-item.pdf (object 4 0, offset 212): expected endobj\n"
+            b"WARNING: lazy-item.pdf (object 4 0, offset 229): expected endobj\n"
         );
     }
 
