@@ -208,40 +208,24 @@ fn show_object_stream_matches_qpdf_default_raw_and_filtered_modes() {
     assert_eq!(filtered.stdout, b"q 1 0 0 1 0 0 cm");
 }
 
+/// qpdf 11.9.0 wrapped `8 * 4 * 1073741825` to a four-byte row; qpdf 12.4.3
+/// computes the row in 64 bits and rejects it. `qpdf --show-object=3
+/// --filtered-stream-data` on this file prints exactly this error and exits 2.
 #[test]
-fn tiff_predictor_row_geometry_wraps_like_qpdf_11_9_0() {
-    if !qpdf_11_9_available() {
-        if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for the TIFF predictor arithmetic oracle test");
-        }
-        eprintln!("qpdf 11.9.0 not available; skipping TIFF predictor arithmetic parity test");
-        return;
-    }
-
+fn tiff_predictor_row_geometry_overflow_is_rejected_like_qpdf_12() {
     let directory = tempfile::tempdir().expect("create TIFF predictor fixture directory");
     let path = directory.path().join("tiff-predictor-wrap.pdf");
     std::fs::write(&path, tiff_predictor_wrapped_geometry_pdf())
         .expect("write TIFF predictor fixture");
     let path_arg = path.to_str().expect("temporary path is UTF-8");
 
-    let qpdf = ShellCommand::new("qpdf")
-        .args(["--show-object=3", "--filtered-stream-data"])
-        .arg(&path)
-        .output()
-        .expect("run qpdf filtered stream inspection");
-    assert_eq!(qpdf.status.code(), Some(0));
-    assert_eq!(qpdf.stdout, b"abcd");
-    assert!(qpdf.stderr.is_empty());
-
     let flpdf = flpdf(&["--show-object=3", "--filtered-stream-data", path_arg]);
+    assert_eq!(flpdf.status.code(), Some(2));
+    assert!(flpdf.stdout.is_empty());
     assert_eq!(
-        flpdf.status.code(),
-        qpdf.status.code(),
-        "flpdf rejected qpdf 11.9.0's wrapped TIFF row width:\n{}",
-        String::from_utf8_lossy(&flpdf.stderr)
+        String::from_utf8_lossy(&flpdf.stderr).replace("\r\n", "\n"),
+        "flpdf: TIFFPredictor created with invalid columns value\n"
     );
-    assert_eq!(flpdf.stdout, qpdf.stdout);
-    assert_eq!(flpdf.stderr, qpdf.stderr);
 }
 
 #[test]

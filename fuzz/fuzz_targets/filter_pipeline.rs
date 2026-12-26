@@ -83,14 +83,14 @@ fn decode_parameters(filter: &[u8], selector: u8) -> ObjectHandle {
         b"FlateDecode" | b"LZWDecode" => {
             let is_flate = filter == b"FlateDecode";
             let (predictor, columns, colors, bits_per_component) = if is_flate && selector == 0xff {
-                // qpdf's u32 row-width expression wraps this geometry to zero,
-                // which must fail before a row buffer is allocated.
-                (12, 1_u32 << 29, 1, 8)
+                // A 2^32-byte row does not fit qpdf 12.4.3's 32-bit PNG row
+                // width, so construction fails before a row buffer is
+                // allocated.
+                (12, 1_u32 << 29, 4, 16)
             } else if !is_flate && selector == 0xfe {
-                // This qpdf-int-representable width wraps the TIFF row
-                // geometry to zero and is rejected before its row buffer is
-                // resized.
-                (2, 1_u32 << 29, 1, 8)
+                // The same 2^32-byte row is rejected by qpdf 12.4.3's TIFF
+                // row-width check before its row buffer is resized.
+                (2, 1_u32 << 29, 4, 16)
             } else {
                 let predictor = PNG_PREDICTORS[usize::from(selector) % PNG_PREDICTORS.len()];
                 let columns = 1 + u32::from(selector.rotate_left(2) % 32);

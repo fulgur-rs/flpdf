@@ -5,8 +5,9 @@
 //! It covers horizontal differencing, row buffering, packed samples, and
 //! finish-time padding.
 //!
-//! Row width uses qpdf 11.9.0's unsigned-32-bit arithmetic, including wrap
-//! before the resulting byte count is validated (`Pl_TIFFPredictor.cc:30-34`).
+//! Row width uses qpdf 12.4.3's 64-bit arithmetic and rejects geometries
+//! whose bits per pixel or bytes per row do not fit in 32 bits
+//! (`Pl_TIFFPredictor.cc:38-45`).
 
 use super::{Pipeline, PipelineError, PipelineRef, PipelineResult};
 use crate::bit_stream::{BitStream, BitStreamError};
@@ -34,8 +35,7 @@ pub(crate) struct TiffPredictor<'a> {
 }
 
 impl<'a> TiffPredictor<'a> {
-    /// Construct a TIFF predictor with qpdf's constructor validation and
-    /// 32-bit-wrapping row geometry.
+    /// Construct a TIFF predictor with qpdf's constructor validation.
     pub(crate) fn new(
         identifier: impl Into<String>,
         next: impl Into<PipelineRef<'a>>,
@@ -55,14 +55,19 @@ impl<'a> TiffPredictor<'a> {
             ));
         }
 
-        // The operands are unsigned int in qpdf, so multiplication and the
-        // addition wrap before division and constructor validation.
-        let bytes_per_row = columns
-            .wrapping_mul(bits_per_sample)
-            .wrapping_mul(samples_per_pixel)
-            .wrapping_add(7)
-            / 8;
-        if bytes_per_row == 0 || bytes_per_row > u32::MAX - 1 {
+        // qpdf 12.4.3 widens the row geometry to 64 bits and rejects values
+        // that do not fit in 32 bits (`Pl_TIFFPredictor.cc:38-45`). The
+        // memory-limit check that follows is only active with a nonzero
+        // memory limit, which is zero unless qpdf runs in fuzz mode.
+        let bits_per_pixel = u64::from(bits_per_sample) * u64::from(samples_per_pixel);
+        if u32::try_from(bits_per_pixel + 7).is_err() {
+            return Err(PipelineError::runtime(
+                "TIFFPredictor created with bits_per_sample and samples_per_pixel values that \
+                 cause overflow",
+            ));
+        }
+        let bytes_per_row = (u64::from(columns) * bits_per_pixel).div_ceil(8);
+        if bytes_per_row == 0 || u32::try_from(bytes_per_row).is_err() {
             return Err(PipelineError::runtime(
                 "TIFFPredictor created with invalid columns value",
             ));
@@ -271,19 +276,9 @@ mod tests {
     }
 
     #[test]
-    fn constructor_uses_qpdf_u32_wrapped_row_geometry() {
-        let mut sink = RecordingSink::new(&[], &[]);
-        let predictor = TiffPredictor::new(
-            "tiff decode",
-            &mut sink,
-            TiffPredictorAction::Decode,
-            1_073_741_825,
-            4,
-            8,
-        );
-        let predictor = predictor.expect("qpdf's wrapped row width is four bytes");
-        assert_eq!(predictor.bytes_per_row, 4);
-
+    fn constructor_uses_qpdf_12_64_bit_row_geometry() {
+        // qpdf 12.4.3 computes the row width in 64 bits
+        // (`Pl_TIFFPredictor.cc`), so these widths no longer wrap.
         let mut sink = RecordingSink::new(&[], &[]);
         let predictor = TiffPredictor::new(
             "tiff decode",
@@ -293,8 +288,17 @@ mod tests {
             1,
             8,
         )
-        .expect("qpdf accepts the wrapped byte count before row data is written");
-        assert_eq!(predictor.bytes_per_row, 536_870_911);
+        .expect("u32::MAX one-byte columns fit in 32 bits");
+        assert_eq!(predictor.bytes_per_row, 4_294_967_295);
+        assert_eq!(
+            construction_error(1_073_741_825, 4, 8).to_string(),
+            "TIFFPredictor created with invalid columns value"
+        );
+        assert_eq!(
+            construction_error(4, u32::MAX, 8).to_string(),
+            "TIFFPredictor created with bits_per_sample and samples_per_pixel values that \
+             cause overflow"
+        );
     }
 
     #[test]
@@ -444,34 +448,6 @@ mod tests {
                 case.columns, case.colors, case.bits
             );
         }
-    }
-
-    #[test]
-    fn wrapped_byte_geometry_stops_at_the_available_row_bytes() {
-        // 8 * columns * colors wraps to 8, so qpdf's row width is one byte
-        // even though the logical row has many more samples than that byte.
-        let (encoded, _) = run(TiffPredictorAction::Encode, 178_956_971, 3, 8, &[&[42]]);
-
-        assert_eq!(encoded, [42]);
-    }
-
-    #[test]
-    fn exhausted_packed_row_maps_to_a_runtime_error() {
-        let mut sink = RecordingSink::new(&[], &[]);
-        let mut predictor = TiffPredictor::new(
-            "tiff",
-            &mut sink,
-            TiffPredictorAction::Decode,
-            2_863_311_531,
-            3,
-            1,
-        )
-        .unwrap();
-
-        assert_eq!(
-            predictor.write(&[0]).unwrap_err().to_string(),
-            "overflow reading bit stream: wanted = 1; available = 0"
-        );
     }
 
     #[test]

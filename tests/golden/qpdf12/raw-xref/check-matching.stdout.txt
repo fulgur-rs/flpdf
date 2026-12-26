@@ -1,0 +1,4 @@
+checking matching.pdf
+PDF Version: 1.4
+File is not encrypted
+File is not linearized

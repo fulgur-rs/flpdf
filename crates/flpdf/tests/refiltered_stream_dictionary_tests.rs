@@ -478,7 +478,7 @@ fn crypt_filter_cleanup_mutates_the_shared_source_array_like_qpdf() {
 }
 
 #[test]
-fn provider_failure_stops_before_a_raw_retry_and_preserves_the_error_order() {
+fn provider_failure_retries_unfiltered_once_and_reports_the_second_error() {
     let calls = Rc::new(Cell::new(0));
     let observed = Rc::clone(&calls);
     let mut pdf = Pdf::empty().unwrap();
@@ -505,5 +505,6 @@ fn provider_failure_stops_before_a_raw_retry_and_preserves_the_error_order() {
         error.to_string(),
         "error while getting stream data for 3 0 R: provider failure"
     );
-    assert_eq!(calls.get(), 1);
+    // qpdf 12.4.3 retries once without filtering (`QPDFWriter.cc:1587-1612`).
+    assert_eq!(calls.get(), 2);
 }

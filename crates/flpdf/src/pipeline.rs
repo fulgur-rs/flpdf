@@ -142,12 +142,6 @@ impl PipelineError {
             Self::Logic(message) | Self::Runtime(message) => message.as_bytes(),
         }
     }
-
-    pub(crate) fn into_string_lossy(self) -> std::string::String {
-        match self {
-            Self::Logic(message) | Self::Runtime(message) => message.into_string_lossy(),
-        }
-    }
 }
 
 pub trait Pipeline {
@@ -611,14 +605,14 @@ mod tests {
     }
 
     #[test]
-    fn pipeline_error_into_string_lossy_keeps_message_for_both_categories() {
-        assert_eq!(
-            PipelineError::logic("logic failure").into_string_lossy(),
-            "logic failure"
-        );
-        assert_eq!(
-            PipelineError::runtime(b"bad \xff byte").into_string_lossy(),
-            "bad \u{fffd} byte"
-        );
+    fn pipeline_error_converts_to_the_matching_error_class() {
+        assert!(matches!(
+            crate::Error::from(PipelineError::logic("logic failure")),
+            crate::Error::Internal(message) if message == "logic failure"
+        ));
+        assert!(matches!(
+            crate::Error::from(PipelineError::runtime(b"bad \xff byte")),
+            crate::Error::System(message) if message == "bad \u{fffd} byte"
+        ));
     }
 }

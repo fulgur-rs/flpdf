@@ -1321,6 +1321,11 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// generation-zero identity; keeping the allocation and registration here
     /// lets `ObjectHandle::copy_stream` use the same path as `Pdf::new_stream`.
     pub(crate) fn new_stream_handle(&self) -> Result<ObjectHandle> {
+        // qpdf's `QPDF::newStream` passes `nextObjGen()` to the stream
+        // constructor, which describes the stream as "<file>, stream object
+        // N G" with parsed offset 0 (`QPDF.cc:386-390`,
+        // `QPDF_Stream.cc:281-289`).
+        let object_gen = ObjGen::try_from_object_ref(self.next_obj_gen()?)?;
         let stream = self.direct_object_handle(ObjectValue::Stream(Box::new(StreamValue {
             stream_dict: self.new_stream_dictionary_handle(),
             stream_data: None,
@@ -1329,7 +1334,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
             filter_on_write: true,
             stream_token_filters: Default::default(),
         })));
-        stream.set_parsed_offset_if_unset(0);
+        stream.set_shared_description(Rc::new(self.stream_description_qpdf_obj_gen(object_gen)), 0);
         self.make_indirect_from_object_handle(stream)
     }
 
@@ -4368,8 +4373,21 @@ impl<R: Read + Seek> ResolverHandle<R> {
                         ));
                     }
                 };
-                if found_raw.get_obj() == 0 {
-                    return Err(Error::parse(offset as usize, "object with ID 0"));
+                // qpdf 12.4.3 `Objects::read_object_start`
+                // (`QPDF_objects.cc:1520-1527`).
+                if found_raw.get_obj() <= 0
+                    || i64::from(found_raw.get_obj()) >= i64::from(self.xref_table_max_id())
+                    || found_raw.get_gen() < 0
+                    || found_raw.get_gen() >= 65535
+                {
+                    return Err(Error::parse(
+                        offset as usize,
+                        format!(
+                            "object {} {} has an invalid or impossibly large ID or generation",
+                            found_raw.get_obj(),
+                            found_raw.get_gen()
+                        ),
+                    ));
                 }
                 if try_recovery && expected.is_indirect() && found_raw != expected {
                     return Err(Error::parse(
@@ -4877,7 +4895,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         warning?;
 
         let terminator = self.find_stream_recovery_terminator(stream_offset)?;
-        let (length, next_position) = match terminator {
+        let (mut length, next_position) = match terminator {
             Some((position, next_position)) => {
                 (
                     usize::try_from(position.saturating_sub(stream_offset)).map_err(|_| {
@@ -4891,6 +4909,28 @@ impl<R: Read + Seek> ResolverHandle<R> {
         };
         if let Some(next_position) = next_position {
             self.seek(next_position)?;
+        }
+
+        // qpdf 12.4.3 `Objects::recoverStreamLength`
+        // (`QPDF_objects.cc:1457-1479`): the recovered data must not reach
+        // past the start of another object, so the type-1 entry with the
+        // highest offset below the recovered end must be this object (or
+        // there must be none, as when recovering an xref stream).
+        if length != 0 {
+            let end = stream_offset.saturating_add(length as u64);
+            let mut found_offset = 0;
+            let mut found_object_gen = ObjGen::default();
+            for (current_object_gen, entry) in self.effective_xref_entries() {
+                if let XrefEntry::Uncompressed { offset } = entry {
+                    if found_offset < offset && offset < end {
+                        found_offset = offset;
+                        found_object_gen = current_object_gen;
+                    }
+                }
+            }
+            if found_offset != 0 && found_object_gen != object_gen {
+                length = 0;
+            }
         }
 
         if length == 0 {
@@ -13233,7 +13273,39 @@ mod tests {
         let error = resolver
             .read_object_at_offset(0, ObjectRef::new(0, 0))
             .expect_err("qpdf rejects object ID zero");
-        assert_eq!(error.to_string(), "parse error at byte 0: object with ID 0");
+        assert_eq!(
+            error.to_string(),
+            "parse error at byte 0: object 0 0 has an invalid or impossibly large ID or generation"
+        );
+    }
+
+    #[test]
+    fn live_object_header_rejects_ids_and_generations_outside_qpdf_12_bounds() {
+        // qpdf 12.4.3 `Objects::read_object_start` (`QPDF_objects.cc:1522`):
+        // `objid <= 0 || objid >= xref_table_max_id || generation < 0 ||
+        // generation >= 65535`, with `xref_table_max_id` at `INT_MAX - 1`.
+        for (header, rendered) in [
+            (b"5 65535 obj\n42\nendobj\n".as_slice(), "5 65535"),
+            (b"5 -1 obj\n42\nendobj\n".as_slice(), "5 -1"),
+            (b"-2 0 obj\n42\nendobj\n".as_slice(), "-2 0"),
+            (b"2147483646 0 obj\n42\nendobj\n".as_slice(), "2147483646 0"),
+        ] {
+            let resolver = resolver_over(header.to_vec());
+            let error = resolver
+                .read_object_at_offset(0, ObjectRef::new(5, 0))
+                .expect_err("qpdf rejects the header");
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "parse error at byte 0: object {rendered} has an invalid or impossibly large \
+                     ID or generation"
+                )
+            );
+        }
+        let resolver = resolver_over(b"5 65534 obj\n42\nendobj\n".to_vec());
+        assert!(resolver
+            .read_object_at_offset(0, ObjectRef::new(5, 65534))
+            .is_ok());
     }
 
     #[test]
@@ -13245,7 +13317,7 @@ mod tests {
             .expect_err("qpdf checks object ID zero before the expected identity");
         assert_eq!(
             error.into_error().to_string(),
-            "parse error at byte 0: object with ID 0"
+            "parse error at byte 0: object 0 0 has an invalid or impossibly large ID or generation"
         );
     }
 
@@ -16283,155 +16355,6 @@ mod tests {
     }
 
     #[test]
-    fn raw_invalid_generation_matching_header_is_cached_without_range_warning() {
-        let mut bytes = b"%PDF-1.4\n".to_vec();
-        let offset = bytes.len();
-        bytes.extend_from_slice(b"5 65536 obj\n45\nendobj\n%tail\n");
-        let resolver = ResolverHandle::new_shared(
-            Cursor::new(bytes),
-            0,
-            BTreeMap::<ObjectRef, XrefEntry>::new(),
-            false,
-            false,
-            Diagnostics::default(),
-            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
-            0,
-        );
-        resolver.set_attempt_recovery(false);
-        resolver.install_raw_xref_entries(BTreeMap::from([(
-            ObjGen::new(5, 65_536),
-            XrefEntry::Uncompressed {
-                offset: offset as u64,
-            },
-        )]));
-
-        resolver
-            .fix_dangling_references()
-            .expect("matching raw header is read without recovery");
-        assert!(resolver.repair_diagnostics().entries().is_empty());
-        assert!(resolver
-            .get_object_handle_qpdf_obj_gen(ObjGen::new(5, 65_536))
-            .is_resolved());
-    }
-
-    #[test]
-    fn xref_stream_cache_protection_uses_raw_generation_identity() {
-        let mut bytes = b"%PDF-1.4\n".to_vec();
-        let offset = bytes.len();
-        bytes.extend_from_slice(b"5 65536 obj\n45\nendobj\n%tail\n");
-        let resolver = ResolverHandle::new_shared(
-            Cursor::new(bytes),
-            0,
-            BTreeMap::<ObjectRef, XrefEntry>::new(),
-            false,
-            false,
-            Diagnostics::default(),
-            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
-            0,
-        );
-        let object_gen = ObjGen::new(5, 65_536);
-        resolver.install_raw_xref_entries(BTreeMap::from([(
-            object_gen,
-            XrefEntry::Uncompressed {
-                offset: offset as u64,
-            },
-        )]));
-        let cached = resolver.get_object_handle_qpdf_obj_gen(object_gen);
-        cached.set_resolved(ObjectValue::Integer(99));
-
-        resolver
-            .resolve_xref_stream_at_offset(offset as u64, None)
-            .expect("xref-stream read should preserve an already cached raw identity");
-
-        assert_eq!(cached.try_get_int_value().unwrap(), 99);
-    }
-
-    #[test]
-    fn raw_generation_stream_data_uses_the_original_qpdf_identity() {
-        let mut bytes = b"%PDF-1.4\n".to_vec();
-        let offset = bytes.len();
-        bytes.extend_from_slice(
-            b"5 65536 obj\n<< /Length 5 >>\nstream\nhello\nendstream\nendobj\n%tail\n",
-        );
-        let resolver = ResolverHandle::new_shared(
-            Cursor::new(bytes),
-            0,
-            BTreeMap::<ObjectRef, XrefEntry>::new(),
-            false,
-            false,
-            Diagnostics::default(),
-            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
-            0,
-        );
-        let object_gen = ObjGen::new(5, 65_536);
-        resolver.install_raw_xref_entries(BTreeMap::from([(
-            object_gen,
-            XrefEntry::Uncompressed {
-                offset: offset as u64,
-            },
-        )]));
-        resolver
-            .fix_dangling_references()
-            .expect("raw-generation stream should resolve");
-
-        let stream = resolver.get_object_handle_qpdf_obj_gen(object_gen);
-        assert!(
-            stream.as_stream_dict().is_some(),
-            "raw object must remain a stream"
-        );
-        assert_eq!(stream.get_raw_stream_data().unwrap().as_ref(), b"hello");
-    }
-
-    #[test]
-    fn raw_generation_string_decryption_uses_the_original_qpdf_identity() {
-        let object_gen = ObjGen::new(5, 65_536);
-        let mut encryption = authenticated_v2_rc4_encryption();
-        let key = encryption
-            .key_for_qpdf_obj_gen(object_gen, false)
-            .unwrap()
-            .to_vec();
-        let mut ciphertext = b"raw generation string".to_vec();
-        crate::encryption::rc4::Rc4::new(&key)
-            .expect("object key")
-            .process_in_place(&mut ciphertext)
-            .unwrap();
-        let encoded: String = ciphertext
-            .iter()
-            .map(|byte| format!("{byte:02X}"))
-            .collect();
-
-        let mut bytes = b"%PDF-1.4\n".to_vec();
-        let offset = bytes.len();
-        bytes.extend_from_slice(format!("5 65536 obj\n<{encoded}>\nendobj\n%tail\n").as_bytes());
-        let resolver = ResolverHandle::new_shared(
-            Cursor::new(bytes),
-            0,
-            BTreeMap::<ObjectRef, XrefEntry>::new(),
-            false,
-            false,
-            Diagnostics::default(),
-            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
-            0,
-        );
-        *resolver.encryption_parameters().borrow_mut() = Some(encryption);
-        resolver.install_raw_xref_entries(BTreeMap::from([(
-            object_gen,
-            XrefEntry::Uncompressed {
-                offset: offset as u64,
-            },
-        )]));
-        resolver
-            .fix_dangling_references()
-            .expect("raw-generation encrypted string should resolve");
-
-        let object = resolver.get_object_handle_qpdf_obj_gen(object_gen);
-        assert_eq!(
-            object.peek_as_string(),
-            Some(b"raw generation string".to_vec())
-        );
-    }
-
-    #[test]
     fn xref_entries_retain_a_projectionless_default_identity() {
         let resolver = resolver_over(Vec::new());
         let sentinel = ObjectRef::new(55, u16::MAX);
@@ -16441,39 +16364,6 @@ mod tests {
             resolver.xref_entries().get(&sentinel),
             Some(&XrefEntry::Free { next: 0 })
         );
-    }
-
-    #[test]
-    fn raw_invalid_generation_body_failure_is_caught_as_a_warning() {
-        let mut bytes = b"%PDF-1.4\n".to_vec();
-        let offset = bytes.len();
-        bytes.extend_from_slice(b"5 65536 obj\n[ 2147483648 0 R ]\nendobj\n");
-        let resolver = ResolverHandle::new_shared(
-            Cursor::new(bytes),
-            0,
-            BTreeMap::<ObjectRef, XrefEntry>::new(),
-            false,
-            false,
-            Diagnostics::default(),
-            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
-            0,
-        );
-        resolver.set_attempt_recovery(false);
-        resolver.install_raw_xref_entries(BTreeMap::from([(
-            ObjGen::new(5, 65_536),
-            XrefEntry::Uncompressed {
-                offset: offset as u64,
-            },
-        )]));
-
-        resolver
-            .fix_dangling_references()
-            .expect("body failure is caught as a qpdf warning");
-        assert!(resolver
-            .repair_diagnostics()
-            .entries()
-            .iter()
-            .any(|entry| entry.message_string().contains("integer out of range")));
     }
 
     #[test]
@@ -16585,120 +16475,6 @@ mod tests {
     }
 
     #[test]
-    fn raw_generation_with_a_description_keeps_the_raw_identity() {
-        let mut bytes = b"%PDF-1.4\n".to_vec();
-        let offset = bytes.len();
-        bytes.extend_from_slice(b"5 65536 obj\n45\nendobj\n%tail\n");
-        let resolver = ResolverHandle::new_shared(
-            Cursor::new(bytes),
-            0,
-            BTreeMap::<ObjectRef, XrefEntry>::new(),
-            false,
-            false,
-            Diagnostics::default(),
-            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
-            0,
-        );
-
-        let parsed = resolver
-            .read_object_at_offset_with_description(
-                offset as u64,
-                ObjGen::new(5, 65_536),
-                true,
-                false,
-                Some(b"described read".to_vec()),
-            )
-            .expect("qpdf reads a matching raw object header");
-        assert_eq!(parsed.object_gen, ObjGen::new(5, 65_536));
-    }
-
-    #[test]
-    fn raw_generation_stream_headers_keep_the_raw_identity_through_framing() {
-        let mut bytes = b"%PDF-1.4\n".to_vec();
-        let offset = bytes.len();
-        bytes.extend_from_slice(
-            b"5 65536 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n%tail\n",
-        );
-        let resolver = ResolverHandle::new_shared(
-            Cursor::new(bytes),
-            0,
-            BTreeMap::<ObjectRef, XrefEntry>::new(),
-            false,
-            false,
-            Diagnostics::default(),
-            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
-            0,
-        );
-
-        let parsed = resolver
-            .read_object_at_offset_with_description(
-                offset as u64,
-                ObjGen::new(5, 65_536),
-                true,
-                false,
-                None,
-            )
-            .expect("qpdf keeps the raw stream header identity");
-        assert_eq!(parsed.object_gen, ObjGen::new(5, 65_536));
-    }
-
-    #[test]
-    fn raw_generation_stream_recovery_and_framing_warnings_keep_the_raw_identity() {
-        let read = |body: &[u8]| {
-            let mut bytes = b"%PDF-1.4\n".to_vec();
-            let offset = bytes.len();
-            bytes.extend_from_slice(body);
-            let resolver = ResolverHandle::new_shared(
-                Cursor::new(bytes),
-                0,
-                BTreeMap::<ObjectRef, XrefEntry>::new(),
-                true,
-                false,
-                Diagnostics::default(),
-                ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
-                0,
-            );
-            let parsed = resolver
-                .read_object_at_offset_with_description(
-                    offset as u64,
-                    ObjGen::new(5, 65_536),
-                    true,
-                    false,
-                    None,
-                )
-                .expect("raw stream framing remains on qpdf's recovery path");
-            (parsed, resolver)
-        };
-
-        let (missing_length, missing_length_resolver) =
-            read(b"5 65536 obj\n<< >>\nstream\npayload\nendstream\nendobj\n%tail\n");
-        assert_eq!(missing_length.object_gen, ObjGen::new(5, 65_536));
-        assert!(missing_length_resolver
-            .repair_diagnostics()
-            .entries()
-            .iter()
-            .any(|entry| entry.message_string() == "attempting to recover stream length"));
-
-        let (wrong_length, wrong_length_resolver) =
-            read(b"5 65536 obj\n<< /Length 1 >>\nstream\nabc\nendstream\nendobj\n%tail\n");
-        assert_eq!(wrong_length.object_gen, ObjGen::new(5, 65_536));
-        assert!(wrong_length_resolver
-            .repair_diagnostics()
-            .entries()
-            .iter()
-            .any(|entry| entry.message_string() == "expected endstream"));
-
-        let (wrong_endobj, wrong_endobj_resolver) =
-            read(b"5 65536 obj\n<< /Length 0 >>\nstream\n\nendstream\nnot-endobj\n%tail\n");
-        assert_eq!(wrong_endobj.object_gen, ObjGen::new(5, 65_536));
-        assert!(wrong_endobj_resolver
-            .repair_diagnostics()
-            .entries()
-            .iter()
-            .any(|entry| entry.message_string() == "expected endobj"));
-    }
-
-    #[test]
     fn raw_expected_endobj_warning_uses_a_described_raw_identity_when_state_is_empty() {
         let resolver = bare_resolver();
         resolver
@@ -16712,38 +16488,6 @@ mod tests {
             let what = String::from_utf8_lossy(entry.what_bytes());
             what.contains("object 5 65536") && what.contains("expected endobj")
         }));
-    }
-
-    #[test]
-    fn raw_generation_expected_endobj_warning_keeps_the_raw_identity() {
-        let mut bytes = b"%PDF-1.4\n".to_vec();
-        let offset = bytes.len();
-        bytes.extend_from_slice(b"5 65536 obj\n45\nnot-endobj\n%tail\n");
-        let resolver = ResolverHandle::new_shared(
-            Cursor::new(bytes),
-            0,
-            BTreeMap::<ObjectRef, XrefEntry>::new(),
-            false,
-            false,
-            Diagnostics::default(),
-            ResolverWarningOptions::new(crate::Logger::create(), true, Vec::new()),
-            0,
-        );
-
-        resolver
-            .read_object_at_offset_with_description(
-                offset as u64,
-                ObjGen::new(5, 65_536),
-                true,
-                false,
-                None,
-            )
-            .expect("qpdf keeps the raw identity while warning about framing");
-        assert!(resolver
-            .repair_diagnostics()
-            .entries()
-            .iter()
-            .any(|entry| entry.message_string() == "expected endobj"));
     }
 
     #[test]

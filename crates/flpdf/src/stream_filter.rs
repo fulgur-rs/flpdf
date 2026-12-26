@@ -54,8 +54,10 @@ pub(crate) const FILTER_TYPE_ERROR: &str = "stream filter type is not name or ar
 /// `/DecodeParms`, through `prepare_stream_filter_plan`.
 pub(crate) const DECODE_PARMS_LENGTH_ERROR: &str =
     "stream /DecodeParms length is inconsistent with filters";
+// qpdf's pipeline classes throw `std::logic_error` / `std::runtime_error`,
+// which callers such as `QPDFWriter` catch by class.
 fn map_pipeline_error(error: PipelineError) -> Error {
-    Error::Unsupported(error.into_string_lossy())
+    Error::from(error)
 }
 
 /// Rust equivalent of qpdf's `QPDFStreamFilter` extension boundary.

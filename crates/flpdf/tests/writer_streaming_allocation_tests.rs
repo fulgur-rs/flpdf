@@ -995,7 +995,9 @@ fn terminal_first_provider_failure_never_requests_the_second_provider() {
         .write()
         .expect_err("terminal first provider failure must escape");
     assert!(error.to_string().contains("terminal provider A failure"));
-    assert_eq!(events.snapshot(), vec!["provider:A"]);
+    // qpdf 12.4.3 retries a stream once without filtering after a
+    // `runtime_error` (`QPDFWriter.cc:1587-1612`), so A is requested twice.
+    assert_eq!(events.snapshot(), vec!["provider:A", "provider:A"]);
 }
 
 #[test]
@@ -1025,7 +1027,9 @@ fn segment_finish_failure_never_requests_the_second_provider() {
         .write()
         .expect_err("stream segment finish failure must escape");
     assert!(error.to_string().contains("stream segment finish failure"));
-    assert_eq!(events.snapshot(), vec!["provider:A"]);
+    // qpdf 12.4.3 retries a stream once without filtering after a
+    // `runtime_error` (`QPDFWriter.cc:1587-1612`), so A is requested twice.
+    assert_eq!(events.snapshot(), vec!["provider:A", "provider:A"]);
 }
 
 #[test]

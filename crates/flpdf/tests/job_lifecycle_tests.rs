@@ -1673,36 +1673,17 @@ fn matching_in_use_generation_65536_pdf() -> Vec<u8> {
     bytes
 }
 
-/// `--show-object`'s raw generation (beyond `u16::MAX`) must resolve
-/// identically whether the flag is dispatched through the standalone CLI
-/// route (`crates/flpdf-cli/tests/cli_raw_xref_identity.rs::
-/// show_object_accepts_a_raw_generation_like_qpdf`) or, as exercised here,
-/// through the combined `job.config()`/`run()` boundary
-/// (`QPDFJob::doInspection`, `libqpdf/QPDFJob.cc:1678-1680`).
-/// `JobObjectSelector::Object`'s generation-range clamp previously
-/// projected `5 65536 obj` onto `Null` instead of the raw identity qpdf
-/// itself resolves it through (`QPDF::getObjectByID`,
-/// `libqpdf/QPDF.cc:1973-1977`).
+/// `--show-object` through the combined `job.config()`/`run()` boundary
+/// (`QPDFJob::doInspection`) reads the same xref rows as the standalone CLI.
 #[test]
-fn raw_argv_show_object_accepts_a_raw_generation_like_qpdf() {
-    let version = Command::new("qpdf").arg("--version").output();
-    if !version.as_ref().is_ok_and(|output| {
-        output.status.success()
-            && String::from_utf8_lossy(&output.stdout).starts_with("qpdf version 11.9.0")
-    }) {
-        return;
-    }
-
+fn raw_argv_show_object_ignores_an_out_of_range_generation_like_qpdf_12() {
+    // qpdf 12.4.3 drops the `5 65536` xref row (`insertXrefEntry` accepts
+    // generations below 65535 only), so the object shows as null and the
+    // job finishes with the /Size warning:
+    // `qpdf --show-object=5,65536` prints `null` and exits 3.
     let tempdir = tempfile::tempdir().unwrap();
     let input = tempdir.path().join("matching-in-use-generation-65536.pdf");
     std::fs::write(&input, matching_in_use_generation_65536_pdf()).unwrap();
-
-    let qpdf = Command::new("qpdf")
-        .arg("--show-object=5,65536")
-        .arg(&input)
-        .output()
-        .unwrap();
-    assert!(qpdf.status.success(), "qpdf failed: {qpdf:?}");
 
     let (logger, info) = logger_with_info_sink();
     let mut job = Job::new();
@@ -1713,10 +1694,10 @@ fn raw_argv_show_object_accepts_a_raw_generation_like_qpdf() {
         b"--show-object=5,65536".to_vec(),
     ])
     .unwrap();
-    assert_eq!(job.run().unwrap(), JobExitCode::Success);
+    assert_eq!(job.run().unwrap(), JobExitCode::Warning);
     assert_eq!(
         normalize_text_newlines(&info.lock().unwrap().bytes),
-        normalize_text_newlines(&qpdf.stdout)
+        b"null\n".to_vec()
     );
 }
 

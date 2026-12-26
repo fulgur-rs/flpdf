@@ -5,6 +5,7 @@
 # the snapshot tests (`compat_baseline_static_id`, `compat_matrix_baseline`)
 # read CRLF but compare against LF-rendered markdown.
 tests/golden/*.md text eol=lf
+tests/golden/qpdf12/**/*.txt text eol=lf
 
 # show-linearization text goldens are compared byte-for-byte against the
 # decoder's LF-terminated dump. Git autocrlf=true on Windows must NOT rewrite

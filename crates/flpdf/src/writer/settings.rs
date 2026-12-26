@@ -74,7 +74,9 @@ impl Default for WriterSettings {
             stream_data_mode: None,
             compress_streams: true,
             compress_streams_set: false,
-            decode_level: DecodeLevel::None,
+            // qpdf 12.4.3 `Writer::Config::decode_level_`
+            // (`libqpdf/qpdf/QPDFWriter_private.hh:297`).
+            decode_level: DecodeLevel::Generalized,
             decode_level_set: false,
             recompress_flate: false,
             compression_level: None,

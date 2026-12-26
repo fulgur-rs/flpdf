@@ -263,7 +263,7 @@ fn custom_filter_receives_the_full_decode_params_handle() {
 }
 
 #[test]
-fn unknown_filter_does_not_skip_later_known_factory_construction() {
+fn unknown_filter_stops_factory_construction_like_qpdf_12() {
     let constructed = Arc::new(Mutex::new(Vec::new()));
     let first_constructed = Arc::clone(&constructed);
     register_stream_filter(b"/FlpdfRegistryKnownBeforeUnknown", move || {
@@ -288,7 +288,9 @@ fn unknown_filter_does_not_skip_later_known_factory_construction() {
     assert!(!stream
         .stream_data_filterable(DecodeLevel::Generalized)
         .unwrap());
-    assert_eq!(*constructed.lock().unwrap(), vec!["first", "last"]);
+    // qpdf 12.4.3 `Stream::filterable` constructs each factory while it
+    // walks /Filter and returns at the first unknown name.
+    assert_eq!(*constructed.lock().unwrap(), vec!["first"]);
 }
 
 #[test]

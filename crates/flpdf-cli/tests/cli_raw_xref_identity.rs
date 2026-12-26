@@ -146,53 +146,6 @@ fn run_flpdf(path: &std::path::Path) -> Output {
         .expect("flpdf should spawn")
 }
 
-fn run_qpdf_json(path: &std::path::Path) -> Output {
-    ProcessCommand::new("qpdf")
-        .args(["--json=2", path.to_str().unwrap()])
-        .output()
-        .expect("qpdf should spawn")
-}
-
-fn run_flpdf_json(path: &std::path::Path) -> Output {
-    Command::cargo_bin("flpdf")
-        .expect("flpdf should build")
-        .env("FLPDF_PROGNAME", "qpdf")
-        .args(["--json=2", path.to_str().unwrap()])
-        .output()
-        .expect("flpdf should spawn")
-}
-
-fn run_qpdf_json_object(path: &std::path::Path, selector: &str) -> Output {
-    ProcessCommand::new("qpdf")
-        .args([
-            "--json=2",
-            &format!("--json-object={selector}"),
-            path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("qpdf should spawn")
-}
-
-fn run_flpdf_json_object(path: &std::path::Path, selector: &str) -> Output {
-    Command::cargo_bin("flpdf")
-        .expect("flpdf should build")
-        .env("FLPDF_PROGNAME", "qpdf")
-        .args([
-            "--json=2",
-            &format!("--json-object={selector}"),
-            path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("flpdf should spawn")
-}
-
-fn run_qpdf_check(path: &std::path::Path) -> Output {
-    ProcessCommand::new("qpdf")
-        .args(["--check", path.to_str().unwrap()])
-        .output()
-        .expect("qpdf should spawn")
-}
-
 fn run_flpdf_check(path: &std::path::Path) -> Output {
     Command::cargo_bin("flpdf")
         .expect("flpdf should build")
@@ -202,47 +155,98 @@ fn run_flpdf_check(path: &std::path::Path) -> Output {
         .expect("flpdf should spawn")
 }
 
-fn run_qpdf_show_object(path: &std::path::Path, selector: &str) -> Output {
-    ProcessCommand::new("qpdf")
-        .args([&format!("--show-object={selector}"), path.to_str().unwrap()])
-        .output()
-        .expect("qpdf should spawn")
-}
-
-fn run_flpdf_show_object(path: &std::path::Path, selector: &str) -> Output {
-    Command::cargo_bin("flpdf")
+/// Run flpdf in `directory` on `file_name` and compare it with qpdf 12.4.3's
+/// recorded output in `tests/golden/qpdf12/raw-xref/<golden>.{stdout,stderr}.txt`
+/// (commands in `tests/golden/qpdf12/README.md`).
+fn assert_matches_qpdf12(
+    directory: &std::path::Path,
+    file_name: &str,
+    args: &[&str],
+    golden: &str,
+    exit_code: i32,
+) {
+    let output = Command::cargo_bin("flpdf")
         .expect("flpdf should build")
         .env("FLPDF_PROGNAME", "qpdf")
-        .args([&format!("--show-object={selector}"), path.to_str().unwrap()])
+        .current_dir(directory)
+        .args(args)
+        .arg(file_name)
         .output()
-        .expect("flpdf should spawn")
+        .expect("flpdf should spawn");
+    let golden_dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/golden/qpdf12/raw-xref");
+    let read = |suffix: &str| {
+        String::from_utf8(std::fs::read(golden_dir.join(format!("{golden}.{suffix}.txt"))).unwrap())
+            .unwrap()
+            .replace('\r', "")
+    };
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).replace('\r', "");
+    assert_eq!(
+        output.status.code(),
+        Some(exit_code),
+        "{golden}: {output:?}"
+    );
+    assert_eq!(text(&output.stdout), read("stdout"), "{golden} stdout");
+    assert_eq!(text(&output.stderr), read("stderr"), "{golden} stderr");
 }
 
+/// qpdf 12.4.3 `insertXrefEntry` ignores in-use rows whose generation is
+/// 65535 or more, so `5 65536 n` never becomes an object: `--show-xref` and
+/// `--check` only list objects 1-4 and warn about /Size.
 #[test]
-fn show_xref_preserves_in_use_generation_outside_object_ref_range() {
-    if !qpdf_available() {
-        if std::env::var_os("CI").is_some() {
-            panic!("{EXPECTED_QPDF_VERSION} is required for this parity test on CI");
-        }
-        eprintln!("skipping: {EXPECTED_QPDF_VERSION} is not available");
-        return;
-    }
-
+fn out_of_range_generation_rows_are_ignored_like_qpdf_12() {
     let temp = tempfile::tempdir().expect("temporary directory");
-    let input = temp.path().join("in-use-generation-65536.pdf");
-    std::fs::write(&input, in_use_generation_65536_pdf()).expect("write fixture");
+    std::fs::write(
+        temp.path().join("in-use.pdf"),
+        in_use_generation_65536_pdf(),
+    )
+    .expect("write fixture");
+    std::fs::write(
+        temp.path().join("matching.pdf"),
+        matching_in_use_generation_65536_pdf(),
+    )
+    .expect("write fixture");
+    std::fs::write(temp.path().join("prev.pdf"), previous_generation_pdf()).expect("write fixture");
 
-    let qpdf = run_qpdf(&input);
-    let flpdf = run_flpdf(&input);
+    let dir = temp.path();
+    assert_matches_qpdf12(dir, "in-use.pdf", &["--show-xref"], "show-xref-in-use", 3);
+    assert_matches_qpdf12(dir, "in-use.pdf", &["--check"], "check-in-use", 3);
+    assert_matches_qpdf12(dir, "matching.pdf", &["--check"], "check-matching", 3);
+    // The newer `5 65535` row is dropped too, so the older `5 0` row from the
+    // /Prev section stays.
+    assert_matches_qpdf12(dir, "prev.pdf", &["--show-xref"], "show-xref-prev", 0);
+}
 
-    assert!(qpdf.status.success(), "qpdf failed: {:?}", qpdf);
-    assert_eq!(flpdf.status.code(), qpdf.status.code());
-    assert_eq!(flpdf.stdout, qpdf.stdout);
-    assert_eq!(flpdf.stderr, qpdf.stderr);
-    assert!(qpdf
-        .stdout
-        .windows(b"5/65536: uncompressed".len())
-        .any(|window| { window == b"5/65536: uncompressed" }));
+/// The JSON object map, `--json-object`, and `--show-object` see the same
+/// filtered xref: object 5 is absent, and selecting `5,65536` gives null.
+#[test]
+fn json_and_show_object_skip_out_of_range_generations_like_qpdf_12() {
+    let temp = tempfile::tempdir().expect("temporary directory");
+    std::fs::write(
+        temp.path().join("matching.pdf"),
+        matching_in_use_generation_65536_pdf(),
+    )
+    .expect("write fixture");
+
+    let dir = temp.path();
+    assert_matches_qpdf12(dir, "matching.pdf", &["--json=2"], "json-matching", 3);
+    for (selector, golden) in [
+        ("1,0", "json-object-1-0"),
+        ("2,0", "json-object-2-0"),
+        ("4,0", "json-object-4-0"),
+        ("trailer", "json-object-trailer"),
+        ("5,65536", "json-object-5-65536"),
+    ] {
+        let argument = format!("--json-object={selector}");
+        assert_matches_qpdf12(dir, "matching.pdf", &["--json=2", &argument], golden, 3);
+    }
+    assert_matches_qpdf12(
+        dir,
+        "matching.pdf",
+        &["--show-object=5,65536"],
+        "show-object-5-65536",
+        3,
+    );
 }
 
 #[test]
@@ -268,82 +272,6 @@ fn show_xref_recovery_range_error_matches_qpdf() {
              WARNING: {input}: Attempting to reconstruct cross-reference table\n\
              qpdf: {input}: unable to find any pages while recovering damaged file\n"
         )
-    );
-}
-
-#[test]
-fn check_resolves_raw_in_use_generation_like_qpdf() {
-    if !qpdf_available() {
-        if std::env::var_os("CI").is_some() {
-            panic!("{EXPECTED_QPDF_VERSION} is required for this parity test on CI");
-        }
-        eprintln!("skipping: {EXPECTED_QPDF_VERSION} is not available");
-        return;
-    }
-
-    let temp = tempfile::tempdir().expect("temporary directory");
-    let input = temp.path().join("in-use-generation-65536.pdf");
-    std::fs::write(&input, in_use_generation_65536_pdf()).expect("write fixture");
-
-    let qpdf = run_qpdf_check(&input);
-    let flpdf = run_flpdf_check(&input);
-
-    assert_eq!(flpdf.status.code(), qpdf.status.code());
-    assert_eq!(flpdf.stdout, qpdf.stdout);
-    assert_eq!(flpdf.stderr, qpdf.stderr);
-}
-
-#[test]
-fn check_accepts_a_matching_out_of_range_object_header_like_qpdf() {
-    if !qpdf_available() {
-        if std::env::var_os("CI").is_some() {
-            panic!("{EXPECTED_QPDF_VERSION} is required for this parity test on CI");
-        }
-        eprintln!("skipping: {EXPECTED_QPDF_VERSION} is not available");
-        return;
-    }
-
-    let temp = tempfile::tempdir().expect("temporary directory");
-    let input = temp.path().join("matching-in-use-generation-65536.pdf");
-    std::fs::write(&input, matching_in_use_generation_65536_pdf()).expect("write fixture");
-
-    let qpdf = run_qpdf_check(&input);
-    let flpdf = run_flpdf_check(&input);
-
-    assert_eq!(flpdf.status.code(), qpdf.status.code());
-    assert_eq!(flpdf.stdout, qpdf.stdout);
-    assert_eq!(flpdf.stderr, qpdf.stderr);
-}
-
-#[test]
-fn show_xref_discards_lower_raw_generation_after_prev_chain() {
-    if !qpdf_available() {
-        if std::env::var_os("CI").is_some() {
-            panic!("{EXPECTED_QPDF_VERSION} is required for this parity test on CI");
-        }
-        eprintln!("skipping: {EXPECTED_QPDF_VERSION} is not available");
-        return;
-    }
-
-    let temp = tempfile::tempdir().expect("temporary directory");
-    let input = temp.path().join("prev-generation.pdf");
-    std::fs::write(&input, previous_generation_pdf()).expect("write fixture");
-
-    let qpdf = run_qpdf(&input);
-    let flpdf = run_flpdf(&input);
-
-    assert!(qpdf.status.success(), "qpdf failed: {:?}", qpdf);
-    assert_eq!(flpdf.status.code(), qpdf.status.code());
-    assert_eq!(flpdf.stdout, qpdf.stdout);
-    assert_eq!(flpdf.stderr, qpdf.stderr);
-    let stdout = String::from_utf8_lossy(&qpdf.stdout);
-    assert!(
-        stdout.contains("5/65535: uncompressed"),
-        "qpdf stdout: {stdout}"
-    );
-    assert!(
-        !stdout.contains("5/0: uncompressed"),
-        "qpdf stdout: {stdout}"
     );
 }
 
@@ -471,110 +399,6 @@ fn check_reports_missing_indirect_size_after_reconstruction_like_qpdf() {
              qpdf: {path} (trailer, offset 89): trailer dictionary lacks /Size key\n"
         )
     );
-}
-
-#[test]
-fn json_object_map_keys_a_matching_out_of_range_header_like_qpdf() {
-    if !qpdf_available() {
-        if std::env::var_os("CI").is_some() {
-            panic!("{EXPECTED_QPDF_VERSION} is required for this parity test on CI");
-        }
-        eprintln!("skipping: {EXPECTED_QPDF_VERSION} is not available");
-        return;
-    }
-
-    let temp = tempfile::tempdir().expect("temporary directory");
-    let input = temp.path().join("matching-in-use-generation-65536.pdf");
-    std::fs::write(&input, matching_in_use_generation_65536_pdf()).expect("write fixture");
-
-    let qpdf = run_qpdf_json(&input);
-    let flpdf = run_flpdf_json(&input);
-
-    // qpdf writes the object map from the raw header identity, so the
-    // out-of-range generation appears verbatim as `obj:5 65536 R` rather than
-    // being dropped or projected onto the `N G R` parser range.
-    assert!(
-        String::from_utf8_lossy(&qpdf.stdout).contains("\"obj:5 65536 R\""),
-        "qpdf 11.9.0 is expected to key the object map by the raw identity"
-    );
-    assert_eq!(flpdf.status.code(), qpdf.status.code());
-    assert_eq!(flpdf.stdout, qpdf.stdout);
-    assert_eq!(flpdf.stderr, qpdf.stderr);
-}
-
-#[test]
-fn json_object_selection_is_unchanged_for_projectable_identities() {
-    if !qpdf_available() {
-        if std::env::var_os("CI").is_some() {
-            panic!("{EXPECTED_QPDF_VERSION} is required for this parity test on CI");
-        }
-        eprintln!("skipping: {EXPECTED_QPDF_VERSION} is not available");
-        return;
-    }
-
-    let temp = tempfile::tempdir().expect("temporary directory");
-    let input = temp.path().join("matching-in-use-generation-65536.pdf");
-    std::fs::write(&input, matching_in_use_generation_65536_pdf()).expect("write fixture");
-
-    // Selecting by an identity that projects onto `ObjectRef` must keep
-    // matching, and the out-of-range sibling in the same file must not
-    // perturb it.
-    for selector in ["1,0", "2,0", "4,0", "trailer"] {
-        let qpdf = run_qpdf_json_object(&input, selector);
-        let flpdf = run_flpdf_json_object(&input, selector);
-
-        assert_eq!(
-            flpdf.status.code(),
-            qpdf.status.code(),
-            "exit status for selector {selector}"
-        );
-        assert_eq!(flpdf.stdout, qpdf.stdout, "stdout for selector {selector}");
-        assert_eq!(flpdf.stderr, qpdf.stderr, "stderr for selector {selector}");
-    }
-}
-
-#[test]
-fn json_object_selection_accepts_a_raw_generation_like_qpdf() {
-    if !qpdf_available() {
-        if std::env::var_os("CI").is_some() {
-            panic!("{EXPECTED_QPDF_VERSION} is required for this parity test on CI");
-        }
-        eprintln!("skipping: {EXPECTED_QPDF_VERSION} is not available");
-        return;
-    }
-
-    let temp = tempfile::tempdir().expect("temporary directory");
-    let input = temp.path().join("matching-in-use-generation-65536.pdf");
-    std::fs::write(&input, matching_in_use_generation_65536_pdf()).expect("write fixture");
-
-    let qpdf = run_qpdf_json_object(&input, "5,65536");
-    let flpdf = run_flpdf_json_object(&input, "5,65536");
-
-    assert_eq!(flpdf.status.code(), qpdf.status.code());
-    assert_eq!(flpdf.stdout, qpdf.stdout);
-    assert_eq!(flpdf.stderr, qpdf.stderr);
-}
-
-#[test]
-fn show_object_accepts_a_raw_generation_like_qpdf() {
-    if !qpdf_available() {
-        if std::env::var_os("CI").is_some() {
-            panic!("{EXPECTED_QPDF_VERSION} is required for this parity test on CI");
-        }
-        eprintln!("skipping: {EXPECTED_QPDF_VERSION} is not available");
-        return;
-    }
-
-    let temp = tempfile::tempdir().expect("temporary directory");
-    let input = temp.path().join("matching-in-use-generation-65536.pdf");
-    std::fs::write(&input, matching_in_use_generation_65536_pdf()).expect("write fixture");
-
-    let qpdf = run_qpdf_show_object(&input, "5,65536");
-    let flpdf = run_flpdf_show_object(&input, "5,65536");
-
-    assert_eq!(flpdf.status.code(), qpdf.status.code());
-    assert_eq!(flpdf.stdout, qpdf.stdout);
-    assert_eq!(flpdf.stderr, qpdf.stderr);
 }
 
 /// Both identity maps name objects in one output number space, so the

@@ -805,11 +805,13 @@ fn preserving_encrypted_source_generate_uses_qpdf_container_dictionary_order() {
         output
     };
 
-    assert_eq!(object_number_before_marker(&bytes, b"/Type /ObjStm"), 1);
+    // qpdf writes the Catalog first and the container second here
+    // (`qpdf --static-id --password=u --object-streams=generate`).
+    assert_eq!(object_number_before_marker(&bytes, b"/Type /ObjStm"), 2);
     assert!(
         bytes
-            .windows(b"1 0 obj\n<< /Type /ObjStm /Length ".len())
-            .any(|part| part == b"1 0 obj\n<< /Type /ObjStm /Length "),
+            .windows(b"2 0 obj\n<< /Type /ObjStm /Length ".len())
+            .any(|part| part == b"2 0 obj\n<< /Type /ObjStm /Length "),
         "preserved-encryption ObjStm container must use qpdf's fixed dictionary order"
     );
 }
