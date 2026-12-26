@@ -542,12 +542,13 @@ fn oracle_cases() -> Vec<OracleCase> {
             operations: write_all(vec![0, 0x01]),
         },
         OracleCase {
-            name: "png-construction-columns-wrap",
+            // A 2^32-byte row does not fit qpdf 12.4.3's 32-bit row width.
+            name: "png-construction-row-overflow",
             codec: Codec::Png {
                 action: PngFilterAction::Decode,
                 columns: 536_870_912,
-                colors: 1,
-                bits_per_component: 8,
+                colors: 4,
+                bits_per_component: 16,
             },
             fail_writes: vec![],
             fail_finishes: vec![],
