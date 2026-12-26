@@ -717,6 +717,29 @@ fn split_outputs(dir: &Path) -> Vec<String> {
         .collect()
 }
 
+fn assert_encrypted_with_password(path: &Path, password: &str) {
+    let without = Shell::new(QPDF)
+        .args(["--check", path.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        !without.status.success(),
+        "{} must need its password",
+        path.display()
+    );
+    let with = Shell::new(QPDF)
+        .arg(format!("--password={password}"))
+        .args(["--check", path.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        with.status.success(),
+        "qpdf --check should accept {}: {}",
+        path.display(),
+        String::from_utf8_lossy(&with.stderr)
+    );
+}
+
 fn assert_qpdf_cleartext_chunk(path: &Path) {
     let check = Shell::new(QPDF)
         .args(["--check", path.to_str().unwrap()])
@@ -4230,36 +4253,18 @@ fn pages_qdf_with_encrypted_primary_produces_cleartext_output() {
     assert_eq!(npages_of(&q), npages_of(&f));
 }
 
+/// qpdf 12.4.3 no longer drops the preserved encryption when the decode
+/// level is above `none` (`QPDFWriter::doWriteSetup`), so
+/// `qpdf --password=secretpw --stream-data=uncompress --pages ...` keeps the
+/// primary's encryption. qpdf 11.9.0 wrote cleartext here.
 #[test]
-fn pages_stream_data_uncompress_with_encrypted_primary_produces_cleartext_output() {
-    // qpdf's implicit encryption preservation requires DecodeLevel::None
-    // (PdfWriter::prepared_write_options's can_preserve guard,
-    // writer.rs:645-652). --stream-data=uncompress/compress
-    // raise the decode level above None, so the --pages merge path must
-    // not carry the primary's encryption donor forward in that case
-    // either, the same way it must not for --qdf.
+fn pages_stream_data_uncompress_with_encrypted_primary_keeps_encryption_like_qpdf_12() {
     let tmp = tempfile::tempdir().unwrap();
     let Some(enc) = make_encrypted_three_page(tmp.path(), "secretpw") else {
         return;
     };
     let secondary = fixture_abs(THREE_PAGE);
-    let q = tmp.path().join("q.pdf");
     let f = tmp.path().join("f.pdf");
-
-    let (ok, stderr) = run_qpdf(&[
-        "--password=secretpw",
-        "--stream-data=uncompress",
-        "--pages",
-        secondary.to_str().unwrap(),
-        "1-2",
-        "--",
-        enc.to_str().unwrap(),
-        q.to_str().unwrap(),
-    ]);
-    assert!(
-        ok || q.exists(),
-        "qpdf --stream-data merge failed: {stderr}"
-    );
 
     Command::cargo_bin("flpdf")
         .unwrap()
@@ -4276,41 +4281,20 @@ fn pages_stream_data_uncompress_with_encrypted_primary_produces_cleartext_output
         .assert()
         .success();
 
-    assert_qpdf_cleartext_chunk(&q);
-    assert_qpdf_cleartext_chunk(&f);
-    assert_eq!(npages_of(&q), npages_of(&f));
+    assert_encrypted_with_password(&f, "secretpw");
+    assert_eq!(npages_of_with_password(&f, "secretpw"), 2);
 }
 
+/// The same as the `--stream-data=uncompress` case above, reached through an
+/// explicit `--decode-level=generalized`.
 #[test]
-fn pages_decode_level_with_encrypted_primary_produces_cleartext_output() {
-    // Same can_preserve guard as
-    // pages_stream_data_uncompress_with_encrypted_primary_produces_cleartext_output,
-    // but reached through an explicit non-`none` `--decode-level` instead of
-    // `--stream-data`: both raise the writer's decode level above `None`, so
-    // the --pages merge path must not carry the primary's encryption donor
-    // forward for either.
+fn pages_decode_level_with_encrypted_primary_keeps_encryption_like_qpdf_12() {
     let tmp = tempfile::tempdir().unwrap();
     let Some(enc) = make_encrypted_three_page(tmp.path(), "secretpw") else {
         return;
     };
     let secondary = fixture_abs(THREE_PAGE);
-    let q = tmp.path().join("q.pdf");
     let f = tmp.path().join("f.pdf");
-
-    let (ok, stderr) = run_qpdf(&[
-        "--password=secretpw",
-        "--decode-level=generalized",
-        "--pages",
-        secondary.to_str().unwrap(),
-        "1-2",
-        "--",
-        enc.to_str().unwrap(),
-        q.to_str().unwrap(),
-    ]);
-    assert!(
-        ok || q.exists(),
-        "qpdf --decode-level merge failed: {stderr}"
-    );
 
     Command::cargo_bin("flpdf")
         .unwrap()
@@ -4327,9 +4311,8 @@ fn pages_decode_level_with_encrypted_primary_produces_cleartext_output() {
         .assert()
         .success();
 
-    assert_qpdf_cleartext_chunk(&q);
-    assert_qpdf_cleartext_chunk(&f);
-    assert_eq!(npages_of(&q), npages_of(&f));
+    assert_encrypted_with_password(&f, "secretpw");
+    assert_eq!(npages_of_with_password(&f, "secretpw"), 2);
 }
 
 /// `--newline-before-endstream` is a writer option that qpdf applies to every

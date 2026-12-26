@@ -7606,14 +7606,23 @@ impl ObjectHandle {
         &self,
         stream_dict: &ObjectHandle,
     ) -> Result<Option<StreamFilterPlan>> {
+        // qpdf 12.4.3 `Stream::filterable` (`QPDF_Stream.cc:510-545`) looks
+        // up each filter's factory as it walks `/Filter`, so an unknown
+        // filter makes the stream unfilterable without a warning even when a
+        // later array item is not a name.
         let filter = stream_dict.try_get_key(b"/Filter")?;
-        let filter_names = if filter.try_is_null()? {
-            Vec::new()
+        let mut filter_count = 0;
+        let mut filters = Vec::new();
+        if filter.try_is_null()? {
+            // No filters.
         } else if let Some(name) = filter.try_as_name()? {
-            vec![name]
+            let Some(registered) = stream_filter_for(normalize_filter_name(&name))? else {
+                return Ok(None);
+            };
+            filters.push(registered);
+            filter_count = 1;
         } else if let Some(count) = filter.try_array_len()? {
-            let mut names = Vec::with_capacity(count);
-            let mut malformed = false;
+            filters.reserve(count);
             for index in 0..count {
                 let item = filter.try_array_item(index)?.ok_or_else(|| {
                     // cov:ignore-start: immutable array length and item lookup cannot diverge
@@ -7622,24 +7631,23 @@ impl ObjectHandle {
                     // cov:ignore-start: LLVM attributes the unreachable defensive closure result here
                 })?;
                 // cov:ignore-end
-                if let Some(name) = item.try_as_name()? {
-                    names.push(name);
-                } else {
-                    malformed = true;
-                }
+                let Some(name) = item.try_as_name()? else {
+                    self.stream_data_warning(FILTER_TYPE_ERROR)?;
+                    return Ok(None);
+                };
+                let Some(registered) = stream_filter_for(normalize_filter_name(&name))? else {
+                    return Ok(None);
+                };
+                filters.push(registered);
             }
-            if malformed {
-                self.stream_data_warning(FILTER_TYPE_ERROR)?;
-                return Ok(None);
-            }
-            names
+            filter_count = count;
         } else {
             self.stream_data_warning(FILTER_TYPE_ERROR)?;
             return Ok(None);
-        };
+        }
 
         // qpdf ignores /DecodeParms entirely when /Filter is empty.
-        if filter_names.is_empty() {
+        if filter_count == 0 {
             return Ok(Some(StreamFilterPlan {
                 filters: Vec::new(),
                 specialized_compression: false,
@@ -7647,31 +7655,14 @@ impl ObjectHandle {
             }));
         }
 
-        // qpdf looks up every factory before it reads /DecodeParms. Keeping
-        // this ordering is observable for an unknown filter paired with a
-        // dangling or mismatched parameter object.
-        let mut filters = Vec::with_capacity(filter_names.len());
-        let mut filters_okay = true;
-        for name in &filter_names {
-            let normalized_name = normalize_filter_name(name);
-            if let Some(filter) = stream_filter_for(normalized_name)? {
-                filters.push(filter);
-            } else {
-                filters_okay = false;
-            };
-        }
-        if !filters_okay {
-            return Ok(None);
-        }
-
         let decode_params = stream_dict.try_get_key(b"/DecodeParms")?;
         let decode_param_handles = if decode_params.try_is_null()? {
-            vec![ObjectHandle::null(); filter_names.len()]
+            vec![ObjectHandle::null(); filter_count]
         } else if let Some(count) = decode_params.try_array_len()? {
             if count == 0 {
-                vec![ObjectHandle::null(); filter_names.len()]
+                vec![ObjectHandle::null(); filter_count]
             } else {
-                if count != filter_names.len() {
+                if count != filter_count {
                     self.stream_data_warning(DECODE_PARMS_LENGTH_ERROR)?;
                     return Ok(None);
                 }
@@ -7688,11 +7679,11 @@ impl ObjectHandle {
                 handles
             }
         } else {
-            vec![decode_params; filter_names.len()]
+            vec![decode_params; filter_count]
         };
 
         let mut plan = StreamFilterPlan {
-            filters: Vec::with_capacity(filter_names.len()),
+            filters: Vec::with_capacity(filter_count),
             specialized_compression: false,
             lossy_compression: false,
         };

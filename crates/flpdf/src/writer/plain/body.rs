@@ -2422,7 +2422,7 @@ fn canonical_stream_filter_probe(
     apply_full_rewrite_metadata_policy: bool,
     normalize_content: bool,
 ) -> crate::Result<bool> {
-    let Some((encode_flags, decode_level, _normalized_content, _outer_filter)) =
+    let Some((encode_flags, decode_level, _normalized_content, outer_filter)) =
         canonical_stream_filter_plan(
             handle,
             options,
@@ -2458,19 +2458,27 @@ fn canonical_stream_filter_probe(
         } else {
             (0, crate::writer::DecodeLevel::None)
         };
-        let success = handle
-            .pipe_stream_data(
-                &mut discard,
-                &mut filtering_attempted,
-                attempt_encode_flags,
-                attempt_decode_level,
-                false,
-                attempt == 1,
-            )
-            .map_err(|error| stream_data_error(handle, error))?;
+        let success = match handle.pipe_stream_data(
+            &mut discard,
+            &mut filtering_attempted,
+            attempt_encode_flags,
+            attempt_decode_level,
+            false,
+            attempt == 1,
+        ) {
+            Ok(success) => success,
+            Err(error) if outer_filter && attempt == 1 => {
+                warn_damaged_stream_retry(handle, error)?;
+                continue;
+            }
+            Err(error) => return Err(stream_data_error(handle, error)),
+        };
         if success || attempt == 2 {
             return Ok(filtering_attempted && success);
         }
+        if outer_filter {
+            handle.set_filter_on_write(false)?;
+        } // cov:ignore: without an outer filter the stream is an unmodified source piped raw, which does not report a filtering failure
     }
 
     unreachable!("the two-attempt stream filter probe always returns") // cov:ignore: the bounded two-attempt loop returns from both attempts
@@ -2570,24 +2578,32 @@ fn canonical_stream_data_with_rewrite_policy(
                 } else {
                     (0, crate::writer::DecodeLevel::None)
                 };
-                let source_success = source_for_pipe
-                    .pipe_stream_data(
-                        &mut buffer,
-                        &mut actual_filtering_attempted,
-                        attempt_encode_flags,
-                        attempt_decode_level,
-                        false,
-                        attempt == 1,
-                    )
-                    .map_err(|error| stream_data_error(&source_for_pipe, error))?; // cov:ignore: filter-pipeline failures are covered at the pipeline boundary, not by this validated emitter
+                let source_success = match source_for_pipe.pipe_stream_data(
+                    &mut buffer,
+                    &mut actual_filtering_attempted,
+                    attempt_encode_flags,
+                    attempt_decode_level,
+                    false,
+                    attempt == 1,
+                ) {
+                    Ok(source_success) => source_success,
+                    Err(error) if outer_filter && attempt == 1 => {
+                        warn_damaged_stream_retry(&source_for_pipe, error)?;
+                        attempt = 2;
+                        continue;
+                    }
+                    Err(error) => return Err(stream_data_error(&source_for_pipe, error)),
+                };
 
                 if outer_filter && !actual_filtering_attempted && attempt == 1 {
                     // qpdf tests the separate `filtered` result returned by
                     // QPDFObjectHandle::pipeStreamData, not its source
                     // success result. A successful source/provider call that
                     // did not pass through an actual filter stage therefore
-                    // receives exactly one fresh raw retry
-                    // (`QPDFWriter.cc:1287-1314`).
+                    // receives exactly one fresh raw retry, and qpdf 12.4.3
+                    // also turns off the stream's filter-on-write flag
+                    // (`QPDFWriter.cc:1587-1615`).
+                    source_for_pipe.set_filter_on_write(false)?;
                     attempt = 2;
                     continue;
                 }
@@ -2645,6 +2661,19 @@ fn canonical_stream_source_data(handle: &ObjectHandle) -> crate::Result<Vec<u8>>
         true,
     )?; // cov:ignore: LLVM attributes this covered qpdf-shaped multiline call terminator without an executable counter
     Ok(buffer.get_buffer()?)
+}
+
+/// qpdf 12.4.3 `Writer::will_filter_stream` (`QPDFWriter.cc:1600-1613`):
+/// a `std::runtime_error` from the first filtered attempt is reported as two
+/// warnings on the stream, which is then written raw with filtering turned
+/// off. A `std::logic_error` (`Error::Internal`) is not caught.
+fn warn_damaged_stream_retry(handle: &ObjectHandle, error: crate::Error) -> crate::Result<()> {
+    if matches!(error, crate::Error::Internal(_)) {
+        return Err(stream_data_error(handle, error));
+    }
+    handle.warn_if_possible(&format!("error while getting stream data: {error}"))?;
+    handle.warn_if_possible("qpdf will attempt to write the damaged stream unchanged")?;
+    handle.set_filter_on_write(false)
 }
 
 fn stream_data_error(handle: &ObjectHandle, error: crate::Error) -> crate::Error {
@@ -2859,6 +2888,118 @@ mod final_handle_tests {
             format!("trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
         );
         pdf
+    }
+
+    fn filtering_options() -> WriterOptions {
+        WriterOptions {
+            compress_streams: crate::CompressStreams::Yes,
+            decode_level: crate::DecodeLevel::Generalized,
+            ..WriterOptions::default()
+        }
+    }
+
+    fn provider_stream(
+        pdf: &mut crate::Pdf<std::io::Cursor<Vec<u8>>>,
+        failure: fn() -> crate::Error,
+        failures: usize,
+    ) -> (ObjectHandle, Rc<RefCell<usize>>) {
+        let stream = pdf.new_stream().expect("new stream");
+        let calls = Rc::new(RefCell::new(0));
+        let observed = Rc::clone(&calls);
+        stream
+            .replace_stream_data_with_retry_callback(
+                move |pipeline, _suppress_warnings, _will_retry| {
+                    *observed.borrow_mut() += 1;
+                    if *observed.borrow() <= failures {
+                        return Err(failure());
+                    }
+                    pipeline.write(b"data")?;
+                    pipeline.finish()?;
+                    Ok(true)
+                },
+                None,
+                None,
+            )
+            .expect("install provider");
+        (stream, calls)
+    }
+
+    /// qpdf 12.4.3 `willFilterStream` (`QPDFWriter.cc:1587-1612`): a
+    /// `runtime_error` on the first filtered attempt turns filtering off and
+    /// pipes the stream again without filters.
+    #[test]
+    fn linearization_probe_retries_a_runtime_error_unfiltered_like_qpdf_12() {
+        let mut pdf = crate::Pdf::empty().expect("empty PDF");
+        let (stream, calls) =
+            provider_stream(&mut pdf, || crate::Error::System("provider".to_owned()), 1);
+
+        assert!(!canonical_stream_filter_probe_for_linearization(
+            &stream,
+            &filtering_options(),
+            false
+        )
+        .expect("the unfiltered retry succeeds"));
+        assert_eq!(*calls.borrow(), 2);
+        assert!(!stream.get_filter_on_write().unwrap());
+    }
+
+    #[test]
+    fn linearization_probe_reports_a_second_runtime_error_like_qpdf_12() {
+        let mut pdf = crate::Pdf::empty().expect("empty PDF");
+        let (stream, calls) =
+            provider_stream(&mut pdf, || crate::Error::System("provider".to_owned()), 2);
+        let error =
+            canonical_stream_filter_probe_for_linearization(&stream, &filtering_options(), false)
+                .expect_err("the unfiltered retry fails too");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "error while getting stream data for {}: provider",
+                stream.object_ref().unwrap()
+            )
+        );
+        assert_eq!(*calls.borrow(), 2);
+    }
+
+    /// qpdf catches only `std::runtime_error`; a `logic_error` escapes the
+    /// first attempt without a retry.
+    #[test]
+    fn linearization_probe_does_not_retry_a_logic_error_like_qpdf_12() {
+        let mut pdf = crate::Pdf::empty().expect("empty PDF");
+        let (stream, calls) =
+            provider_stream(&mut pdf, || crate::Error::Internal("logic".to_owned()), 1);
+        let error =
+            canonical_stream_filter_probe_for_linearization(&stream, &filtering_options(), false)
+                .expect_err("logic errors are not retried");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "error while getting stream data for {}: logic",
+                stream.object_ref().unwrap()
+            )
+        );
+        assert_eq!(*calls.borrow(), 1);
+    }
+
+    /// A filter that fails without an exception makes `pipeStreamData` return
+    /// false; qpdf then turns filtering off before the raw attempt.
+    #[test]
+    fn linearization_probe_turns_filtering_off_after_a_failed_decode() {
+        let mut pdf = crate::Pdf::open(std::io::Cursor::new(unfiltered_stream_probe_pdf()))
+            .expect("probe PDF");
+        let stream = pdf.get_object_handle(ObjectRef::new(4, 0));
+        stream.try_dereference().expect("resolve stream framing");
+        // Uncompressing asks for the lone /FlateDecode to be decoded.
+        let options = WriterOptions {
+            compress_streams: crate::CompressStreams::No,
+            ..filtering_options()
+        };
+
+        assert!(
+            !canonical_stream_filter_probe_for_linearization(&stream, &options, false)
+                .expect("the raw retry succeeds")
+        );
+        assert!(!stream.get_filter_on_write().unwrap());
     }
 
     #[test]
@@ -4380,37 +4521,6 @@ mod object_emitter_tests {
             )
         })?; // cov:ignore: LLVM attributes the live-body test call terminator to callback cleanup.
         assert!(!bytes.is_empty());
-        Ok(())
-    }
-
-    #[test]
-    fn preserve_queue_orders_raw_generation_handles_after_mapped_handles() -> crate::Result<()> {
-        let mut bytes = b"%PDF-1.4\n".to_vec();
-        let catalog_offset = bytes.len();
-        bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
-        let pages_offset = bytes.len();
-        bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n");
-        let orphan_offset = bytes.len();
-        bytes.extend_from_slice(b"5 65536 obj\n45\nendobj\n");
-        let xref_offset = bytes.len();
-        bytes.extend_from_slice(b"xref\n0 6\n0000000000 65535 f \n");
-        bytes.extend_from_slice(format!("{catalog_offset:010} 00000 n \n").as_bytes());
-        bytes.extend_from_slice(format!("{pages_offset:010} 00000 n \n").as_bytes());
-        bytes.extend_from_slice(b"0000000000 00000 f \n0000000000 00000 f \n");
-        bytes.extend_from_slice(format!("{orphan_offset:010} 65536 n \n").as_bytes());
-        bytes.extend_from_slice(
-            format!("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n")
-                .as_bytes(),
-        );
-        let mut pdf = Pdf::open(Cursor::new(bytes))?;
-        pdf.set_writer_object_order(BTreeMap::new());
-        let options = WriterOptions {
-            preserve_unreferenced_objects: true,
-            ..WriterOptions::default()
-        };
-
-        let queue = initialize_live_queue(&mut pdf, &options, BTreeSet::new(), &[])?;
-        assert!(queue.raw_old_to_new.contains_key(&ObjGen::new(5, 65_536)));
         Ok(())
     }
 

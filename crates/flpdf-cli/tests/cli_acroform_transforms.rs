@@ -443,76 +443,23 @@ fn top_level_generate_appearances_routes_to_canonical_writer() {
     );
 }
 
-/// Companion to the `--qdf` case above: without `--qdf`, qpdf's own
-/// `QPDFWriter::willFilterStream` (`QPDFWriter.cc:1254-1314`) computes
-/// `encode_flags = 0` and `decode_level = qpdf_dl_none` for
-/// `--compress-streams=n`, so `QPDF_Stream::pipeStreamData`
-/// (`QPDF_Stream.cc:504`) takes `filter = false` and never runs the
-/// token-filter pass that installs the generated marked-content block --
-/// the pre-existing "BT (Hello) Tj ET" content is written unchanged, even
-/// though `--generate-appearances` ran and the widget's value did not
-/// change. This is qpdf's own observed behavior (flpdf-wthas), not a flpdf
-/// bug; pin it directly against qpdf 11.9.0 so it isn't mistaken for one.
+/// Companion to the `--qdf` case above: without `--qdf`, qpdf 12.4.3 still
+/// filters the appearance stream with its generalized default decode level
+/// (`QPDFWriter_private.hh`), so the token-filter pass installs the generated
+/// marked-content block. qpdf 11.9.0 left the stale `BT (Hello) Tj ET`
+/// content in place here; flpdf follows 12.4.3, whose output for
+/// `qpdf --static-id --generate-appearances --compress-streams=n` is
+/// byte-identical to flpdf's.
 ///
 /// `--show-object --filtered-stream-data` is a read-only inspection route
 /// that is not driven by `QPDFWriter`'s `compress_streams` setting at all,
-/// so it cannot observe this write-time behavior -- both tools must
-/// actually write an output file and the appearance must be read back from
-/// it, matching `top_level_generate_appearances_routes_to_canonical_writer`
-/// above.
+/// so it cannot observe this write-time behavior -- the output file must be
+/// written and the appearance read back from it.
 #[test]
-fn top_level_generate_appearances_compress_streams_n_without_qdf_stays_stale_like_qpdf() {
-    if !qpdf_available() {
-        if std::env::var_os("CI").is_some() {
-            panic!("{EXPECTED_QPDF_VERSION} is required for this parity test on CI");
-        }
-        eprintln!("skipping: {EXPECTED_QPDF_VERSION} is not available");
-        return;
-    }
+fn top_level_generate_appearances_compress_streams_n_without_qdf_regenerates_like_qpdf_12() {
     let temp = tempfile::tempdir().unwrap();
     let input = temp.path().join("stale-ap-tx.pdf");
     std::fs::write(&input, tx_widget_with_ap_needing_appearances()).unwrap();
-
-    let read_appearance = |output: &Path| -> Vec<u8> {
-        let mut pdf = Pdf::open(BufReader::new(File::open(output).unwrap())).unwrap();
-        let widget_ref = first_widget_ref(&mut pdf);
-        let mut helper = AnnotationObjectHelper::new(pdf.get_object_handle(widget_ref));
-        helper
-            .get_appearance_stream(b"/N")
-            .unwrap()
-            .get_stream_data(DecodeLevel::Generalized)
-            .expect("/AP/N must be present after --generate-appearances")
-            .to_vec()
-    };
-
-    let qpdf_output = temp.path().join("qpdf-out.pdf");
-    let qpdf = ProcessCommand::new("qpdf")
-        .args([
-            "--static-id",
-            "--generate-appearances",
-            "--compress-streams=n",
-        ])
-        .arg(&input)
-        .arg(&qpdf_output)
-        .output()
-        .expect("qpdf 11.9.0 must be available");
-    assert!(qpdf.status.success(), "qpdf write failed: {qpdf:?}");
-    let qpdf_appearance = read_appearance(&qpdf_output);
-    assert!(
-        !qpdf_appearance
-            .windows(7)
-            .any(|window| window == b"/Tx BMC"),
-        "qpdf itself must leave the appearance stale (no /Tx BMC) for \
-         --compress-streams=n without --qdf: {}",
-        String::from_utf8_lossy(&qpdf_appearance)
-    );
-    assert!(
-        qpdf_appearance
-            .windows(16)
-            .any(|window| window == b"BT (Hello) Tj ET"),
-        "qpdf must preserve the pre-existing appearance content unchanged: {}",
-        String::from_utf8_lossy(&qpdf_appearance)
-    );
 
     let flpdf_output = temp.path().join("flpdf-out.pdf");
     let flpdf = Command::cargo_bin("flpdf")
@@ -526,15 +473,20 @@ fn top_level_generate_appearances_compress_streams_n_without_qdf_stays_stale_lik
         .arg(&flpdf_output)
         .output()
         .unwrap();
-    assert_eq!(flpdf.status.code(), qpdf.status.code());
     assert!(flpdf.status.success(), "flpdf write failed: {flpdf:?}");
-    let flpdf_appearance = read_appearance(&flpdf_output);
-    assert_eq!(
-        flpdf_appearance,
-        qpdf_appearance,
-        "stale (non-regenerated) appearance content must match qpdf 11.9.0\nqpdf: {}\nflpdf: {}",
-        String::from_utf8_lossy(&qpdf_appearance),
-        String::from_utf8_lossy(&flpdf_appearance)
+    let mut pdf = Pdf::open(BufReader::new(File::open(&flpdf_output).unwrap())).unwrap();
+    let widget_ref = first_widget_ref(&mut pdf);
+    let mut helper = AnnotationObjectHelper::new(pdf.get_object_handle(widget_ref));
+    let appearance = helper
+        .get_appearance_stream(b"/N")
+        .unwrap()
+        .get_stream_data(DecodeLevel::Generalized)
+        .expect("/AP/N must be present after --generate-appearances")
+        .to_vec();
+    assert!(
+        appearance.windows(7).any(|window| window == b"/Tx BMC"),
+        "the appearance must be regenerated like qpdf 12.4.3: {}",
+        String::from_utf8_lossy(&appearance)
     );
 }
 

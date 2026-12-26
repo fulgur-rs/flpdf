@@ -3829,14 +3829,28 @@ fn parse_xref_table(
             match parsed.in_use {
                 b'f' => {
                     let _next = offset;
-                    entries.push(ParsedXrefEntry::Free { object_ref });
+                    // qpdf 12.4.3 `insertFreeXrefEntry` ignores object
+                    // numbers above `xref_table_max_id`
+                    // (`QPDF_objects.cc:1192-1197`).
+                    if i64::from(object_number) <= i64::from(warning_owner.xref_table_max_id()) {
+                        entries.push(ParsedXrefEntry::Free { object_ref });
+                    }
                 }
                 b'n' => {
                     entries.push(ParsedXrefEntry::Live);
                     // The xref row grammar above accepts digits only, so the
                     // qpdf `qpdf_offset_t` result is nonnegative here.
                     let offset = offset as u64;
-                    registration.insert_xref_entry(object_ref, XrefEntry::Uncompressed { offset });
+                    // qpdf 12.4.3 `insertXrefEntry` silently ignores invalid
+                    // or impossibly large object ids and generations
+                    // (`QPDF_objects.cc:1142-1148`).
+                    if object_number > 0
+                        && i64::from(object_number) <= i64::from(warning_owner.xref_table_max_id())
+                        && (0..65535).contains(&generation)
+                    {
+                        registration
+                            .insert_xref_entry(object_ref, XrefEntry::Uncompressed { offset });
+                    }
                 }
                 // cov:ignore-start: parse_xref_entry_line accepts only the
                 // two in-use markers handled above.
@@ -5011,7 +5025,7 @@ mod final_handle_tests {
     }
 
     #[test]
-    fn failed_previous_xref_read_keeps_raw_rows_on_the_canonical_owner() {
+    fn failed_previous_xref_read_drops_out_of_range_generation_rows_like_qpdf_12() {
         let mut bytes = b"%PDF-1.4\n".to_vec();
         let root_offset = bytes.len();
         bytes.extend_from_slice(
@@ -5041,13 +5055,11 @@ mod final_handle_tests {
         );
 
         let invalid_generation = ObjGen::new(2, 65_536);
-        assert_eq!(
-            owner.raw_xref_entries().get(&invalid_generation),
-            Some(&XrefEntry::Uncompressed {
-                offset: invalid_generation_offset as u64,
-            }),
-            "qpdf keeps the raw row on QPDF::Members while reading the /Prev chain"
-        );
+        // qpdf 12.4.3 `insertXrefEntry` ignores a row whose generation is
+        // outside `0..65535` (`QPDF_objects.cc`), so the row never reaches the
+        // owner even though the /Prev read fails afterwards.
+        assert_eq!(owner.raw_xref_entries().get(&invalid_generation), None);
+        assert!(owner.raw_xref_entries().contains_key(&ObjGen::new(1, 0)));
     }
 
     #[test]

@@ -929,6 +929,13 @@ where
                             };
                             match self.pdf.replace_object(object_ref, replacement) {
                                 Ok(target) => {
+                                    // qpdf constructs the empty stream with
+                                    // offset 0, and the parsed offset is
+                                    // set only once, so the description
+                                    // added next keeps it
+                                    // (`QPDF_json.cc:577-580`,
+                                    // `QPDF_Stream.cc:281-289`).
+                                    target.set_parsed_offset_if_unset(0);
                                     self.set_object_description(&target, value);
                                     self.next_obj = Some(target);
                                 }

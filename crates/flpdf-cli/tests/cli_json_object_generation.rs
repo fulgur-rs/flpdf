@@ -75,9 +75,7 @@ fn incremental_generation_pdf_bytes() -> Vec<u8> {
     pdf
 }
 
-/// Make a standard fixture expose an in-use object-zero xref row. qpdf keeps
-/// that raw identity in `getAllObjects`, even though object zero is not a
-/// valid indirect reference in ordinary PDF object syntax.
+/// Make a standard fixture expose an in-use object-zero xref row.
 fn object_zero_in_use_pdf_bytes() -> Vec<u8> {
     let mut pdf = include_bytes!("../../../tests/fixtures/compat/one-page.pdf").to_vec();
     let old = b"0000000000 65535 f ";
@@ -146,20 +144,24 @@ fn json_object_map_preserves_only_the_active_incremental_generation() {
     );
 }
 
+/// qpdf 12.4.3 `insertXrefEntry` ignores an in-use row for object zero, so
+/// the JSON object map no longer lists `obj:0 0 R`; the expected bytes are
+/// qpdf 12.4.3's output (`tests/golden/qpdf12/README.md`).
 #[test]
-fn json_object_map_keeps_an_in_use_object_zero_xref_identity() {
-    assert_json_object_map_matches_qpdf(
-        object_zero_in_use_pdf_bytes(),
-        &[
-            "obj:0 0 R",
-            "obj:1 0 R",
-            "obj:2 0 R",
-            "obj:3 0 R",
-            "obj:4 0 R",
-            "obj:5 0 R",
-            "obj:6 0 R",
-            "obj:7 0 R",
-            "trailer",
-        ],
+fn json_object_map_ignores_an_in_use_object_zero_xref_row_like_qpdf_12() {
+    let mut input = tempfile::NamedTempFile::new().unwrap();
+    input.write_all(&object_zero_in_use_pdf_bytes()).unwrap();
+    let flpdf = Command::cargo_bin("flpdf")
+        .unwrap()
+        .args(["--json=2", "--json-output=2"])
+        .arg(input.path())
+        .output()
+        .unwrap();
+    assert_eq!(flpdf.status.code(), Some(0));
+    assert!(flpdf.stderr.is_empty());
+    let expected = include_str!("../../../tests/golden/qpdf12/object-zero-in-use.json.txt");
+    assert_eq!(
+        String::from_utf8_lossy(&flpdf.stdout).replace("\r\n", "\n"),
+        expected.replace("\r\n", "\n")
     );
 }

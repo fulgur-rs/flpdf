@@ -3281,9 +3281,21 @@ fn json_qpdf_preparation_resolves_lazy_objects_and_exact_free_generations() {
         .output()
         .unwrap();
 
-    assert!(output.status.success());
-    assert!(output.stderr.is_empty());
+    // qpdf 12.4.3 ignores the `200 7 f` row (object 200 is above its
+    // file-size-derived object-ID limit), so /Size 201 now draws a warning.
+    assert_eq!(output.status.code(), Some(3));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr).replace("\r\n", "\n"),
+        format!(
+            "WARNING: {}: reported number of objects (201) is not one plus the highest object \
+             number (20)\nflpdf: operation succeeded with warnings\n",
+            fixture.path().display()
+        )
+    );
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    // The object map below still follows qpdf 11.9.0: qpdf 12.4.3 turns a
+    // dangling reference parsed after open into a direct null
+    // (`Objects::getObjectForParser`), which flpdf does not do yet.
     assert_eq!(json_qpdf_metadata(&json)["maxobjectid"], 88);
     let objects = &json["qpdf"][1];
     assert_eq!(objects["obj:8 0 R"], serde_json::json!({"value": null}));
@@ -5321,10 +5333,13 @@ fn assert_only_bad_reference_warnings(output: &std::process::Output, label: &str
         .lines()
         .filter(|line| line.starts_with("WARNING: "))
         .collect();
+    // qpdf 12.4.3 also drops free xref rows above its object-ID limit, which
+    // can leave /Size larger than one plus the highest object number.
     assert!(
         warnings
             .iter()
-            .all(|line| line.contains("treating bad indirect reference (")),
+            .all(|line| line.contains("treating bad indirect reference (")
+                || line.contains("reported number of objects (")),
         "{label}: {stderr}"
     );
     if warnings.is_empty() {
@@ -9355,6 +9370,9 @@ fn copy_attachments_from_opens_each_donor_at_its_verbose_boundary() {
         .args([
             "--static-id",
             "--compress-streams=n",
+            // Keep the copied streams as they are: qpdf 12.4.3 would decode
+            // them by default, while the 11.9.0 oracle does not.
+            "--decode-level=none",
             "--verbose",
             "--copy-attachments-from",
         ])
@@ -9372,6 +9390,9 @@ fn copy_attachments_from_opens_each_donor_at_its_verbose_boundary() {
         .args([
             "--static-id",
             "--compress-streams=n",
+            // Keep the copied streams as they are: qpdf 12.4.3 would decode
+            // them by default, while the 11.9.0 oracle does not.
+            "--decode-level=none",
             "--verbose",
             "--copy-attachments-from",
         ])

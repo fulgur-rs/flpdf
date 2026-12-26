@@ -144,6 +144,10 @@ fn write_linearized(pdf: &mut Pdf<Cursor<Vec<u8>>>, encrypted: bool) {
     writer.set_compress_streams(false);
     writer.set_static_id(true);
     writer.set_linearization(true);
+    // qpdf 12.4.3 writers default to generalized decoding
+    // (`QPDFWriter_private.hh`); these bounds measure layout bookkeeping, so
+    // keep stream data out of the measurement.
+    writer.set_decode_level(flpdf::DecodeLevel::None);
     if encrypted {
         writer.set_encryption_parameters(EncryptParams::v4_aes128(b"user", b"owner"));
     }

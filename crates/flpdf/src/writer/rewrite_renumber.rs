@@ -1128,37 +1128,6 @@ mod tests {
     }
 
     #[test]
-    fn writer_local_raw_ref_keeps_a_raw_generation_stream_unregistered() {
-        let mut pdf = Pdf::open(Cursor::new(raw_stream_pdf())).expect("open raw stream PDF");
-        let handle = pdf
-            .get_all_objects()
-            .unwrap()
-            .into_iter()
-            .find(|handle| handle.qpdf_obj_gen() == Some(ObjGen::new(5, 65_536)))
-            .expect("raw stream cache entry");
-        let raw = handle.qpdf_obj_gen().expect("raw identity");
-        assert_eq!(
-            writer_local_raw_ref(raw),
-            Some(ObjectRef::new(u32::MAX - 5, 0))
-        );
-        assert_eq!(pdf.get_all_objects().unwrap().len(), 2);
-    }
-
-    #[test]
-    fn preserve_walk_reuses_raw_qpdf_identity_for_an_ordinary_seed() {
-        let mut pdf = Pdf::open(Cursor::new(raw_stream_pdf())).expect("open raw stream PDF");
-        let local_ref = writer_local_raw_ref(ObjGen::new(5, 65_536)).unwrap();
-
-        let renumber = ObjectStreamRenumber::build(&mut pdf, &[], false, &BTreeSet::new(), true)
-            .expect("preserve walk should resolve raw source seeds");
-
-        assert_eq!(
-            renumber.raw_source_for(local_ref),
-            Some(ObjGen::new(5, 65_536))
-        );
-    }
-
-    #[test]
     fn reachability_walk_accepts_a_direct_catalog_root() {
         let bytes = include_bytes!("../../../../tests/fixtures/compat/direct-root-one-page.pdf");
         let mut pdf = Pdf::open(Cursor::new(bytes.to_vec())).expect("open direct-root PDF");
