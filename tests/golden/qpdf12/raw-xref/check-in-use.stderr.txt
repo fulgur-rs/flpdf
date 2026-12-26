@@ -1,0 +1,2 @@
+WARNING: in-use.pdf: reported number of objects (6) is not one plus the highest object number (4)
+qpdf: operation succeeded with warnings

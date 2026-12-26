@@ -5493,7 +5493,9 @@ mod final_handle_writer_tests {
     }
 
     #[test]
-    fn special_stream_setup_repairs_decode_only_without_enabling_container_markers() {
+    fn special_stream_setup_skips_decode_only_writes_like_qpdf_12() {
+        // qpdf 12.4.3 `QPDFWriter::write` only calls `initializeSpecialStreams`
+        // for QDF or content normalization (`QPDFWriter.cc:2361-2363`).
         let mut pdf = Pdf::open(Cursor::new(
             include_bytes!("../../../tests/fixtures/compat/qdf-contents-ref-array.pdf").to_vec(),
         ))
@@ -5503,19 +5505,9 @@ mod final_handle_writer_tests {
             ..WriterOptions::default()
         };
 
-        let streams = initialize_special_streams(&mut pdf, &options)
+        assert!(initialize_special_streams(&mut pdf, &options)
             .expect("decode-only setup succeeds")
-            .expect("decode-only setup must repair and snapshot pages");
-
-        assert_eq!(streams.pages, vec![ObjGen::new(3, 0)]);
-        assert_eq!(streams.page_seq.get(&ObjGen::new(3, 0)), Some(&1));
-        assert!(streams
-            .normalized_streams_raw()
-            .contains(&ObjGen::new(6, 0)));
-        assert!(streams
-            .normalized_streams_raw()
-            .contains(&ObjGen::new(7, 0)));
-        assert!(streams.content_container_refs.is_empty());
+            .is_none());
     }
 
     #[test]

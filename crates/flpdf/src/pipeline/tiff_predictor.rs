@@ -276,19 +276,9 @@ mod tests {
     }
 
     #[test]
-    fn constructor_uses_qpdf_u32_wrapped_row_geometry() {
-        let mut sink = RecordingSink::new(&[], &[]);
-        let predictor = TiffPredictor::new(
-            "tiff decode",
-            &mut sink,
-            TiffPredictorAction::Decode,
-            1_073_741_825,
-            4,
-            8,
-        );
-        let predictor = predictor.expect("qpdf's wrapped row width is four bytes");
-        assert_eq!(predictor.bytes_per_row, 4);
-
+    fn constructor_uses_qpdf_12_64_bit_row_geometry() {
+        // qpdf 12.4.3 computes the row width in 64 bits
+        // (`Pl_TIFFPredictor.cc`), so these widths no longer wrap.
         let mut sink = RecordingSink::new(&[], &[]);
         let predictor = TiffPredictor::new(
             "tiff decode",
@@ -298,8 +288,17 @@ mod tests {
             1,
             8,
         )
-        .expect("qpdf accepts the wrapped byte count before row data is written");
-        assert_eq!(predictor.bytes_per_row, 536_870_911);
+        .expect("u32::MAX one-byte columns fit in 32 bits");
+        assert_eq!(predictor.bytes_per_row, 4_294_967_295);
+        assert_eq!(
+            construction_error(1_073_741_825, 4, 8).to_string(),
+            "TIFFPredictor created with invalid columns value"
+        );
+        assert_eq!(
+            construction_error(4, u32::MAX, 8).to_string(),
+            "TIFFPredictor created with bits_per_sample and samples_per_pixel values that \
+             cause overflow"
+        );
     }
 
     #[test]
@@ -449,34 +448,6 @@ mod tests {
                 case.columns, case.colors, case.bits
             );
         }
-    }
-
-    #[test]
-    fn wrapped_byte_geometry_stops_at_the_available_row_bytes() {
-        // 8 * columns * colors wraps to 8, so qpdf's row width is one byte
-        // even though the logical row has many more samples than that byte.
-        let (encoded, _) = run(TiffPredictorAction::Encode, 178_956_971, 3, 8, &[&[42]]);
-
-        assert_eq!(encoded, [42]);
-    }
-
-    #[test]
-    fn exhausted_packed_row_maps_to_a_runtime_error() {
-        let mut sink = RecordingSink::new(&[], &[]);
-        let mut predictor = TiffPredictor::new(
-            "tiff",
-            &mut sink,
-            TiffPredictorAction::Decode,
-            2_863_311_531,
-            3,
-            1,
-        )
-        .unwrap();
-
-        assert_eq!(
-            predictor.write(&[0]).unwrap_err().to_string(),
-            "overflow reading bit stream: wanted = 1; available = 0"
-        );
     }
 
     #[test]

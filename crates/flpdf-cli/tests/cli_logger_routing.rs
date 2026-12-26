@@ -239,6 +239,32 @@ fn binary_linearized_pdf_dash_writes_pass1_independently() {
         .any(|window| window == b"% hint_offset="));
 }
 
+/// `qpdf --linearize --static-id --compress-streams=n --linearize-pass1=...`
+/// on the one-page fixture, as written by qpdf 12.4.3 (see
+/// `tests/golden/qpdf12/README.md`).
+#[test]
+fn linearize_pass1_artifact_matches_qpdf_12_without_object_streams() {
+    let directory = tempfile::tempdir().unwrap();
+    let final_path = directory.path().join("final.pdf");
+    let pass1_path = directory.path().join("pass1.pdf");
+    let output = ProcessCommand::new(assert_cmd::cargo::cargo_bin!("flpdf"))
+        .args(["--linearize", "--static-id", "--compress-streams=n"])
+        .arg(format!("--linearize-pass1={}", pass1_path.display()))
+        .arg(ONE_PAGE)
+        .arg(&final_path)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "flpdf failed: {output:?}");
+    assert_eq!(
+        std::fs::read(&final_path).unwrap(),
+        include_bytes!("../../../tests/golden/qpdf12/one-page-linearize-compress-n.pdf")
+    );
+    assert_eq!(
+        std::fs::read(&pass1_path).unwrap(),
+        include_bytes!("../../../tests/golden/qpdf12/one-page-linearize-compress-n-pass1.pdf")
+    );
+}
+
 #[test]
 fn qpdf_differential_matches_linearize_pass1_artifact() {
     if !qpdf_available() {
@@ -246,10 +272,10 @@ fn qpdf_differential_matches_linearize_pass1_artifact() {
     }
 
     let directory = tempfile::tempdir().unwrap();
-    for (name, input, object_streams) in [
-        ("classic", ONE_PAGE, false),
-        ("objstm", LARGE_LINEARIZED, true),
-    ] {
+    // The classic case decodes the content stream with qpdf 12.4.3's
+    // generalized default; it is compared with committed 12.4.3 output in
+    // `linearize_pass1_artifact_matches_qpdf_12_without_object_streams`.
+    for (name, input, object_streams) in [("objstm", LARGE_LINEARIZED, true)] {
         let qpdf_final = directory.path().join(format!("qpdf-{name}-final.pdf"));
         let qpdf_pass1 = directory.path().join(format!("qpdf-{name}-pass1.pdf"));
         let flpdf_final = directory.path().join(format!("flpdf-{name}-final.pdf"));

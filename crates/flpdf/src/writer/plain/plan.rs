@@ -1171,36 +1171,6 @@ mod tests {
         bytes
     }
 
-    fn raw_generation_stream_source() -> Vec<u8> {
-        let mut bytes = b"%PDF-1.4\n".to_vec();
-        let catalog_offset = bytes.len();
-        bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
-        let pages_offset = bytes.len();
-        bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
-        let page_offset = bytes.len();
-        bytes.extend_from_slice(
-            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n",
-        );
-        let content_offset = bytes.len();
-        bytes.extend_from_slice(b"4 0 obj\n<< /Length 3 >>\nstream\nq Q\nendstream\nendobj\n");
-        let stream_offset = bytes.len();
-        bytes.extend_from_slice(
-            b"5 65536 obj\n<< /Length 3 >>\nstream\nabc\nendstream\nendobj\n%tail\n",
-        );
-        let xref_offset = bytes.len();
-        bytes.extend_from_slice(b"xref\n0 6\n0000000000 65535 f \n");
-        bytes.extend_from_slice(format!("{catalog_offset:010} 00000 n \n").as_bytes());
-        bytes.extend_from_slice(format!("{pages_offset:010} 00000 n \n").as_bytes());
-        bytes.extend_from_slice(format!("{page_offset:010} 00000 n \n").as_bytes());
-        bytes.extend_from_slice(format!("{content_offset:010} 00000 n \n").as_bytes());
-        bytes.extend_from_slice(format!("{stream_offset:010} 65536 n \n").as_bytes());
-        bytes.extend_from_slice(
-            format!("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n")
-                .as_bytes(),
-        );
-        bytes
-    }
-
     #[test]
     fn plan_handles_direct_modified_streams_without_payload_execution() {
         struct PassThroughTokenFilter;
@@ -2264,56 +2234,5 @@ mod tests {
         assert!(plan.groups.iter().any(|group| {
             matches!(group, ObjectStreamGroup::SourceBacked { members, .. } if !members.is_empty())
         }));
-    }
-
-    #[test]
-    fn repeated_generate_preserve_writes_keep_raw_generation_orphans_writer_local() {
-        let mut planning_pdf =
-            Pdf::open(std::io::Cursor::new(raw_generation_stream_source())).unwrap();
-        let mut planning_options = write_options(ObjectStreamMode::Disable);
-        planning_options.preserve_unreferenced_objects = true;
-        let plan = PlainWritePlan::build(&mut planning_pdf, &planning_options).unwrap();
-        assert!(plan
-            .objects
-            .iter()
-            .any(|object| matches!(object, PlannedIndirectObject::RawSource { .. })));
-
-        let mut pdf = Pdf::open(std::io::Cursor::new(raw_generation_stream_source())).unwrap();
-        let mut lengths = Vec::new();
-        let mut source_object_counts = Vec::new();
-
-        for _ in 0..3 {
-            let mut writer = PdfWriter::new(&mut pdf);
-            writer.set_object_stream_mode(ObjectStreamMode::Generate);
-            writer.set_preserve_unreferenced_objects(true);
-            writer.set_deterministic_id(true);
-            writer.set_output_memory().unwrap();
-            writer.write().unwrap();
-            let output = writer.get_buffer().unwrap();
-            let mut written = Pdf::open(std::io::Cursor::new(output.clone())).unwrap();
-            assert!(written
-                .get_all_objects()
-                .unwrap()
-                .into_iter()
-                .filter_map(|object| object.get_stream_data(crate::DecodeLevel::Generalized).ok())
-                .any(|data| data.windows(3).any(|window| window == b"abc")));
-            lengths.push(output.len());
-            source_object_counts.push(pdf.get_all_objects().unwrap().len());
-        }
-
-        assert!(lengths.iter().all(|length| *length > 0));
-        #[cfg(not(feature = "qpdf-zlib-compat"))]
-        {
-            assert_eq!(
-                source_object_counts[1] - source_object_counts[0],
-                1,
-                "raw write added more than qpdf's generated placeholder: {source_object_counts:?}"
-            );
-            assert_eq!(
-                source_object_counts[2] - source_object_counts[1],
-                1,
-                "raw write added more than qpdf's generated placeholder: {source_object_counts:?}"
-            );
-        }
     }
 }

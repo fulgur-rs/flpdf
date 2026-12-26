@@ -403,11 +403,23 @@ mod tests {
     }
 
     #[test]
-    fn row_width_that_wraps_32_bit_arithmetic_is_rejected() {
-        // 2^29 columns of one 8-bit sample wraps the 32-bit product to zero.
+    fn row_geometry_uses_qpdf_12_64_bit_arithmetic() {
+        // qpdf 12.4.3 computes the row width in 64 bits (`Pl_PNGFilter.cc`):
+        // 2^29 one-byte columns no longer wraps to zero.
+        let mut sink = RecordingSink::new(&[], &[]);
+        let filter = PngFilter::new("png", &mut sink, PngFilterAction::Decode, 536_870_912, 1, 8)
+            .expect("2^29 bytes per row fits in 32 bits");
+        assert_eq!(filter.bytes_per_row, 536_870_912);
+        assert_eq!(filter.bytes_per_pixel, 1);
+        // The row width plus its filter-type byte must fit in 32 bits.
         assert_eq!(
-            construction_error(536_870_912, 1, 8).to_string(),
+            construction_error(u32::MAX, 1, 8).to_string(),
             "PNGFilter created with invalid columns value"
+        );
+        assert_eq!(
+            construction_error(4, u32::MAX, 16).to_string(),
+            "PNGFilter created with bits_per_sample and samples_per_pixel values that cause \
+             overflow"
         );
     }
 

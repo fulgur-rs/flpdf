@@ -260,8 +260,20 @@ fn top_level_pages_linearize_retries_invalid_flate_content_like_qpdf() {
         "flpdf stderr: {}",
         String::from_utf8_lossy(&flpdf.stderr)
     );
-    let qpdf_stderr = String::from_utf8_lossy(&qpdf.stderr).replace("qpdf:", "flpdf:");
-    assert_eq!(String::from_utf8_lossy(&flpdf.stderr), qpdf_stderr);
+    // qpdf 12.4.3 turns filtering off for the stream after the first retry
+    // (`QPDF_Stream.cc`, `setFilterOnWrite(false)`), so the second
+    // linearization pass writes it raw without warning again; qpdf 11.9.0
+    // repeated both warnings.
+    let warning = format!("WARNING: {input} (offset 272): ");
+    assert_eq!(
+        String::from_utf8_lossy(&flpdf.stderr).replace("\r\n", "\n"),
+        format!(
+            "{warning}error decoding stream data for object 4 0: stream inflate: inflate: data: \
+             incorrect header check\n\
+             {warning}stream will be re-processed without filtering to avoid data loss\n\
+             flpdf: operation succeeded with warnings; resulting file may have some problems\n"
+        )
+    );
     assert_eq!(
         std::fs::read(&flpdf_output).unwrap(),
         std::fs::read(&qpdf_output).unwrap(),

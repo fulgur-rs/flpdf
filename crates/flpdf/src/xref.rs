@@ -5025,7 +5025,7 @@ mod final_handle_tests {
     }
 
     #[test]
-    fn failed_previous_xref_read_keeps_raw_rows_on_the_canonical_owner() {
+    fn failed_previous_xref_read_drops_out_of_range_generation_rows_like_qpdf_12() {
         let mut bytes = b"%PDF-1.4\n".to_vec();
         let root_offset = bytes.len();
         bytes.extend_from_slice(
@@ -5055,13 +5055,11 @@ mod final_handle_tests {
         );
 
         let invalid_generation = ObjGen::new(2, 65_536);
-        assert_eq!(
-            owner.raw_xref_entries().get(&invalid_generation),
-            Some(&XrefEntry::Uncompressed {
-                offset: invalid_generation_offset as u64,
-            }),
-            "qpdf keeps the raw row on QPDF::Members while reading the /Prev chain"
-        );
+        // qpdf 12.4.3 `insertXrefEntry` ignores a row whose generation is
+        // outside `0..65535` (`QPDF_objects.cc`), so the row never reaches the
+        // owner even though the /Prev read fails afterwards.
+        assert_eq!(owner.raw_xref_entries().get(&invalid_generation), None);
+        assert!(owner.raw_xref_entries().contains_key(&ObjGen::new(1, 0)));
     }
 
     #[test]

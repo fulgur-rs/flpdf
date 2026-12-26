@@ -93,8 +93,11 @@ fn value_swapped_into_an_unknown_generation_survives_preserve_unreferenced() {
     }
 }
 
+/// qpdf 12.4.3 `insertXrefEntry` drops an xref row whose generation is
+/// 65535 or more, so a `5 65536` orphan never reaches the writer:
+/// `qpdf --preserve-unreferenced` does not write its value.
 #[test]
-fn raw_generation_orphan_survives_preserve_unreferenced() {
+fn out_of_range_generation_orphan_is_dropped_like_qpdf_12() {
     for mode in [ObjectStreamMode::Disable, ObjectStreamMode::Generate] {
         let mut pdf =
             Pdf::open(Cursor::new(matching_raw_generation_orphan_pdf())).expect("open PDF");
@@ -112,9 +115,6 @@ fn raw_generation_orphan_survives_preserve_unreferenced() {
             .windows(b"\n45\n".len())
             .filter(|window| *window == b"\n45\n")
             .count();
-        assert!(
-            value_count == 1,
-            "raw-generation orphan must be emitted once in {mode:?} mode, got {value_count}"
-        );
+        assert_eq!(value_count, 0, "{mode:?}");
     }
 }
