@@ -275,7 +275,8 @@ fn qpdf_differential_matches_linearize_pass1_artifact() {
     // The classic case decodes the content stream with qpdf 12.4.3's
     // generalized default; it is compared with committed 12.4.3 output in
     // `linearize_pass1_artifact_matches_qpdf_12_without_object_streams`.
-    for (name, input, object_streams) in [("objstm", LARGE_LINEARIZED, true)] {
+    {
+        let (name, input, object_streams) = ("objstm", LARGE_LINEARIZED, true);
         let qpdf_final = directory.path().join(format!("qpdf-{name}-final.pdf"));
         let qpdf_pass1 = directory.path().join(format!("qpdf-{name}-pass1.pdf"));
         let flpdf_final = directory.path().join(format!("flpdf-{name}-final.pdf"));
