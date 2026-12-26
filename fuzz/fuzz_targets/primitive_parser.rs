@@ -55,6 +55,8 @@ fn parse_fixture_objects(input: &[u8]) {
 }
 
 fuzz_target!(|input: &[u8]| {
+    // qpdf's fuzzers turn on fuzz mode before each input (`fuzz/qpdf_fuzzer.cc:21`).
+    flpdf::global::options::set_fuzz_mode(true);
     // Exercise the standalone-object boundary directly for arbitrary bytes.
     let _ = ObjectHandle::parse(input);
 

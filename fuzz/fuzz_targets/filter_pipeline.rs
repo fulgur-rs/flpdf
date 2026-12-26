@@ -222,6 +222,8 @@ fn pipe_filter_chain<R: Read + Seek + 'static>(pdf: &Pdf<R>, data: &[u8]) {
 }
 
 fuzz_target!(|data: &[u8]| {
+    // qpdf's fuzzers turn on fuzz mode before each input (`fuzz/qpdf_fuzzer.cc:21`).
+    flpdf::global::options::set_fuzz_mode(true);
     let base: Arc<[u8]> = Arc::from(BASE_PDF);
     let pdf = flpdf::Pdf::open_mem_with_options(
         Arc::clone(&base),

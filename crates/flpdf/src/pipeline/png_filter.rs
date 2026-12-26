@@ -56,10 +56,10 @@ impl<'a> PngFilter<'a> {
             ));
         }
         // qpdf 12.4.3 widens the row geometry to 64 bits and rejects values
-        // that do not fit in 32 bits (`Pl_PNGFilter.cc:40-50`). Its
-        // `columns` overflow check cannot fail for a `u32` argument, and the
+        // that do not fit in 32 bits (`Pl_PNGFilter.cc:40-52`). Its
+        // `columns` overflow check cannot fail for a `u32` argument. The
         // memory-limit check is only active with a nonzero `png_max_memory`,
-        // which is zero unless qpdf runs in fuzz mode.
+        // which is zero unless fuzz mode is on.
         let bits_per_pixel = u64::from(bits_per_sample) * u64::from(samples_per_pixel);
         if u32::try_from(bits_per_pixel + 7).is_err() {
             return Err(PipelineError::runtime(
@@ -73,6 +73,10 @@ impl<'a> PngFilter<'a> {
             return Err(PipelineError::runtime(
                 "PNGFilter created with invalid columns value",
             ));
+        }
+        let memory_limit = crate::global::Limits::png_max_memory();
+        if memory_limit > 0 && bytes_per_row > memory_limit / 2 {
+            return Err(PipelineError::runtime("PNGFilter memory limit exceeded"));
         }
 
         let bytes_per_row = bytes_per_row as usize;
@@ -392,6 +396,24 @@ mod tests {
             PngFilter::new("png", &mut sink, PngFilterAction::Decode, 4, 1, bits)
                 .expect("every legal bit depth is accepted");
         }
+    }
+
+    #[test]
+    fn rows_wider_than_half_the_memory_limit_are_rejected() {
+        // qpdf `Pl_PNGFilter.cc:51-52`: the limit is checked against the row
+        // width without its filter-type byte. Unit-test state is per thread.
+        crate::global::Limits::set_png_max_memory(10);
+        let mut sink = RecordingSink::new(&[], &[]);
+        PngFilter::new("png", &mut sink, PngFilterAction::Decode, 5, 1, 8)
+            .expect("five bytes per row is half of the limit");
+        assert_eq!(
+            construction_error(6, 1, 8).to_string(),
+            "PNGFilter memory limit exceeded"
+        );
+        crate::global::Limits::set_png_max_memory(0);
+        let mut sink = RecordingSink::new(&[], &[]);
+        PngFilter::new("png", &mut sink, PngFilterAction::Decode, 6, 1, 8)
+            .expect("a zero limit is no limit");
     }
 
     #[test]

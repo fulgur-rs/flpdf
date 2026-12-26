@@ -16,6 +16,8 @@ use flpdf::{Pdf, PdfOpenOptions};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
+    // qpdf's fuzzers turn on fuzz mode before each input (`fuzz/qpdf_fuzzer.cc:21`).
+    flpdf::global::options::set_fuzz_mode(true);
     let _ = Json::parse(data);
     // `create_from_json` requires a `'static` source, so share one owned copy.
     let shared: Arc<[u8]> = Arc::from(data);

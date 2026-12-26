@@ -78,6 +78,8 @@ fn test_outlines(pdf: &mut Pdf<Cursor<Arc<[u8]>>>) -> flpdf::Result<()> {
 }
 
 fuzz_target!(|data: &[u8]| {
+    // qpdf's fuzzers turn on fuzz mode before each input (`fuzz/qpdf_fuzzer.cc:21`).
+    flpdf::global::options::set_fuzz_mode(true);
     let shared: Arc<[u8]> = Arc::from(data);
     if let Ok(mut pdf) = Pdf::open_mem(Arc::clone(&shared)) {
         let _ = test_pages(&mut pdf);
