@@ -1,0 +1,6 @@
+--global
+--parser-max-errors= +5
+--parser-max-container-size-damaged=+9
+--
+global.pdf
+--check

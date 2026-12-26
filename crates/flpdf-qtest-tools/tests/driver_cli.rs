@@ -406,11 +406,11 @@ fn too_many_arguments_print_exact_usage_and_exit_two() {
 #[test]
 fn unsupported_test_reads_valid_pdf_then_fails_loud() {
     driver()
-        .args(["99", minimal_pdf()])
+        .args(["103", minimal_pdf()])
         .assert()
         .code(2)
         .stdout("")
-        .stderr("invalid test 99\n");
+        .stderr("invalid test 103\n");
 }
 
 #[test]
@@ -428,7 +428,7 @@ fn malformed_pdf_error_precedes_unsupported_test_lookup() {
     );
 
     driver()
-        .args(["99", filename])
+        .args(["103", filename])
         .assert()
         .code(2)
         .stdout("")
@@ -551,13 +551,31 @@ fn test_90_drains_accumulated_warnings_before_a_terminal_update_error() {
 }
 
 #[test]
+fn test_99_reads_adjacent_compressed_objects() {
+    // qpdf 12.4.3's `test_driver 99 no-space-compressed-object.pdf` output
+    // (`qpdf/qtest/qpdf/no-space-compressed-object.out`).
+    driver()
+        .args([
+            "99",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../tests/fixtures/qpdf12-driver/no-space-compressed-object.pdf"
+            ),
+        ])
+        .assert()
+        .code(0)
+        .stdout("1234\n5678\n(orig-3)\n(orig-4)\ntest 99 done\n")
+        .stderr("");
+}
+
+#[test]
 fn fourth_argument_is_accepted_but_not_used_by_id_one_family() {
     driver()
-        .args(["99", minimal_pdf(), "unused"])
+        .args(["103", minimal_pdf(), "unused"])
         .assert()
         .code(2)
         .stdout("")
-        .stderr("invalid test 99\n");
+        .stderr("invalid test 103\n");
 }
 
 #[test]

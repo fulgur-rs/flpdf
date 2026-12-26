@@ -1,0 +1,5 @@
+--global
+--parser-max-errors=2
+--
+global_damaged.pdf
+out.pdf

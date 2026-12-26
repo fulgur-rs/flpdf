@@ -1,0 +1,5 @@
+--global
+--parser-max-nesting=4
+--
+global.pdf
+out.pdf

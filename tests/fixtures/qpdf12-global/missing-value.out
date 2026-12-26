@@ -1,0 +1,10 @@
+2
+
+qpdf: --parser-max-errors must be given as --parser-max-errors=level
+
+For help:
+  qpdf --help=usage       usage information
+  qpdf --help=topic       help on a topic
+  qpdf --help=--option    help on an option
+  qpdf --help             general help and a topic list
+

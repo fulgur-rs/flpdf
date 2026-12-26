@@ -1,0 +1,5 @@
+--global
+--parser-max-errors=-1
+--
+global.pdf
+--check

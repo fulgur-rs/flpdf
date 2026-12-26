@@ -1,0 +1,5 @@
+--global
+--no-default-limits
+--
+global_damaged.pdf
+out.pdf
