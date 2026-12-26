@@ -1,3 +1,46 @@
 {
-  "entries": []
+  "entries": [
+    {
+      "fixture": "qdf-fix/corrupt-length-position-markers.qdf",
+      "path": "$.qpdf[0].maxobjectid",
+      "category": "qpdf-12-superseded",
+      "beads_ref": "FLPDF-61",
+      "reason": "qpdf 12.4.3 Objects::getObjectForParser parses a dangling reference read after open as a direct null, so it never enters the object cache; qpdf 11.9.0 cached it"
+    },
+    {
+      "fixture": "qdf-fix/corrupt-length-position-markers.qdf",
+      "path": "$.qpdf[1].\"obj:99 0 R\"",
+      "category": "qpdf-12-superseded",
+      "beads_ref": "FLPDF-61",
+      "reason": "qpdf 12.4.3 Objects::getObjectForParser parses a dangling reference read after open as a direct null, so it never enters the object cache; qpdf 11.9.0 cached it"
+    },
+    {
+      "fixture": "qdf-fix/corrupt-length-position-no-successor.qdf",
+      "path": "$.qpdf[0].maxobjectid",
+      "category": "qpdf-12-superseded",
+      "beads_ref": "FLPDF-61",
+      "reason": "qpdf 12.4.3 Objects::getObjectForParser parses a dangling reference read after open as a direct null, so it never enters the object cache; qpdf 11.9.0 cached it"
+    },
+    {
+      "fixture": "qdf-fix/corrupt-length-position-no-successor.qdf",
+      "path": "$.qpdf[1].\"obj:9 0 R\"",
+      "category": "qpdf-12-superseded",
+      "beads_ref": "FLPDF-61",
+      "reason": "qpdf 12.4.3 Objects::getObjectForParser parses a dangling reference read after open as a direct null, so it never enters the object cache; qpdf 11.9.0 cached it"
+    },
+    {
+      "fixture": "qdf-fix/corrupt-length-position.qdf",
+      "path": "$.qpdf[0].maxobjectid",
+      "category": "qpdf-12-superseded",
+      "beads_ref": "FLPDF-61",
+      "reason": "qpdf 12.4.3 Objects::getObjectForParser parses a dangling reference read after open as a direct null, so it never enters the object cache; qpdf 11.9.0 cached it"
+    },
+    {
+      "fixture": "qdf-fix/corrupt-length-position.qdf",
+      "path": "$.qpdf[1].\"obj:99 0 R\"",
+      "category": "qpdf-12-superseded",
+      "beads_ref": "FLPDF-61",
+      "reason": "qpdf 12.4.3 Objects::getObjectForParser parses a dangling reference read after open as a direct null, so it never enters the object cache; qpdf 11.9.0 cached it"
+    }
+  ]
 }

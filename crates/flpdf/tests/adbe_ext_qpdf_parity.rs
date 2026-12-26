@@ -61,10 +61,7 @@ fn write_qpdf_equivalent(fixture: &str, options: &WriterTestSettings) -> Vec<u8>
 
 /// Read golden `references/<stem>/<golden_name>`.
 fn golden(stem: &str, golden_name: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/golden/references")
-        .join(stem)
-        .join(golden_name);
+    let path = common::golden_reference_path(stem, golden_name);
     std::fs::read(&path).unwrap_or_else(|e| panic!("read golden {path:?}: {e}"))
 }
 

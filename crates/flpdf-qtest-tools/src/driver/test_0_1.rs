@@ -746,7 +746,10 @@ mod tests {
 
     #[test]
     fn array_reports_indirect_child_without_resolving_its_target() {
-        let bytes = pdf_with_qtest(b"[ 100 0 R ]", &[]);
+        // qpdf 12.4.3 parses a reference missing from the xref table as a
+        // direct null (`Objects::getObjectForParser`), so the target must
+        // exist for the child to stay indirect.
+        let bytes = pdf_with_qtest(b"[ 4 0 R ]", &[(4, b"42".to_vec())]);
         let options = PdfOpenOptions {
             repair: true,
             description: b"fixture.pdf".to_vec(),

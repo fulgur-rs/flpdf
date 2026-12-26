@@ -1956,7 +1956,10 @@ mod compressible_owner_tests {
         .unwrap();
         let root = pdf.root_handle().unwrap();
         let versions = root.try_get_key(b"/Versions").unwrap();
-        let old = versions.try_get_array_item(0).unwrap();
+        // qpdf 12.4.3 parses the stale `3 0 R` in the file as a direct null
+        // (`Objects::getObjectForParser`), so take the stale alias from the
+        // object table instead.
+        let old = pdf.get_object_handle(ObjectRef::new(3, 0));
         let current = versions.try_get_array_item(1).unwrap();
         versions
             .set_array_items(vec![current, old.clone()])

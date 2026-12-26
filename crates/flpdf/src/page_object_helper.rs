@@ -2315,9 +2315,8 @@ mod tests {
     fn form_xobject_without_transformations_resolves_transform_attributes() {
         // qpdf reads /Rotate and /UserUnit before checking whether the
         // transformation matrix should be installed
-        // (QPDFPageObjectHelper.cc:722-729). A dangling /Rotate reference
-        // therefore still records its resolution warning for the false
-        // variant.
+        // (QPDFPageObjectHelper.cc:722-729), so the false variant still
+        // resolves indirect /Rotate and /UserUnit values.
         let bytes = pdf_from_objects(
             1,
             &[
@@ -2328,9 +2327,11 @@ mod tests {
                 ),
                 (
                     3,
-                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Rotate 99 0 R /UserUnit 100 0 R >>".to_owned(),
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Rotate 5 0 R /UserUnit 6 0 R >>".to_owned(),
                 ),
                 (4, "<< /Length 0 >>\nstream\n\nendstream".to_owned()),
+                (5, "0".to_owned()),
+                (6, "1".to_owned()),
             ],
         );
         let mut pdf = Pdf::open(Cursor::new(bytes)).expect("PDF should parse");
@@ -2340,9 +2341,9 @@ mod tests {
             .expect("false transformation variant should still create a Form XObject");
 
         assert!(form.is_form_xobject().expect("classify Form XObject"));
-        let rotate = pdf.get_object_handle(ObjectRef::new(99, 0));
+        let rotate = pdf.get_object_handle(ObjectRef::new(5, 0));
         assert!(rotate.is_resolved(), "false variant must resolve /Rotate");
-        let user_unit = pdf.get_object_handle(ObjectRef::new(100, 0));
+        let user_unit = pdf.get_object_handle(ObjectRef::new(6, 0));
         assert!(
             user_unit.is_resolved(),
             "false variant must resolve /UserUnit"

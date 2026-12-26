@@ -185,9 +185,7 @@ fn first_diff(a: &[u8], b: &[u8]) -> Option<usize> {
 }
 
 fn assert_golden(actual: &[u8], golden_name: &str) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/golden/references")
-        .join(golden_name);
+    let path = common::golden_reference(golden_name);
     let expected =
         std::fs::read(&path).unwrap_or_else(|error| panic!("read golden {path:?}: {error}"));
     if let Some(offset) = first_diff(actual, &expected) {
@@ -543,17 +541,26 @@ fn linearize_generate_handles_replaced_objstm_source() {
         .expect("stale live generation must be directized before duplicate-generation rejection");
 }
 
+/// qpdf 11.9.0 rejected this file ("cannot currently linearize files that
+/// contain multiple objects with the same object ID and different
+/// generations"). qpdf 12.4.3 parses the stale `3 0 R` as a direct null
+/// (`Objects::getObjectForParser`), so only one generation stays live and
+/// standard linearization succeeds.
 #[test]
-fn linearize_standard_modes_reject_multiple_live_generations_like_qpdf() {
-    const QPDF_ERROR: &str = "cannot currently linearize files that contain multiple objects \
-        with the same object ID and different generations";
-    for mode in [ObjectStreamMode::Disable, ObjectStreamMode::Preserve] {
-        let error = linearize_mode_result("null-visible-stale-generation.pdf", mode, None)
-            .expect_err("standard qpdf linearization must reject duplicate generations");
-        assert!(
-            error.to_string().contains(QPDF_ERROR),
-            "{mode:?}: unexpected error: {error}"
-        );
+fn linearize_standard_modes_drop_the_stale_generation_like_qpdf() {
+    for (mode, golden) in [
+        (
+            ObjectStreamMode::Disable,
+            "null-visible-stale-generation/linearize-disable.pdf",
+        ),
+        (
+            ObjectStreamMode::Preserve,
+            "null-visible-stale-generation/linearize-preserve.pdf",
+        ),
+    ] {
+        let actual = linearize_mode_result("null-visible-stale-generation.pdf", mode, None)
+            .expect("qpdf 12.4.3 linearizes the file");
+        assert_golden(&actual, golden);
     }
 }
 

@@ -386,3 +386,24 @@ pub fn build_pdf(objects: &[(u32, String)], root: u32) -> Vec<u8> {
     out.extend_from_slice(trailer.as_bytes());
     out
 }
+
+/// Path of the committed qpdf golden `references/<stem>/<name>`.
+///
+/// Goldens are qpdf 11.9.0 output under `tests/golden/references`. Where
+/// qpdf 12.4.3 writes different bytes for a case that flpdf now follows, its
+/// output is committed under `tests/golden/qpdf12/references` and takes
+/// precedence (see `tests/golden/qpdf12/README.md`).
+pub fn golden_reference_path(stem: &str, name: &str) -> std::path::PathBuf {
+    golden_reference(&format!("{stem}/{name}"))
+}
+
+/// [`golden_reference_path`] for a path relative to `references/`.
+pub fn golden_reference(relative: &str) -> std::path::PathBuf {
+    let golden = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/golden");
+    let qpdf12 = golden.join("qpdf12/references").join(relative);
+    if qpdf12.exists() {
+        qpdf12
+    } else {
+        golden.join("references").join(relative)
+    }
+}

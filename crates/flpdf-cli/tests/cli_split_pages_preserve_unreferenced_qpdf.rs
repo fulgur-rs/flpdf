@@ -309,16 +309,23 @@ fn the_unsplit_multi_source_route_still_preserves_primary_orphans() {
         ]),
     );
 
-    let expected = std::fs::read(&qpdf_output).unwrap();
+    // The fixture's dangling references are parsed as direct nulls by qpdf
+    // 12.4.3 (`Objects::getObjectForParser`), so the expected bytes are the
+    // committed 12.4.3 output (`tests/golden/qpdf12/README.md`).
+    let expected = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(
+        "../../tests/golden/qpdf12/references/null-visible-preserve-unreachable/\
+         pages-two-page-preserve-unreferenced-static-id.pdf",
+    ))
+    .unwrap();
     assert_eq!(
         std::fs::read(&top_level_output).unwrap(),
         expected,
-        "the unsplit top-level route must stay byte-identical to qpdf 11.9.0"
+        "the unsplit top-level route must stay byte-identical to qpdf 12.4.3"
     );
     assert_eq!(
         std::fs::read(&rewrite_output).unwrap(),
         expected,
-        "the unsplit rewrite route must stay byte-identical to qpdf 11.9.0"
+        "the unsplit rewrite route must stay byte-identical to qpdf 12.4.3"
     );
 
     let qpdf_qdf = temp.path().join("qpdf-qdf.pdf");

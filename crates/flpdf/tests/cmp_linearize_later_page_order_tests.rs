@@ -37,9 +37,7 @@ fn linearize_disable(fixture: &str) -> Vec<u8> {
 }
 
 fn assert_golden(actual: &[u8], golden_name: &str) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/golden/references")
-        .join(golden_name);
+    let path = common::golden_reference(golden_name);
     let expected =
         std::fs::read(&path).unwrap_or_else(|error| panic!("read golden {path:?}: {error}"));
     let offset = actual

@@ -726,15 +726,16 @@ fn linearize_populates_per_page_content_length() {
 // (d) Failure-path stderr parity
 // ---------------------------------------------------------------------------
 
-/// qpdf reaches these two linearization failures through different C++ paths,
-/// and each shapes its message differently.
+/// `QPDF_linearization.cc:1190` calls `stopOnError`, which raises a
+/// `qpdf_e_damaged_pdf` exception carrying the input name and the source's
+/// last read offset (`QPDF.cc:2590-2592,2625-2628`), so the line reads
+/// `qpdf: <file> (offset N): <message>`.
 ///
-/// * `QPDF_linearization.cc:1190` calls `stopOnError`, which raises a
-///   `qpdf_e_damaged_pdf` exception carrying the input name and the source's
-///   last read offset (`QPDF.cc:2590-2592,2625-2628`), so the line reads
-///   `qpdf: <file> (offset N): <message>`.
-/// * `QPDFWriter.cc:2524` throws a plain `std::runtime_error`, which carries
-///   no source context and no category prefix, so the message stands alone.
+/// The bare `std::runtime_error` for multiple live generations of one object
+/// ID is no longer reachable from `null-visible-stale-generation.pdf`: qpdf
+/// 12.4.3 parses its stale reference as a direct null
+/// (`Objects::getObjectForParser`), and the file linearizes (see
+/// `cmp_null_visibility_tests`).
 ///
 /// Compare the whole stderr against qpdf, normalising only the program name.
 #[test]
@@ -747,8 +748,6 @@ fn linearize_failure_stderr_matches_qpdf() {
         // stopOnError: input name and offset
         "adbe-orphan-url.pdf",
         "compressible-stale-generation-alias.pdf",
-        // std::runtime_error: bare message
-        "null-visible-stale-generation.pdf",
     ] {
         let input = fixture_path(fixture);
         let theirs = tmp.path().join("qpdf-out.pdf");

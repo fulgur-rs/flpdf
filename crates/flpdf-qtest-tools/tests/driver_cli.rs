@@ -951,7 +951,10 @@ fn test_53_flushes_repair_diagnostics_before_object_output() {
         .current_dir(directory.path())
         .assert()
         .code(0)
-        .stdout(predicates::str::contains("new object: 13 0 R"))
+        // qpdf 12.4.3 parses the dangling `12 0 R` found during recovery as a
+        // direct null (`Objects::getObjectForParser`), so the next object
+        // number is 12, not 13.
+        .stdout(predicates::str::contains("new object: 12 0 R"))
         .stderr(predicates::str::contains(
             "Attempting to reconstruct cross-reference table",
         ));

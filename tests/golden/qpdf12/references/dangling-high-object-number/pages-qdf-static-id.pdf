@@ -1,0 +1,131 @@
+%PDF-1.7
+%¿÷¢þ
+%QDF-1.0
+
+%% Original object ID: 1 0
+1 0 obj
+<<
+  /AcroForm 2 0 R
+  /Pages 3 0 R
+  /Type /Catalog
+>>
+endobj
+
+%% Original object ID: 8 0
+2 0 obj
+<<
+  /DR 4 0 R
+  /Fields [
+    5 0 R
+  ]
+>>
+endobj
+
+%% Original object ID: 2 0
+3 0 obj
+<<
+  /Count 2
+  /Kids [
+    6 0 R
+    7 0 R
+  ]
+  /Type /Pages
+>>
+endobj
+
+%% Original object ID: 9 0
+4 0 obj
+<<
+>>
+endobj
+
+%% Original object ID: 7 0
+5 0 obj
+<<
+  /FT /Sig
+  /P 7 0 R
+  /Rect [
+    10
+    20
+    30
+    40
+  ]
+  /Subtype /Widget
+  /T (Approval)
+  /Type /Annot
+  /V 8 0 R
+>>
+endobj
+
+%% Page 1
+%% Original object ID: 3 0
+6 0 obj
+<<
+  /MediaBox [
+    0
+    0
+    200
+    200
+  ]
+  /Parent 3 0 R
+  /Resources <<
+  >>
+  /Type /Page
+>>
+endobj
+
+%% Page 2
+%% Original object ID: 4 0
+7 0 obj
+<<
+  /Annots [
+    5 0 R
+  ]
+  /MediaBox [
+    0
+    0
+    612
+    792
+  ]
+  /Parent 3 0 R
+  /Resources <<
+  >>
+  /Type /Page
+>>
+endobj
+
+%% Original object ID: 6 0
+8 0 obj
+<<
+  /ByteRange [
+    0
+    10
+    20
+    30
+  ]
+  /Contents <00>
+  /Filter /Adobe.PPKLite
+  /SubFilter /adbe.pkcs7.detached
+  /Type /Sig
+>>
+endobj
+
+xref
+0 9
+0000000000 65535 f 
+0000000052 00000 n 
+0000000151 00000 n 
+0000000238 00000 n 
+0000000347 00000 n 
+0000000396 00000 n 
+0000000580 00000 n 
+0000000736 00000 n 
+0000000908 00000 n 
+trailer <<
+  /Root 1 0 R
+  /Size 9
+  /ID [<31415926535897932384626433832795><31415926535897932384626433832795>]
+>>
+startxref
+1065
+%%EOF

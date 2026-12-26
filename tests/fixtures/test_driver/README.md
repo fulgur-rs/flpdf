@@ -117,3 +117,10 @@ top-level bare references, shallow-invalid Filter shapes, unfilterable streams,
 and pre-dispatch xref repair.
 The separate `test_3` fixture belongs to Bead `flpdf-n9t0.6` and is not
 generated here.
+
+`qpdf12/<name>.out` holds qpdf 12.4.3's `test_driver 1 <name>.pdf` merged
+output for fixtures where it differs from qpdf 11.9.0; `driver_goldens.rs`
+prefers it. `dangling_ref` and `array_indirect` differ because qpdf 12.4.3
+parses a reference to an object missing from the xref table as a direct
+null (`Objects::getObjectForParser`). Regenerate with a qpdf 12.4.3 build:
+`cmake --build <build> --target test_driver` and run it from this directory.

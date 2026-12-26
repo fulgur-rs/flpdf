@@ -51,10 +51,7 @@ fn generate_qpdf_equivalent(fixture: &str) -> Vec<u8> {
 }
 
 fn golden(fixture_stem: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/golden/references")
-        .join(fixture_stem)
-        .join("generate.pdf");
+    let path = common::golden_reference_path(fixture_stem, "generate.pdf");
     std::fs::read(&path).unwrap_or_else(|e| panic!("read golden {path:?}: {e}"))
 }
 
@@ -139,10 +136,7 @@ fn generate_force_qpdf_equivalent(fixture: &str, force: &str) -> Vec<u8> {
 
 /// Read a named golden under `references/<stem>/`.
 fn golden_named(stem: &str, name: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/golden/references")
-        .join(stem)
-        .join(name);
+    let path = common::golden_reference_path(stem, name);
     std::fs::read(&path).unwrap_or_else(|e| panic!("read golden {path:?}: {e}"))
 }
 

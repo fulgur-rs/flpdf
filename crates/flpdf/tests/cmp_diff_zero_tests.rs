@@ -81,10 +81,7 @@ fn catalog_metadata_observation(bytes: &[u8]) -> (Option<ObjectRef>, Vec<u8>, Ve
 }
 
 fn golden(fixture_stem: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/golden/references")
-        .join(fixture_stem)
-        .join("static-id.pdf");
+    let path = common::golden_reference_path(fixture_stem, "static-id.pdf");
     std::fs::read(&path).unwrap_or_else(|e| panic!("read golden {path:?}: {e}"))
 }
 
@@ -297,10 +294,7 @@ fn rewrite_mode_force_qpdf_equivalent(
 
 /// Read a named golden under `references/<stem>/`.
 fn golden_named(stem: &str, name: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/golden/references")
-        .join(stem)
-        .join(name);
+    let path = common::golden_reference_path(stem, name);
     std::fs::read(&path).unwrap_or_else(|e| panic!("read golden {path:?}: {e}"))
 }
 
@@ -596,6 +590,17 @@ fn direct_root_object_stream_pdf() -> Vec<u8> {
 /// filter, so every source container survives into the live walk. Run the
 /// oracle at test time for the ObjStm fixtures instead of leaving the axis
 /// unpinned.
+/// The committed qpdf 12.4.3 output for `fixture` where it differs from the
+/// live qpdf 11.9.0 oracle (see `tests/golden/qpdf12/README.md`).
+fn qpdf12_expected(fixture: &str, name: &str) -> Option<Vec<u8>> {
+    let stem = fixture.strip_suffix(".pdf").unwrap_or(fixture);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/golden/qpdf12/references")
+        .join(stem)
+        .join(name);
+    std::fs::read(path).ok()
+}
+
 #[test]
 fn preserve_unreferenced_with_source_object_streams_matches_qpdf_11_9() {
     let Some(oracle) = pinned_qpdf() else {
@@ -634,7 +639,8 @@ fn preserve_unreferenced_with_source_object_streams_matches_qpdf_11_9() {
         );
 
         let actual = rewrite_qpdf_equivalent_preserve_unreferenced(fixture);
-        let expected = std::fs::read(&expected_path).expect("qpdf output");
+        let expected = qpdf12_expected(fixture, "preserve-unreferenced-deterministic-id.pdf")
+            .unwrap_or_else(|| std::fs::read(&expected_path).expect("qpdf output"));
         if let Some(off) = first_diff(&actual, &expected) {
             panic!(
                 "{fixture}: --preserve-unreferenced output diverged from qpdf 11.9.0 \
@@ -693,7 +699,8 @@ fn qdf_preserve_unreferenced_signature_objstm_matches_qpdf_11_9() {
         let actual = rewrite_qdf_preserve_unreferenced(fixture).unwrap_or_else(|error| {
             panic!("{fixture}: flpdf --qdf --preserve-unreferenced must succeed like qpdf: {error}")
         });
-        let expected = std::fs::read(&expected_path).expect("qpdf output");
+        let expected = qpdf12_expected(fixture, "qdf-preserve-unreferenced.pdf")
+            .unwrap_or_else(|| std::fs::read(&expected_path).expect("qpdf output"));
         if let Some(off) = first_diff(&actual, &expected) {
             panic!(
                 "{fixture}: --qdf --preserve-unreferenced output diverged from qpdf 11.9.0 \

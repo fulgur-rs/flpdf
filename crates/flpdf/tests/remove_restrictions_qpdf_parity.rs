@@ -96,10 +96,7 @@ fn remove_restrictions_qpdf_equivalent_preserving_unreferenced(fixture: &str) ->
 }
 
 fn golden(stem: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/golden/references")
-        .join(stem)
-        .join("remove-restrictions.pdf");
+    let path = common::golden_reference_path(stem, "remove-restrictions.pdf");
     std::fs::read(&path).unwrap_or_else(|e| panic!("read golden {path:?}: {e}"))
 }
 
