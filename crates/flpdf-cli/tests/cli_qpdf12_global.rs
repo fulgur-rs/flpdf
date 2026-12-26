@@ -22,6 +22,8 @@ fn run_like_qpdf(name: &str) {
     let output = Command::cargo_bin("flpdf")
         .expect("flpdf should build")
         .current_dir(scratch.path())
+        // qpdf names itself in its messages and its usage help.
+        .env("FLPDF_PROGNAME", "qpdf")
         .args(args.lines())
         .output()
         .expect("flpdf should spawn");
@@ -33,18 +35,12 @@ fn run_like_qpdf(name: &str) {
             .replace("\r\n", "\n")
             .as_bytes(),
     );
-    let stderr = String::from_utf8(output.stderr)
-        .expect("UTF-8 stderr")
-        .replace("\r\n", "\n");
-    for line in stderr.split_inclusive('\n') {
-        match line.strip_prefix("flpdf: ") {
-            Some(rest) => {
-                actual.extend_from_slice(b"qpdf: ");
-                actual.extend_from_slice(rest.as_bytes());
-            }
-            None => actual.extend_from_slice(line.as_bytes()),
-        }
-    }
+    actual.extend_from_slice(
+        String::from_utf8(output.stderr)
+            .expect("UTF-8 stderr")
+            .replace("\r\n", "\n")
+            .as_bytes(),
+    );
     assert_eq!(
         String::from_utf8_lossy(&actual),
         String::from_utf8_lossy(&expected),
