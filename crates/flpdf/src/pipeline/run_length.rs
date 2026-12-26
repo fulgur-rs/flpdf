@@ -33,6 +33,9 @@ pub struct RunLength<'a> {
     state: State,
     length: usize,
     buf: [u8; 128],
+    /// The size of qpdf's decode buffer `Members::out`, counted against
+    /// `run_length_max_memory`.
+    decoded: u64,
 }
 
 impl<'a> RunLength<'a> {
@@ -49,6 +52,7 @@ impl<'a> RunLength<'a> {
             state: State::Top,
             length: 0,
             buf: [0; 128],
+            decoded: 0,
         }
     }
 
@@ -87,6 +91,11 @@ impl<'a> RunLength<'a> {
     }
 
     fn decode(&mut self, data: &[u8]) -> PipelineResult<()> {
+        // qpdf `Pl_RunLength::decode` (`Pl_RunLength.cc:91-92`).
+        let memory_limit = crate::global::Limits::run_length_max_memory();
+        if memory_limit > 0 && data.len() as u64 + self.decoded > memory_limit {
+            return Err(PipelineError::runtime("Pl_RunLength memory limit exceeded"));
+        }
         for &byte in data {
             match self.state {
                 State::Top => {
@@ -100,6 +109,7 @@ impl<'a> RunLength<'a> {
                 }
                 State::Copying => {
                     self.next.write(&[byte])?;
+                    self.decoded += 1;
                     self.length -= 1;
                     if self.length == 0 {
                         self.state = State::Top;
@@ -108,6 +118,7 @@ impl<'a> RunLength<'a> {
                 State::Run => {
                     for _ in 0..self.length {
                         self.next.write(&[byte])?;
+                        self.decoded += 1;
                     }
                     self.state = State::Top;
                 }
@@ -156,7 +167,14 @@ impl Pipeline for RunLength<'_> {
                 self.next.write(&[128])?;
                 self.next.finish()
             }
-            RunLengthAction::Decode => self.next.finish(),
+            RunLengthAction::Decode => {
+                // qpdf `Pl_RunLength::finish` (`Pl_RunLength.cc:168-170`).
+                let memory_limit = crate::global::Limits::run_length_max_memory();
+                if memory_limit > 0 && self.decoded > memory_limit {
+                    return Err(PipelineError::runtime("Pl_RunLength memory limit exceeded"));
+                }
+                self.next.finish()
+            }
         }
     }
 }
@@ -181,6 +199,36 @@ mod tests {
         }
         let observed = trace.borrow().clone();
         observed
+    }
+
+    #[test]
+    fn decode_enforces_the_run_length_memory_limit_like_qpdf() {
+        // Unit-test state is per thread.
+        crate::global::Limits::set_run_length_max_memory(4);
+        let mut sink = RecordingSink::new(&[], &[]);
+        let mut decoder = RunLength::new("rl", &mut sink, RunLengthAction::Decode);
+        // Input length plus decoded bytes so far is checked before decoding.
+        assert_eq!(
+            decoder.write(&[0, 1, 2, 3, 4]).unwrap_err().to_string(),
+            "Pl_RunLength memory limit exceeded"
+        );
+        // A short run expands past the limit; finish reports it.
+        decoder.write(&[0xfb, b'A']).expect("two input bytes fit");
+        assert_eq!(decoder.decoded, 6);
+        assert_eq!(
+            decoder.write(&[0x80]).unwrap_err().to_string(),
+            "Pl_RunLength memory limit exceeded"
+        );
+        assert_eq!(
+            decoder.finish().unwrap_err().to_string(),
+            "Pl_RunLength memory limit exceeded"
+        );
+        crate::global::Limits::set_run_length_max_memory(0);
+        decoder.finish().expect("a zero limit is no limit");
+        let mut sink = RecordingSink::new(&[], &[]);
+        let mut decoder = RunLength::new("rl", &mut sink, RunLengthAction::Decode);
+        decoder.write(&[0xfb, b'A', 0x80]).expect("no limit");
+        decoder.finish().expect("no limit");
     }
 
     #[test]

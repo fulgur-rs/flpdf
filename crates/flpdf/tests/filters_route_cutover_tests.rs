@@ -58,7 +58,7 @@ fn qpdf_less_recovering_filter_api_is_removed() {
         ("src/pipeline/dct.rs", "DecodeLimits"),
         ("src/pipeline/dct.rs", "with_max_output"),
         ("src/pipeline/tiff_predictor.rs", "new_with_memory_limit"),
-        ("src/pipeline/tiff_predictor.rs", "max_memory"),
+        ("src/pipeline/tiff_predictor.rs", "memory_limit:"),
     ] {
         let source = std::fs::read_to_string(crate_root.join(relative)).unwrap();
         assert!(
@@ -66,6 +66,10 @@ fn qpdf_less_recovering_filter_api_is_removed() {
             "{relative} retains qpdf-less C28 API/implementation: {forbidden}"
         );
     }
+    // qpdf 12.4.3 has a TIFF memory limit of its own: the process-wide
+    // `tiff_max_memory` (`Pl_TIFFPredictor.cc:46-47`), not a per-stage one.
+    let tiff = std::fs::read_to_string(crate_root.join("src/pipeline/tiff_predictor.rs")).unwrap();
+    assert!(tiff.contains("crate::global::Limits::tiff_max_memory()"));
 }
 
 #[test]

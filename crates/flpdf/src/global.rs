@@ -1,19 +1,26 @@
-//! Process-wide parser limits.
+//! Process-wide limits and options.
 //!
-//! qpdf correspondence: `qpdf::global::Limits` in `libqpdf/qpdf/global_private.hh` and `libqpdf/global.cc`.
+//! qpdf correspondence: `qpdf::global::Limits` and `qpdf::global::Options` in `libqpdf/qpdf/global_private.hh` and `libqpdf/global.cc`, and the public `qpdf::global::options` namespace in `include/qpdf/global.hh`.
 //!
 //! qpdf keeps these values in one static object shared by every `QPDF` in
-//! the process; the atomics below are the same single process-wide store.
+//! the process, and so does flpdf.
 //!
-//! The parser limits, the stream-filter limit, the limit-error counter and
-//! qpdf's `default_limits` option are ported. The `--global` options of the
-//! command line set them through [`Limits`] and [`Options`].
+//! The parser limits, the stream-filter limit, the PNG, TIFF, RunLength and
+//! Flate memory limits, the limit-error counter and qpdf's `default_limits`
+//! and `fuzz_mode` options are ported. The `--global` options of the command
+//! line set the parser and stream-filter limits; fuzzing harnesses turn on
+//! fuzz mode through [`options::set_fuzz_mode`].
+//!
+//! Fuzz mode does not set qpdf's DCT limits (`dct_max_memory`,
+//! `dct_max_progressive_scans`, `dct_throw_on_corrupt_data`) or
+//! `doc_max_warnings`, because flpdf's DCT stage and document warning cap do
+//! not read them.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// The values of qpdf's `Limits l` and `Options o` statics
 /// (`libqpdf/global.cc:8-9`), with their compiled-in defaults
-/// (`libqpdf/qpdf/global_private.hh:175-186,244-249`).
+/// (`libqpdf/qpdf/global_private.hh:175-189,244-249`).
 struct State {
     errors: AtomicU32,
     parser_max_nesting: AtomicU32,
@@ -24,7 +31,12 @@ struct State {
     parser_max_container_size_damaged_set: AtomicBool,
     max_stream_filters: AtomicU32,
     max_stream_filters_set: AtomicBool,
+    flate_max_memory: AtomicU32,
+    png_max_memory: AtomicU32,
+    run_length_max_memory: AtomicU32,
+    tiff_max_memory: AtomicU32,
     default_limits: AtomicBool,
+    fuzz_mode: AtomicBool,
 }
 
 impl State {
@@ -40,7 +52,12 @@ impl State {
             parser_max_container_size_damaged_set: AtomicBool::new(false),
             max_stream_filters: AtomicU32::new(25),
             max_stream_filters_set: AtomicBool::new(false),
+            flate_max_memory: AtomicU32::new(0),
+            png_max_memory: AtomicU32::new(0),
+            run_length_max_memory: AtomicU32::new(0),
+            tiff_max_memory: AtomicU32::new(0),
             default_limits: AtomicBool::new(true),
+            fuzz_mode: AtomicBool::new(false),
         }
     }
     // cov:ignore-end
@@ -143,6 +160,50 @@ impl Limits {
         });
     }
 
+    /// qpdf `Limits::flate_max_memory()` (default 0, no limit).
+    pub(crate) fn flate_max_memory() -> u64 {
+        with_state(|state| u64::from(state.flate_max_memory.load(Ordering::Relaxed)))
+    }
+
+    /// qpdf `Limits::flate_max_memory(value)`: a value outside the `u32`
+    /// range clears the limit.
+    pub(crate) fn set_flate_max_memory(value: u64) {
+        with_state(|state| store_memory_limit(&state.flate_max_memory, value));
+    }
+
+    /// qpdf `Limits::png_max_memory()` (default 0, no limit).
+    pub(crate) fn png_max_memory() -> u64 {
+        with_state(|state| u64::from(state.png_max_memory.load(Ordering::Relaxed)))
+    }
+
+    /// qpdf `Limits::png_max_memory(value)`: a value outside the `u32`
+    /// range clears the limit.
+    pub(crate) fn set_png_max_memory(value: u64) {
+        with_state(|state| store_memory_limit(&state.png_max_memory, value));
+    }
+
+    /// qpdf `Limits::run_length_max_memory()` (default 0, no limit).
+    pub(crate) fn run_length_max_memory() -> u64 {
+        with_state(|state| u64::from(state.run_length_max_memory.load(Ordering::Relaxed)))
+    }
+
+    /// qpdf `Limits::run_length_max_memory(value)`: a value outside the
+    /// `u32` range clears the limit.
+    pub(crate) fn set_run_length_max_memory(value: u64) {
+        with_state(|state| store_memory_limit(&state.run_length_max_memory, value));
+    }
+
+    /// qpdf `Limits::tiff_max_memory()` (default 0, no limit).
+    pub(crate) fn tiff_max_memory() -> u64 {
+        with_state(|state| u64::from(state.tiff_max_memory.load(Ordering::Relaxed)))
+    }
+
+    /// qpdf `Limits::tiff_max_memory(value)`: a value outside the `u32`
+    /// range clears the limit.
+    pub(crate) fn set_tiff_max_memory(value: u64) {
+        with_state(|state| store_memory_limit(&state.tiff_max_memory, value));
+    }
+
     /// qpdf `Limits::error()`: record one limit error, saturating at
     /// `u32::MAX`.
     pub(crate) fn error() {
@@ -182,6 +243,12 @@ impl Limits {
     }
 }
 
+/// The memory-limit setters' `util::fits<uint32_t>(value) ? value : 0`
+/// (`libqpdf/qpdf/global_private.hh:109-148`).
+fn store_memory_limit(slot: &AtomicU32, value: u64) {
+    slot.store(u32::try_from(value).unwrap_or(0), Ordering::Relaxed);
+}
+
 /// qpdf's `qpdf::global::Options` (`libqpdf/qpdf/global_private.hh:194`).
 pub(crate) struct Options;
 
@@ -200,6 +267,59 @@ impl Options {
             Limits::disable_defaults();
         }
     }
+
+    /// qpdf `Options::fuzz_mode()`.
+    pub(crate) fn fuzz_mode() -> bool {
+        with_state(|state| state.fuzz_mode.load(Ordering::Relaxed))
+    }
+
+    /// qpdf `Options::fuzz_mode(value)` (`libqpdf/global.cc:11-33`): only
+    /// `true` has an effect. It tightens the stream decoders' memory limits
+    /// so that corrupt input cannot make them allocate without bound.
+    pub(crate) fn set_fuzz_mode(value: bool) {
+        if value {
+            with_state(|state| state.fuzz_mode.store(true, Ordering::Relaxed));
+            // qpdf also sets dct_max_memory(10'000'000),
+            // dct_max_progressive_scans(50), dct_throw_on_corrupt_data(true)
+            // and doc_max_warnings(200) here; flpdf does not read those
+            // limits yet.
+            Limits::set_png_max_memory(1_000_000);
+            Limits::set_flate_max_memory(200_000);
+            Limits::set_run_length_max_memory(1_000_000);
+            Limits::set_tiff_max_memory(1_000_000);
+        }
+    }
+}
+
+/// Process-wide options, qpdf's public `qpdf::global::options` namespace
+/// (`include/qpdf/global.hh:70-193`).
+pub mod options {
+    /// Report whether fuzz mode is on.
+    ///
+    /// Fuzz mode is off by default.
+    pub fn fuzz_mode() -> bool {
+        super::Options::fuzz_mode()
+    }
+
+    /// Turn on fuzz mode when `value` is `true`.
+    ///
+    /// Fuzz mode is meant for fuzzing harnesses. It sets low memory limits
+    /// for the PNG and TIFF predictors and the RunLength and Flate decoders,
+    /// so that corrupt input fails with an error instead of allocating large
+    /// buffers. Such limits would reject legitimate large PDF files, so they
+    /// are off during normal use. The setting applies to the whole process
+    /// and cannot be turned off again: passing `false` does nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// flpdf::global::options::set_fuzz_mode(true);
+    /// assert!(flpdf::global::options::fuzz_mode());
+    /// ```
+    #[doc(alias = "fuzz_mode")]
+    pub fn set_fuzz_mode(value: bool) {
+        super::Options::set_fuzz_mode(value);
+    }
 }
 
 #[cfg(test)]
@@ -213,7 +333,33 @@ mod tests {
         assert_eq!(Limits::parser_max_container_size(false), u32::MAX);
         assert_eq!(Limits::parser_max_container_size(true), 5_000);
         assert_eq!(Limits::max_stream_filters(), 25);
+        assert_eq!(Limits::flate_max_memory(), 0);
+        assert_eq!(Limits::png_max_memory(), 0);
+        assert_eq!(Limits::run_length_max_memory(), 0);
+        assert_eq!(Limits::tiff_max_memory(), 0);
         assert!(Options::default_limits());
+        assert!(!Options::fuzz_mode());
+    }
+
+    #[test]
+    fn memory_limits_outside_u32_clear_the_limit() {
+        Limits::set_png_max_memory(u64::from(u32::MAX));
+        assert_eq!(Limits::png_max_memory(), u64::from(u32::MAX));
+        Limits::set_png_max_memory(u64::from(u32::MAX) + 1);
+        assert_eq!(Limits::png_max_memory(), 0);
+    }
+
+    #[test]
+    fn fuzz_mode_sets_qpdf_memory_limits() {
+        Options::set_fuzz_mode(false);
+        assert!(!super::options::fuzz_mode());
+        assert_eq!(Limits::png_max_memory(), 0);
+        super::options::set_fuzz_mode(true);
+        assert!(super::options::fuzz_mode());
+        assert_eq!(Limits::png_max_memory(), 1_000_000);
+        assert_eq!(Limits::flate_max_memory(), 200_000);
+        assert_eq!(Limits::run_length_max_memory(), 1_000_000);
+        assert_eq!(Limits::tiff_max_memory(), 1_000_000);
     }
 
     #[test]

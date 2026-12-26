@@ -33,6 +33,8 @@ fn discard_logger() -> Logger {
 }
 
 fuzz_target!(|data: &[u8]| {
+    // qpdf's fuzzers turn on fuzz mode before each input (`fuzz/qpdf_fuzzer.cc:21`).
+    flpdf::global::options::set_fuzz_mode(true);
     // `Pdf<R>` requires `R: 'static`, and libFuzzer lends `data` only for the
     // duration of this closure, so the input has to be owned. Share one
     // allocation across all three opens below rather than copying per open:

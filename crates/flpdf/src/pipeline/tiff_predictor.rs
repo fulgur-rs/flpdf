@@ -56,9 +56,9 @@ impl<'a> TiffPredictor<'a> {
         }
 
         // qpdf 12.4.3 widens the row geometry to 64 bits and rejects values
-        // that do not fit in 32 bits (`Pl_TIFFPredictor.cc:38-45`). The
+        // that do not fit in 32 bits (`Pl_TIFFPredictor.cc:38-47`). The
         // memory-limit check that follows is only active with a nonzero
-        // memory limit, which is zero unless qpdf runs in fuzz mode.
+        // `tiff_max_memory`, which is zero unless fuzz mode is on.
         let bits_per_pixel = u64::from(bits_per_sample) * u64::from(samples_per_pixel);
         if u32::try_from(bits_per_pixel + 7).is_err() {
             return Err(PipelineError::runtime(
@@ -70,6 +70,12 @@ impl<'a> TiffPredictor<'a> {
         if bytes_per_row == 0 || u32::try_from(bytes_per_row).is_err() {
             return Err(PipelineError::runtime(
                 "TIFFPredictor created with invalid columns value",
+            ));
+        }
+        let memory_limit = crate::global::Limits::tiff_max_memory();
+        if memory_limit > 0 && bytes_per_row > memory_limit / 2 {
+            return Err(PipelineError::runtime(
+                "TIFFPredictor memory limit exceeded",
             ));
         }
 
@@ -273,6 +279,23 @@ mod tests {
             construction_error(1_073_741_824, 4, 8).to_string(),
             "TIFFPredictor created with invalid columns value"
         );
+    }
+
+    #[test]
+    fn rows_wider_than_half_the_memory_limit_are_rejected() {
+        // qpdf `Pl_TIFFPredictor.cc:46-47`. Unit-test state is per thread.
+        crate::global::Limits::set_tiff_max_memory(10);
+        let mut sink = RecordingSink::new(&[], &[]);
+        TiffPredictor::new("tiff", &mut sink, TiffPredictorAction::Decode, 5, 1, 8)
+            .expect("five bytes per row is half of the limit");
+        assert_eq!(
+            construction_error(6, 1, 8).to_string(),
+            "TIFFPredictor memory limit exceeded"
+        );
+        crate::global::Limits::set_tiff_max_memory(0);
+        let mut sink = RecordingSink::new(&[], &[]);
+        TiffPredictor::new("tiff", &mut sink, TiffPredictorAction::Decode, 6, 1, 8)
+            .expect("a zero limit is no limit");
     }
 
     #[test]
