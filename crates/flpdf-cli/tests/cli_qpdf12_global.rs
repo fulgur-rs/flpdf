@@ -14,7 +14,10 @@ fn fixture_dir() -> PathBuf {
 fn run_like_qpdf(name: &str) {
     let dir = fixture_dir();
     let args = std::fs::read_to_string(dir.join(format!("{name}.args"))).expect("arguments");
-    let expected = std::fs::read(dir.join(format!("{name}.out"))).expect("expected output");
+    // A Windows checkout may turn the fixture's line ends into CRLF.
+    let expected = std::fs::read_to_string(dir.join(format!("{name}.out")))
+        .expect("expected output")
+        .replace("\r\n", "\n");
     let scratch = tempfile::tempdir().expect("scratch directory");
     for input in ["global.pdf", "global_damaged.pdf", "two-filters.pdf"] {
         std::fs::copy(dir.join(input), scratch.path().join(input)).expect("copy input");
@@ -41,11 +44,7 @@ fn run_like_qpdf(name: &str) {
             .replace("\r\n", "\n")
             .as_bytes(),
     );
-    assert_eq!(
-        String::from_utf8_lossy(&actual),
-        String::from_utf8_lossy(&expected),
-        "{name}"
-    );
+    assert_eq!(String::from_utf8_lossy(&actual), expected, "{name}");
 }
 
 macro_rules! cases {

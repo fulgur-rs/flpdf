@@ -52,3 +52,6 @@ fuzz/seeds/qpdf_filters/** -text -diff
 # Damaged PDFs and qpdf 12.4.3 --check output, compared byte for byte.
 tests/fixtures/qpdf12-recovery/*.pdf -text -diff
 tests/fixtures/qpdf12-recovery/*.out -text
+tests/fixtures/qpdf12-global/*.pdf -text -diff
+tests/fixtures/qpdf12-global/*.out -text
+tests/fixtures/qpdf12-driver/*.pdf -text -diff
