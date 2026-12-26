@@ -321,7 +321,7 @@ class WriterDepthParityContractTests(unittest.TestCase):
             "crates/flpdf/src/parser.rs",
             "fn parse_remainder(&mut self, frames: &mut Vec<LiveFrame>) -> Flow<ObjectHandle>",
         )
-        self.assertIn("frames.len() >= MAX_PARSE_DEPTH", chunk)
+        self.assertIn("frames.len() > Limits::parser_max_nesting() as usize", chunk)
         self.assertNotIn("qpdf-deviation", chunk)
 
 
