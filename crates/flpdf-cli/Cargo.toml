@@ -44,13 +44,13 @@ crypto-openssl = ["flpdf/crypto-openssl"]
 
 [dependencies]
 clap.workspace = true
-flpdf = { path = "../flpdf", version = "0.11.0" }
+flpdf = { path = "../flpdf", version = "0.11.1" }
 same-file.workspace = true
 stacker.workspace = true
 
 [dev-dependencies]
 assert_cmd.workspace = true
-flpdf = { path = "../flpdf", version = "0.11.0" }
+flpdf = { path = "../flpdf", version = "0.11.1" }
 predicates.workspace = true
 regex.workspace = true
 serde_json = { workspace = true }

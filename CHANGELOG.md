@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.1](https://github.com/fulgur-rs/flpdf/compare/v0.11.0...v0.11.1) - 2026-12-26
+
+### Other
+
+- Give the xref-stream deterministic-ID fixture page a /Resources dictionary
+- Give test pages a /Resources dictionary for the 12.4.3 repair
+- Repair a leaf page without inherited /Resources like qpdf 12.4.3
+- Drop an unneeded to_vec in the xref stream /Prev check
+- Test the check's outline helper diagnostics and the once-only loop warning
+- Add qpdf 12.4.3 check fixtures for outline loops
+- Mark the whole unreachable negative-seek fallback as uncovered
+- Move check tests to qpdf 12.4.3's no-pages error
+- Follow qpdf 12.4.3 doCheck: document helpers and the no-pages error
+- Follow qpdf 12.4.3 for a negative or non-integer /Prev
+- Move /usr/bin/qpdf-gated tests to qpdf 12.4.3 output
+- Cover more 12.4.3 recovery paths with qpdf 12.4.3 output
+- Make the 12.4.3 insertXrefEntry port infallible
+- Compare damaged inputs with qpdf 12.4.3's --check
+- Fix the 12.4.3 recovery paths found by damaged-input tests
+- Fix the Quality checks for the 12.4.3 xref and page tree ports
+- Move page tree tests to qpdf 12.4.3's getAllPages
+- Port qpdf 12.4.3's getAllPages
+- Gate reconstruct_xref's catalog search on qpdf's parsed state
+- Move tests to qpdf 12.4.3's xref reconstruction
+- Port qpdf 12.4.3's reconstruct_xref
+- Move more tests to qpdf 12.4.3's open-time page tree check
+- Port qpdf 12.4.3's getRoot read and test_driver 73
+- Give test fixtures a Catalog with a page tree, as qpdf 12.4.3 requires
+- Check the page tree at the end of parsing like qpdf 12.4.3
+- Prefix parser warnings with the caller's object description
+- Port qpdf 12.4.3's xref stream validation and entry registration
+- Merge branch 'claude/project-thread-ewisi4' into local/reconstruct-12
+- Fix the Quality checks for the 12.4.3 parser port
+- Fold qpdf's max_bad_count decrement into one condition
+- Cover the 12.4.3 parser's recovery and limit paths
+- Port qpdf 12.4.3's object parser error handling
+- Keep self replacements and self-parented descriptions finite
+- assert the target keeps the reference after either swap order
+- cover reference type codes and reversed reference swaps
+- Store object values in one slot like qpdf 12's QPDFObject
+- compare the qpdf .out fixtures with normalized newlines
+- cover the bit-stream overflow arm of the hint-table error mapping
+- Fix the crashes on qpdf 12.4.3's bound-checks 5/6 and qpdf-json 113
+
 ## [0.11.0](https://github.com/fulgur-rs/flpdf/compare/v0.10.0...v0.11.0) - 2026-12-24
 
 ### Added
