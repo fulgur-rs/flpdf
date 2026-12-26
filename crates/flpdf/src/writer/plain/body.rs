@@ -2702,9 +2702,11 @@ fn canonical_stream_filter_plan(
         apply_full_rewrite_metadata_policy,
         normalize_content,
     )?;
-    let stream_dict = handle
-        .as_stream_dict()
-        .ok_or_else(|| crate::Error::Internal("canonical stream dictionary is missing".into()))?;
+    let stream_dict = handle.as_stream_dict().ok_or_else(|| {
+        // cov:ignore-start: canonical_stream_filter_request already rejected a non-stream handle
+        crate::Error::Internal("canonical stream dictionary is missing".into())
+        // cov:ignore-end
+    })?;
     // qpdf 12.4.3 disables compression for empty streams after every other
     // filtering decision, including the `filter_on_write` veto
     // (`QPDFWriter.cc:1581-1585`): a stream whose `/Length` is the integer 0

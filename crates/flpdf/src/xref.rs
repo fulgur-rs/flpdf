@@ -7392,6 +7392,7 @@ mod final_handle_tests {
                 accept_warnings: None,
             };
             let _ = owner.indirect_handle(ObjectRef::new(1, 0));
+            let _ = owner.object_for_parser(ObjectRef::new(1, 0));
             let _ = owner.direct_handle(ObjectValue::Integer(1));
             owner.install_xref_entries(BTreeMap::new());
             owner.set_header_offset(0);
