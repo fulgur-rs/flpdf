@@ -2915,6 +2915,11 @@ impl<R: Read + Seek> ResolverHandle<R> {
         self.check_root(root)
     }
 
+    /// qpdf's `m->trailer = t` (`QPDF_objects.cc:431`).
+    pub(crate) fn set_trailer(&self, trailer: ObjectHandle) {
+        self.core.borrow_mut().trailer = Some(trailer);
+    }
+
     pub(crate) fn set_trailer_if_uninitialized(&self, trailer: ObjectHandle) -> bool {
         let mut core = self.core.borrow_mut();
         if core.trailer.is_some() {

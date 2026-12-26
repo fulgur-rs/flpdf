@@ -77,6 +77,10 @@ pub(crate) trait CanonicalTrailerOwner {
     fn xref_registration(&self) -> XrefRegistration;
     fn current_trailer(&self) -> Option<ObjectHandle>;
     fn set_trailer_if_uninitialized(&self, trailer: ObjectHandle) -> bool;
+    /// qpdf's `m->trailer = t` assignment in `reconstruct_xref`
+    /// (`QPDF_objects.cc:431`), which replaces a trailer that a failed
+    /// late-`startxref` read left behind.
+    fn set_trailer(&self, trailer: ObjectHandle);
     fn install_xref_entries(&self, entries: BTreeMap<ObjectRef, XrefEntry>);
     fn install_raw_xref_entries(&self, entries: BTreeMap<ObjGen, XrefEntry>);
     fn begin_reconstructed_xref_table_updates(&self);
@@ -204,6 +208,10 @@ impl<R: Read + Seek + 'static> CanonicalTrailerOwner for ResolverHandle<R> {
 
     fn set_trailer_if_uninitialized(&self, trailer: ObjectHandle) -> bool {
         ResolverHandle::set_trailer_if_uninitialized(self, trailer)
+    }
+
+    fn set_trailer(&self, trailer: ObjectHandle) {
+        ResolverHandle::set_trailer(self, trailer)
     }
 
     fn source_seek(&self, offset: i64) -> Result<()> {
@@ -2472,15 +2480,14 @@ pub(crate) fn reconstruct_xref_on_owner(
     // (`QPDF_private.hh:1122`).
     let mut late_startxref = match &input.mode {
         XrefReconstructionMode::Open {
-            bytes,
             version,
             startxref: 0,
+            ..
         } => {
             let options = input.options.clone();
             let version = version.clone();
             Some(move |position: u64| {
                 read_xref_at_late_startxref(
-                    bytes,
                     &version,
                     options.clone(),
                     position,
@@ -2558,7 +2565,11 @@ pub(crate) fn reconstruct_xref_on_owner(
     let mut recovered_form = XrefForm::Table;
     let mut recovered_first_xref_item_offset = 0;
     let mut recovered_uncompressed_after_compressed = false;
-    let mut trailer = fallback_trailer.or(recovered.trailer);
+    // A failed late-`startxref` read can leave qpdf's `m->trailer` set
+    // (`QPDF_objects.cc:391-410`), so read the live trailer again.
+    let mut trailer = fallback_trailer
+        .or(recovered.trailer)
+        .or_else(|| canonical_trailer_owner.current_trailer());
     if trailer.is_none() {
         let (bytes, version) = match &input.mode {
             XrefReconstructionMode::Open { bytes, version, .. } => (*bytes, version.as_str()),
@@ -2765,7 +2776,6 @@ pub(crate) fn reconstruct_xref_on_owner(
 /// table that the scan started from, as qpdf's `catch (...)` does; warnings,
 /// the trailer and the deleted-object set it left behind stay.
 fn read_xref_at_late_startxref(
-    bytes: &[u8],
     version: &str,
     options: XrefLoadOptions,
     position: u64,
@@ -2789,9 +2799,16 @@ fn read_xref_at_late_startxref(
         }
         let startxref = u64::try_from(offset)
             .map_err(|_| Error::System(format!("seek to {offset}: negative startxref offset")))?;
+        // The same live xref window `load_xref_state_from_source` reads for
+        // the startxref it finds at the end of the file.
+        let xref_window = if startxref >= owner.source_seek_end()? {
+            Vec::new()
+        } else {
+            read_live_xref_window(owner, startxref)?
+        };
         let loaded = load_xref_state_from_window(
-            bytes,
-            0,
+            &xref_window,
+            startxref,
             version.to_string(),
             0,
             startxref,
@@ -3008,7 +3025,7 @@ fn recover_xref_entries_from_source(
         }
         if candidate.try_is_dictionary()? {
             if candidate.try_has_key(b"/Root")? {
-                owner.set_trailer_if_uninitialized(candidate.clone());
+                owner.set_trailer(candidate.clone());
                 trailer = Some(candidate);
                 break;
             }
@@ -6884,6 +6901,8 @@ mod final_handle_tests {
         fn parsed(&self) -> bool {
             false
         }
+
+        fn set_trailer(&self, _trailer: ObjectHandle) {}
 
         fn set_trailer_if_uninitialized(&self, _trailer: ObjectHandle) -> bool {
             false
