@@ -28,6 +28,7 @@ struct State {
 }
 
 impl State {
+    // cov:ignore-start: a const initializer, evaluated at compile time
     const fn new() -> Self {
         Self {
             errors: AtomicU32::new(0),
@@ -42,6 +43,7 @@ impl State {
             default_limits: AtomicBool::new(true),
         }
     }
+    // cov:ignore-end
 }
 
 #[cfg(not(test))]

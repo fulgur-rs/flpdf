@@ -7622,7 +7622,7 @@ impl ObjectHandle {
             self.stream_data_warning(
                 "limits error(max-stream-filters): too many filters for stream; treating stream \
                  as not filterable",
-            )?;
+            )?; // cov:ignore: warning-sink failure is not injectable through the qpdf success oracle
             return Ok(None);
         } else if let Some(name) = filter.try_as_name()? {
             let Some(registered) = stream_filter_for(normalize_filter_name(&name))? else {

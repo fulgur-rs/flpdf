@@ -2520,7 +2520,8 @@ pub(crate) fn reconstruct_xref_on_owner(
             b"",
             -1,
             b"startxref was more than 1024 bytes before end of file",
-        ))?;
+        ))?; // cov:ignore: warning-sink failure is not injectable through the qpdf success oracle
+
         // qpdf initializes encryption and marks the document parsed here;
         // `Objects::parse` repeats the same idempotent steps on return, which
         // is where the open path performs them.
