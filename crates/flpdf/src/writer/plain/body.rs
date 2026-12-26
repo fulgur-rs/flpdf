@@ -2549,11 +2549,6 @@ fn canonical_stream_data_with_rewrite_policy(
     // receive content-token normalization, mirroring the same guard
     // `reencode_stream_for_compress` already applies in `writer.rs`.
     let normalize_content = normalize_content && !is_metadata_stream;
-    let policy = if is_metadata_stream {
-        Some(CompressStreams::No)
-    } else {
-        crate::writer::effective_stream_policy(options)
-    };
     let source_for_pipe = handle.clone();
 
     // QPDFWriter::willFilterStream starts with `isDataModified()` before it
@@ -2566,73 +2561,81 @@ fn canonical_stream_data_with_rewrite_policy(
         apply_full_rewrite_metadata_policy,
         normalize_content,
     )?; // cov:ignore: canonical stream policy validation is exercised by the body tests; llvm-cov attributes this continuation to the defensive error path
-    let (data, filtering_attempted, normalized_content) =
-        if let Some((encode_flags, decode_level, normalized_content, outer_filter)) = filter_plan {
-            let mut attempt = 1_u8;
-            let (data, filtering_attempted, _source_success) = loop {
-                let mut buffer =
-                    crate::pipeline::buffer::Buffer::new("canonical writer stream", None);
-                let mut actual_filtering_attempted = false;
-                let (attempt_encode_flags, attempt_decode_level) = if attempt == 1 {
-                    (encode_flags, decode_level)
-                } else {
-                    (0, crate::writer::DecodeLevel::None)
-                };
-                let source_success = match source_for_pipe.pipe_stream_data(
-                    &mut buffer,
-                    &mut actual_filtering_attempted,
-                    attempt_encode_flags,
-                    attempt_decode_level,
-                    false,
-                    attempt == 1,
-                ) {
-                    Ok(source_success) => source_success,
-                    Err(error) if outer_filter && attempt == 1 => {
-                        warn_damaged_stream_retry(&source_for_pipe, error)?;
-                        attempt = 2;
-                        continue;
-                    }
-                    Err(error) => return Err(stream_data_error(&source_for_pipe, error)),
-                };
-
-                if outer_filter && !actual_filtering_attempted && attempt == 1 {
-                    // qpdf tests the separate `filtered` result returned by
-                    // QPDFObjectHandle::pipeStreamData, not its source
-                    // success result. A successful source/provider call that
-                    // did not pass through an actual filter stage therefore
-                    // receives exactly one fresh raw retry, and qpdf 12.4.3
-                    // also turns off the stream's filter-on-write flag
-                    // (`QPDFWriter.cc:1587-1615`).
-                    source_for_pipe.set_filter_on_write(false)?;
+    let (data, filtering_attempted, compressed) = if let Some((
+        encode_flags,
+        decode_level,
+        _normalized_content,
+        outer_filter,
+    )) = filter_plan
+    {
+        let mut attempt = 1_u8;
+        let (data, filtering_attempted, _source_success) = loop {
+            let mut buffer = crate::pipeline::buffer::Buffer::new("canonical writer stream", None);
+            let mut actual_filtering_attempted = false;
+            let (attempt_encode_flags, attempt_decode_level) = if attempt == 1 {
+                (encode_flags, decode_level)
+            } else {
+                (0, crate::writer::DecodeLevel::None)
+            };
+            let source_success = match source_for_pipe.pipe_stream_data(
+                &mut buffer,
+                &mut actual_filtering_attempted,
+                attempt_encode_flags,
+                attempt_decode_level,
+                false,
+                attempt == 1,
+            ) {
+                Ok(source_success) => source_success,
+                Err(error) if outer_filter && attempt == 1 => {
+                    warn_damaged_stream_retry(&source_for_pipe, error)?;
                     attempt = 2;
                     continue;
                 }
-                // The source/provider success result is intentionally kept
-                // separate from the filtering result above. Once the outer
-                // filter has been disabled or the second attempt is reached,
-                // qpdf keeps this attempt's buffer regardless of that source
-                // result; terminal provider/pipeline errors have already
-                // escaped as errors.
-                break (
-                    buffer.get_buffer()?,
-                    actual_filtering_attempted,
-                    source_success,
-                );
+                Err(error) => return Err(stream_data_error(&source_for_pipe, error)),
             };
-            (data, filtering_attempted, normalized_content)
-        } else {
-            (
-                canonical_stream_source_data(&source_for_pipe)
-                    .map_err(|error| stream_data_error(&source_for_pipe, error))?,
-                false,
-                false,
-            )
+
+            if outer_filter && !actual_filtering_attempted && attempt == 1 {
+                // qpdf tests the separate `filtered` result returned by
+                // QPDFObjectHandle::pipeStreamData, not its source
+                // success result. A successful source/provider call that
+                // did not pass through an actual filter stage therefore
+                // receives exactly one fresh raw retry, and qpdf 12.4.3
+                // also turns off the stream's filter-on-write flag
+                // (`QPDFWriter.cc:1587-1615`).
+                source_for_pipe.set_filter_on_write(false)?;
+                attempt = 2;
+                continue;
+            }
+            // The source/provider success result is intentionally kept
+            // separate from the filtering result above. Once the outer
+            // filter has been disabled or the second attempt is reached,
+            // qpdf keeps this attempt's buffer regardless of that source
+            // result; terminal provider/pipeline errors have already
+            // escaped as errors.
+            break (
+                buffer.get_buffer()?,
+                actual_filtering_attempted,
+                source_success,
+            );
         };
-    let dictionary_options = if filtering_attempted {
-        StreamDictionaryOptions::new(
-            true,
-            matches!(policy, Some(CompressStreams::Yes)) && !normalized_content,
+        (
+            data,
+            filtering_attempted,
+            encode_flags & crate::object_handle::STREAM_ENCODE_COMPRESS != 0,
         )
+    } else {
+        (
+            canonical_stream_source_data(&source_for_pipe)
+                .map_err(|error| stream_data_error(&source_for_pipe, error))?,
+            false,
+            false,
+        )
+    };
+    // qpdf adds `/Filter /FlateDecode` when the filtered attempt encoded
+    // with compression (`encode_flags & qpdf_ef_compress`,
+    // `QPDFWriter.cc:1596-1599`).
+    let dictionary_options = if filtering_attempted {
+        StreamDictionaryOptions::new(true, compressed)
     } else {
         StreamDictionaryOptions::preserve()
     };
@@ -2688,6 +2691,41 @@ fn stream_data_error(handle: &ObjectHandle, error: crate::Error) -> crate::Error
 }
 
 fn canonical_stream_filter_plan(
+    handle: &ObjectHandle,
+    options: &WriterOptions,
+    apply_full_rewrite_metadata_policy: bool,
+    normalize_content: bool,
+) -> crate::Result<Option<(u32, crate::writer::DecodeLevel, bool, bool)>> {
+    let plan = canonical_stream_filter_request(
+        handle,
+        options,
+        apply_full_rewrite_metadata_policy,
+        normalize_content,
+    )?;
+    let stream_dict = handle
+        .as_stream_dict()
+        .ok_or_else(|| crate::Error::Internal("canonical stream dictionary is missing".into()))?;
+    // qpdf 12.4.3 disables compression for empty streams after every other
+    // filtering decision, including the `filter_on_write` veto
+    // (`QPDFWriter.cc:1581-1585`): a stream whose `/Length` is the integer 0
+    // is filtered at the configured decode level with no encoding.
+    if stream_dict
+        .try_get_key(b"/Length")?
+        .try_get_value_as_int()?
+        == Some(0)
+    {
+        let decode_level = match plan {
+            Some((_, decode_level, _, _)) => decode_level,
+            None => options.decode_level,
+        };
+        return Ok(Some((0, decode_level, false, true)));
+    }
+    Ok(plan)
+}
+
+/// The filtering request `Writer::will_filter_stream` derives before its
+/// empty-stream override (`QPDFWriter.cc:1554-1579`).
+fn canonical_stream_filter_request(
     handle: &ObjectHandle,
     options: &WriterOptions,
     apply_full_rewrite_metadata_policy: bool,
