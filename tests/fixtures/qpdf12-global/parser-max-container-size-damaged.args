@@ -1,0 +1,5 @@
+--global
+--parser-max-container-size-damaged=9
+--
+global_damaged.pdf
+out.pdf

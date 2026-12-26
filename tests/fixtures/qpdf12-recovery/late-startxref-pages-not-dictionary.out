@@ -1,0 +1,6 @@
+2
+WARNING: late-startxref-pages-not-dictionary.pdf: file is damaged
+WARNING: late-startxref-pages-not-dictionary.pdf: can't find startxref
+WARNING: late-startxref-pages-not-dictionary.pdf: Attempting to reconstruct cross-reference table
+WARNING: object 9 0: operation for dictionary attempted on object of type null: returning false for a key containment request
+qpdf: late-startxref-pages-not-dictionary.pdf: root of pages tree has no /Kids array

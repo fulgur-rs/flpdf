@@ -690,6 +690,9 @@ pub(crate) struct ResolverCore<R: Read + Seek + 'static> {
     reconstructed_xref: bool,
     /// qpdf `m->parsed` (`QPDF_objects.cc:279`).
     parsed: bool,
+    /// qpdf's `Objects::root_checked_`: whether `QPDF::getRoot` has already
+    /// validated the Catalog `/Type` (`libqpdf/QPDF.cc:674-683`).
+    root_checked: bool,
     /// qpdf `m->in_read_xref_stream`, set while `read_xrefStream` reads the
     /// xref stream object (`QPDF_objects.cc:893-901`).
     in_read_xref_stream: bool,
@@ -1134,6 +1137,11 @@ struct ParsedObjectAtOffset {
     /// recovered null is kept distinct from a literal null at the canonical
     /// cache boundary so legacy tree consumers can preserve their error path.
     malformed: bool,
+    /// Whether the parser returned an object at all. qpdf's `readObject`
+    /// returns an uninitialized handle for an unparsable body, which
+    /// `readObjectAtOffset` hands back without caching
+    /// (`QPDF_objects.cc:1327-1329,1613-1615`).
+    initialized: bool,
     parsed_offset: i64,
     /// The parser-owned description template is transferred into the
     /// canonical cache without copying its payload. This is qpdf's one
@@ -1233,6 +1241,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 // already-recovered table.
                 reconstructed_xref: already_reconstructed,
                 parsed: false,
+                root_checked: false,
                 in_read_xref_stream: false,
                 #[cfg(test)]
                 reconstruction_guard_at_first_warning: None,
@@ -1283,6 +1292,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 attempt_recovery: true,
                 reconstructed_xref: false,
                 parsed: false,
+                root_checked: false,
                 in_read_xref_stream: false,
                 #[cfg(test)]
                 reconstruction_guard_at_first_warning: None,
@@ -2856,6 +2866,60 @@ impl<R: Read + Seek> ResolverHandle<R> {
         self.core.borrow().trailer.clone()
     }
 
+    /// qpdf `QPDF::getRoot` (`libqpdf/QPDF.cc:668-685`) for a `/Root` value
+    /// already read from the trailer: reject a non-dictionary, then check the
+    /// Catalog `/Type` once per document, warning and repairing it.
+    pub(crate) fn check_root(&self, root: ObjectHandle) -> Result<ObjectHandle> {
+        if !root.try_is_dictionary()? {
+            let filename = if self.input_source_closed() {
+                CLOSED_INPUT_SOURCE_NAME.as_bytes().to_vec()
+            } else {
+                self.input_description()
+            };
+            return Err(Error::Exc(Exc::new(
+                ErrorCode::DamagedPdf,
+                filename,
+                b"",
+                0,
+                b"unable to find /Root dictionary",
+            )));
+        }
+        let root_checked = std::mem::replace(&mut self.core.borrow_mut().root_checked, true);
+        if !root_checked
+            && !root
+                .try_get_key(b"/Type")?
+                .try_is_name_and_equals(b"Catalog")?
+        {
+            // qpdf warns once and repairs the Catalog type on the live
+            // handle, so later readers observe the repaired Catalog.
+            self.push_qpdf_warning(Exc::new(
+                ErrorCode::DamagedPdf,
+                self.input_description(),
+                b"",
+                0,
+                b"Catalog: setting missing or invalid /Type entry to /Catalog",
+            ))?; // cov:ignore: warning-sink failure is not injectable through the qpdf success oracle
+            root.replace_key(b"/Type", ObjectHandle::name(b"Catalog".to_vec()))?;
+        }
+        Ok(root)
+    }
+
+    /// qpdf `QPDF::getRoot` (`libqpdf/QPDF.cc:668-685`) on the live trailer.
+    pub(crate) fn get_root(&self) -> Result<ObjectHandle> {
+        // The typed `Dictionary` accessor yields null for an uninitialized
+        // trailer instead of throwing (`QPDF.cc:670`).
+        let root = match self.current_trailer() {
+            Some(trailer) => trailer.try_get_key(b"/Root")?,
+            None => ObjectHandle::null(),
+        };
+        self.check_root(root)
+    }
+
+    /// qpdf's `m->trailer = t` (`QPDF_objects.cc:431`).
+    pub(crate) fn set_trailer(&self, trailer: ObjectHandle) {
+        self.core.borrow_mut().trailer = Some(trailer);
+    }
+
     pub(crate) fn set_trailer_if_uninitialized(&self, trailer: ObjectHandle) -> bool {
         let mut core = self.core.borrow_mut();
         if core.trailer.is_some() {
@@ -3469,6 +3533,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
             object_gen,
             value,
             malformed,
+            initialized: _,
             parsed_offset,
             description,
             end_before_space,
@@ -3754,10 +3819,12 @@ impl<R: Read + Seek> ResolverHandle<R> {
     }
 
     /// Locate qpdf's linearization candidate using the same two-stage input
-    /// shape as `QPDF::isLinearized` (`libqpdf/QPDF_linearization.cc:95-125`):
-    /// scan only the first 1024 bytes for a digit, then read real source
-    /// tokens from that position until the first `integer integer obj <<`
-    /// sequence is found.
+    /// shape as qpdf 12.4.3 `Lin::linearized`
+    /// (`libqpdf/QPDF_linearization.cc:495-530`): scan only the first 1024
+    /// bytes for a digit, then read real source tokens from that position
+    /// until the first `integer integer obj` sequence is found. The three
+    /// tokens are read with qpdf's `max_len` limits of 20, 6 and 4, so a
+    /// token that reaches its limit is a bad token and fails the match.
     pub(crate) fn linearization_candidate(&self) -> Result<Option<i64>> {
         const PREFIX_LENGTH: usize = 1024;
 
@@ -3785,22 +3852,17 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 let mut tokenizer = LiveTokenSource::new(&mut input);
                 let result = (|| -> Result<Option<i64>> {
                     let first = tokenizer.next_token()?;
-                    if !first.is_integer() {
+                    if !first.is_integer() || first.raw.len() >= 20 {
                         return Ok(None);
                     }
 
                     let second = tokenizer.next_token()?;
-                    if !second.is_integer() {
+                    if !second.is_integer() || second.raw.len() >= 6 {
                         return Ok(None);
                     }
 
                     let object = tokenizer.next_token()?;
                     if !object.is_word_value(b"obj") {
-                        return Ok(None);
-                    }
-
-                    let dictionary = tokenizer.next_token()?;
-                    if dictionary.token_type != TokenType::DictOpen {
                         return Ok(None);
                     }
 
@@ -3964,6 +4026,12 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// retry share this state because both operate on the same `QPDF` owner.
     /// Returns `false` on a repeated attempt so the caller can propagate the
     /// original error without emitting another recovery warning sequence.
+    /// Clear the reconstruction guard when qpdf's `reconstruct_xref` ends by
+    /// reading the xref at a late `startxref` (`QPDF_objects.cc:401`).
+    pub(crate) fn end_xref_reconstruction(&self) {
+        self.core.borrow_mut().reconstructed_xref = false;
+    }
+
     pub(crate) fn begin_xref_reconstruction(&self) -> bool {
         let mut core = self.core.borrow_mut();
         if core.reconstructed_xref {
@@ -4307,6 +4375,20 @@ impl<R: Read + Seek> ResolverHandle<R> {
             }
             return Ok((handle, damage_offset));
         }
+        if !parsed.initialized {
+            // qpdf 12.4.3 returns an unparsable xref stream without caching
+            // it, so a later read of the same object (for example during
+            // xref reconstruction) parses it again
+            // (`QPDF_objects.cc:1610-1615`).
+            let handle = ObjectHandle::new_indirect_for_qpdf_obj_gen_with_resolver(
+                object_gen,
+                NO_PARSED_OFFSET,
+                self.pdf_unique_id.get(),
+                self.self_weak.clone(),
+            );
+            handle.set_resolved(ObjectValue::Null);
+            return Ok((handle, damage_offset));
+        }
         self.cache_parsed_object_if_unresolved(parsed);
         Ok((
             self.get_object_handle_qpdf_obj_gen(object_gen),
@@ -4547,6 +4629,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 object_gen: found_raw,
                 value: ObjectValue::Null,
                 malformed: true,
+                initialized: false,
                 parsed_offset: NO_PARSED_OFFSET,
                 description: Rc::new(Vec::new()),
                 end_before_space: NO_PARSED_OFFSET,
@@ -4596,6 +4679,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 object_gen: found_raw,
                 value,
                 malformed,
+                initialized: true,
                 parsed_offset,
                 description: Rc::new(stream_description),
                 end_before_space,
@@ -4630,6 +4714,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 object_gen: found_raw,
                 value,
                 malformed,
+                initialized: true,
                 parsed_offset,
                 description: Rc::clone(&description),
                 end_before_space,

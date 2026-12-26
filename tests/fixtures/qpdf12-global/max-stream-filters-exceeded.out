@@ -1,0 +1,9 @@
+2
+checking two-filters.pdf
+PDF Version: 1.4
+File is not encrypted
+File is not linearized
+WARNING: two-filters.pdf (offset 290): limits error(max-stream-filters): too many filters for stream; treating stream as not filterable
+WARNING: two-filters.pdf (offset 290): limits error(max-stream-filters): too many filters for stream; treating stream as not filterable
+ERROR: page 1: content stream (content stream object 4 0): errors while decoding content stream
+qpdf: errors detected

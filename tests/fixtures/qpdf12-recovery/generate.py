@@ -204,6 +204,23 @@ def outline_pdf(items):
     return out
 
 
+def late_startxref_pdf(catalog=b"<< /Type /Catalog /Pages 2 0 R >>", startxref=None):
+    """A classic file whose startxref sits more than 1054 bytes before EOF."""
+    out = b"%PDF-1.4\n"
+    offsets = []
+    objects = [(1, catalog), (2, PAGES), (3, PAGE)]
+    for number, body in objects:
+        offsets.append(len(out))
+        out += obj(number, body)
+    xref = len(out)
+    out += b"xref\n0 4\n0000000000 65535 f \n"
+    out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    out += b"trailer\n<< /Size 4 /Root 1 0 R >>\n"
+    out += b"startxref\n%s\n%%%%EOF\n" % (b"%d" % xref if startxref is None else startxref)
+    out += b"% padding padding padding padding padding padding\n" * 30
+    return out
+
+
 def noisy_objects(count, first):
     return [(first + n, b"<< /A 1 >>\nfoo") for n in range(count)]
 
@@ -313,6 +330,27 @@ CASES = {
             (6, b"<< /Title (b) /Next 7 0 R >>"),
             (7, b"<< /Title (c) /Next 6 0 R >>"),
         ]
+    ),
+    # qpdf 12.4.3 reconstruct_xref's late startxref step
+    "late-startxref": late_startxref_pdf(),
+    "late-startxref-catalog-without-type": late_startxref_pdf(catalog=b"<< /Pages 2 0 R >>"),
+    "late-startxref-pages-not-dictionary": late_startxref_pdf(
+        catalog=b"<< /Type /Catalog /Pages 9 0 R >>"
+    ),
+    "late-startxref-no-root": late_startxref_pdf().replace(b"/Root 1 0 R", b"/Rot 1 0 R "),
+    "late-startxref-zero": late_startxref_pdf(startxref=b"0"),
+    "late-startxref-negative": late_startxref_pdf(startxref=b"-5"),
+    "late-startxref-overflow": late_startxref_pdf(startxref=b"99999999999999999999"),
+    "late-startxref-not-xref": late_startxref_pdf(startxref=b"9"),
+    "late-startxref-past-end": late_startxref_pdf(startxref=b"999999"),
+    # qpdf's issue-150.pdf: an xref stream qpdf cannot parse is not cached,
+    # so reconstruction reads it again and sees its offset of 0.
+    "reconstruct-unparsable-xref-stream": (
+        b"00008 0 obj<</Type/XRef/Filter/Fl/DecodeParms<</Columns 9900000000000000000"
+        b"/Predictor 12>>/W[0 2 0]/Size 0>>stream\nx\x9cc0endobj\nstartxref\n4"
+    ),
+    "late-startxref-before-last-object": late_startxref_pdf().replace(
+        b"%%EOF\n", b"%%EOF\n4 0 obj\n1\nendobj\n", 1
     ),
     "outlines-top-level-item-seen-as-child": outline_pdf(
         [

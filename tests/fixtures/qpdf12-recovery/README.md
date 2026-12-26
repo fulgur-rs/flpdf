@@ -7,7 +7,7 @@ code on the first line, then stdout, then stderr.
 The cases cover qpdf 12.4.3's cross-reference stream checks
 (`processXRefW`, `processXRefSize`, `processXRefIndex`, `insertXrefEntry`),
 its object stream header checks (`resolveObjectsInStream`), its
-`reconstruct_xref` recovery and its `getAllPages` repairs on a
+`reconstruct_xref` recovery (including the late-`startxref` step) and its `getAllPages` repairs on a
 reconstructed file. `crates/flpdf-cli/tests/cli_qpdf12_recovery.rs` runs
 `flpdf --check` on each file and compares the result.
 

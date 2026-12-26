@@ -9,9 +9,9 @@ use crate::object_handle::DocumentResolver;
 use crate::pages::repair::PreparedPages;
 use crate::pdf_version::{leading_major_minor, PdfVersion};
 use crate::qpdf_obj_gen::ObjGen;
-use crate::reader::resolver::{ResolverHandle, CLOSED_INPUT_SOURCE_NAME};
+use crate::reader::resolver::ResolverHandle;
 use crate::reader::InputSourceControl;
-use crate::{Error, ErrorCode, Exc, ObjectHandle, ObjectRef, Result};
+use crate::{ObjectHandle, ObjectRef, Result};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
@@ -140,9 +140,6 @@ pub struct Pdf<R: Read + Seek + 'static> {
     /// state explicit so Rust does not silently replace a live resolver while
     /// previously issued handles still point at it.
     pub(crate) parsed: bool,
-    /// qpdf's `Objects::root_checked_`: whether `QPDF::getRoot` has already
-    /// validated the Catalog `/Type` (`libqpdf/QPDF.cc:668-685`).
-    pub(crate) root_checked: bool,
     pub(crate) trailer: ObjectHandle,
     /// qpdf's xref-parser-owned `first_xref_item_offset` used by the
     /// linearization `/T` check; zero preserves qpdf's initialized default
@@ -605,42 +602,7 @@ impl<R: Read + Seek> Pdf<R> {
         if !candidate.try_is_null()? {
             self.root_handle_memo = Some(candidate.clone());
         }
-        let root = candidate;
-        if !root.try_is_dictionary()? {
-            let message = "unable to find /Root dictionary";
-            let filename = if self.resolver.input_source_closed() {
-                CLOSED_INPUT_SOURCE_NAME.as_bytes().to_vec()
-            } else {
-                self.resolver.input_description()
-            };
-            return Err(Error::Exc(Exc::new(
-                ErrorCode::DamagedPdf,
-                filename,
-                b"",
-                0,
-                message,
-            )));
-        }
-        if !self.root_checked {
-            self.root_checked = true;
-            if !root
-                .try_get_key(b"/Type")?
-                .try_is_name_and_equals(b"Catalog")?
-            {
-                // qpdf warns once and repairs the Catalog type on the live
-                // handle (`QPDF::getRoot`, `libqpdf/QPDF.cc:674-683`), so later
-                // readers observe the repaired Catalog.
-                self.resolver.push_qpdf_warning(Exc::new(
-                    ErrorCode::DamagedPdf,
-                    self.resolver.input_description(),
-                    b"",
-                    0,
-                    b"Catalog: setting missing or invalid /Type entry to /Catalog",
-                ))?;
-                root.replace_key(b"/Type", ObjectHandle::name(b"Catalog".to_vec()))?;
-            }
-        }
-        Ok(root)
+        self.resolver.check_root(candidate)
     }
 }
 

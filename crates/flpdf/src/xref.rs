@@ -77,6 +77,10 @@ pub(crate) trait CanonicalTrailerOwner {
     fn xref_registration(&self) -> XrefRegistration;
     fn current_trailer(&self) -> Option<ObjectHandle>;
     fn set_trailer_if_uninitialized(&self, trailer: ObjectHandle) -> bool;
+    /// qpdf's `m->trailer = t` assignment in `reconstruct_xref`
+    /// (`QPDF_objects.cc:431`), which replaces a trailer that a failed
+    /// late-`startxref` read left behind.
+    fn set_trailer(&self, trailer: ObjectHandle);
     fn install_xref_entries(&self, entries: BTreeMap<ObjectRef, XrefEntry>);
     fn install_raw_xref_entries(&self, entries: BTreeMap<ObjGen, XrefEntry>);
     fn begin_reconstructed_xref_table_updates(&self);
@@ -96,6 +100,12 @@ pub(crate) trait CanonicalTrailerOwner {
     /// also resets the fixed-dangling-reference cache before warnings or scan
     /// work begins.
     fn begin_xref_reconstruction(&self) -> bool;
+    /// Clear qpdf's `m->reconstructed_xref` when reconstruction ends by
+    /// reading the xref at a `startxref` found more than 1024 bytes before the
+    /// end of the file (`QPDF_objects.cc:401`).
+    fn end_xref_reconstruction(&self);
+    /// qpdf's `QPDF::getRoot` on the live trailer (`QPDF.cc:668-685`).
+    fn get_root(&self) -> Result<ObjectHandle>;
     /// qpdf `m->reconstructed_xref` (`QPDF_objects.cc:330`), which
     /// `readTrailer` passes as the parser's `sanity_checks`
     /// (`QPDF_objects.cc:1298-1304`).
@@ -200,6 +210,10 @@ impl<R: Read + Seek + 'static> CanonicalTrailerOwner for ResolverHandle<R> {
         ResolverHandle::set_trailer_if_uninitialized(self, trailer)
     }
 
+    fn set_trailer(&self, trailer: ObjectHandle) {
+        ResolverHandle::set_trailer(self, trailer)
+    }
+
     fn source_seek(&self, offset: i64) -> Result<()> {
         self.seek_qpdf_offset(offset)
     }
@@ -284,6 +298,14 @@ impl<R: Read + Seek + 'static> CanonicalTrailerOwner for ResolverHandle<R> {
 
     fn begin_xref_reconstruction(&self) -> bool {
         ResolverHandle::begin_xref_reconstruction(self)
+    }
+
+    fn end_xref_reconstruction(&self) {
+        ResolverHandle::end_xref_reconstruction(self)
+    }
+
+    fn get_root(&self) -> Result<ObjectHandle> {
+        ResolverHandle::get_root(self)
     }
 
     fn attempt_recovery(&self) -> bool {
@@ -2453,11 +2475,36 @@ pub(crate) fn reconstruct_xref_on_owner(
         .xref_registration()
         .remove_uncompressed_entries();
 
+    // qpdf passes `found_startxref = xref_offset > 0` only from
+    // `Objects::parse`; resolve-time reconstruction keeps the default `true`
+    // (`QPDF_private.hh:1122`).
+    let mut late_startxref = match &input.mode {
+        XrefReconstructionMode::Open {
+            version,
+            startxref: 0,
+            ..
+        } => {
+            let options = input.options.clone();
+            let version = version.clone();
+            Some(move |position: u64| {
+                read_xref_at_late_startxref(
+                    &version,
+                    options.clone(),
+                    position,
+                    canonical_trailer_owner,
+                )
+            })
+        }
+        _ => None,
+    };
     let recovered = recover_xref_entries_from_source(
         canonical_trailer_owner,
         fallback_trailer.is_none(),
         &input.options.description,
         max_warnings,
+        late_startxref
+            .as_mut()
+            .map(|recover| recover as &mut dyn FnMut(u64) -> Result<Option<LoadedXrefState>>),
     )
     .map_err(|error| {
         if matches!(&input.mode, XrefReconstructionMode::Open { .. }) {
@@ -2466,6 +2513,21 @@ pub(crate) fn reconstruct_xref_on_owner(
             error
         }
     })?;
+    if let Some(loaded) = recovered.startxref_recovered {
+        canonical_trailer_owner.push_warning(Exc::new(
+            ErrorCode::DamagedPdf,
+            &input.options.description,
+            b"",
+            -1,
+            b"startxref was more than 1024 bytes before end of file",
+        ))?; // cov:ignore: warning-sink failure is not injectable through the qpdf success oracle
+
+        // qpdf initializes encryption and marks the document parsed here;
+        // `Objects::parse` repeats the same idempotent steps on return, which
+        // is where the open path performs them.
+        canonical_trailer_owner.end_xref_reconstruction();
+        return Ok(XrefReconstructionResult::Open(loaded));
+    }
     // The scan inserted into the live table, where qpdf's `try_emplace` keeps
     // any surviving type-0/type-2 row ahead of a scanned type-1 row
     // (`QPDF_objects.cc:1170-1172`).
@@ -2504,7 +2566,11 @@ pub(crate) fn reconstruct_xref_on_owner(
     let mut recovered_form = XrefForm::Table;
     let mut recovered_first_xref_item_offset = 0;
     let mut recovered_uncompressed_after_compressed = false;
-    let mut trailer = fallback_trailer.or(recovered.trailer);
+    // A failed late-`startxref` read can leave qpdf's `m->trailer` set
+    // (`QPDF_objects.cc:391-410`), so read the live trailer again.
+    let mut trailer = fallback_trailer
+        .or(recovered.trailer)
+        .or_else(|| canonical_trailer_owner.current_trailer());
     if trailer.is_none() {
         let (bytes, version) = match &input.mode {
             XrefReconstructionMode::Open { bytes, version, .. } => (*bytes, version.as_str()),
@@ -2704,6 +2770,68 @@ pub(crate) fn reconstruct_xref_on_owner(
     }
 }
 
+/// The `try` block of qpdf 12.4.3's late-`startxref` step in
+/// `reconstruct_xref` (`QPDF_objects.cc:391-410`): read the offset after the
+/// last `startxref` keyword, run `read_xref` there, and keep the result only
+/// when the catalog has a `/Pages` dictionary. Any failure restores the xref
+/// table that the scan started from, as qpdf's `catch (...)` does; warnings,
+/// the trailer and the deleted-object set it left behind stay.
+fn read_xref_at_late_startxref(
+    version: &str,
+    options: XrefLoadOptions,
+    position: u64,
+    owner: &dyn CanonicalTrailerOwner,
+) -> Result<Option<LoadedXrefState>> {
+    let registration = owner.xref_registration();
+    let xref_backup = registration.raw_snapshot();
+    let attempt = || -> Result<Option<LoadedXrefState>> {
+        let eof = owner.source_seek_end()?;
+        let (token, _) = ReconstructScanSource::new(owner, eof).read_token(position, 0)?;
+        let text = String::from_utf8_lossy(&token.value);
+        let offset = match qpdf_string_to_ll_checked(&text) {
+            QpdfLongLongParse::Value(offset) => offset,
+            QpdfLongLongParse::NoDigits => 0,
+            QpdfLongLongParse::Overflow(message) => {
+                return Err(Error::SystemBytes(message.into_bytes()))
+            }
+        };
+        if offset == 0 {
+            return Ok(None);
+        }
+        let startxref = u64::try_from(offset)
+            .map_err(|_| Error::System(format!("seek to {offset}: negative startxref offset")))?;
+        // The same live xref window `load_xref_state_from_source` reads for
+        // the startxref it finds at the end of the file.
+        let xref_window = if startxref >= owner.source_seek_end()? {
+            Vec::new()
+        } else {
+            read_live_xref_window(owner, startxref)?
+        };
+        let loaded = load_xref_state_from_window(
+            &xref_window,
+            startxref,
+            version.to_string(),
+            0,
+            startxref,
+            options,
+            Diagnostics::default(),
+            Vec::new(),
+            owner,
+        )?;
+        owner.install_xref_entries(registration.snapshot());
+        let pages = owner.get_root()?.try_get_key(b"/Pages")?;
+        Ok(pages.try_is_dictionary()?.then_some(loaded))
+    };
+    match attempt() {
+        Ok(Some(loaded)) => Ok(Some(loaded)),
+        Ok(None) | Err(_) => {
+            registration.replace_raw_entries(xref_backup);
+            owner.install_xref_entries(registration.snapshot());
+            Ok(None)
+        }
+    }
+}
+
 fn merge_recovered_qpdf_state(
     mut recovered: LoadedXrefState,
     mut accumulated: LoadedXrefState,
@@ -2771,6 +2899,8 @@ pub(crate) struct RecoveredXref {
     pub(crate) entries: BTreeMap<ObjectRef, XrefEntry>,
     pub(crate) trailer: Option<ObjectHandle>,
     pub(crate) trailer_diagnostics: Vec<Exc>,
+    /// The xref read at a late `startxref` that ended reconstruction early.
+    pub(crate) startxref_recovered: Option<Box<LoadedXrefState>>,
 }
 
 /// Byte-backed scan helper for parser unit fixtures: the qpdf 12.4.3 scan run
@@ -2779,7 +2909,7 @@ pub(crate) struct RecoveredXref {
 fn recover_xref_entries(bytes: &[u8]) -> Result<BTreeMap<ObjectRef, XrefEntry>> {
     let owner =
         final_handle_tests::canonical_test_resolver(bytes.to_vec(), BTreeMap::new(), true, 0);
-    Ok(recover_xref_entries_from_source(owner.as_ref(), false, b"", usize::MAX)?.entries)
+    Ok(recover_xref_entries_from_source(owner.as_ref(), false, b"", usize::MAX, None)?.entries)
 }
 
 /// qpdf 12.4.3's `reconstruct_xref` token scan, object insertion, and trailer
@@ -2795,6 +2925,7 @@ fn recover_xref_entries_from_source(
     capture_trailer: bool,
     filename: &[u8],
     max_warnings: usize,
+    mut startxref_recovery: Option<&mut dyn FnMut(u64) -> Result<Option<LoadedXrefState>>>,
 ) -> Result<RecoveredXref> {
     const MAX_LEN: usize = 10;
     let check_warnings = || -> Result<()> {
@@ -2809,6 +2940,7 @@ fn recover_xref_entries_from_source(
     let mut source = ReconstructScanSource::new(owner, eof);
     let mut found_objects: Vec<(i32, i32, u64)> = Vec::new();
     let mut trailers: Vec<u64> = Vec::new();
+    let mut startxrefs: Vec<u64> = Vec::new();
     let mut position = 0u64;
     while position < eof {
         let (t1, tell) = source.read_token(position, MAX_LEN)?;
@@ -2844,9 +2976,31 @@ fn recover_xref_entries_from_source(
             eol_search_start = pos;
         } else if capture_trailer && t1.is_word_value(b"trailer") {
             trailers.push(tell);
+        } else if startxref_recovery.is_some() && t1.is_word_value(b"startxref") {
+            startxrefs.push(tell);
         }
         check_warnings()?;
         position = source.find_and_skip_next_eol(eol_search_start)?;
+    }
+
+    // qpdf 12.4.3 reads the xref at the last `startxref` when no startxref
+    // was found near the end of the file and that keyword follows the last
+    // object header (`QPDF_objects.cc:389-410`).
+    if let (Some(recover), Some(&last_startxref), Some(&(_, _, last_object))) = (
+        startxref_recovery.as_mut(),
+        startxrefs.last(),
+        found_objects.last(),
+    ) {
+        if last_startxref > last_object {
+            if let Some(loaded) = recover(last_startxref)? {
+                return Ok(RecoveredXref {
+                    entries: BTreeMap::new(),
+                    trailer: None,
+                    trailer_diagnostics: Vec::new(),
+                    startxref_recovered: Some(Box::new(loaded)),
+                });
+            }
+        }
     }
 
     for &(obj, generation, offset) in found_objects.iter().rev() {
@@ -2872,7 +3026,7 @@ fn recover_xref_entries_from_source(
         }
         if candidate.try_is_dictionary()? {
             if candidate.try_has_key(b"/Root")? {
-                owner.set_trailer_if_uninitialized(candidate.clone());
+                owner.set_trailer(candidate.clone());
                 trailer = Some(candidate);
                 break;
             }
@@ -2891,6 +3045,7 @@ fn recover_xref_entries_from_source(
         entries: registration.snapshot(),
         trailer,
         trailer_diagnostics: Vec::new(),
+        startxref_recovered: None,
     })
 }
 
@@ -6748,6 +6903,8 @@ mod final_handle_tests {
             false
         }
 
+        fn set_trailer(&self, _trailer: ObjectHandle) {}
+
         fn set_trailer_if_uninitialized(&self, _trailer: ObjectHandle) -> bool {
             false
         }
@@ -6780,6 +6937,12 @@ mod final_handle_tests {
         // cov:ignore-start: failure-injection owner never performs a reconstruction
         fn begin_xref_reconstruction(&self) -> bool {
             true
+        }
+
+        fn end_xref_reconstruction(&self) {}
+
+        fn get_root(&self) -> Result<ObjectHandle> {
+            Err(Error::Internal("no root".into()))
         }
         // cov:ignore-end
 
@@ -7322,13 +7485,32 @@ mod final_handle_tests {
     }
 
     #[test]
+    fn get_root_without_a_trailer_is_qpdfs_missing_root_error() {
+        // qpdf's `getRoot` reads `/Root` through the typed `Dictionary`
+        // accessor, so an uninitialized trailer is a missing root
+        // (`QPDF.cc:668-672`).
+        let resolver = canonical_test_resolver(b"%PDF-1.4\n".to_vec(), BTreeMap::new(), true, 0);
+        let error = CanonicalTrailerOwner::get_root(resolver.as_ref())
+            .expect_err("no trailer means no root");
+        assert!(
+            matches!(&error, Error::Exc(exc) if exc.what_bytes().ends_with(b"unable to find /Root dictionary")),
+            "{error:?}"
+        );
+    }
+
+    #[test]
     fn live_recovery_source_parses_a_trailer_candidate() {
         let bytes =
             b"%PDF-1.4\n1 0 obj\n<< >>\nendobj\ntrailer\n<< /Size 2 /Root 1 0 R >>\n".to_vec();
         let resolver = canonical_test_resolver(bytes, BTreeMap::new(), true, 23);
-        let recovered =
-            recover_xref_entries_from_source(resolver.as_ref(), true, b"input.pdf", usize::MAX)
-                .expect("live reconstruction scanner should parse the trailer");
+        let recovered = recover_xref_entries_from_source(
+            resolver.as_ref(),
+            true,
+            b"input.pdf",
+            usize::MAX,
+            None,
+        )
+        .expect("live reconstruction scanner should parse the trailer");
         assert!(recovered.trailer.is_some());
         assert!(resolver.repair_diagnostics().is_empty());
     }
@@ -7339,9 +7521,14 @@ mod final_handle_tests {
     fn live_recovery_source_skips_trailers_without_a_root() {
         let bytes = b"%PDF-1.4\n1 0 obj\n<< >>\nendobj\ntrailer\n<< /Size 2 /Root 1 0 R >>\ntrailer\n<< /Size 2 >>\ntrailer\n7\n".to_vec();
         let resolver = canonical_test_resolver(bytes, BTreeMap::new(), true, 24);
-        let recovered =
-            recover_xref_entries_from_source(resolver.as_ref(), true, b"input.pdf", usize::MAX)
-                .expect("live reconstruction scanner should parse the trailers");
+        let recovered = recover_xref_entries_from_source(
+            resolver.as_ref(),
+            true,
+            b"input.pdf",
+            usize::MAX,
+            None,
+        )
+        .expect("live reconstruction scanner should parse the trailers");
         let trailer = recovered.trailer.expect("the older trailer has a /Root");
         assert!(trailer.try_has_key(b"/Root").unwrap());
         let warnings: Vec<_> = resolver
@@ -7361,9 +7548,14 @@ mod final_handle_tests {
         let bytes = b"1 0 obj\n<< >>\nendobj\n999 0 obj\n<< >>\nendobj\n".to_vec();
         let resolver = canonical_test_resolver(bytes.clone(), BTreeMap::new(), true, 25);
         resolver.set_xref_table_max_offset(bytes.len() as u64);
-        let recovered =
-            recover_xref_entries_from_source(resolver.as_ref(), false, b"input.pdf", usize::MAX)
-                .expect("the scan should keep going after the warning");
+        let recovered = recover_xref_entries_from_source(
+            resolver.as_ref(),
+            false,
+            b"input.pdf",
+            usize::MAX,
+            None,
+        )
+        .expect("the scan should keep going after the warning");
         assert!(recovered.entries.contains_key(&ObjectRef::new(1, 0)));
         assert!(!recovered.entries.contains_key(&ObjectRef::new(999, 0)));
         let warnings: Vec<_> = resolver
@@ -7379,9 +7571,10 @@ mod final_handle_tests {
 
         let limited = canonical_test_resolver(bytes.clone(), BTreeMap::new(), true, 26);
         limited.set_xref_table_max_offset(bytes.len() as u64);
-        let error = recover_xref_entries_from_source(limited.as_ref(), false, b"input.pdf", 0)
-            .err()
-            .expect("a warning past the limit stops the scan");
+        let error =
+            recover_xref_entries_from_source(limited.as_ref(), false, b"input.pdf", 0, None)
+                .err()
+                .expect("a warning past the limit stops the scan");
         assert_eq!(
             error.to_string(),
             "input.pdf: too many errors while reconstructing cross-reference table"
@@ -7401,9 +7594,14 @@ mod final_handle_tests {
         let resolver = canonical_test_resolver(bytes, BTreeMap::new(), true, 79);
         let registration = resolver.xref_registration();
         registration.insert_free_xref_entry(ObjGen::new(1, 0));
-        let recovered =
-            recover_xref_entries_from_source(resolver.as_ref(), false, b"input.pdf", usize::MAX)
-                .expect("live reconstruction scanner should scan both object headers");
+        let recovered = recover_xref_entries_from_source(
+            resolver.as_ref(),
+            false,
+            b"input.pdf",
+            usize::MAX,
+            None,
+        )
+        .expect("live reconstruction scanner should scan both object headers");
         assert!(
             !recovered.entries.contains_key(&ObjectRef::new(1, 0)),
             "a tombstoned object number must not be resurrected by the scan"

@@ -1,0 +1,5 @@
+--global
+--parser-max-nesting=4294967296
+--
+global.pdf
+--check

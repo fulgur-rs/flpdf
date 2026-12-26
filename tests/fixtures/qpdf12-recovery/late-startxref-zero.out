@@ -1,0 +1,9 @@
+3
+checking late-startxref-zero.pdf
+PDF Version: 1.4
+File is not encrypted
+File is not linearized
+WARNING: late-startxref-zero.pdf: file is damaged
+WARNING: late-startxref-zero.pdf: can't find startxref
+WARNING: late-startxref-zero.pdf: Attempting to reconstruct cross-reference table
+qpdf: operation succeeded with warnings

@@ -1,0 +1,5 @@
+--global
+--max-stream-filters=1
+--
+two-filters.pdf
+--check

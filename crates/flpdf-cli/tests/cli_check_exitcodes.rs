@@ -842,7 +842,7 @@ fn check_linearized_p_wrong_type_uses_qpdf_warning() {
         String::from_utf8(output.stderr).unwrap(),
         format!(
             "WARNING: {path}: error encountered while checking linearization data: \
-             {path} (linearization dictionary, offset 23): some keys in linearization dictionary are of the wrong type{EOL}\
+             {path} (linearization dictionary, offset 19): some keys in linearization dictionary are of the wrong type{EOL}\
              flpdf: operation succeeded with warnings{EOL}"
         )
     );

@@ -1,0 +1,11 @@
+3
+checking late-startxref-catalog-without-type.pdf
+PDF Version: 1.4
+File is not encrypted
+File is not linearized
+WARNING: late-startxref-catalog-without-type.pdf: file is damaged
+WARNING: late-startxref-catalog-without-type.pdf: can't find startxref
+WARNING: late-startxref-catalog-without-type.pdf: Attempting to reconstruct cross-reference table
+WARNING: late-startxref-catalog-without-type.pdf: Catalog: setting missing or invalid /Type entry to /Catalog
+WARNING: late-startxref-catalog-without-type.pdf: startxref was more than 1024 bytes before end of file
+qpdf: operation succeeded with warnings

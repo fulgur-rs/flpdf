@@ -1,0 +1,5 @@
+--global
+--parser-max-container-size=5x
+--
+global.pdf
+--check

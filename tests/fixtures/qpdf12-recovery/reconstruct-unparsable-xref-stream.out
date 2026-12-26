@@ -1,0 +1,8 @@
+2
+WARNING: reconstruct-unparsable-xref-stream.pdf: can't find PDF header
+WARNING: reconstruct-unparsable-xref-stream.pdf (xref stream: object 8 0, offset 56): treating object as null because of error during parsing: overflow/underflow converting 9900000000000000000 to 64-bit integer
+WARNING: reconstruct-unparsable-xref-stream.pdf: file is damaged
+WARNING: reconstruct-unparsable-xref-stream.pdf (offset 4): xref not found
+WARNING: reconstruct-unparsable-xref-stream.pdf: Attempting to reconstruct cross-reference table
+WARNING: reconstruct-unparsable-xref-stream.pdf (object 8 0): object has offset 0 - a common error handled correctly by qpdf and most other applications
+qpdf: reconstruct-unparsable-xref-stream.pdf: unable to find trailer dictionary while recovering damaged file

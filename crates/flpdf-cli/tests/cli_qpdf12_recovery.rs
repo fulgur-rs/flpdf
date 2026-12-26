@@ -74,6 +74,17 @@ macro_rules! cases {
 }
 
 cases! {
+    late_startxref_past_end => "late-startxref-past-end",
+    reconstruct_unparsable_xref_stream => "reconstruct-unparsable-xref-stream",
+    late_startxref => "late-startxref",
+    late_startxref_catalog_without_type => "late-startxref-catalog-without-type",
+    late_startxref_pages_not_dictionary => "late-startxref-pages-not-dictionary",
+    late_startxref_no_root => "late-startxref-no-root",
+    late_startxref_zero => "late-startxref-zero",
+    late_startxref_negative => "late-startxref-negative",
+    late_startxref_overflow => "late-startxref-overflow",
+    late_startxref_not_xref => "late-startxref-not-xref",
+    late_startxref_before_last_object => "late-startxref-before-last-object",
     xref_w_short => "xref-w-short",
     xref_w_negative => "xref-w-negative",
     xref_w_too_large => "xref-w-too-large",
