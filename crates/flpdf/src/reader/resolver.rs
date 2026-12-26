@@ -690,6 +690,9 @@ pub(crate) struct ResolverCore<R: Read + Seek + 'static> {
     reconstructed_xref: bool,
     /// qpdf `m->parsed` (`QPDF_objects.cc:279`).
     parsed: bool,
+    /// qpdf's `Objects::root_checked_`: whether `QPDF::getRoot` has already
+    /// validated the Catalog `/Type` (`libqpdf/QPDF.cc:674-683`).
+    root_checked: bool,
     /// qpdf `m->in_read_xref_stream`, set while `read_xrefStream` reads the
     /// xref stream object (`QPDF_objects.cc:893-901`).
     in_read_xref_stream: bool,
@@ -1238,6 +1241,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 // already-recovered table.
                 reconstructed_xref: already_reconstructed,
                 parsed: false,
+                root_checked: false,
                 in_read_xref_stream: false,
                 #[cfg(test)]
                 reconstruction_guard_at_first_warning: None,
@@ -1288,6 +1292,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 attempt_recovery: true,
                 reconstructed_xref: false,
                 parsed: false,
+                root_checked: false,
                 in_read_xref_stream: false,
                 #[cfg(test)]
                 reconstruction_guard_at_first_warning: None,
@@ -2861,6 +2866,55 @@ impl<R: Read + Seek> ResolverHandle<R> {
         self.core.borrow().trailer.clone()
     }
 
+    /// qpdf `QPDF::getRoot` (`libqpdf/QPDF.cc:668-685`) for a `/Root` value
+    /// already read from the trailer: reject a non-dictionary, then check the
+    /// Catalog `/Type` once per document, warning and repairing it.
+    pub(crate) fn check_root(&self, root: ObjectHandle) -> Result<ObjectHandle> {
+        if !root.try_is_dictionary()? {
+            let filename = if self.input_source_closed() {
+                CLOSED_INPUT_SOURCE_NAME.as_bytes().to_vec()
+            } else {
+                self.input_description()
+            };
+            return Err(Error::Exc(Exc::new(
+                ErrorCode::DamagedPdf,
+                filename,
+                b"",
+                0,
+                b"unable to find /Root dictionary",
+            )));
+        }
+        let root_checked = std::mem::replace(&mut self.core.borrow_mut().root_checked, true);
+        if !root_checked
+            && !root
+                .try_get_key(b"/Type")?
+                .try_is_name_and_equals(b"Catalog")?
+        {
+            // qpdf warns once and repairs the Catalog type on the live
+            // handle, so later readers observe the repaired Catalog.
+            self.push_qpdf_warning(Exc::new(
+                ErrorCode::DamagedPdf,
+                self.input_description(),
+                b"",
+                0,
+                b"Catalog: setting missing or invalid /Type entry to /Catalog",
+            ))?;
+            root.replace_key(b"/Type", ObjectHandle::name(b"Catalog".to_vec()))?;
+        }
+        Ok(root)
+    }
+
+    /// qpdf `QPDF::getRoot` (`libqpdf/QPDF.cc:668-685`) on the live trailer.
+    pub(crate) fn get_root(&self) -> Result<ObjectHandle> {
+        // The typed `Dictionary` accessor yields null for an uninitialized
+        // trailer instead of throwing (`QPDF.cc:670`).
+        let root = match self.current_trailer() {
+            Some(trailer) => trailer.try_get_key(b"/Root")?,
+            None => ObjectHandle::null(),
+        };
+        self.check_root(root)
+    }
+
     pub(crate) fn set_trailer_if_uninitialized(&self, trailer: ObjectHandle) -> bool {
         let mut core = self.core.borrow_mut();
         if core.trailer.is_some() {
@@ -3967,6 +4021,12 @@ impl<R: Read + Seek> ResolverHandle<R> {
     /// retry share this state because both operate on the same `QPDF` owner.
     /// Returns `false` on a repeated attempt so the caller can propagate the
     /// original error without emitting another recovery warning sequence.
+    /// Clear the reconstruction guard when qpdf's `reconstruct_xref` ends by
+    /// reading the xref at a late `startxref` (`QPDF_objects.cc:401`).
+    pub(crate) fn end_xref_reconstruction(&self) {
+        self.core.borrow_mut().reconstructed_xref = false;
+    }
+
     pub(crate) fn begin_xref_reconstruction(&self) -> bool {
         let mut core = self.core.borrow_mut();
         if core.reconstructed_xref {
