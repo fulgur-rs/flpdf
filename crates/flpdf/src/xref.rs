@@ -7485,6 +7485,20 @@ mod final_handle_tests {
     }
 
     #[test]
+    fn get_root_without_a_trailer_is_qpdfs_missing_root_error() {
+        // qpdf's `getRoot` reads `/Root` through the typed `Dictionary`
+        // accessor, so an uninitialized trailer is a missing root
+        // (`QPDF.cc:668-672`).
+        let resolver = canonical_test_resolver(b"%PDF-1.4\n".to_vec(), BTreeMap::new(), true, 0);
+        let error = CanonicalTrailerOwner::get_root(resolver.as_ref())
+            .expect_err("no trailer means no root");
+        assert!(
+            matches!(&error, Error::Exc(exc) if exc.what_bytes().ends_with(b"unable to find /Root dictionary")),
+            "{error:?}"
+        );
+    }
+
+    #[test]
     fn live_recovery_source_parses_a_trailer_candidate() {
         let bytes =
             b"%PDF-1.4\n1 0 obj\n<< >>\nendobj\ntrailer\n<< /Size 2 /Root 1 0 R >>\n".to_vec();

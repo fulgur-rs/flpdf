@@ -74,6 +74,8 @@ macro_rules! cases {
 }
 
 cases! {
+    late_startxref_past_end => "late-startxref-past-end",
+    reconstruct_unparsable_xref_stream => "reconstruct-unparsable-xref-stream",
     late_startxref => "late-startxref",
     late_startxref_catalog_without_type => "late-startxref-catalog-without-type",
     late_startxref_pages_not_dictionary => "late-startxref-pages-not-dictionary",

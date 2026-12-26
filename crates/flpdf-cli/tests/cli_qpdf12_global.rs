@@ -91,4 +91,5 @@ cases! {
     sign_and_space => "sign-and-space",
     unknown_option => "unknown-option",
     positional => "positional",
+    missing_terminator => "missing-terminator",
 }

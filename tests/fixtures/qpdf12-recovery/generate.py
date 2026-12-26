@@ -342,6 +342,13 @@ CASES = {
     "late-startxref-negative": late_startxref_pdf(startxref=b"-5"),
     "late-startxref-overflow": late_startxref_pdf(startxref=b"99999999999999999999"),
     "late-startxref-not-xref": late_startxref_pdf(startxref=b"9"),
+    "late-startxref-past-end": late_startxref_pdf(startxref=b"999999"),
+    # qpdf's issue-150.pdf: an xref stream qpdf cannot parse is not cached,
+    # so reconstruction reads it again and sees its offset of 0.
+    "reconstruct-unparsable-xref-stream": (
+        b"00008 0 obj<</Type/XRef/Filter/Fl/DecodeParms<</Columns 9900000000000000000"
+        b"/Predictor 12>>/W[0 2 0]/Size 0>>stream\nx\x9cc0endobj\nstartxref\n4"
+    ),
     "late-startxref-before-last-object": late_startxref_pdf().replace(
         b"%%EOF\n", b"%%EOF\n4 0 obj\n1\nendobj\n", 1
     ),
