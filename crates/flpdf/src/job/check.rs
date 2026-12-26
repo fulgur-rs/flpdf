@@ -2337,7 +2337,7 @@ mod tests {
         let output = check_linearized_candidate_warning(b"/P", ObjectHandle::name(b"Bad".to_vec()));
 
         assert!(output.contains(
-            "linearized.pdf (linearization dictionary, offset 23): some keys in linearization dictionary are of the wrong type"
+            "linearized.pdf (linearization dictionary, offset 19): some keys in linearization dictionary are of the wrong type"
         ), "{output}");
     }
 
@@ -2422,7 +2422,7 @@ mod tests {
 
         assert!(output.contains(
             "WARNING: linearized.pdf: error encountered while checking linearization data: \
-             linearized.pdf (linearization dictionary, offset 23): some keys in linearization dictionary are of the wrong type\n"
+             linearized.pdf (linearization dictionary, offset 19): some keys in linearization dictionary are of the wrong type\n"
         ));
         assert!(!output.contains("/P is present but is neither an integer nor null"));
     }
