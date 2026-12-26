@@ -1134,6 +1134,11 @@ struct ParsedObjectAtOffset {
     /// recovered null is kept distinct from a literal null at the canonical
     /// cache boundary so legacy tree consumers can preserve their error path.
     malformed: bool,
+    /// Whether the parser returned an object at all. qpdf's `readObject`
+    /// returns an uninitialized handle for an unparsable body, which
+    /// `readObjectAtOffset` hands back without caching
+    /// (`QPDF_objects.cc:1327-1329,1613-1615`).
+    initialized: bool,
     parsed_offset: i64,
     /// The parser-owned description template is transferred into the
     /// canonical cache without copying its payload. This is qpdf's one
@@ -3469,6 +3474,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
             object_gen,
             value,
             malformed,
+            initialized: _,
             parsed_offset,
             description,
             end_before_space,
@@ -3754,10 +3760,12 @@ impl<R: Read + Seek> ResolverHandle<R> {
     }
 
     /// Locate qpdf's linearization candidate using the same two-stage input
-    /// shape as `QPDF::isLinearized` (`libqpdf/QPDF_linearization.cc:95-125`):
-    /// scan only the first 1024 bytes for a digit, then read real source
-    /// tokens from that position until the first `integer integer obj <<`
-    /// sequence is found.
+    /// shape as qpdf 12.4.3 `Lin::linearized`
+    /// (`libqpdf/QPDF_linearization.cc:495-530`): scan only the first 1024
+    /// bytes for a digit, then read real source tokens from that position
+    /// until the first `integer integer obj` sequence is found. The three
+    /// tokens are read with qpdf's `max_len` limits of 20, 6 and 4, so a
+    /// token that reaches its limit is a bad token and fails the match.
     pub(crate) fn linearization_candidate(&self) -> Result<Option<i64>> {
         const PREFIX_LENGTH: usize = 1024;
 
@@ -3785,22 +3793,17 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 let mut tokenizer = LiveTokenSource::new(&mut input);
                 let result = (|| -> Result<Option<i64>> {
                     let first = tokenizer.next_token()?;
-                    if !first.is_integer() {
+                    if !first.is_integer() || first.raw.len() >= 20 {
                         return Ok(None);
                     }
 
                     let second = tokenizer.next_token()?;
-                    if !second.is_integer() {
+                    if !second.is_integer() || second.raw.len() >= 6 {
                         return Ok(None);
                     }
 
                     let object = tokenizer.next_token()?;
                     if !object.is_word_value(b"obj") {
-                        return Ok(None);
-                    }
-
-                    let dictionary = tokenizer.next_token()?;
-                    if dictionary.token_type != TokenType::DictOpen {
                         return Ok(None);
                     }
 
@@ -4307,6 +4310,20 @@ impl<R: Read + Seek> ResolverHandle<R> {
             }
             return Ok((handle, damage_offset));
         }
+        if !parsed.initialized {
+            // qpdf 12.4.3 returns an unparsable xref stream without caching
+            // it, so a later read of the same object (for example during
+            // xref reconstruction) parses it again
+            // (`QPDF_objects.cc:1610-1615`).
+            let handle = ObjectHandle::new_indirect_for_qpdf_obj_gen_with_resolver(
+                object_gen,
+                NO_PARSED_OFFSET,
+                self.pdf_unique_id.get(),
+                self.self_weak.clone(),
+            );
+            handle.set_resolved(ObjectValue::Null);
+            return Ok((handle, damage_offset));
+        }
         self.cache_parsed_object_if_unresolved(parsed);
         Ok((
             self.get_object_handle_qpdf_obj_gen(object_gen),
@@ -4547,6 +4564,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 object_gen: found_raw,
                 value: ObjectValue::Null,
                 malformed: true,
+                initialized: false,
                 parsed_offset: NO_PARSED_OFFSET,
                 description: Rc::new(Vec::new()),
                 end_before_space: NO_PARSED_OFFSET,
@@ -4596,6 +4614,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 object_gen: found_raw,
                 value,
                 malformed,
+                initialized: true,
                 parsed_offset,
                 description: Rc::new(stream_description),
                 end_before_space,
@@ -4630,6 +4649,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 object_gen: found_raw,
                 value,
                 malformed,
+                initialized: true,
                 parsed_offset,
                 description: Rc::clone(&description),
                 end_before_space,

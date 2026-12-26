@@ -943,7 +943,7 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
                     }
                 }
                 TokenType::ArrayOpen | TokenType::DictOpen => {
-                    if frames.len() >= MAX_PARSE_DEPTH {
+                    if frames.len() > Limits::parser_max_nesting() as usize {
                         return Err(self.limits_error(
                             "parser-max-nesting",
                             "ignoring excessively deeply nested data structure",
@@ -3015,12 +3015,13 @@ mod live_input_tests {
     }
 }
 
-// The deepest container nesting the parser accepts: qpdf's
-// `stack_.size() > max_nesting` check (`QPDFParser.cc:445-449`) rejects the
-// container that would open below `parser_max_nesting` (default 499) others.
-// Without this bound, deeply nested input recurses until the stack overflows
-// (the qpdf CVE-2018-9918 class of denial of service).
-pub(crate) const MAX_PARSE_DEPTH: usize = Limits::parser_max_nesting() as usize + 1;
+// The deepest container nesting the parser accepts with qpdf's default
+// limits: its `stack_.size() > max_nesting` check (`QPDFParser.cc:445-449`)
+// rejects the container that would open below `parser_max_nesting` (default
+// 499) others. Without this bound, deeply nested input recurses until the
+// stack overflows (the qpdf CVE-2018-9918 class of denial of service).
+#[cfg(test)]
+pub(crate) const MAX_PARSE_DEPTH: usize = 499 + 1;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct ParserDiagnostic {

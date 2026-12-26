@@ -7613,8 +7613,17 @@ impl ObjectHandle {
         let filter = stream_dict.try_get_key(b"/Filter")?;
         let mut filter_count = 0;
         let mut filters = Vec::new();
+        let filter_size = filter.try_array_len()?.unwrap_or(1);
         if filter.try_is_null()? {
             // No filters.
+        } else if filter_size > crate::global::Limits::max_stream_filters() as usize {
+            // qpdf 12.4.3 `Stream::filterable` (`QPDF_Stream.cc:516-521`).
+            crate::global::Limits::error();
+            self.stream_data_warning(
+                "limits error(max-stream-filters): too many filters for stream; treating stream \
+                 as not filterable",
+            )?;
+            return Ok(None);
         } else if let Some(name) = filter.try_as_name()? {
             let Some(registered) = stream_filter_for(normalize_filter_name(&name))? else {
                 return Ok(None);

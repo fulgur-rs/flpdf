@@ -962,6 +962,14 @@ pub fn run(args: &[OsString], stdout: &mut dyn Write, stderr: &mut dyn Write) ->
             stderr,
             &mut diagnostics_written,
         ),
+        99 => test_88_98::run_test_99(
+            &mut pdf,
+            &filename_diagnostic,
+            arg2,
+            stdout,
+            stderr,
+            &mut diagnostics_written,
+        ),
         _ => return write_error(stdout, stderr, &format!("invalid test {n}")),
     };
     if let Err(error) = result {

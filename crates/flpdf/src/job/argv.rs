@@ -64,6 +64,7 @@ enum Table {
     Attachment,
     CopyAttachment,
     PageLabels,
+    Global,
 }
 
 impl Table {
@@ -76,6 +77,7 @@ impl Table {
             Self::Attachment => "attachment",
             Self::CopyAttachment => "copy attachment",
             Self::PageLabels => "set page labels",
+            Self::Global => "global",
         }
     }
 }
@@ -95,6 +97,7 @@ enum ActiveSegment {
     Attachment(AttachmentState),
     CopyAttachment(CopyAttachmentState),
     PageLabels(Vec<Vec<u8>>),
+    Global,
 }
 
 impl<'a> Parser<'a> {
@@ -338,6 +341,7 @@ impl<'a> Parser<'a> {
             b"set-page-labels" => {
                 self.begin_segment(Table::PageLabels, ActiveSegment::PageLabels(Vec::new()))
             }
+            b"global" => self.begin_segment(Table::Global, ActiveSegment::Global),
             b"show-encryption" => {
                 self.job.configuration.show_encryption = true;
                 self.job.configuration.require_output = false;
@@ -735,6 +739,7 @@ impl<'a> Parser<'a> {
                     Ok(())
                 }
             }
+            ActiveSegment::Global => apply_global_option(argument),
         }
     }
 
@@ -815,6 +820,9 @@ impl<'a> Parser<'a> {
                 );
                 Ok(())
             }
+            // qpdf's `GlobalConfig` setters act as each option is parsed, so
+            // `endGlobal` has nothing left to apply (`QPDFJob_config.cc:1185-1189`).
+            ActiveSegment::Global => Ok(()),
         }
     }
 
@@ -1463,6 +1471,72 @@ impl AttachmentState {
 /// This is not an attachment-specific message; every qpdf sub-parser (pages,
 /// underlay/overlay, encryption, ...) shares it, parameterized only by table
 /// name.
+/// One option of qpdf's `global` option table (`auto_job_init.hh:37-43`),
+/// applied at once through qpdf's `QPDFJob::GlobalConfig` setters
+/// (`QPDFJob_config.cc:1191-1233`).
+fn apply_global_option(argument: &[u8]) -> Result<()> {
+    use crate::global::{Limits, Options};
+
+    let Some((name, value)) = option_parts(argument) else {
+        return Err(qpdf_subparser_unrecognized_argument(argument, b"global").into());
+    };
+    match name {
+        b"no-default-limits" => Options::set_default_limits(false),
+        b"parser-max-container-size" => Limits::set_parser_max_container_size(
+            false,
+            global_uint32(name, required_value(name, value, "level")?)?,
+        ),
+        b"parser-max-container-size-damaged" => Limits::set_parser_max_container_size(
+            true,
+            global_uint32(name, required_value(name, value, "level")?)?,
+        ),
+        b"parser-max-errors" => Limits::set_parser_max_errors(global_uint32(
+            name,
+            required_value(name, value, "level")?,
+        )?),
+        b"parser-max-nesting" => Limits::set_parser_max_nesting(global_uint32(
+            name,
+            required_value(name, value, "level")?,
+        )?),
+        b"max-stream-filters" => Limits::set_max_stream_filters(global_uint32(
+            name,
+            required_value(name, value, "level")?,
+        )?),
+        _ => return Err(qpdf_subparser_unrecognized_argument(argument, b"global").into()),
+    }
+    Ok(())
+}
+
+/// qpdf's `to_uint32` (`QPDFJob_config.cc:38-56`): `std::stoll` must consume
+/// the whole value, and the result must lie in `0..=u32::MAX`.
+fn global_uint32(name: &[u8], value: &[u8]) -> Result<u32> {
+    stoll_whole(value)
+        .and_then(|value| u32::try_from(value).ok())
+        .ok_or_else(|| {
+            UsageError::new(format!(
+                "invalid {}: must be a number between 0 and {}",
+                String::from_utf8_lossy(name),
+                u32::MAX
+            ))
+            .into()
+        })
+}
+
+/// `std::stoll(value, &pos)` with `pos == value.size()`: optional leading
+/// white space, an optional sign, then decimal digits to the end, within the
+/// range of a 64-bit signed integer.
+fn stoll_whole(value: &[u8]) -> Option<i64> {
+    let start = value
+        .iter()
+        .position(|byte| !matches!(byte, b' ' | b'\t' | b'\n' | b'\x0b' | b'\x0c' | b'\r'))?;
+    let text = std::str::from_utf8(&value[start..]).ok()?;
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse::<i64>().ok()
+}
+
 fn qpdf_subparser_unrecognized_argument(argument: &[u8], table: &[u8]) -> UsageError {
     let mut message = b"unrecognized argument ".to_vec();
     message.extend_from_slice(argument);

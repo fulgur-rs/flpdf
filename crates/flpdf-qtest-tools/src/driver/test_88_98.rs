@@ -730,6 +730,28 @@ pub(crate) fn run_test_97<R: Read + Seek>(
 // test_98 (test_driver.cc:3424-3454)
 // ---------------------------------------------------------------------------
 
+/// qpdf test 99, designed for `no-space-compressed-object.pdf`: print each
+/// item of the catalog's `/QTest` array with `unparseResolved`
+/// (`test_driver.cc:3464-3472`).
+pub(crate) fn run_test_99<R: Read + Seek>(
+    pdf: &mut Pdf<R>,
+    _filename: &[u8],
+    _arg2: Option<&OsStr>,
+    stdout: &mut dyn Write,
+    _stderr: &mut dyn Write,
+    _diagnostics_written: &mut usize,
+) -> flpdf::Result<()> {
+    let qtest = pdf.root_handle()?.try_get_key(b"/QTest")?;
+    for i in 0..i64::try_from(qtest.try_get_array_n_items()?).unwrap_or(i64::MAX) {
+        let mut line = qtest.try_get_array_item(i)?.unparse_resolved()?;
+        line.push(b'\n');
+        stdout
+            .write_all(&line)
+            .map_err(|error| Error::System(error.to_string()))?;
+    }
+    Ok(())
+}
+
 /// Test `QPDFObjectHandle::getJSON`/`writeJSON`/`getStreamJSON`. Built for
 /// `minimal.pdf` (objects 1-6, with object 4 the page's content stream).
 ///
