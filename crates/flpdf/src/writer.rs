@@ -3243,7 +3243,7 @@ fn apply_encrypt_trailer_handle_entries<R: Read + Seek>(
         if let Some(id) = generated_id {
             trailer.replace_key(b"/ID", id.shallow_copy()?)?;
         } else {
-            let id1 = generate_changing_id(pdf, options)?;
+            let id1 = generate_changing_id(pdf, options)?; // cov:ignore: writes reuse the setup /ID; only in-crate tests, which share the process-wide provider, get here
             trailer.replace_key(
                 b"/ID",
                 ObjectHandle::array(vec![

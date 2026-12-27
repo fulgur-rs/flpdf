@@ -5600,6 +5600,26 @@ mod tests {
         assert_eq!(items[1].as_string().map(|id1| id1.len()), Some(16));
     }
 
+    #[test]
+    fn finalize_linearized_id_keeps_the_source_id0_otherwise() {
+        let mut pdf = Pdf::open(std::io::Cursor::new(
+            include_bytes!("../../../../tests/fixtures/compat/one-page-no-ext.pdf").to_vec(),
+        ))
+        .expect("open fixture");
+        let options = WriterOptions {
+            static_id: true,
+            ..WriterOptions::default()
+        };
+        let id =
+            finalize_linearized_id(&mut pdf, &options, Some(b"source-id0"), None, None).unwrap();
+        let items = id.as_array().expect("/ID array");
+        assert_eq!(items[0].as_string(), Some(b"source-id0".to_vec()));
+        assert_eq!(
+            items[1].as_string(),
+            Some(crate::writer::QPDF_STATIC_ID.to_vec())
+        );
+    }
+
     fn test_encryption_context() -> crate::writer::EncryptionContext {
         crate::writer::EncryptionContext {
             encrypt_dict: ObjectHandle::dictionary(Vec::new()),
