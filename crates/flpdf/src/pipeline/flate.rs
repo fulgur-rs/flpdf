@@ -245,6 +245,9 @@ pub(crate) struct FlateStage<'a> {
     /// decoder and avoids touching 65,536 bytes for every short-lived stage.
     output: Vec<MaybeUninit<u8>>,
     deflate_output: Vec<u8>,
+    /// qpdf `Pl_Flate::Members::written`: inflated bytes counted against
+    /// `flate_max_memory` while that limit is set.
+    written: u64,
     warn_callback: Option<Box<WarnCallback<'a>>>,
 }
 
@@ -292,6 +295,7 @@ impl<'a> FlateStage<'a> {
             finished: false,
             output,
             deflate_output,
+            written: 0,
             warn_callback: None,
         })
     }
@@ -524,6 +528,14 @@ impl<'a> FlateStage<'a> {
             }
 
             if produced > 0 {
+                // qpdf `Pl_Flate::handleData` (`Pl_Flate.cc:201-207`).
+                let memory_limit = crate::global::Limits::flate_max_memory();
+                if memory_limit > 0 {
+                    self.written += produced as u64;
+                    if self.written > memory_limit {
+                        return Err(PipelineError::runtime("PL_Flate memory limit exceeded"));
+                    }
+                }
                 let output = Self::initialized_output_slice(&self.output, produced);
                 self.next.write(output)?;
             }
@@ -656,6 +668,11 @@ impl Pipeline for FlateStage<'_> {
     fn finish(&mut self) -> PipelineResult<()> {
         if self.finished {
             return self.next.finish();
+        }
+        // qpdf `Pl_Flate::finish` (`Pl_Flate.cc:224-226`) compares without
+        // checking that a limit is set; `written` only grows while one is.
+        if self.written > crate::global::Limits::flate_max_memory() {
+            return Err(PipelineError::runtime("PL_Flate memory limit exceeded"));
         }
 
         match self.finish_codec() {
@@ -797,6 +814,32 @@ mod tests {
             flate.finish()?;
         }
         sink.get_buffer()
+    }
+
+    #[test]
+    fn inflate_enforces_the_flate_memory_limit_like_qpdf() {
+        // Unit-test state is per thread.
+        let encoded = deflate_chunks(&[&[b'x'; 100]], 64).expect("encode");
+        crate::global::Limits::set_flate_max_memory(100);
+        assert_eq!(
+            inflate_all(&encoded).expect("100 bytes fit"),
+            vec![b'x'; 100]
+        );
+        crate::global::Limits::set_flate_max_memory(99);
+        assert_eq!(
+            inflate_all(&encoded).unwrap_err().to_string(),
+            "PL_Flate memory limit exceeded"
+        );
+
+        // finish repeats the check after a write that exceeded the limit.
+        let mut sink = Buffer::new("sink", None);
+        let mut flate = FlateStage::new("flate", &mut sink, FlateAction::Inflate, 64).unwrap();
+        assert!(flate.write(&encoded).is_err());
+        assert_eq!(
+            flate.finish().unwrap_err().to_string(),
+            "PL_Flate memory limit exceeded"
+        );
+        crate::global::Limits::set_flate_max_memory(0);
     }
 
     #[cfg(not(feature = "qpdf-zlib-compat"))]

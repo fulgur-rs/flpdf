@@ -29,6 +29,8 @@ use libfuzzer_sys::fuzz_target;
 use std::sync::Arc;
 
 fuzz_target!(|data: &[u8]| {
+    // qpdf's fuzzers turn on fuzz mode before each input (`fuzz/qpdf_fuzzer.cc:21`).
+    flpdf::global::options::set_fuzz_mode(true);
     // `Pdf::open` requires a `'static` source, so the input is shared as owned
     // bytes -- the same shape `fuzz/fuzz_targets/roundtrip.rs` uses.
     let shared: Arc<[u8]> = Arc::from(data);

@@ -13,6 +13,8 @@ use libfuzzer_sys::fuzz_target;
 use std::sync::Arc;
 
 fuzz_target!(|input: &[u8]| {
+    // qpdf's fuzzers turn on fuzz mode before each input (`fuzz/qpdf_fuzzer.cc:21`).
+    flpdf::global::options::set_fuzz_mode(true);
     // `Pdf::open_mem` requires owned `'static` bytes. Keep the corpus input
     // shared through open and eager object resolution, without copying it per
     // compressed member.
