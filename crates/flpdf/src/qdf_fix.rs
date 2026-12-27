@@ -644,6 +644,7 @@ mod tests {
 
     #[test]
     fn reports_write_failures() {
+        assert!(FailingWriter.flush().is_ok());
         let error = fix_qdf_to(b"in", b"%PDF-1.3\n", &mut FailingWriter).unwrap_err();
         assert!(matches!(error, Error::Io(_)), "{error:?}");
     }

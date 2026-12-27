@@ -426,6 +426,17 @@ fn objstm_with_no_members_is_written_back_unchanged() {
     assert_matches_qpdf12("objstm_with_no_members_is_written_back_unchanged", &pdf);
 }
 
+/// An object stream dictionary that ends at `endobj` without a stream is
+/// written back as it was read, as qpdf 12.4.3 `fix-qdf` does.
+#[test]
+fn objstm_dictionary_without_a_stream_is_copied() {
+    let pdf = b"%PDF-1.5\n%QDF-1.0\n\n1 0 obj\n<<\n  /Type /ObjStm\n  /N 0\n>>\nendobj\n\n\
+2 0 obj\n<< /Type /Catalog >>\nendobj\n\nxref\n0 3\n0000000000 65535 f \n\
+0000000000 00000 n \n0000000000 00000 n \ntrailer <<\n  /Root 2 0 R\n  /Size 3\n>>\n\
+startxref\n0\n%%EOF\n";
+    assert_matches_qpdf12("objstm_dictionary_without_a_stream_is_copied", pdf);
+}
+
 /// qpdf 12.4.3's `fix-qdf` result for this input is committed under
 /// `tests/fixtures/qdf-fix/qpdf12/xref_keyword_at_true_eof_is_copied.{out,err}`.
 #[test]
