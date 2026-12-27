@@ -582,11 +582,69 @@ pub fn fix_qdf_to<W: Write + ?Sized>(filename: &[u8], input: &[u8], out: &mut W)
 /// 0000000000 65535 f \n0000000000 00000 n \ntrailer <<\n  /Root 1 0 R\n  /Size 2\n>>\n\
 /// startxref\n0\n%%EOF\n";
 /// let fixed = flpdf::fix_qdf(qdf).unwrap();
-/// assert!(fixed.ends_with(b"startxref\n55\n%%EOF\n"));
+/// assert!(fixed.ends_with(b"startxref\n56\n%%EOF\n"));
 /// ```
 #[doc(alias = "fix-qdf")]
 pub fn fix_qdf(input: &[u8]) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     fix_qdf_to(b"standard input", input, &mut out)?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matchers_follow_qpdfs_patterns() {
+        assert_eq!(match_n_0_obj(b"12 0 obj\n"), Some(&b"12"[..]));
+        assert_eq!(match_n_0_obj(b"12 0 obj"), None);
+        assert_eq!(match_n_0_obj(b"12 1 obj\n"), None);
+        assert_eq!(match_n_0_obj(b" 0 obj\n"), None);
+        assert_eq!(
+            match_extends(b"  /Extends x /Extends 7 1 R /Extends 12 0 R\n"),
+            Some(&b"12 0 R"[..])
+        );
+        assert_eq!(match_extends(b"  /Extends 12 0 Q\n"), None);
+        assert_eq!(
+            match_ostream_obj(b"%% Object stream: object 7, index 0\n"),
+            Some(&b"7"[..])
+        );
+        assert_eq!(match_ostream_obj(b"%% Object stream: object x\n"), None);
+        assert!(match_num(b"42\n"));
+        assert!(!match_num(b"42 \n"));
+        assert!(!match_num(b"\n"));
+        assert!(match_size_n(b"  /Size 3\n"));
+        assert!(!match_size_n(b"  /Size 3 \n"));
+        assert!(!match_size_n(b" /Size 3\n"));
+    }
+
+    #[test]
+    fn rejects_more_than_eight_xref_field_bytes() {
+        let mut out = Vec::new();
+        let mut fixer = QdfFixer::new(b"in", &mut out);
+        let error = fixer.write_binary(0, 9).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "fix-qdf::writeBinary called with too many bytes"
+        );
+    }
+
+    struct FailingWriter;
+
+    impl Write for FailingWriter {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("disk full"))
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn reports_write_failures() {
+        let error = fix_qdf_to(b"in", b"%PDF-1.3\n", &mut FailingWriter).unwrap_err();
+        assert!(matches!(error, Error::Io(_)), "{error:?}");
+    }
 }
