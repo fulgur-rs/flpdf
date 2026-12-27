@@ -384,8 +384,11 @@ pub(crate) fn run_test_25<R: Read + Seek + 'static>(
     // unconditionally, independent of whatever test number dispatched here.
     let copied_pages_is_null = {
         let bytes = std::fs::read(arg2)?;
+        // `processFile(arg2)` names the input after the path, which qpdf
+        // 12.4.3 reports in the foreign-copy `/Pages` warning.
         let options = PdfOpenOptions {
             repair: true,
+            description: arg2.as_encoded_bytes().to_vec(),
             ..PdfOpenOptions::default()
         };
         let mut oldpdf = Pdf::open_mem_owned_with_options(bytes, options)?;

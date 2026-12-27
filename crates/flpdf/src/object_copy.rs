@@ -337,7 +337,14 @@ impl<R: Read + Seek + 'static> ForeignObjectCopier<'_, R> {
             .filter(|object_gen| object_gen.is_indirect())
         {
             let Some(&target_ref) = self.object_map.get(&source_object_gen) else {
-                self.target.resolver.push_damaged_warning(
+                // qpdf 12.4.3 names the foreign object and its parsed offset
+                // (`libqpdf/QPDF.cc:503-510`).
+                let mut object = foreign.owner_input_description();
+                object.extend_from_slice(b" object ");
+                object.extend_from_slice(source_object_gen.unparse_with_separator(' ').as_bytes());
+                self.target.resolver.push_damaged_warning_at(
+                    object,
+                    foreign.get_parsed_offset(),
                     "unexpected reference to /Pages object while copying foreign object; replacing with null",
                 )?;
                 return Ok(ObjectHandle::null());
@@ -692,6 +699,10 @@ mod tests {
     use std::rc::Rc;
 
     fn minimal_pdf() -> Pdf<Cursor<Vec<u8>>> {
+        Pdf::open(Cursor::new(minimal_pdf_bytes())).unwrap()
+    }
+
+    fn minimal_pdf_bytes() -> Vec<u8> {
         let mut bytes = b"%PDF-1.4\n".to_vec();
         let off1 = bytes.len();
         bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
@@ -708,7 +719,7 @@ mod tests {
             )
             .as_bytes(),
         );
-        Pdf::open(Cursor::new(bytes)).unwrap()
+        bytes
     }
 
     fn pdf_with_stream(data: &[u8]) -> Pdf<Cursor<Vec<u8>>> {
@@ -812,6 +823,51 @@ mod tests {
             .any(|diagnostic| diagnostic
                 .message_string()
                 .contains("unexpected reference to /Pages object while copying foreign object")));
+    }
+
+    /// qpdf 12.4.3 locates the `/Pages` boundary warning at the foreign
+    /// object: the source file name and object id as the object, and the
+    /// foreign object's parsed offset (`libqpdf/QPDF.cc:503-510`).
+    #[test]
+    fn copy_foreign_pages_warning_names_the_foreign_object_like_qpdf_12() {
+        let bytes = minimal_pdf_bytes();
+        // qpdf's parsed offset is where the object's value starts, just
+        // past the `2 0 obj` header line.
+        let pages_offset = bytes
+            .windows(8)
+            .position(|window| window == b"2 0 obj\n")
+            .expect("Pages object header")
+            + 8;
+        let mut source = Pdf::open_with_options(
+            Cursor::new(bytes),
+            crate::PdfOpenOptions {
+                description: b"source.pdf".to_vec(),
+                ..crate::PdfOpenOptions::default()
+            },
+        )
+        .expect("open source");
+        let mut target = minimal_pdf();
+
+        let pages = source.get_object_handle(ObjectRef::new(2, 0));
+        let copied_pages = target
+            .copy_foreign_object(&pages)
+            .expect("Pages boundary is a warning/null result");
+        assert!(copied_pages.is_null());
+        let expected = format!(
+            "source.pdf object 2 0, offset {pages_offset}: unexpected reference to /Pages object while copying foreign object; replacing with null"
+        );
+        assert!(
+            target
+                .repair_diagnostics()
+                .entries()
+                .iter()
+                .any(|diagnostic| String::from_utf8_lossy(diagnostic.what_bytes()) == expected),
+            "missing {expected:?}"
+        );
+
+        // A handle whose owning document is gone has no input name.
+        drop(source);
+        assert!(pages.owner_input_description().is_empty());
     }
 
     #[test]

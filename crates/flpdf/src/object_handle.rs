@@ -4545,6 +4545,17 @@ impl ObjectHandle {
         Self::new_direct(ObjectValue::Integer(value), NO_PARSED_OFFSET)
     }
 
+    /// The input name of the document that owns this handle, as qpdf's
+    /// `obj->qpdf->getFilename()` reports it; empty when no live document
+    /// owns the handle.
+    pub(crate) fn owner_input_description(&self) -> Vec<u8> {
+        let resolver = self.0.borrow().resolver();
+        resolver
+            .and_then(|resolver| resolver.upgrade())
+            .map(|resolver| resolver.input_description())
+            .unwrap_or_default()
+    }
+
     /// This handle's currently cached parsed offset, without resolving it
     /// first. `-1` means no offset has been recorded on this slot yet --
     /// including an as-yet-unresolved indirect handle, whose real object may
@@ -9640,8 +9651,14 @@ mod object_json_writer_tests {
             (b"a\"b".to_vec(), b"\"u:a\\\"b\"".as_slice()),
             // An explicit-UTF-8 marker over a surrogate is not well-formed
             // UTF-8, so qpdf 12.4.3 falls back to hex.
-            (b"\xef\xbb\xbf\xed\xa0\x80".to_vec(), b"\"b:efbbbfeda080\"".as_slice()),
-            (b"\xef\xbb\xbfA\xc3\xa9".to_vec(), "\"u:A\u{e9}\"".as_bytes()),
+            (
+                b"\xef\xbb\xbf\xed\xa0\x80".to_vec(),
+                b"\"b:efbbbfeda080\"".as_slice(),
+            ),
+            (
+                b"\xef\xbb\xbfA\xc3\xa9".to_vec(),
+                "\"u:A\u{e9}\"".as_bytes(),
+            ),
         ] {
             let handle = ObjectHandle::string(bytes_value);
             let mut bytes = Vec::new();
