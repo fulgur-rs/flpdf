@@ -8772,11 +8772,11 @@ impl<'a> ObjectJsonWriter<'a> {
         value: &[u8],
         json_version: i32,
     ) -> std::result::Result<(), ObjectJsonError> {
-        // qpdf's `QPDF_String::writeJSON` (`libqpdf/QPDF_String.cc:49-71`).
-        // For printable ASCII, qpdf's candidate is the stored bytes, no BOM
-        // can be present, `useHexString` is false, and the PDFDoc round trip
-        // reproduces the input, so both versions write the bytes unchanged.
-        // Writing them directly keeps that common case allocation-free.
+        // qpdf's `QPDF_String::writeJSON` (`libqpdf/QPDF_String.cc:27-61`).
+        // For printable ASCII, no BOM can be present, `useHexString` is
+        // false, and the PDFDoc round trip reproduces the input, so both
+        // versions write the bytes unchanged. Writing them directly keeps
+        // that common case allocation-free.
         if value.iter().all(|&byte| (0x20..=0x7e).contains(&byte)) {
             return if json_version == 1 {
                 self.write_quoted(value)
@@ -8784,15 +8784,24 @@ impl<'a> ObjectJsonWriter<'a> {
                 self.write_unicode_quoted(value)
             };
         }
-        let candidate = utf8_value(value);
         if json_version == 1 {
-            return self.write_quoted(&candidate);
+            if crate::qutil::is_utf16(value) {
+                return self.write_quoted(&crate::qutil::utf16_to_utf8(value));
+            }
+            if is_valid_explicit_utf8(value) {
+                return self.write_quoted(&value[3..]);
+            }
+            return self.write_quoted(&crate::qutil::pdf_doc_to_utf8(value));
         }
         // See if we can unambiguously represent the string as Unicode.
-        if crate::qutil::is_utf16(value) || crate::qutil::is_explicit_utf8(value) {
-            return self.write_unicode_quoted(&candidate);
+        if crate::qutil::is_utf16(value) {
+            return self.write_unicode_quoted(&crate::qutil::utf16_to_utf8(value));
+        }
+        if is_valid_explicit_utf8(value) {
+            return self.write_unicode_quoted(&value[3..]);
         }
         if !json_use_hex_string(value) {
+            let candidate = crate::qutil::pdf_doc_to_utf8(value);
             let (test, okay) = crate::qutil::utf8_to_pdf_doc_checked(&candidate);
             if okay && test == value {
                 // A PDFDoc string that can be losslessly represented as Unicode.
@@ -8970,6 +8979,17 @@ impl Drop for ObjectHandleIdentity {
             ObjectHandle::drain_owned_descendants(&self.0);
         }
     }
+}
+
+/// Whether `bytes` carries the UTF-8 byte order mark followed by well-formed
+/// UTF-8 (qpdf's `is_valid_explicit_utf8`, `libqpdf/QPDF_String.cc:13-18`).
+///
+/// qpdf validates the payload with `Name::analyzeJSONEncoding`, which accepts
+/// exactly the well-formed sequences of Table 3-7 of the Unicode Standard
+/// (no overlong forms, surrogates, or values above U+10FFFF). That is the
+/// same set `std::str::from_utf8` accepts.
+fn is_valid_explicit_utf8(bytes: &[u8]) -> bool {
+    crate::qutil::is_explicit_utf8(bytes) && std::str::from_utf8(&bytes[3..]).is_ok()
 }
 
 fn json_use_hex_string(bytes: &[u8]) -> bool {
@@ -9618,6 +9638,10 @@ mod object_json_writer_tests {
             (b"\xff\xfea\0".to_vec(), b"\"u:a\"".as_slice()),
             (b"\xef\xbb\xbfbom".to_vec(), b"\"u:bom\"".as_slice()),
             (b"a\"b".to_vec(), b"\"u:a\\\"b\"".as_slice()),
+            // An explicit-UTF-8 marker over a surrogate is not well-formed
+            // UTF-8, so qpdf 12.4.3 falls back to hex.
+            (b"\xef\xbb\xbf\xed\xa0\x80".to_vec(), b"\"b:efbbbfeda080\"".as_slice()),
+            (b"\xef\xbb\xbfA\xc3\xa9".to_vec(), "\"u:A\u{e9}\"".as_bytes()),
         ] {
             let handle = ObjectHandle::string(bytes_value);
             let mut bytes = Vec::new();
@@ -9625,6 +9649,26 @@ mod object_json_writer_tests {
             handle
                 .write_json(2, &mut output)
                 .expect("JSON string variant should serialize");
+            assert_eq!(bytes, expected);
+        }
+
+        for (bytes_value, expected) in [
+            (b"\xfe\xff\0a".to_vec(), "\"a\"".as_bytes()),
+            (b"\xef\xbb\xbfA\xc3\xa9".to_vec(), "\"A\u{e9}\"".as_bytes()),
+            // Without a well-formed payload the whole string, marker
+            // included, is read as PDFDoc text.
+            (
+                b"\xef\xbb\xbf\xed\xa0\x80".to_vec(),
+                "\"\u{ef}\u{bb}\u{bf}\u{ed}\u{20ac}\u{2022}\"".as_bytes(),
+            ),
+            (b"\x80".to_vec(), "\"\u{2022}\"".as_bytes()),
+        ] {
+            let handle = ObjectHandle::string(bytes_value);
+            let mut bytes = Vec::new();
+            let mut output = pipeline::String::new("object-handle-json", None, &mut bytes);
+            handle
+                .write_json(1, &mut output)
+                .expect("JSON v1 string should serialize");
             assert_eq!(bytes, expected);
         }
 
