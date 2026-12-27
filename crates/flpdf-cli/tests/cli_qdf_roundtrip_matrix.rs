@@ -790,7 +790,7 @@ fn qdf_fix_rejects_a_nonsequential_object_after_a_post_tail_holder() {
         "qdf-fix must reject object 9 after holder object 3; stderr={stderr}"
     );
     assert!(
-        stderr.contains("non-sequential object numbering"),
+        stderr.contains("wrong-object.qdf:31: expected object 4"),
         "unexpected qdf-fix error: {stderr}"
     );
     assert!(
