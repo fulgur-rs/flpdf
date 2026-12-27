@@ -5974,9 +5974,16 @@ mod tests {
         ];
 
         let mut job = Job::new();
-        job.set_keep_files_open_threshold(1);
+        // qpdf 12.4.3 counts the primary input next to the page sources.
+        job.set_keep_files_open_threshold(2);
         assert!(job.keep_files_open_for_page_specs(&one_source));
         assert!(!job.keep_files_open_for_page_specs(&two_sources));
+        job.set_keep_files_open_threshold(1);
+        assert!(!job.keep_files_open_for_page_specs(&one_source));
+        assert!(job.keep_files_open_for_page_specs(&[PageSpecInput::new(
+            0,
+            PageRange::parse_numrange("1").unwrap(),
+        )]));
 
         job.set_keep_files_open(true);
         assert!(job.keep_files_open_for_page_specs(&two_sources));
