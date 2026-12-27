@@ -2,13 +2,14 @@
 //!
 //! qpdf correspondence: `QPDFJob::parseRotationParameter`.
 //!
-//! (`libqpdf/QPDFJob.cc:369-415`) and its private `RotationSpec` state.
+//! (`libqpdf/QPDFJob.cc:349-390` in qpdf 12.4.3) and its private
+//! `RotationSpec` state.
 //!
 //! Rotation parsing keeps qpdf's raw range bytes separate from the angle and
 //! relative flag. Range syntax is owned by `QUtil::parse_numrange`, so the JSON
 //! and direct CLI rotation routes cannot drift into separate page-range ASTs.
 
-use crate::qutil::parse_numrange;
+use crate::qutil::{parse_numrange, qpdf_string_to_int_checked, QpdfIntParse};
 use crate::{Error, Result};
 
 /// qpdf's private `QPDFJob::RotationSpec` (`include/qpdf/QPDFJob.hh:426-435`).
@@ -63,7 +64,6 @@ fn parse_rotation_parts(
             angle = &[];
         }
     }
-    let negative = angle_bytes.first() == Some(&b'-');
     let range = match range_bytes {
         Some(bytes) if !bytes.is_empty() => bytes.to_vec(),
         _ => b"1-z".to_vec(),
@@ -71,14 +71,22 @@ fn parse_rotation_parts(
     if parse_numrange(&range, 0).is_err() {
         return Err(invalid_rotation_parameter(parameter));
     }
-    let angle_value = match angle {
-        b"0" => 0,
-        b"90" => 90,
-        b"180" => 180,
-        b"270" => 270,
-        _ => return Err(invalid_rotation_parameter(parameter)),
+    let angle = match qpdf_string_to_int_checked(&String::from_utf8_lossy(angle)) {
+        QpdfIntParse::NoDigits => 0,
+        QpdfIntParse::Value(value) => value % 360,
+        QpdfIntParse::Overflow(message) => return Err(Error::System(message)),
     };
-    let angle = if negative { -angle_value } else { angle_value };
+    if angle % 90 != 0 {
+        let mut message =
+            b"invalid parameter to rotate (angle must be a multiple of 90): ".to_vec();
+        message.extend_from_slice(parameter);
+        return Err(Error::Usage(crate::UsageError::new(message)));
+    }
+    let angle = if relative && angle_bytes.first() == Some(&b'-') {
+        -angle
+    } else {
+        angle
+    };
     Ok(RotationParameter {
         range,
         spec: RotationSpec { angle, relative },
