@@ -142,9 +142,39 @@ mod tests {
 
     #[test]
     fn parse_rotation_parameter_rejects_invalid_angle_or_range() {
-        assert!(parse_rotation_parameter(b"45").is_err());
-        assert!(parse_rotation_parameter(b"90:1-").is_err());
-        assert!(parse_rotation_parameter(b"x90").is_err());
+        assert_eq!(
+            parse_rotation_parameter(b"45").unwrap_err().to_string(),
+            "invalid parameter to rotate (angle must be a multiple of 90): 45"
+        );
+        assert_eq!(
+            parse_rotation_parameter(b"90:1-").unwrap_err().to_string(),
+            "invalid parameter to rotate: 90:1-"
+        );
+        assert!(matches!(
+            parse_rotation_parameter(b"99999999999999999999:1").unwrap_err(),
+            Error::System(_)
+        ));
+    }
+
+    /// qpdf 12.4.3 reduces the angle modulo 360 and reads a missing or
+    /// non-numeric angle as 0 (`QPDFJob.cc:365-389`).
+    #[test]
+    fn parse_rotation_parameter_reduces_angles_like_qpdf_12() {
+        for (parameter, angle, relative) in [
+            (&b"+450:1"[..], 90, true),
+            (b"900:1", 180, false),
+            (b"-1890:1", -90, true),
+            (b"x90", 0, false),
+            (b"+:1", 0, true),
+            (b"360", 0, false),
+            (b"90abc", 90, false),
+        ] {
+            assert_eq!(
+                parse_rotation_parameter(parameter).unwrap().spec,
+                RotationSpec { angle, relative },
+                "{parameter:?}"
+            );
+        }
     }
 
     #[test]
@@ -164,12 +194,10 @@ mod tests {
 
     #[test]
     fn parse_rotation_parameter_keeps_direct_nul_bytes_until_qutil() {
-        let error = parse_rotation_parameter(b"90\0junk").unwrap_err();
-        assert!(matches!(error, Error::Usage(_)));
-        assert_eq!(
-            error.raw_message(),
-            Some(b"invalid parameter to rotate: 90".as_slice())
-        );
+        // `QUtil::string_to_int(angle_str.c_str())` stops at the NUL.
+        let parsed = parse_rotation_parameter(b"90\0junk").unwrap();
+        assert_eq!(parsed.spec.angle, 90);
+        assert_eq!(parsed.range, b"1-z");
         let parsed = parse_rotation_parameter(b"90:1\0junk").unwrap();
         assert_eq!(parsed.range, b"1\0junk");
     }

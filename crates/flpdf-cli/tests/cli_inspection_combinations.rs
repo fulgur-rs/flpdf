@@ -688,7 +688,7 @@ fn standalone_inspection_reports_invalid_rotation_before_input_open() {
         "--is-encrypted",
         "--requires-password",
     ] {
-        assert_matches_qpdf_path(&["--rotate=91", inspection], &input);
+        assert_matches_qpdf_path(&["--rotate=90:1-", inspection], &input);
     }
 }
 
