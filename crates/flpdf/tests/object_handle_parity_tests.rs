@@ -434,17 +434,14 @@ fn get_all_objects_prepares_source_and_dangling_canonical_handles() {
         .map(|handle| handle.object_ref().expect("indirect object"))
         .collect();
 
-    // Object 2 is the fixture's Catalog.
-    assert_eq!(
-        refs,
-        vec![
-            ObjectRef::new(1, 0),
-            ObjectRef::new(2, 0),
-            ObjectRef::new(9, 0)
-        ]
-    );
+    // Object 2 is the fixture's Catalog. qpdf 12.4.3
+    // `Objects::getObjectForParser` parses `9 0 R` (not in the xref table) as
+    // a direct null, so it never enters the object cache.
+    assert_eq!(refs, vec![ObjectRef::new(1, 0), ObjectRef::new(2, 0)]);
     assert!(objects[0].is_resolved());
-    assert!(objects[2].is_indirect());
+    let dangling = objects[0].try_get_key(b"/Dangling").unwrap();
+    assert!(dangling.is_direct());
+    assert!(dangling.is_null());
 }
 
 #[test]
@@ -477,16 +474,13 @@ fn fix_dangling_references_is_public_and_idempotent() {
             ObjectRef::new(1, 0),
             ObjectRef::new(2, 0),
             ObjectRef::new(3, 0),
-            ObjectRef::new(9, 0)
         ]
     );
-    let dangling_reference = objects
-        .iter()
-        .find(|handle| handle.object_ref() == Some(ObjectRef::new(9, 0)))
-        .expect("prepared dangling reference is in the object cache");
-    assert!(dangling_reference
-        .try_is_null()
-        .expect("resolve the prepared dangling reference"));
+    // The dangling `9 0 R` is parsed as a direct null (qpdf 12.4.3
+    // `Objects::getObjectForParser`), so preparation adds no cache entry.
+    let dangling = objects[0].try_get_key(b"/Dangling").unwrap();
+    assert!(dangling.is_direct());
+    assert!(dangling.is_null());
 
     pdf.fix_dangling_references()
         .expect("repeat canonical cache preparation");

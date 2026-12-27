@@ -887,20 +887,37 @@ mod parse_tests {
     }
 
     #[test]
-    fn parse_with_context_keeps_canonical_unresolved_indirect_handles() {
+    fn parse_with_context_keeps_canonical_indirect_handles() {
+        let mut pdf = quiet_context();
+        let parsed = ObjectHandle::parse_with_context(&pdf, b"[2 0 R 2 0 R]", "indirect test")
+            .expect("context permits indirect references");
+        let items = parsed.peek_as_array().expect("parsed array");
+        let first = items.first().expect("first indirect reference");
+        let second = items.get(1).expect("second indirect reference");
+        assert_eq!(first.object_ref(), Some(crate::ObjectRef::new(2, 0)));
+        assert!(first.is_same_object_as(second));
+
+        let canonical = pdf.get_object_handle(crate::ObjectRef::new(2, 0));
+        assert!(first.is_same_object_as(&canonical));
+    }
+
+    #[test]
+    fn parse_with_context_makes_a_dangling_reference_an_indirect_null() {
+        // qpdf 12.4.3 `Objects::getObjectForParser` with `parse_pdf` false
+        // (`QPDF_objects.cc:1934-1950`): an object that is neither cached nor
+        // in the xref table of a parsed document is cached as a null.
         let mut pdf = quiet_context();
         let parsed = ObjectHandle::parse_with_context(&pdf, b"[5 0 R 5 0 R]", "indirect test")
             .expect("context permits indirect references");
         let items = parsed.peek_as_array().expect("parsed array");
         let first = items.first().expect("first indirect reference");
-        let second = items.get(1).expect("second indirect reference");
         assert_eq!(first.object_ref(), Some(crate::ObjectRef::new(5, 0)));
-        assert!(first.is_same_object_as(second));
-        assert!(!first.is_resolved());
+        assert!(first.is_same_object_as(items.get(1).expect("second reference")));
+        assert!(first.is_resolved());
+        assert!(first.peek_is_null());
 
         let canonical = pdf.get_object_handle(crate::ObjectRef::new(5, 0));
         assert!(first.is_same_object_as(&canonical));
-        assert!(!canonical.is_resolved());
     }
 
     #[test]

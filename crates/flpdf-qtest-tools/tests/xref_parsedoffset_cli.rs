@@ -300,16 +300,43 @@ fn test_xref_preserves_qpdf_recovery_diagnostics_before_terminal_failure() {
 
 #[test]
 fn test_parsedoffset_rejects_an_enumerated_object_missing_from_xref() {
+    // The trailer's `/Info 3 0 R` names a free xref entry. The trailer is
+    // parsed while the xref table is read, so qpdf 12.4.3
+    // `Objects::getObjectForParser` caches object 3 (its ID is below the
+    // table's size) instead of turning it into a direct null, and
+    // `getAllObjects` enumerates it.
+    let mut pdf = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (number, body) in [
+        (1, b"<< /Type /Catalog /Pages 2 0 R >>".as_slice()),
+        (2, b"<< /Type /Pages /Kids [] /Count 0 >>".as_slice()),
+    ] {
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+        pdf.extend_from_slice(body);
+        pdf.extend_from_slice(b"\nendobj\n");
+    }
+    let xref_offset = pdf.len();
+    pdf.extend_from_slice(
+        format!(
+            "xref\n0 4\n0000000000 65535 f \n{:010} 00000 n \n{:010} 00000 n \n\
+             0000000000 00000 f \ntrailer\n<< /Size 4 /Root 1 0 R /Info 3 0 R >>\n\
+             startxref\n{xref_offset}\n%%EOF\n",
+            offsets[0], offsets[1]
+        )
+        .as_bytes(),
+    );
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let input = directory.path().join("free-info.pdf");
+    fs::write(&input, pdf).expect("write fixture");
+
     Command::cargo_bin("test_parsedoffset")
         .expect("test_parsedoffset binary")
-        .arg(fixture_path("compat/dangling-body-one-page.pdf"))
+        .arg(&input)
         .assert()
         .code(2)
         .stdout("")
-        // qpdf 12.4.3 warns about each `0 0 R` while parsing the objects.
-        .stderr(predicates::str::ends_with(
-            "): treating bad indirect reference (0 0 R) as null\n99/0 is not found in xref table\n",
-        ));
+        .stderr("3/0 is not found in xref table\n");
 }
 
 #[test]

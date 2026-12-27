@@ -4043,30 +4043,42 @@ fn pages_preserves_primary_document_graph_edge_fixtures() {
     assert!(q_trailer.contains("/Root"));
     assert!(f_trailer.contains("/Root"));
 
-    for (flags, label) in [
-        (&[][..], "default"),
-        (&["--object-streams=disable"][..], "disable"),
-        (&["--preserve-unreferenced"][..], "preserve-unreferenced"),
+    // qpdf 12.4.3 parses the stale `2 0 R` as a direct null
+    // (`Objects::getObjectForParser`); qpdf 11.9.0 kept it as an indirect
+    // null. The expected Catalogs are qpdf 12.4.3's `--show-object=1` output.
+    for (flags, label, expected_catalog) in [
+        (
+            &[][..],
+            "default",
+            "<< /Candidates [ null 2 0 R ] /Pages 3 0 R /Type /Catalog >>\n",
+        ),
+        (
+            &["--object-streams=disable"][..],
+            "disable",
+            "<< /Candidates [ null 2 0 R ] /Pages 3 0 R /Type /Catalog >>\n",
+        ),
+        (
+            &["--preserve-unreferenced"][..],
+            "preserve-unreferenced",
+            "<< /Candidates [ null 4 0 R ] /Pages 2 0 R /Type /Catalog >>\n",
+        ),
     ] {
-        let (q_catalog, f_catalog, q_trailer, f_trailer) =
-            run_primary_document_graph_merge_with_flags(
-                &fixture_abs("../../tests/fixtures/compat/null-visible-stale-generation.pdf"),
-                &secondary,
-                tmp.path(),
-                &format!("stale-generation-{label}"),
-                flags,
-            );
-        assert_eq!(
-            q_catalog, f_catalog,
-            "stale-generation Catalog must match qpdf in {label} mode"
+        let (_, f_catalog, _, f_trailer) = run_primary_document_graph_merge_with_flags(
+            &fixture_abs("../../tests/fixtures/compat/null-visible-stale-generation.pdf"),
+            &secondary,
+            tmp.path(),
+            &format!("stale-generation-{label}"),
+            flags,
         );
         assert_eq!(
-            q_trailer, f_trailer,
-            "stale-generation trailer must match qpdf in {label} mode"
+            f_catalog, expected_catalog,
+            "stale-generation Catalog must match qpdf 12.4.3 in {label} mode"
         );
-        assert!(
-            q_catalog.contains("/Candidates [") && !q_catalog.contains("/Candidates [ null"),
-            "qpdf must retain the missing lower generation as an indirect null in {label} mode"
+        assert_eq!(
+            f_trailer,
+            "<< /ID [ <31415926535897932384626433832795> <31415926535897932384626433832795> ] \
+             /Root 1 0 R /Size 13 >>\n",
+            "stale-generation trailer must match qpdf 12.4.3 in {label} mode"
         );
     }
 

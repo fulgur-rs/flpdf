@@ -51,18 +51,12 @@ fn flpdf_linearized_at(path: &Path) -> Vec<u8> {
 }
 
 fn golden(fixture_stem: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/golden/references")
-        .join(fixture_stem)
-        .join("linearize.pdf");
+    let path = common::golden_reference_path(fixture_stem, "linearize.pdf");
     std::fs::read(&path).unwrap_or_else(|e| panic!("read golden {path:?}: {e}"))
 }
 
 fn golden_classic(fixture_stem: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/golden/references")
-        .join(fixture_stem)
-        .join("linearize-classic.pdf");
+    let path = common::golden_reference_path(fixture_stem, "linearize-classic.pdf");
     std::fs::read(&path).unwrap_or_else(|e| panic!("read golden {path:?}: {e}"))
 }
 

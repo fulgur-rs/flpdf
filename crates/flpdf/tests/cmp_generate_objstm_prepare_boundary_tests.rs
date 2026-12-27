@@ -39,10 +39,7 @@ fn fixture_path(stem: &str) -> std::path::PathBuf {
 }
 
 fn golden(stem: &str, name: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/golden/references")
-        .join(stem)
-        .join(name);
+    let path = common::golden_reference_path(stem, name);
     std::fs::read(&path).unwrap_or_else(|error| panic!("read golden {path:?}: {error}"))
 }
 

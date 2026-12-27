@@ -3209,11 +3209,14 @@ fn json_qpdf_preparation_walks_nested_stream_holder_and_cycle_objects() {
     // qpdf 12.4.3 warns about the `0 0 R` in /Nested /Array.
     assert_eq!(output.status.code(), Some(3));
     assert_only_bad_reference_warnings(&output, "all");
+
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(json_qpdf_metadata(&json)["maxobjectid"], 99);
+    // qpdf 12.4.3 parses each dangling `99 2 R` as a direct null
+    // (`Objects::getObjectForParser`), so object 99 never enters the cache.
+    assert_eq!(json_qpdf_metadata(&json)["maxobjectid"], 7);
     assert_eq!(
         json["qpdf"][1]["obj:1 0 R"]["value"]["/Nested"],
-        serde_json::json!({"/Array": ["99 2 R", null]})
+        serde_json::json!({"/Array": [null, null]})
     );
     assert_eq!(
         json["qpdf"][1]["obj:4 0 R"]["stream"]["dict"],
@@ -3223,10 +3226,7 @@ fn json_qpdf_preparation_walks_nested_stream_holder_and_cycle_objects() {
         json["qpdf"][1]["obj:5 0 R"],
         serde_json::json!({"value": {}})
     );
-    assert_eq!(
-        json["qpdf"][1]["obj:99 2 R"],
-        serde_json::json!({"value": null})
-    );
+    assert!(json["qpdf"][1].get("obj:99 2 R").is_none());
     assert_eq!(
         json["qpdf"][1]["obj:6 0 R"],
         serde_json::json!({"value": {"/Next": "7 0 R"}})
@@ -3292,20 +3292,25 @@ fn json_qpdf_preparation_resolves_lazy_objects_and_exact_free_generations() {
             fixture.path().display()
         )
     );
+
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    // The object map below still follows qpdf 11.9.0: qpdf 12.4.3 turns a
-    // dangling reference parsed after open into a direct null
-    // (`Objects::getObjectForParser`), which flpdf does not do yet.
-    assert_eq!(json_qpdf_metadata(&json)["maxobjectid"], 88);
+    // qpdf 12.4.3 parses the stale `8 0 R`, the freed `20 7 R` and the lazy
+    // `88 4 R` as direct nulls (`Objects::getObjectForParser`), so none of
+    // them enters the object cache.
+    assert_eq!(json_qpdf_metadata(&json)["maxobjectid"], 9);
     let objects = &json["qpdf"][1];
-    assert_eq!(objects["obj:8 0 R"], serde_json::json!({"value": null}));
+    assert_eq!(
+        objects["obj:1 0 R"]["value"],
+        serde_json::json!({"/Live": "8 1 R", "/Pages": "2 0 R", "/Type": "/Catalog"})
+    );
     assert_eq!(
         objects["obj:8 1 R"],
         serde_json::json!({"value": {"/Value": 1}})
     );
-    assert_eq!(objects["obj:20 7 R"], serde_json::json!({"value": null}));
-    assert_eq!(objects["obj:88 4 R"], serde_json::json!({"value": null}));
-    assert!(objects.get("obj:200 7 R").is_none());
+    assert_eq!(objects["obj:9 0 R"], serde_json::json!({"value": {}}));
+    for absent in ["obj:8 0 R", "obj:20 7 R", "obj:88 4 R", "obj:200 7 R"] {
+        assert!(objects.get(absent).is_none(), "{absent}");
+    }
 }
 
 #[test]
@@ -3958,12 +3963,15 @@ fn json_qpdf_dangling_fixture_selectors_and_all_match_raw_rules() {
         (
             "dangling",
             &["--json=2", "--json-key=qpdf", "--json-object=99"],
-            &["obj:99 0 R"],
+            // qpdf 12.4.3 parses the dangling `99 0 R` as a direct null
+            // (`Objects::getObjectForParser`), so object 99 is not in the
+            // object cache and the selector matches nothing.
+            &[],
         ),
         (
             "all",
             &["--json=2", "--json-key=qpdf"],
-            &["obj:4 0 R", "obj:99 0 R", "trailer"],
+            &["obj:4 0 R", "trailer"],
         ),
     ];
 
@@ -3976,7 +3984,7 @@ fn json_qpdf_dangling_fixture_selectors_and_all_match_raw_rules() {
             .unwrap();
         assert_only_bad_reference_warnings(&output, label);
         let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(json_qpdf_metadata(&json)["maxobjectid"], 99, "{label}");
+        assert_eq!(json_qpdf_metadata(&json)["maxobjectid"], 7, "{label}");
         let map = json["qpdf"][1].as_object().unwrap();
         if label == "all" {
             assert!(expected_keys.iter().all(|key| map.contains_key(*key)));
@@ -3987,9 +3995,7 @@ fn json_qpdf_dangling_fixture_selectors_and_all_match_raw_rules() {
                 "{label}"
             );
         }
-        if label != "trailer" {
-            assert_eq!(map["obj:99 0 R"], serde_json::json!({"value": null}));
-        }
+        assert!(!map.contains_key("obj:99 0 R"), "{label}");
         if label == "all" {
             let catalog = &map["obj:4 0 R"]["value"];
             assert!(catalog.get("/Bad").is_none());

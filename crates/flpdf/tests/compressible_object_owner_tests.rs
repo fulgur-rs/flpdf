@@ -13,6 +13,17 @@ use std::path::Path;
 #[cfg(feature = "qpdf-zlib-compat")]
 use std::process::Command;
 
+/// The committed qpdf 12.4.3 output for a variant of
+/// `compressible-stale-generation-alias.pdf` (see
+/// `tests/golden/qpdf12/README.md`).
+#[cfg(feature = "qpdf-zlib-compat")]
+fn qpdf12_golden(name: &str) -> Vec<u8> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/golden/qpdf12/references/compressible-stale-generation-alias")
+        .join(name);
+    fs::read(&path).unwrap_or_else(|error| panic!("read {path:?}: {error}"))
+}
+
 #[test]
 fn generate_turns_a_retained_stale_generation_handle_into_direct_null() {
     let mut pdf = Pdf::open(Cursor::new(
@@ -25,7 +36,13 @@ fn generate_turns_a_retained_stale_generation_handle_into_direct_null() {
         .unwrap()
         .try_get_key(b"/Versions")
         .unwrap();
-    let old = versions.try_get_array_item(0).unwrap();
+    // qpdf 12.4.3 `Objects::getObjectForParser` parses the stale `3 0 R` in
+    // the array as a direct null, so make the stale generation reachable
+    // again through the public object lookup.
+    let parsed = versions.try_get_array_item(0).unwrap();
+    assert!(parsed.is_direct() && parsed.is_null());
+    let old = pdf.get_object_handle(ObjectRef::new(3, 0));
+    versions.set_array_item(0, old.clone()).unwrap();
     let current = versions.try_get_array_item(1).unwrap();
     assert_eq!(old.object_ref(), Some(ObjectRef::new(3, 0)));
     assert_eq!(current.object_ref(), Some(ObjectRef::new(3, 1)));
@@ -182,7 +199,6 @@ fn specialized_preserve_encryption_removes_stale_generation_like_qpdf() {
 #[cfg(feature = "qpdf-zlib-compat")]
 #[test]
 fn generated_stale_generation_arrays_match_qpdf_in_both_visit_orders() {
-    use std::process::Command;
     for reversed in [false, true] {
         let mut source = include_bytes!(
             "../../../tests/fixtures/compat/compressible-stale-generation-alias.pdf"
@@ -196,27 +212,20 @@ fn generated_stale_generation_arrays_match_qpdf_in_both_visit_orders() {
                 .unwrap();
             source[offset..offset + before.len()].copy_from_slice(b"[3 1 R 3 0 R]");
         }
-        let temp = tempfile::tempdir().unwrap();
-        let input = temp.path().join("input.pdf");
-        let expected = temp.path().join("qpdf.pdf");
-        std::fs::write(&input, &source).unwrap();
-        let status = Command::new("qpdf")
-            .args(["--static-id", "--object-streams=generate"])
-            .arg(&input)
-            .arg(&expected)
-            .status()
-            .unwrap();
-        assert!(status.success());
+        // qpdf 12.4.3 `qpdf --static-id --object-streams=generate` output
+        // (the stale `3 0 R` is parsed as a direct null).
+        let expected = qpdf12_golden(if reversed {
+            "generate-reversed.pdf"
+        } else {
+            "generate.pdf"
+        });
         let mut pdf = Pdf::open(Cursor::new(source)).unwrap();
         let mut writer = PdfWriter::new(&mut pdf);
         writer.set_object_stream_mode(ObjectStreamMode::Generate);
         writer.set_static_id(true);
         writer.set_output_memory().unwrap();
         writer.write().unwrap();
-        assert_eq!(
-            writer.get_buffer().unwrap(),
-            std::fs::read(expected).unwrap()
-        );
+        assert_eq!(writer.get_buffer().unwrap(), expected);
     }
 }
 
@@ -311,22 +320,6 @@ fn generate_dangling_higher_generation_matches_qpdf_live_cache_lookup() {
         .expect("fixture contains the source xref entry");
     source[xref_offset..xref_offset + xref_entry.len()].copy_from_slice(b"0000000134 00000 n ");
 
-    let temporary = tempfile::tempdir().unwrap();
-    let input = temporary.path().join("input.pdf");
-    let qpdf_output = temporary.path().join("qpdf.pdf");
-    fs::write(&input, &source).unwrap();
-    let qpdf = Command::new("qpdf")
-        .args(["--static-id", "--object-streams=generate"])
-        .arg(&input)
-        .arg(&qpdf_output)
-        .output()
-        .unwrap();
-    assert!(
-        qpdf.status.success(),
-        "qpdf Generate rewrite failed: {}",
-        String::from_utf8_lossy(&qpdf.stderr)
-    );
-
     let mut pdf = Pdf::open(Cursor::new(source)).unwrap();
     let old = pdf
         .root_handle()
@@ -343,14 +336,14 @@ fn generate_dangling_higher_generation_matches_qpdf_live_cache_lookup() {
 
     assert_eq!(
         writer.get_buffer().unwrap(),
-        fs::read(&qpdf_output).unwrap(),
+        qpdf12_golden("generate-dangling-higher-generation.pdf"),
         "Generate must consult the live cache for dangling higher generations"
     );
-    assert!(old.is_direct(), "qpdf removes the superseded cached object");
-    assert!(
-        old.is_null(),
-        "the removed cached object becomes a direct null"
-    );
+    // qpdf 12.4.3 parses the dangling `3 1 R` as a direct null
+    // (`Objects::getObjectForParser`), so no higher generation is cached and
+    // the walk keeps `3 0`.
+    assert_eq!(old.object_ref(), Some(ObjectRef::new(3, 0)));
+    assert!(!old.is_null());
 }
 
 #[cfg(feature = "qpdf-zlib-compat")]

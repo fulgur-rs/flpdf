@@ -2503,14 +2503,11 @@ fn foreign_source_allocator_identities_match_qpdf() {
 /// file can name an arbitrarily high object. Reserving the range one slot at a
 /// time would let that file drive an unbounded number of allocations, so this
 /// pins that a 350-byte input with a dangling `100000000 0 R` still completes
-/// and still agrees with qpdf.
+/// and still agrees with qpdf. qpdf 12.4.3 parses that reference as a direct
+/// null (`Objects::getObjectForParser`), so the expected bytes are the
+/// committed 12.4.3 output (`tests/golden/qpdf12/README.md`).
 #[test]
 fn a_dangling_high_object_number_does_not_drive_allocation() {
-    if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
-        return;
-    }
-
     let temp = tempfile::tempdir().expect("temporary directory");
     let primary = temp.path().join("dangling.pdf");
     let mut bytes = b"%PDF-1.4\n".to_vec();
@@ -2536,24 +2533,6 @@ fn a_dangling_high_object_number_does_not_drive_allocation() {
 
     let foreign = Path::new(env!("CARGO_MANIFEST_DIR")).join(FIXTURE);
 
-    let qpdf_output = temp.path().join("qpdf.pdf");
-    let qpdf_status = Shell::new(QPDF)
-        .args(["--static-id", "--qdf"])
-        .arg(&primary)
-        .arg("--pages")
-        .arg(".")
-        .arg("1")
-        .arg(&foreign)
-        .arg("1")
-        .arg("--")
-        .arg(&qpdf_output)
-        .status()
-        .expect("qpdf should spawn");
-    assert!(
-        qpdf_status.success(),
-        "qpdf should merge the dangling fixture"
-    );
-
     let flpdf_output = temp.path().join("flpdf.pdf");
     Command::cargo_bin("flpdf")
         .unwrap()
@@ -2571,7 +2550,10 @@ fn a_dangling_high_object_number_does_not_drive_allocation() {
 
     assert_eq!(
         std::fs::read(&flpdf_output).expect("read flpdf output"),
-        std::fs::read(&qpdf_output).expect("read qpdf output"),
-        "merged output must match qpdf byte for byte"
+        std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(
+            "../../tests/golden/qpdf12/references/dangling-high-object-number/pages-qdf-static-id.pdf"
+        ))
+        .expect("read qpdf 12.4.3 output"),
+        "merged output must match qpdf 12.4.3 byte for byte"
     );
 }

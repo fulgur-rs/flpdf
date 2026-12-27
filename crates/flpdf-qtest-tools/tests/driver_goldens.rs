@@ -51,8 +51,12 @@ fn run_fixture(name: &str) -> (Option<i32>, Vec<u8>) {
 #[test]
 fn test_0_1_fixtures_match_committed_qpdf_merged_output() {
     for name in fixture_names() {
-        let expected =
-            fs::read(fixture_dir().join(format!("{name}.out"))).expect("read qpdf oracle output");
+        // A qpdf 12.4.3 output under `qpdf12/` overrides the qpdf 11.9.0
+        // golden where the two versions differ (see the fixture README).
+        let qpdf12 = fixture_dir().join("qpdf12").join(format!("{name}.out"));
+        let expected = fs::read(&qpdf12)
+            .or_else(|_| fs::read(fixture_dir().join(format!("{name}.out"))))
+            .expect("read qpdf oracle output");
         let (status, actual) = run_fixture(&name);
         let expected_status = if name == "open_repair_failure" || name == "empty_reconstructed_xref"
         {

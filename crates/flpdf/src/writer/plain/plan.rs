@@ -1964,13 +1964,16 @@ mod tests {
     }
 
     #[test]
-    fn preserve_stale_generation_is_removed_from_membership() {
+    fn preserve_stale_generation_is_absent_from_membership() {
         let plan = build(
             "null-visible-stale-generation-objstm.pdf",
             ObjectStreamMode::Preserve,
         );
         let stale = ObjectRef::new(4, 0);
-        assert!(plan.removed_refs.contains(&stale));
+        // qpdf 12.4.3 `Objects::getObjectForParser` parses the stale `4 0 R`
+        // as a direct null, so the compressible walk never reaches (and
+        // never has to remove) the stale generation.
+        assert!(!plan.removed_refs.contains(&stale));
         assert!(plan.objects.iter().all(|object| match object {
             PlannedIndirectObject::ObjectStream { members, .. } =>
                 members.iter().all(|member| member.source != stale),

@@ -98,10 +98,7 @@ fn flpdf_linearized_objstm_uncompress(fixture: &str) -> Vec<u8> {
 }
 
 fn golden(stem: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/golden/references")
-        .join(stem)
-        .join("linearize-objstm.pdf");
+    let path = common::golden_reference_path(stem, "linearize-objstm.pdf");
     std::fs::read(&path).unwrap_or_else(|e| panic!("read golden {path:?}: {e}"))
 }
 
@@ -123,10 +120,7 @@ fn flpdf_linearized_objstm_static(fixture: &str) -> Vec<u8> {
 }
 
 fn golden_static(stem: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/golden/references")
-        .join(stem)
-        .join("linearize-objstm-static.pdf");
+    let path = common::golden_reference_path(stem, "linearize-objstm-static.pdf");
     std::fs::read(&path).unwrap_or_else(|e| panic!("read golden {path:?}: {e}"))
 }
 
@@ -217,7 +211,7 @@ fn source_objstm_part9_order_pdf() -> Vec<u8> {
         &mut pdf,
         &mut offsets,
         5,
-        b"<< /Length 0 >>\nstream\n\nendstream",
+        b"<< /Length 1 >>\nstream\nq\nendstream",
     );
     append_objstm(
         &mut pdf,
@@ -310,7 +304,7 @@ fn source_objstm_thumbnail_before_plain_rest_pdf() -> Vec<u8> {
         &mut pdf,
         &mut offsets,
         6,
-        b"<< /Length 0 >>\nstream\n\nendstream",
+        b"<< /Length 1 >>\nstream\nq\nendstream",
     );
     append_objstm(
         &mut pdf,
@@ -325,7 +319,7 @@ fn source_objstm_thumbnail_before_plain_rest_pdf() -> Vec<u8> {
         &mut pdf,
         &mut offsets,
         9,
-        b"<< /Length 0 >>\nstream\n\nendstream",
+        b"<< /Length 1 >>\nstream\nq\nendstream",
     );
 
     let xref_offset = pdf.len() as u64;
@@ -409,13 +403,13 @@ fn plain_thumbnail_before_container_thumbnail_pdf() -> Vec<u8> {
         &mut pdf,
         &mut offsets,
         5,
-        b"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /Length 0 >>\nstream\n\nendstream",
+        b"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /Length 1 >>\nstream\nq\nendstream",
     );
     append_object(
         &mut pdf,
         &mut offsets,
         6,
-        b"<< /Length 0 >>\nstream\n\nendstream",
+        b"<< /Length 1 >>\nstream\nq\nendstream",
     );
     append_objstm(
         &mut pdf,
@@ -430,7 +424,7 @@ fn plain_thumbnail_before_container_thumbnail_pdf() -> Vec<u8> {
         &mut pdf,
         &mut offsets,
         9,
-        b"<< /Length 0 >>\nstream\n\nendstream",
+        b"<< /Length 1 >>\nstream\nq\nendstream",
     );
 
     let xref_offset = pdf.len() as u64;
@@ -511,7 +505,7 @@ fn source_objstm_extends_linearization_pdf() -> Vec<u8> {
         &mut pdf,
         &mut offsets,
         7,
-        b"<< /Length 0 >>\nstream\n\nendstream",
+        b"<< /Length 1 >>\nstream\nq\nendstream",
     );
 
     let xref_offset = pdf.len() as u64;
@@ -599,10 +593,7 @@ fn append_objstm_with_extends(
 }
 
 fn golden_preserve(stem: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/golden/references")
-        .join(stem)
-        .join("linearize-objstm-preserve.pdf");
+    let path = common::golden_reference_path(stem, "linearize-objstm-preserve.pdf");
     std::fs::read(&path).unwrap_or_else(|e| panic!("read golden {path:?}: {e}"))
 }
 
@@ -2448,10 +2439,7 @@ fn flpdf_linearized_objstm_force(fixture: &str, force: &str) -> Vec<u8> {
 
 /// Read a named golden under `references/<stem>/`.
 fn golden_named(stem: &str, name: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/golden/references")
-        .join(stem)
-        .join(name);
+    let path = common::golden_reference_path(stem, name);
     std::fs::read(&path).unwrap_or_else(|e| panic!("read golden {path:?}: {e}"))
 }
 

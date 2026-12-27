@@ -73,6 +73,9 @@ pub(crate) struct LoadedXref {
 /// offset-read and warning boundaries needed to keep that ownership intact.
 pub(crate) trait CanonicalTrailerOwner {
     fn indirect_handle(&self, object_ref: ObjectRef) -> ObjectHandle;
+    /// qpdf 12.4.3 `Objects::getObjectForParser` for file objects
+    /// (`parse_pdf` true): trailers and xref stream dictionaries.
+    fn object_for_parser(&self, object_ref: ObjectRef) -> ObjectHandle;
     fn direct_handle(&self, value: ObjectValue) -> ObjectHandle;
     fn xref_registration(&self) -> XrefRegistration;
     fn current_trailer(&self) -> Option<ObjectHandle>;
@@ -250,6 +253,10 @@ impl<R: Read + Seek + 'static> CanonicalTrailerOwner for ResolverHandle<R> {
 
     fn indirect_handle(&self, object_ref: ObjectRef) -> ObjectHandle {
         self.get_object_handle(object_ref)
+    }
+
+    fn object_for_parser(&self, object_ref: ObjectRef) -> ObjectHandle {
+        self.get_object_for_parser(object_ref, true)
     }
 
     fn direct_handle(&self, value: ObjectValue) -> ObjectHandle {
@@ -753,7 +760,7 @@ impl<'document> CanonicalTrailerParser<'document> {
 
 impl HandleResolver for CanonicalTrailerParser<'_> {
     fn indirect_handle(&mut self, object_ref: ObjectRef) -> ObjectHandle {
-        self.owner.indirect_handle(object_ref)
+        self.owner.object_for_parser(object_ref)
     }
 
     fn direct_handle(&mut self, value: ObjectValue) -> ObjectHandle {
@@ -6878,6 +6885,10 @@ mod final_handle_tests {
             ObjectHandle::uninitialized()
         }
 
+        fn object_for_parser(&self, _object_ref: ObjectRef) -> ObjectHandle {
+            ObjectHandle::uninitialized()
+        }
+
         fn direct_handle(&self, value: ObjectValue) -> ObjectHandle {
             ObjectHandle::from_value(value)
         }
@@ -7381,6 +7392,7 @@ mod final_handle_tests {
                 accept_warnings: None,
             };
             let _ = owner.indirect_handle(ObjectRef::new(1, 0));
+            let _ = owner.object_for_parser(ObjectRef::new(1, 0));
             let _ = owner.direct_handle(ObjectValue::Integer(1));
             owner.install_xref_entries(BTreeMap::new());
             owner.set_header_offset(0);

@@ -1548,6 +1548,39 @@ impl<R: Read + Seek> ResolverHandle<R> {
             .count()
     }
 
+    /// qpdf 12.4.3 `Objects::getObjectForParser` (`QPDF_objects.cc:1934-1950`):
+    /// the handle the parser stores for `N G R`. A cached or known object
+    /// (in the xref table, or below `xref_table_max_id` before the document
+    /// is parsed) gets the canonical unresolved handle. Any other reference
+    /// becomes a direct null when parsing file objects (`parse_pdf`), and an
+    /// indirect null otherwise.
+    pub(crate) fn get_object_for_parser(
+        &self,
+        object_ref: ObjectRef,
+        parse_pdf: bool,
+    ) -> ObjectHandle {
+        let Ok(object_gen) = ObjGen::try_from_object_ref(object_ref) else {
+            return ObjectHandle::uninitialized(); // cov:ignore: the parser only passes ids >= 1 and generations below 65535
+        };
+        let known = {
+            let core = self.core.borrow();
+            core.object_cache.contains_key(&object_gen)
+                || core.xref_registration.raw_entry(object_gen).is_some()
+                || core.default_xref_entries.contains(&object_gen)
+                || (!core.parsed
+                    && i64::from(object_gen.get_obj()) < i64::from(core.xref_table_max_id))
+        };
+        if known {
+            return self.get_object_handle_qpdf_obj_gen(object_gen);
+        }
+        if parse_pdf {
+            return ObjectHandle::from_value(ObjectValue::Null);
+        }
+        let handle = self.get_object_handle_qpdf_obj_gen(object_gen);
+        handle.set_resolved(ObjectValue::Null);
+        handle
+    }
+
     /// Return the canonical handle for qpdf's raw object identity, including
     /// a generation that cannot be projected to `ObjectRef`.
     pub(crate) fn get_object_handle_qpdf_obj_gen(&self, object_gen: ObjGen) -> ObjectHandle {
@@ -1654,6 +1687,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
             description_template: Rc::new(
                 format!("parsed object, {object_description} at offset $PO").into_bytes(),
             ),
+            parse_pdf: false,
         };
         let parsed = parse_object_handle_with_context(input, &mut handles)?;
         for diagnostic in &parsed.diagnostics {
@@ -3313,6 +3347,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
             let mut handles = ChildHandles {
                 resolver: self,
                 description_template: Rc::clone(&description_template),
+                parse_pdf: true,
             };
             let (value, parsed_offset, diagnostics) =
                 match parse_qpdf_direct_object_handle_with_diagnostics(
@@ -4514,6 +4549,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                         .parser_description_template_for_read_qpdf_obj_gen(found_raw, description),
                     None => self.parser_description_template_qpdf_obj_gen(found_raw),
                 }),
+                parse_pdf: true,
             };
             let encryption_parameters = self.encryption_parameters();
             // qpdf reads and caches the `/Encrypt` dictionary before it marks
@@ -5937,11 +5973,15 @@ fn stream_copy_dictionary_value(dictionary: &ObjectHandle, key: &[u8]) -> Result
 struct ChildHandles<'a, R: Read + Seek + 'static> {
     resolver: &'a ResolverHandle<R>,
     description_template: Rc<Vec<u8>>,
+    /// qpdf `Parser::parse_pdf_`: true for file and object-stream objects,
+    /// false for `QPDFObjectHandle::parse` with a document context.
+    parse_pdf: bool,
 }
 
 impl<R: Read + Seek> crate::parser::HandleResolver for ChildHandles<'_, R> {
     fn indirect_handle(&mut self, object_ref: ObjectRef) -> ObjectHandle {
-        self.resolver.get_object_handle(object_ref)
+        self.resolver
+            .get_object_for_parser(object_ref, self.parse_pdf)
     }
 
     fn direct_handle(&mut self, value: ObjectValue) -> ObjectHandle {
@@ -6721,6 +6761,7 @@ mod tests {
         let handles = ChildHandles {
             resolver: &resolver,
             description_template: Rc::new(Vec::new()),
+            parse_pdf: true,
         };
 
         crate::parser::HandleResolver::begin_parse(&handles).expect("guard begins clear");
@@ -16971,31 +17012,32 @@ mod tests {
         }
     }
 
+    // qpdf 12.4.3 `Objects::getObjectForParser` (`QPDF_objects.cc:1934-1950`)
+    // turns a reference that is neither cached nor in the xref table of a
+    // parsed document into a direct null, so it never enters the cache.
     #[test]
-    fn get_object_count_keeps_parser_discovered_dangling_reference_in_canonical_cache() {
+    fn get_object_count_skips_a_dangling_reference_parsed_after_open() {
         let mut pdf = Pdf::open_mem_owned(dangling_reference_pdf_bytes()).expect("open");
 
         assert_eq!(
             pdf.get_object_count().expect("prepare dangling references"),
-            99
+            3
         );
-        let dangling = pdf
+        assert!(pdf
             .resolver
             .registered_handle(ObjectRef::new(99, 0))
-            .expect("the parser must register a valid dangling reference");
-        assert!(!dangling.is_resolved());
+            .is_none());
     }
 
     #[test]
-    fn get_object_count_keeps_a_referenced_free_objgen_as_dangling_only() {
+    fn get_object_count_skips_a_referenced_free_objgen() {
         let mut pdf = Pdf::open_mem_owned(free_reference_pdf_bytes()).expect("open");
 
-        assert_eq!(pdf.get_object_count().expect("prepare free reference"), 4);
-        let free = pdf
+        assert_eq!(pdf.get_object_count().expect("prepare free reference"), 3);
+        assert!(pdf
             .resolver
             .registered_handle(ObjectRef::new(4, 1))
-            .expect("the parser must retain a referenced free ObjGen");
-        assert!(!free.is_resolved());
+            .is_none());
         assert!(
             pdf.resolver
                 .registered_handle(ObjectRef::new(0, u16::MAX))
@@ -17005,12 +17047,12 @@ mod tests {
     }
 
     #[test]
-    fn next_obj_gen_uses_a_parser_discovered_dangling_reference() {
+    fn next_obj_gen_ignores_a_dangling_reference_parsed_after_open() {
         let pdf = Pdf::open_mem_owned(dangling_reference_pdf_bytes()).expect("open");
 
         assert_eq!(
-            pdf.resolver.next_obj_gen().expect("next dangling ObjGen"),
-            ObjectRef::new(100, 0)
+            pdf.resolver.next_obj_gen().expect("next ObjGen"),
+            ObjectRef::new(4, 0)
         );
     }
 
