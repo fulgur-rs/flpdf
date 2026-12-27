@@ -238,7 +238,27 @@ fn crypto_failures_reach_the_caller() {
     assert_eq!(note.as_string(), None, "a failed decryption is not retried");
     assert!(write(&mut fixture(), |w| w.set_static_id(true)).is_ok());
 
-    let reopen = || Pdf::open(Cursor::new(encrypted.clone())).expect("reopen");
+    // The changing /ID's seed reads the /Info strings. Decrypt them while
+    // nothing fails: a failure there only leaves the object unreadable, as in
+    // qpdf, so it would not reach the caller.
+    let reopen = || {
+        let mut pdf = Pdf::open(Cursor::new(encrypted.clone())).expect("reopen");
+        let info = pdf.trailer().try_get_key(b"/Info").expect("/Info");
+        for key in [
+            &b"/Author"[..],
+            b"/CreationDate",
+            b"/Creator",
+            b"/Keywords",
+            b"/ModDate",
+            b"/Producer",
+            b"/Subject",
+            b"/Title",
+        ] {
+            let value = info.try_get_key(key).expect("/Info entry");
+            assert!(value.as_string().is_some(), "{key:?} decrypts");
+        }
+        pdf
+    };
     sweep("plain", fixture, |_| {});
     sweep("object streams", fixture, |w| {
         w.set_object_stream_mode(flpdf::ObjectStreamMode::Generate)

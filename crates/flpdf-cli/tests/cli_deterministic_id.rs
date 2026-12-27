@@ -240,19 +240,25 @@ fn deterministic_id_incompatible_with_encryption() {
     let input = fixture_path("one-page.pdf");
     let output = tmp.path().join("out.pdf");
 
-    // Top-level alias path: `flpdf --deterministic-id --encrypt U O 256 -- IN OUT`.
-    // The writer translates qpdf's generateID logic_error before any
-    // encryption work happens.
-    CargoCommand::cargo_bin("flpdf")
-        .expect("flpdf binary")
-        .args(["--deterministic-id", "--encrypt", "u", "o", "256", "--"])
-        .arg(&input)
-        .arg(&output)
-        .assert()
-        .failure()
-        .stderr(predicate::str::contains(
-            "INTERNAL ERROR: QPDFWriter::generateID has no data for deterministic ID",
-        ));
+    // qpdf 12.4.3 rejects the combination while it reads the arguments
+    // (`QPDFJob_config.cc:195-222,1157-1164`), in either order, before it
+    // opens any file.
+    for args in [
+        &["--deterministic-id", "--encrypt", "u", "o", "256", "--"][..],
+        &["--encrypt", "u", "o", "256", "--", "--deterministic-id"][..],
+    ] {
+        CargoCommand::cargo_bin("flpdf")
+            .expect("flpdf binary")
+            .args(args)
+            .arg(&input)
+            .arg(&output)
+            .assert()
+            .failure()
+            .code(2)
+            .stderr(predicate::str::contains(
+                "flpdf: the deterministic-id option is incompatible with encrypted output files",
+            ));
+    }
 }
 
 #[test]
@@ -261,11 +267,8 @@ fn static_and_deterministic_id_remain_incompatible_with_encryption() {
     let input = fixture_path("one-page.pdf");
     let output = tmp.path().join("out.pdf");
 
-    // With `--static-id`, qpdf's encryption setup generates the static `/ID`
-    // successfully, so the failure comes from `pushMD5Pipeline`
-    // (`QPDFWriter.cc:1011-1014`) rather than `generateID`:
-    // `qpdf: Deterministic ID computation enabled after ID generation has
-    // already occurred.` (exit 2), on both the plain and linearized routes.
+    // `--static-id` does not lift the usage error, on the plain and the
+    // linearized routes alike.
     for extra in [&[][..], &["--linearize"][..]] {
         CargoCommand::cargo_bin("flpdf")
             .expect("flpdf binary")
@@ -278,9 +281,8 @@ fn static_and_deterministic_id_remain_incompatible_with_encryption() {
             .failure()
             .code(2)
             .stderr(predicate::str::contains(
-                "flpdf: Deterministic ID computation enabled after ID generation has already occurred.",
-            ))
-            .stderr(predicate::str::contains("generateID has no data").not());
+                "flpdf: the deterministic-id option is incompatible with encrypted output files",
+            ));
     }
 }
 
