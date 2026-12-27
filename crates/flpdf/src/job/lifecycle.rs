@@ -1606,6 +1606,11 @@ pub struct Job {
     /// `libqpdf/QPDF.cc:290-293`); track the factory outcome separately so a
     /// reused job can still receive an input file afterwards.
     empty_primary_created: bool,
+    /// qpdf's per-input `Input::remove_unreferenced` decisions, indexed like
+    /// the page-source array. `QPDFJob::Inputs::process_all` makes each
+    /// decision as it opens a source (`libqpdf/QPDFJob.cc:2346-2362,
+    /// 2386-2465`); the page-copy step consumes them later.
+    pub(super) page_input_remove_unreferenced: Option<Vec<bool>>,
     /// qpdf's help/version callbacks terminate the argv entry point before a
     /// document lifecycle starts. Keep that result on the job so a caller that
     /// uniformly invokes `run` observes the same successful early exit.
@@ -1705,6 +1710,7 @@ impl Job {
             overlay_sources: Vec::new(),
             encryption_status: EncryptionStatus::default(),
             empty_primary_created: false,
+            page_input_remove_unreferenced: None,
             argv_early_exit: false,
         }
     }
@@ -2033,16 +2039,17 @@ impl Job {
 
     /// Return qpdf's effective keep-open decision for one page-spec list.
     ///
-    /// qpdf counts distinct page-spec filenames, not source-document object
-    /// occurrences (`QPDFJob.cc:2374-2383`). The Rust page boundary has
-    /// already assigned one source index to each literal filename, so the
-    /// distinct source-index count is the same observable set operation.
+    /// qpdf counts the entries of its filename-keyed `Inputs::files` map,
+    /// which always holds the primary input next to every distinct page-spec
+    /// filename (`QPDFJob.cc:2423-2431,2537-2538`). The Rust page boundary
+    /// has already assigned one source index to each literal filename and
+    /// index 0 to the primary, so the distinct source-index count, primary
+    /// included, is the same observable set operation.
     #[must_use]
     pub(crate) fn keep_files_open_for_page_specs(&self, specs: &[PageSpecInput]) -> bool {
         self.configuration.keep_files_open.unwrap_or_else(|| {
-            let distinct_sources = specs
-                .iter()
-                .map(|spec| spec.source_index)
+            let distinct_sources = std::iter::once(0)
+                .chain(specs.iter().map(|spec| spec.source_index))
                 .collect::<BTreeSet<_>>()
                 .len();
             distinct_sources
@@ -2057,7 +2064,7 @@ impl Job {
     ///
     /// qpdf reports this before opening foreign page sources and only when the
     /// caller did not explicitly configure `--keep-files-open`
-    /// (`libqpdf/QPDFJob.cc:2374-2386`).
+    /// (`libqpdf/QPDFJob.cc:2423-2436`).
     pub(crate) fn report_page_spec_selection(&self, specs: &[PageSpecInput]) -> Result<()> {
         if !self.configuration.verbose || self.configuration.keep_files_open.is_some() {
             return Ok(());
@@ -3139,6 +3146,37 @@ impl Job {
         }
     }
 
+    /// Return page-source indices in the order of qpdf's filename-keyed
+    /// `Inputs::files` map (`libqpdf/QPDFJob.cc:2438-2442`), the primary
+    /// included under its own key.
+    pub(crate) fn page_input_map_order(&self, source_names: &[Vec<u8>]) -> Vec<usize> {
+        let mut order: Vec<(usize, Vec<u8>)> = source_names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| (index, self.page_spec_source_sort_key(index, name)))
+            .collect();
+        order.sort_by(|(left_index, left_name), (right_index, right_name)| {
+            left_name
+                .cmp(right_name)
+                .then_with(|| left_index.cmp(right_index))
+        });
+        order.into_iter().map(|(index, _)| index).collect()
+    }
+
+    /// Return page-source indices in the order qpdf initializes them: the
+    /// primary first (`QPDFJob::handlePageSpecs`,
+    /// `libqpdf/QPDFJob.cc:2537-2538`), then every other source in map order.
+    pub(crate) fn page_input_open_order(&self, source_names: &[Vec<u8>]) -> Vec<usize> {
+        let others = self
+            .page_input_map_order(source_names)
+            .into_iter()
+            .filter(|&index| index != 0);
+        std::iter::once(0)
+            .take(source_names.len())
+            .chain(others)
+            .collect()
+    }
+
     /// Create a complete JSON-input document through the same job document
     /// boundary as file and empty input.
     pub fn create_from_json_document<S>(
@@ -3273,25 +3311,66 @@ impl Job {
             specs.push(PageSpecInput::new(source_index, page.range.clone()));
         }
         let keep_files_open = self.keep_files_open_for_page_specs(&specs);
+        let resource_mode = configuration.remove_unreferenced_resources;
+        // qpdf initializes the primary input before it selects the
+        // keep-open mode and opens the other sources (`QPDFJob.cc:2537-2541`).
+        let mut decisions = vec![super::page_specs::page_input_remove_unreferenced(
+            self,
+            &mut page_sources[0],
+            resource_mode,
+        )?];
         self.report_page_spec_selection(&specs)?;
-        for (path, password) in source_paths.iter().zip(source_passwords.iter()) {
-            self.report_page_source_processing(path_description_bytes(path))?;
-            let mut source = self.open_job_source(path, password.as_deref().unwrap_or_default())?;
-            // qpdf's doProcess marks every page source as an input document,
-            // so its version contributes to max_input_version before the
-            // writer stage. The copy-encryption donor is opened separately
-            // with used_for_input=false and is intentionally not updated here
-            // (`QPDFJob.cc:2396-2428,2891-2899`).
-            self.update_writer_version_floor(&mut source)?;
-            self.record_document_warnings(&source);
-            if !keep_files_open {
-                // qpdf calls ClosedFileInputSource::stayOpen(false)
-                // immediately after processInputSource, before opening the
-                // next distinct page source (`QPDFJob.cc:2414-2432`).
-                source.set_input_source_stay_open(false);
+        let source_names: Vec<Vec<u8>> = std::iter::once(page_sources[0].input_source_description())
+            .chain(source_paths.iter().map(|path| path_description_bytes(path).to_vec()))
+            .collect();
+        let mut opened: Vec<Option<JobDocument>> = Vec::with_capacity(source_paths.len());
+        opened.resize_with(source_paths.len(), || None);
+        decisions.resize(source_names.len(), false);
+        // `Inputs::process_all` walks the filename-keyed map: it opens each
+        // source not yet open, initializes it, and then parses the ranges of
+        // that file's selections (`QPDFJob.cc:2423-2465`).
+        for source_index in self.page_input_map_order(&source_names) {
+            if source_index != 0 {
+                let path = &source_paths[source_index - 1];
+                let password = &source_passwords[source_index - 1];
+                self.report_page_source_processing(&source_names[source_index])?;
+                let mut source =
+                    self.open_job_source(path, password.as_deref().unwrap_or_default())?;
+                // qpdf's doProcess marks every page source as an input
+                // document, so its version contributes to max_input_version
+                // before the writer stage. The copy-encryption donor is opened
+                // separately with used_for_input=false and is intentionally
+                // not updated here (`QPDFJob.cc:2386-2417,2891-2899`).
+                self.update_writer_version_floor(&mut source)?;
+                self.record_document_warnings(&source);
+                decisions[source_index] = super::page_specs::page_input_remove_unreferenced(
+                    self,
+                    &mut source,
+                    resource_mode,
+                )?;
+                if !keep_files_open {
+                    // qpdf calls ClosedFileInputSource::stayOpen(false) once
+                    // the source is initialized, before opening the next
+                    // distinct page source (`QPDFJob.cc:2400-2417`).
+                    source.set_input_source_stay_open(false);
+                }
+                opened[source_index - 1] = Some(source);
             }
-            page_sources.push(source);
+            let source = if source_index == 0 {
+                &mut page_sources[0]
+            } else {
+                opened[source_index - 1]
+                    .as_mut()
+                    .ok_or_else(|| Error::Internal("page source was not opened".to_owned()))?
+            };
+            super::page_specs::parse_page_input_ranges(source, source_index, &specs)?;
         }
+        for source in opened {
+            page_sources.push(
+                source.ok_or_else(|| Error::Internal("page source was not opened".to_owned()))?,
+            );
+        }
+        self.page_input_remove_unreferenced = Some(decisions);
 
         if page_sources.len() == 1 && specs.iter().all(|spec| spec.source_index == 0) {
             {
