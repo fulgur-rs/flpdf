@@ -3320,9 +3320,14 @@ impl Job {
             resource_mode,
         )?]; // cov:ignore: llvm-cov attributes this executed preflight call to its closing delimiter
         self.report_page_spec_selection(&specs)?;
-        let source_names: Vec<Vec<u8>> = std::iter::once(page_sources[0].input_source_description())
-            .chain(source_paths.iter().map(|path| path_description_bytes(path).to_vec()))
-            .collect();
+        let source_names: Vec<Vec<u8>> =
+            std::iter::once(page_sources[0].input_source_description())
+                .chain(
+                    source_paths
+                        .iter()
+                        .map(|path| path_description_bytes(path).to_vec()),
+                )
+                .collect();
         let mut opened: Vec<Option<JobDocument>> = Vec::with_capacity(source_paths.len());
         opened.resize_with(source_paths.len(), || None);
         decisions.resize(source_names.len(), false);

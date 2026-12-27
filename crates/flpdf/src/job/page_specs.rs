@@ -249,16 +249,14 @@ pub(crate) fn page_input_remove_unreferenced<R: Read + Seek>(
                 message.extend_from_slice(b": checking for shared resources\n");
                 logger.info(message)?;
             }
-            let should_remove = should_remove_unreferenced_resources_with_report(
-                source,
-                |finding| {
+            let should_remove =
+                should_remove_unreferenced_resources_with_report(source, |finding| {
                     if verbose {
                         logger.info(shared_resource_finding_message(finding))
                     } else {
                         Ok(())
                     }
-                },
-            )?; // cov:ignore: llvm-cov attributes this executed generic preflight call to its closing delimiter
+                })?; // cov:ignore: llvm-cov attributes this executed generic preflight call to its closing delimiter
             if verbose && !should_remove {
                 logger.info(prefixed_info_line(job, b"no shared resources found\n"))?;
             }
@@ -280,9 +278,8 @@ pub(crate) fn parse_page_input_ranges<R: Read + Seek>(
     let source_name = source.input_source_description();
     for (spec_index, spec) in specs.iter().enumerate() {
         if spec.source_index == source_index {
-            PagePlan::build(source, &spec.range).map_err(|error| {
-                page_spec_error(&source_name, source_index, spec_index, error)
-            })?;
+            PagePlan::build(source, &spec.range)
+                .map_err(|error| page_spec_error(&source_name, source_index, spec_index, error))?;
         }
     }
     Ok(())
@@ -1751,7 +1748,9 @@ mod tests {
         assert_eq!(decisions, [false, true]);
         let output = output.lock().unwrap().clone();
         let text = String::from_utf8_lossy(&output);
-        let no_shared = text.find("no shared resources found").expect("primary report");
+        let no_shared = text
+            .find("no shared resources found")
+            .expect("primary report");
         let non_leaf = text
             .find("found resources in non-leaf page node")
             .expect("secondary report");
