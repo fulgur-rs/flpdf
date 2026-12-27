@@ -1732,46 +1732,62 @@ mod tests {
     }
 
     #[test]
-    fn page_spec_report_reuses_one_decision_per_source_identity() {
-        let (job, output) = verbose_job();
-        let inherited = inherited_resources_pdf();
-        let mut duplicate_identity = three_page_pdf();
-        duplicate_identity.unique_id = inherited.unique_id;
+    fn page_spec_report_checks_every_source_primary_first_like_qpdf() {
+        let (mut job, output) = verbose_job();
         let range = PageRange::parse_numrange("1").expect("one-page range");
         let specs = [
-            PageSpecInput::new(0, range.clone()),
-            PageSpecInput::new(1, range),
+            PageSpecInput::new(1, range.clone()),
+            PageSpecInput::new(0, range),
         ];
-        let mut sources = [inherited, duplicate_identity];
+        let mut sources = [three_page_pdf(), inherited_resources_pdf()];
 
         let decisions = report_page_spec_diagnostics(
-            &job,
+            &mut job,
             &mut sources,
             &specs,
             RemoveUnreferencedResources::Auto,
         )
         .expect("resource report");
-        assert_eq!(decisions, [true, true]);
+        assert_eq!(decisions, [false, true]);
         let output = output.lock().unwrap().clone();
+        let text = String::from_utf8_lossy(&output);
+        let no_shared = text.find("no shared resources found").expect("primary report");
+        let non_leaf = text
+            .find("found resources in non-leaf page node")
+            .expect("secondary report");
         assert!(
-            output
-                .windows(b"found resources in non-leaf page node".len())
-                .any(|window| window == b"found resources in non-leaf page node"),
-            "verbose report must include the first finding: {output:?}"
+            no_shared < non_leaf,
+            "qpdf reports the primary input first: {text:?}"
         );
-        assert_eq!(
-            output
-                .windows(b"checking for shared resources".len())
-                .filter(|window| window == b"checking for shared resources")
-                .count(),
-            1,
-            "a repeated source identity is preflighted once: {output:?}"
-        );
+        assert_eq!(text.matches("checking for shared resources").count(), 2);
+    }
+
+    #[test]
+    fn page_spec_report_uses_the_decisions_made_while_opening() {
+        let (mut job, output) = verbose_job();
+        job.page_input_remove_unreferenced = Some(vec![true]);
+        let mut source = three_page_pdf();
+        let specs = [PageSpecInput::new(
+            0,
+            PageRange::parse_numrange("1").expect("one-page range"),
+        )];
+
+        let decisions = report_page_spec_diagnostics(
+            &mut job,
+            std::slice::from_mut(&mut source),
+            &specs,
+            RemoveUnreferencedResources::Auto,
+        )
+        .expect("resource report");
+        assert_eq!(decisions, [true]);
+        assert!(job.page_input_remove_unreferenced.is_none());
+        let output = output.lock().unwrap().clone();
+        assert!(!String::from_utf8_lossy(&output).contains("checking for shared resources"));
     }
 
     #[test]
     fn page_spec_report_rejects_a_missing_source_after_reporting_preflight() {
-        let (job, _output) = verbose_job();
+        let (mut job, _output) = verbose_job();
         let mut source = three_page_pdf();
         let specs = [PageSpecInput::new(
             1,
@@ -1780,7 +1796,7 @@ mod tests {
 
         assert!(matches!(
             report_page_spec_diagnostics(
-                &job,
+                &mut job,
                 std::slice::from_mut(&mut source),
                 &specs,
                 RemoveUnreferencedResources::Auto,
