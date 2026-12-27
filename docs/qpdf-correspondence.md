@@ -2613,6 +2613,22 @@ qpdf同様に1回だけ `run`する。image transformation wiringは `flpdf-uwu7
 なしで成功することを固定する。新しい parser、side-file cache、bridge、
 qpdf-deviation markerは追加しない。
 
+### qpdf 12.4.3 argument checks (2026-12-27)
+
+`QPDFArgParser::handleArgument` rejects `--option=value` for every option
+registered with `addBare` ("--X does not take a parameter, but "v" was given",
+`QPDFArgParser.cc:344-349`). flpdf checks the same lists per table in
+`job/argv.rs` (`MAIN_BARE_OPTIONS`, the encryption/attachment/global bare
+options and the help options) before it dispatches the option.
+`Config::compressionLevel` uses `to_int(..., 9, 1)` (`QPDFJob_config.cc:22-36,181-185`):
+the whole value must parse and lie in 1..=9, else "invalid compression-level:
+must be a number between 1 and 9"; argv and job JSON share
+`lifecycle.rs::parse_job_compression_level`. Page selections share one
+password per file name like `QPDFJob::Inputs::files`
+(`QPDFJob.cc:2481-2528`, "different --password already specified for this
+file"); `argv.rs::SharedPagePasswords` holds that map for argv and job JSON,
+and every selection of a file is opened with the file's password.
+
 ### argv-order immediate callback validation (`flpdf-sk77s`, 2026-09-16)
 
 qpdf の main option table は `addRequiredParameter` / `addOptionalParameter` /

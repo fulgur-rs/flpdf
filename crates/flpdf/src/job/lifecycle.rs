@@ -1249,12 +1249,21 @@ fn preserve_unreferenced_for_page_merge(configuration: &JobConfiguration) -> boo
 }
 
 fn parse_job_compression_level(value: &[u8]) -> Result<i32> {
-    let text = String::from_utf8_lossy(value);
-    match qpdf_string_to_int_checked(&text) {
-        QpdfIntParse::NoDigits => Ok(0),
-        QpdfIntParse::Value(level) => Ok(level),
-        QpdfIntParse::Overflow(message) => Err(Error::System(message)),
-    }
+    config_to_int("compression-level", value, 9, 1)
+}
+
+/// qpdf's `to_int` (`QPDFJob_config.cc:22-36`): `std::stoi` must consume the
+/// whole value, and the result must lie in `min..=max`.
+fn config_to_int(option: &str, value: &[u8], max: i32, min: i32) -> Result<i32> {
+    argv::stoll_whole(value)
+        .and_then(|value| i32::try_from(value).ok())
+        .filter(|value| (min..=max).contains(value))
+        .ok_or_else(|| {
+            UsageError::new(format!(
+                "invalid {option}: must be a number between {min} and {max}"
+            ))
+            .into()
+        })
 }
 
 fn parse_job_object_selector(value: &[u8]) -> Result<JobObjectSelector> {
@@ -2904,20 +2913,33 @@ impl Job {
                 )));
             }
             configuration.page_specs_origin = PageSpecsOrigin::Json;
+            let mut passwords = argv::SharedPagePasswords::new(configuration.input_file.as_deref());
+            let first_spec = configuration.page_specs.len();
             for (index, item) in items.into_iter().enumerate() {
                 let item_members = job_json_members(&item);
                 let file = job_json_string(&item_members, b"file")?.ok_or_else(|| {
                     Error::Usage(UsageError::new("file is required in page specification"))
                 })?;
+                let path = path_from_qpdf_json_bytes(&file);
+                // The handlers run in key order: "password" before "range".
+                let password = job_json_string(&item_members, b"password")?;
+                if let Some(password) = &password {
+                    passwords.set(&path, password)?;
+                }
                 let range = job_json_range(
                     item_members.get(b"range".as_slice()),
                     &format!(".pages[{index}].range"),
                 )?; // cov:ignore: llvm-cov attributes this successful page range conversion to the opening call lines
                 configuration.page_specs.push(JobPageConfig {
-                    path: path_from_qpdf_json_bytes(&file),
-                    password: job_json_string(&item_members, b"password")?,
+                    path,
+                    password,
                     range,
                 }); // cov:ignore: llvm-cov attributes this successful page configuration to its field expressions
+            }
+            for spec in &mut configuration.page_specs[first_spec..] {
+                if let Some(password) = passwords.get(&spec.path) {
+                    spec.password = Some(password.to_vec());
+                }
             }
         }
         if let Some(value) = members.get(b"overlay".as_slice()) {
