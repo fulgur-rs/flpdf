@@ -7452,10 +7452,25 @@ mod tests {
     }
 
     #[test]
-    fn job_json_compression_level_uses_qpdf_integer_prefix_conversion() {
-        assert_eq!(parse_job_compression_level(b"  +9tail").unwrap(), 9);
-        assert_eq!(parse_job_compression_level(b"not-a-number").unwrap(), 0);
-        assert!(parse_job_compression_level(b"99999999999999999999").is_err());
+    fn job_json_compression_level_uses_qpdf_to_int() {
+        assert_eq!(parse_job_compression_level(b"  +9").unwrap(), 9);
+        assert_eq!(parse_job_compression_level(b"1").unwrap(), 1);
+        for value in [
+            &b"  +9tail"[..],
+            b"not-a-number",
+            b"",
+            b"0",
+            b"10",
+            b"-1",
+            b"4294967305",
+            b"99999999999999999999",
+        ] {
+            assert_eq!(
+                parse_job_compression_level(value).unwrap_err().to_string(),
+                "invalid compression-level: must be a number between 1 and 9",
+                "{value:?}"
+            );
+        }
     }
 
     #[test]

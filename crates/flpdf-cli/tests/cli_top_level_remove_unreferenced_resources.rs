@@ -60,7 +60,7 @@ fn common_flags(mode: &str) -> Vec<OsString> {
     [
         "--static-id".to_owned(),
         "--stream-data=uncompress".to_owned(),
-        "--newline-before-endstream=y".to_owned(),
+        "--newline-before-endstream".to_owned(),
         format!("--remove-unreferenced-resources={mode}"),
     ]
     .into_iter()
@@ -203,7 +203,7 @@ fn top_level_preserve_unreferenced_resources_synonym_matches_qpdf_for_pages() {
         let args = vec![
             OsString::from("--static-id"),
             OsString::from("--stream-data=uncompress"),
-            OsString::from("--newline-before-endstream=y"),
+            OsString::from("--newline-before-endstream"),
             OsString::from(spelling),
             input.as_os_str().to_owned(),
             OsString::from("--pages"),

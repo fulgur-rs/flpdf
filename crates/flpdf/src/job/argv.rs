@@ -2918,7 +2918,7 @@ mod tests {
 
     #[test]
     fn add_attachment_rejects_an_unrecognized_dashed_token_with_qpdf_wording() {
-        // Confirmed live: `qpdf in.pdf --add-attachment=x --overlay -- out.pdf`
+        // Confirmed live: `qpdf in.pdf --add-attachment --overlay -- out.pdf`
         // prints exactly this message (flpdf-3yn9.48.193). `--overlay` is not
         // a registered `--add-attachment` sub-flag, and unlike a bare
         // positional token it is not accepted as an opaque attachment
@@ -2929,7 +2929,7 @@ mod tests {
             .initialize_from_raw_argv(&[
                 b"qpdf".to_vec(),
                 b"in.pdf".to_vec(),
-                b"--add-attachment=x".to_vec(),
+                b"--add-attachment".to_vec(),
                 b"--overlay".to_vec(),
                 b"--".to_vec(),
                 b"out.pdf".to_vec(),
@@ -2943,7 +2943,7 @@ mod tests {
 
     #[test]
     fn add_attachment_rejects_an_unrecognized_named_sub_flag_with_the_full_token() {
-        // Confirmed live: `qpdf in.pdf --add-attachment=x --bogus=1 -- out.pdf`
+        // Confirmed live: `qpdf in.pdf --add-attachment --bogus=1 -- out.pdf`
         // prints the *complete* original token, `=1` included -- qpdf
         // captures `o_arg` before splitting on `=` (flpdf-3yn9.48.193).
         let mut job = Job::new();
@@ -2951,7 +2951,7 @@ mod tests {
             .initialize_from_raw_argv(&[
                 b"qpdf".to_vec(),
                 b"in.pdf".to_vec(),
-                b"--add-attachment=x".to_vec(),
+                b"--add-attachment".to_vec(),
                 b"--bogus=1".to_vec(),
                 b"--".to_vec(),
                 b"out.pdf".to_vec(),
@@ -2965,7 +2965,7 @@ mod tests {
 
     #[test]
     fn copy_attachments_from_rejects_an_unrecognized_dashed_token_with_qpdf_wording() {
-        // Confirmed live: `qpdf in.pdf --copy-attachments-from=x --overlay --
+        // Confirmed live: `qpdf in.pdf --copy-attachments-from --overlay --
         // out.pdf` prints this message, with "copy attachment" (not
         // "attachment") naming the sub-parser table
         // (`libqpdf/qpdf/auto_job_init.hh:183`, flpdf-3yn9.48.193).
@@ -2974,7 +2974,7 @@ mod tests {
             .initialize_from_raw_argv(&[
                 b"qpdf".to_vec(),
                 b"in.pdf".to_vec(),
-                b"--copy-attachments-from=x".to_vec(),
+                b"--copy-attachments-from".to_vec(),
                 b"--overlay".to_vec(),
                 b"--".to_vec(),
                 b"out.pdf".to_vec(),

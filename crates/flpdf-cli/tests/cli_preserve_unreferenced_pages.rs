@@ -891,7 +891,7 @@ fn assert_merging_a_container_without_the_objstm_type_key_matches_qpdf(
 
     let primary_arg = primary.to_str().unwrap();
     let foreign_arg = foreign.to_str().unwrap();
-    let mut qpdf_args = vec!["--static-id", "--newline-before-endstream=n"];
+    let mut qpdf_args = vec!["--static-id", "--newline-before-endstream"];
     if preserve_unreferenced {
         qpdf_args.push("--preserve-unreferenced");
     }
@@ -909,7 +909,7 @@ fn assert_merging_a_container_without_the_objstm_type_key_matches_qpdf(
 
     let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_flpdf"));
     command.env("FLPDF_PROGNAME", "qpdf");
-    command.args(["--static-id", "--newline-before-endstream=n"]);
+    command.args(["--static-id", "--newline-before-endstream"]);
     if preserve_unreferenced {
         command.arg("--preserve-unreferenced");
     }

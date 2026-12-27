@@ -95,7 +95,7 @@ fn run_qpdf_duplicate_page(output: &Path) -> Output {
     ProcessCommand::new("qpdf")
         .args([
             "--static-id",
-            "--newline-before-endstream=n",
+            "--newline-before-endstream",
             "--object-streams=generate",
             DUPLICATE_PRIMARY,
             "--pages",
@@ -531,7 +531,7 @@ fn duplicate_page_generated_objstm_members_match_qpdf() {
         .unwrap()
         .args([
             "--static-id",
-            "--newline-before-endstream=n",
+            "--newline-before-endstream",
             "--object-streams=generate",
             DUPLICATE_PRIMARY,
             "--pages",
@@ -558,7 +558,7 @@ fn duplicate_page_after_foreign_generated_objstm_matches_qpdf() {
         return;
     }
     assert_duplicate_after_foreign_matches_qpdf(
-        &["--newline-before-endstream=n", "--object-streams=generate"],
+        &["--newline-before-endstream", "--object-streams=generate"],
         "duplicate page after a foreign source must preserve qpdf occurrence-order ObjStm members",
     );
 }
@@ -592,7 +592,7 @@ fn duplicate_page_after_foreign_linearized_generated_objstm_matches_qpdf() {
     }
     assert_duplicate_after_foreign_matches_qpdf(
         &[
-            "--newline-before-endstream=n",
+            "--newline-before-endstream",
             "--object-streams=generate",
             "--linearize",
         ],
@@ -846,7 +846,7 @@ fn run_qpdf_linearized_merge(output: &Path) -> Output {
     ProcessCommand::new("qpdf")
         .args([
             "--static-id",
-            "--newline-before-endstream=n",
+            "--newline-before-endstream",
             "--object-streams=generate",
             "--linearize",
             LINEARIZED_PRIMARY,
@@ -882,7 +882,7 @@ fn linearized_multi_source_generated_objstm_members_match_qpdf() {
         .unwrap()
         .args([
             "--static-id",
-            "--newline-before-endstream=n",
+            "--newline-before-endstream",
             "--object-streams=generate",
             "--linearize",
             LINEARIZED_PRIMARY,
@@ -918,7 +918,7 @@ fn qdf_and_normalize_preserve_multi_source_objstm_bytes_like_qpdf() {
     ] {
         let qpdf_output = temp.path().join(format!("qpdf-{label}.pdf"));
         let flpdf_output = temp.path().join(format!("flpdf-{label}.pdf"));
-        let mut arguments = vec!["--static-id", "--newline-before-endstream=n"];
+        let mut arguments = vec!["--static-id", "--newline-before-endstream"];
         arguments.extend(extra_flags);
         arguments.extend([QDF_PRIMARY, "--pages", ".", "1", QDF_FOREIGN, "1", "--"]);
 
@@ -978,7 +978,7 @@ fn qdf_drops_the_source_xref_stream_like_qpdf() {
     let temp = tempfile::tempdir().unwrap();
     let arguments = [
         "--static-id",
-        "--newline-before-endstream=n",
+        "--newline-before-endstream",
         "--qdf",
         "--preserve-unreferenced",
         "--object-streams=disable",
@@ -1033,7 +1033,7 @@ fn qdf_root_keeps_the_adbe_arbitration_like_qpdf() {
     for object_streams in ["preserve", "generate"] {
         let arguments = [
             "--static-id",
-            "--newline-before-endstream=n",
+            "--newline-before-endstream",
             "--qdf",
             "--force-version=1.8.5",
             &format!("--object-streams={object_streams}"),

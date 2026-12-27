@@ -1121,7 +1121,7 @@ fn split_pages_reapplies_newline_before_endstream_to_every_chunk() {
     Command::cargo_bin("flpdf")
         .unwrap()
         .args([
-            "--newline-before-endstream=y",
+            "--newline-before-endstream",
             "--split-pages=1",
             input.path().to_str().unwrap(),
             output.to_str().unwrap(),
@@ -1134,6 +1134,6 @@ fn split_pages_reapplies_newline_before_endstream_to_every_chunk() {
         rendered
             .windows(b"\nendstream".len())
             .any(|w| w == b"\nendstream"),
-        "--newline-before-endstream=y must survive the final chunk writer"
+        "--newline-before-endstream must survive the final chunk writer"
     );
 }

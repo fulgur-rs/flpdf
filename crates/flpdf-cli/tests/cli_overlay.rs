@@ -364,8 +364,8 @@ fn overlay_on_native_subcommand_is_rejected() {
 
 #[test]
 fn overlay_equals_form_without_a_positional_source_is_rejected() {
-    // qpdf discards the value attached to its bare `--overlay` option. With no
-    // following positional source, both qpdf and flpdf reject the empty group.
+    // `--overlay` is a bare option, so qpdf 12.4.3 rejects the attached value
+    // (`QPDFArgParser.cc:344-349`).
     let one = fixture("one-page.pdf");
     let tmp = tempfile::tempdir().unwrap();
     let out = tmp.path().join("o.pdf");
@@ -377,7 +377,9 @@ fn overlay_equals_form_without_a_positional_source_is_rejected() {
         .arg(out.to_str().unwrap())
         .assert()
         .failure()
-        .stderr(predicate::str::contains("overlay file not specified"));
+        .stderr(predicate::str::contains(format!(
+            "--overlay does not take a parameter, but \"{one}\" was given"
+        )));
 }
 
 #[test]
