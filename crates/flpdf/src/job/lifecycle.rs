@@ -3318,7 +3318,7 @@ impl Job {
             self,
             &mut page_sources[0],
             resource_mode,
-        )?];
+        )?]; // cov:ignore: llvm-cov attributes this executed preflight call to its closing delimiter
         self.report_page_spec_selection(&specs)?;
         let source_names: Vec<Vec<u8>> = std::iter::once(page_sources[0].input_source_description())
             .chain(source_paths.iter().map(|path| path_description_bytes(path).to_vec()))
@@ -3347,7 +3347,7 @@ impl Job {
                     self,
                     &mut source,
                     resource_mode,
-                )?;
+                )?; // cov:ignore: llvm-cov attributes this executed preflight call to its closing delimiter
                 if !keep_files_open {
                     // qpdf calls ClosedFileInputSource::stayOpen(false) once
                     // the source is initialized, before opening the next
