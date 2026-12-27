@@ -738,7 +738,7 @@ mod tests {
         for (static_id, expected) in [
             (
                 false,
-                "INTERNAL ERROR: QPDFWriter::generateID has no data for deterministic ID",
+                "QPDFWriter: unable to generated a deterministic ID because the file to be written is encrypted",
             ),
             (
                 true,
@@ -761,7 +761,8 @@ mod tests {
             let error = write_linearized(&plan, &renumber, &mut pdf2, &options)
                 .expect_err("deterministic ID with encryption must fail");
             assert!(
-                matches!(error, crate::Error::Internal(ref message) if message.starts_with(expected)),
+                matches!(error, crate::Error::System(ref message) if !static_id && message.starts_with(expected))
+                    || matches!(error, crate::Error::Internal(ref message) if static_id && message.starts_with(expected)),
                 "static_id={static_id}: got {error:?}"
             );
         }

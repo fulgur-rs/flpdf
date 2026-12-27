@@ -1647,7 +1647,8 @@ pub(crate) fn first_page_xref_object_count(
 ///   - default: a fresh changing identifier; a non-empty source `/ID[0]` is
 ///     preserved, otherwise the same fresh value is used for both elements
 ///     (ISO 32000-1 §14.4).
-fn finalize_linearized_id(
+fn finalize_linearized_id<R: Read + Seek>(
+    pdf: &mut Pdf<R>,
     options: &WriterOptions,
     source_id0: Option<&[u8]>,
     det_id_source_id0: Option<&[u8]>,
@@ -1669,7 +1670,7 @@ fn finalize_linearized_id(
             ObjectHandle::string(vec![0u8; 16]),
         ]))
     } else if let Some(source) = copy_encryption {
-        let generated = crate::writer::generate_id_handle(None, options.static_id)?;
+        let generated = crate::writer::generate_id_handle(pdf, None, options)?;
         let id1 = generated
             .as_array()
             .and_then(|values| values.get(1).and_then(ObjectHandle::peek_as_string))
@@ -1679,7 +1680,7 @@ fn finalize_linearized_id(
             ObjectHandle::string(id1),
         ]))
     } else {
-        crate::writer::generate_id_handle(source_id0, options.static_id)
+        crate::writer::generate_id_handle(pdf, source_id0, options)
     }
 }
 
@@ -3916,9 +3917,8 @@ fn reject_multiple_generations(plan: &LinearizationPlan) -> Result<()> {
 /// specific restriction — qpdf itself accepts a *non*-deterministic-id `/ID`
 /// alongside encryption (observed on qpdf
 /// 11.9.0: `qpdf --linearize --encrypt "" "" 128 --use-aes=y -- in.pdf
-/// out.pdf` succeeds, while adding `--deterministic-id` to that same command
-/// fails with qpdf's own `QPDFWriter::generateID has no data for
-/// deterministic ID` internal error), so linearize+encrypt on its own is not
+/// out.pdf` succeeds, while a deterministic ID for that output fails in
+/// `QPDFWriter::generateID`), so linearize+encrypt on its own is not
 /// rejected by this guard.
 ///
 /// The production PdfWriter route prepares the Catalog extensions before
@@ -4133,6 +4133,7 @@ fn write_linearized_impl<R: Read + Seek>(
     let finalized_id = match generated_id {
         Some(id) => id,
         None => finalize_linearized_id(
+            pdf,
             options,
             source_id0.as_deref(),
             det_id_source_id0.as_deref(),
@@ -5582,8 +5583,18 @@ mod tests {
             id0: b"donor-id0".to_vec(),
             object_key_alg: crate::encryption::standard::ObjectKeyAlg::Rc4,
         };
-        let id =
-            finalize_linearized_id(&WriterOptions::default(), None, None, Some(&source)).unwrap();
+        let mut pdf = Pdf::open(std::io::Cursor::new(
+            include_bytes!("../../../../tests/fixtures/compat/one-page-no-ext.pdf").to_vec(),
+        ))
+        .expect("open fixture");
+        let id = finalize_linearized_id(
+            &mut pdf,
+            &WriterOptions::default(),
+            None,
+            None,
+            Some(&source),
+        )
+        .unwrap();
         let items = id.as_array().expect("/ID array");
         assert_eq!(items[0].as_string(), Some(b"donor-id0".to_vec()));
         assert_eq!(items[1].as_string().map(|id1| id1.len()), Some(16));

@@ -322,7 +322,7 @@ pub(crate) fn run_test_84<R: Read + Seek>(
             let mut config = job.config();
             config.input_file("minimal.pdf")?;
             config.output_file("a.pdf")?;
-            config.qdf().deterministic_id();
+            config.qdf().deterministic_id()?;
             config.object_streams("preserve")?.progress();
             config.check_configuration()?;
         }
@@ -346,7 +346,7 @@ pub(crate) fn run_test_84<R: Read + Seek>(
             let mut config = job.config();
             config.input_file("minimal.pdf")?;
             config.output_file("a.pdf")?;
-            config.qdf().deterministic_id();
+            config.qdf().deterministic_id()?;
             config.object_streams("preserve")?.progress();
             config.check_configuration()?;
         }

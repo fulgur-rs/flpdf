@@ -138,7 +138,7 @@ impl Job {
         self.set_attachment_page_mode(pdf)?;
 
         let mut duplicated_keys = Vec::new();
-        let default_date = default_pdf_date().to_vec();
+        let default_date = default_pdf_date()?.to_vec();
         for option in options {
             let exists = {
                 let mut embedded_files = pdf.embedded_files();

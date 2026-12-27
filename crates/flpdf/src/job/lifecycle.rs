@@ -700,6 +700,14 @@ fn job_json_schema() -> crate::json::Json {
     schema
 }
 
+/// qpdf 12.4.3's usage error for a deterministic ID combined with encrypted
+/// output (`QPDFJob_config.cc:195-222,1157-1164`).
+pub(crate) fn deterministic_id_with_encryption_usage() -> Error {
+    Error::Usage(UsageError::new(
+        "the deterministic-id option is incompatible with encrypted output files",
+    ))
+}
+
 fn validate_job_json_schema(value: &crate::json::Json, message_prefix: &[u8]) -> Result<()> {
     let mut errors = Vec::new();
     if value.check_schema_with_flags(
@@ -2447,6 +2455,9 @@ impl Job {
             configuration.output_file = Some(path_from_qpdf_json_bytes(&output));
         }
         if let Some(copy_encryption) = job_json_string(&members, b"copyEncryption")? {
+            // qpdf visits job JSON keys in sorted order, so `deterministicId`
+            // is never set yet here and `Config::copyEncryption`'s check
+            // cannot fire; the check happens at `deterministicId` instead.
             configuration.copy_encryption = Some(path_from_qpdf_json_bytes(&copy_encryption));
             configuration.copy_encryption_applies_to_writer = true;
             configuration.writer.clear_encryption_parameters();
@@ -2588,6 +2599,11 @@ impl Job {
             configuration.copy_encryption_applies_to_writer = false;
         }
         if job_json_bare(&members, b"deterministicId")? {
+            if configuration.writer.encryption_parameters().is_some()
+                || configuration.copy_encryption_applies_to_writer
+            {
+                return Err(deterministic_id_with_encryption_usage());
+            }
             configuration.writer.set_deterministic_id(true);
         }
         if job_json_bare(&members, b"staticAesIv")? {
@@ -2853,6 +2869,9 @@ impl Job {
         }
 
         if let Some(value) = members.get(b"encrypt".as_slice()) {
+            if configuration.writer.deterministic_id() {
+                return Err(deterministic_id_with_encryption_usage());
+            }
             // qpdf's `EncConfig::endEncrypt` clears copy-encryption and
             // decrypt state (`QPDFJob_config.cc:1158-1167`). The generated
             // handler visits `copyEncryption` before `encrypt`, so preserve
@@ -4997,16 +5016,24 @@ impl Config<'_> {
     /// filename on the job is also required by `handlePageSpecs`, which reuses
     /// `encryptionFilePassword` for a page specification with the same raw
     /// filename and no explicit password (`QPDFJob.cc:2405-2410`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Usage`] when a deterministic ID was requested, as
+    /// qpdf 12.4.3 does.
     pub fn copy_encryption(
         &mut self,
         path: impl Into<PathBuf>,
         password: impl Into<Vec<u8>>,
-    ) -> &mut Self {
+    ) -> Result<&mut Self> {
+        if self.job.configuration.writer.deterministic_id() {
+            return Err(deterministic_id_with_encryption_usage());
+        }
         self.job.configuration.copy_encryption = Some(path.into());
         self.job.configuration.copy_encryption_applies_to_writer = true;
         self.job.configuration.encryption_file_password = password.into();
         self.job.configuration.writer.clear_encryption_parameters();
-        self
+        Ok(self)
     }
 
     /// Drop the writer side of a previous [`copy_encryption`] call while
@@ -5592,9 +5619,24 @@ impl Config<'_> {
     }
 
     /// Request qpdf deterministic trailer identifiers.
-    pub fn deterministic_id(&mut self) -> &mut Self {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Usage`] when the output is to be encrypted, as qpdf
+    /// 12.4.3 does.
+    pub fn deterministic_id(&mut self) -> Result<&mut Self> {
+        if self
+            .job
+            .configuration
+            .writer
+            .encryption_parameters()
+            .is_some()
+            || self.job.configuration.copy_encryption_applies_to_writer
+        {
+            return Err(deterministic_id_with_encryption_usage());
+        }
         self.job.configuration.writer.set_deterministic_id(true);
-        self
+        Ok(self)
     }
 
     /// Select qpdf's object-stream policy.
@@ -7490,7 +7532,6 @@ mod tests {
             ("recompressFlate", ""),
             ("decodeLevel", "all"),
             ("decrypt", ""),
-            ("deterministicId", ""),
             ("staticAesIv", ""),
             ("staticId", ""),
             ("noOriginalObjectIds", ""),
@@ -7612,6 +7653,67 @@ mod tests {
         let unknown = crate::json::Json::parse(br#"{"potato":""}"#).unwrap();
         let error = validate_job_json_schema(&unknown, b"qpdf").unwrap_err();
         assert!(error.to_string().contains("qpdf: job json has errors:"));
+    }
+
+    #[test]
+    fn job_json_deterministic_id_rejects_encrypted_output() {
+        let usage = "the deterministic-id option is incompatible with encrypted output files";
+        let mut job = Job::new();
+        job.initialize_from_json_partial(r#"{"deterministicId":""}"#)
+            .unwrap();
+        assert!(job.configuration.writer.deterministic_id());
+        for json in [
+            r#"{"copyEncryption":"donor.pdf","deterministicId":""}"#,
+            r#"{"deterministicId":"","encrypt":{"userPassword":"u","ownerPassword":"o","256bit":{}}}"#,
+        ] {
+            let error = Job::new().initialize_from_json_partial(json).unwrap_err();
+            assert!(
+                matches!(error, Error::Usage(_)) && error.to_string().contains(usage),
+                "{json}: {error}"
+            );
+        }
+        // `decrypt` sorts before `deterministicId` and clears copy-encryption.
+        let mut job = Job::new();
+        job.initialize_from_json_partial(
+            r#"{"copyEncryption":"donor.pdf","decrypt":"","deterministicId":""}"#,
+        )
+        .unwrap();
+        assert!(job.configuration.writer.deterministic_id());
+    }
+
+    #[test]
+    fn config_deterministic_id_rejects_encrypted_output() {
+        let usage = "the deterministic-id option is incompatible with encrypted output files";
+        let mut job = Job::new();
+        let error = job
+            .config()
+            .deterministic_id()
+            .unwrap()
+            .copy_encryption("donor.pdf", Vec::new())
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains(usage), "{error}");
+
+        let mut job = Job::new();
+        let error = job
+            .config()
+            .copy_encryption("donor.pdf", Vec::new())
+            .unwrap()
+            .deterministic_id()
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains(usage), "{error}");
+
+        let mut writer = WriterConfiguration::default();
+        writer.set_encryption_parameters(crate::EncryptParams::v5_r6(b"u".to_vec(), b"o".to_vec()));
+        let mut job = Job::new();
+        let error = job
+            .config()
+            .writer_configuration(writer)
+            .deterministic_id()
+            .err()
+            .unwrap();
+        assert!(matches!(error, Error::Usage(_)), "{error}");
     }
 
     #[test]

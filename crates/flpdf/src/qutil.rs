@@ -12,8 +12,8 @@ mod real;
 pub use real::double_to_string;
 
 pub use crate::qpdf_time::{
-    get_current_qpdf_time, pdf_time_to_iso8601, pdf_time_to_qpdf_time, qpdf_time_to_iso8601,
-    qpdf_time_to_pdf_time, Time,
+    get_current_qpdf_time, get_current_time, pdf_time_to_iso8601, pdf_time_to_qpdf_time,
+    qpdf_time_to_iso8601, qpdf_time_to_pdf_time, Time,
 };
 pub(crate) use real::{atof, stod_decimal};
 
