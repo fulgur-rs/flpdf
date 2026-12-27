@@ -1,0 +1,16 @@
+in.pdf -> 7,0
+  preferred name: in.pdf
+  all names:
+    /F -> in.pdf
+    /UF -> in.pdf
+  all data streams:
+    /F -> 7,0
+      creation date: D:20210210150359Z
+      modification date: D:20210210150359Z
+      mime type: 
+      checksum: 49a54df7d091bb74606d2f17296ea826
+    /UF -> 7,0
+      creation date: D:20210210150359Z
+      modification date: D:20210210150359Z
+      mime type: 
+      checksum: 49a54df7d091bb74606d2f17296ea826

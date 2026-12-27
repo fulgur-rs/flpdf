@@ -56,3 +56,4 @@ tests/fixtures/qpdf12-recovery/*.out -text
 tests/fixtures/qpdf12-global/*.pdf -text -diff
 tests/fixtures/qpdf12-global/*.out -text
 tests/fixtures/qpdf12-driver/*.pdf -text -diff
+tests/fixtures/qpdf12-sde/*.txt -text
