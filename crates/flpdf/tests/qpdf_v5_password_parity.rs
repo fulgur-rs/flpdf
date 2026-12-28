@@ -318,7 +318,9 @@ fn qpdf_file_key_and_report_from_output(output: &Output) -> (Vec<u8>, String) {
     assert_eq!(key_hex.len(), 64);
     let file_key = key_hex
         .as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| {
             u8::from_str_radix(std::str::from_utf8(pair).expect("ASCII key hex"), 16)
                 .expect("valid key hex")

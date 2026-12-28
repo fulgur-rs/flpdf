@@ -304,12 +304,7 @@ impl<R: Read + Seek> Pdf<R> {
 ///
 /// Propagates any error from the canonical embedded-files helper.
 pub fn remove_attachment<R: Read + Seek>(pdf: &mut Pdf<R>, key: &[u8]) -> Result<bool> {
-    let removed = pdf.embedded_files().remove_embedded_file(key)?;
-    if !removed {
-        return Ok(false);
-    }
-
-    Ok(true)
+    pdf.embedded_files().remove_embedded_file(key)
 }
 
 // ── helpers for remove_attachment ─────────────────────────────────────────────

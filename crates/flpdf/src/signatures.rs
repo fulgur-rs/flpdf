@@ -143,10 +143,7 @@ pub fn clear_sig_flags<R: Read + Seek>(pdf: &mut Pdf<R>) -> Result<bool> {
     let Some(acroform) = resolve_catalog_acroform(pdf)? else {
         return Ok(false);
     };
-    if !clear_sig_flags_in_handle(&acroform)? {
-        return Ok(false);
-    }
-    Ok(true)
+    clear_sig_flags_in_handle(&acroform)
 }
 
 /// Remove signature values (`/V`) from AcroForm signature fields.

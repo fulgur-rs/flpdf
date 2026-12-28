@@ -1519,7 +1519,9 @@ mod tests {
         nums.try_is_scalar().expect("resolve /Nums");
         nums.as_array()
             .expect("/Nums must be a direct array")
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| {
                 let idx = pair[0]
                     .as_integer()

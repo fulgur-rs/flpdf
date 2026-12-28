@@ -208,6 +208,7 @@ impl Limits {
     /// `u32::MAX`.
     pub(crate) fn error() {
         with_state(|state| {
+            #[allow(deprecated, reason = "AtomicU32::try_update is newer than Rust 1.89")]
             let _ = state
                 .errors
                 .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |errors| {

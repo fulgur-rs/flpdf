@@ -9788,7 +9788,9 @@ mod tests {
             assert_eq!(hex.len() % 2, 0, "qpdf emitted an even-length hex string");
             return hex
                 .as_bytes()
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|pair| {
                     u8::from_str_radix(std::str::from_utf8(pair).expect("qpdf hex is ASCII"), 16)
                         .expect("qpdf contents must be hexadecimal")
@@ -14826,9 +14828,9 @@ mod tests {
         assert_eq!(
             flpdf_diagnostics,
             vec![
-                format!("expected endstream"),
-                format!("attempting to recover stream length"),
-                format!("recovered stream length: 2"),
+                "expected endstream",
+                "attempting to recover stream length",
+                "recovered stream length: 2",
             ]
         );
     }

@@ -1060,20 +1060,13 @@ fn indirect_previous_offset_keeps_the_trio_first() {
     let trio_end = text
         .find("Attempting to reconstruct cross-reference table")
         .expect("the reconstruction trio is emitted");
+    let position = text
+        .find("expected endobj")
+        .unwrap_or_else(|| panic!("the fixture must raise the live read warning:\n{text}"));
     assert!(
-        text.contains("expected endobj"),
-        "the fixture must actually raise the live read warning, otherwise this \
-         test is vacuous:\n{text}"
+        position > trio_end,
+        "a live read warning raised while resolving an indirect /Prev must not precede the buffered reconstruction trio:\n{text}"
     );
-    for live in ["expected endobj"] {
-        if let Some(position) = text.find(live) {
-            assert!(
-                position > trio_end,
-                "a live read warning raised while resolving an indirect /Prev must not \
-                 precede the buffered reconstruction trio:\n{text}"
-            );
-        }
-    }
 }
 
 /// A catalog, an empty page tree, and an xref stream (object 3) whose

@@ -1305,7 +1305,7 @@ fn memory_output_is_the_one_complete_output_owner() {
 fn decode_hex_16(value: &[u8]) -> [u8; 16] {
     assert_eq!(value.len(), 32);
     let mut decoded = [0; 16];
-    for (index, pair) in value.chunks_exact(2).enumerate() {
+    for (index, pair) in value.as_chunks::<2>().0.iter().enumerate() {
         let digit = |byte: u8| match byte {
             b'0'..=b'9' => byte - b'0',
             b'a'..=b'f' => byte - b'a' + 10,
