@@ -1,5 +1,5 @@
-# Keep SHA-pinned GitHub Actions and workspace crates from silently rotting.
-# Every action in .github/workflows/*.yml is pinned to an exact commit SHA and
+# Keep locked GitHub Actions and workspace crates from silently rotting.
+# GitHub Actions are pinned by actions.lock or a full commit SHA and
 # crates are locked in Cargo.lock; without automation those pins never move.
 # Dependabot opens grouped, cooldown-gated PRs that preserve pinning while
 # surfacing upgrades. Dependabot only proposes: merges stay gated by CI — the
@@ -8,7 +8,7 @@
 # bytes fails before merge.
 version: 2
 updates:
-  # GitHub Actions referenced by .github/workflows/*.yml (all SHA-pinned).
+  # GitHub Actions referenced by .github/workflows/*.yml and actions.lock.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

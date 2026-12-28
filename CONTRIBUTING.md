@@ -3,6 +3,14 @@
 Welcome! flpdf is a Pure Rust PDF processing library aiming for qpdf
 parity at the writer level.
 
+## GitHub Actions
+
+After changing a workflow dependency, run `gh actions-lock --no-narrow`
+and commit `.github/workflows/actions.lock` with the workflow. Review the
+resolved commits, including transitive actions. Use `gh actions-lock --verify`
+to run the same check as CI. Install the extension with
+`gh extension install github/gh-actions-lock --pin v0.4.0`.
+
 ## qpdf compatibility
 
 flpdf's outputs are continuously compared against qpdf reference outputs.
