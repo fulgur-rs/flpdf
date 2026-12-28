@@ -1781,24 +1781,23 @@ impl<R: Read + Seek> ResolverHandle<R> {
         Ok(())
     }
 
-    /// Append a generic damaged-PDF warning with the current object
-    /// description and input offset. The location is formatted into the
-    /// diagnostic when an object description exists so the qtest driver can
-    /// add only its filename, matching qpdf's warning formatter.
-    pub(crate) fn push_damaged_warning(&self, message: impl Into<String>) -> Result<()> {
-        let warning = {
-            let core = self.core.borrow();
-            let offset = core.input.borrow().last_offset();
-            let object = core.last_object_description.clone();
-            Exc::new_with_zero_offset_valid(
-                ErrorCode::DamagedPdf,
-                core.description.clone(),
-                object.into_bytes(),
-                i64::try_from(offset).unwrap_or(i64::MAX),
-                message.into().into_bytes(),
-                true,
-            )
-        };
+    /// qpdf 12.4.3's `damagedPDF(object, offset, message)`
+    /// (`libqpdf/QPDF.cc:820-825`): this document's input name with an
+    /// explicit object description and offset.
+    pub(crate) fn push_damaged_warning_at(
+        &self,
+        object: Vec<u8>,
+        offset: i64,
+        message: impl Into<String>,
+    ) -> Result<()> {
+        let warning = Exc::new_with_zero_offset_valid(
+            ErrorCode::DamagedPdf,
+            self.core.borrow().description.clone(),
+            object,
+            offset,
+            message.into().into_bytes(),
+            true,
+        );
         self.push_qpdf_warning(warning)
     }
 
@@ -7151,7 +7150,7 @@ mod tests {
         }
 
         resolver
-            .push_damaged_warning("no offset")
+            .push_damaged_warning_at(b"object 7 0".to_vec(), 0, "no offset")
             .expect("warning delivery");
 
         assert_eq!(
