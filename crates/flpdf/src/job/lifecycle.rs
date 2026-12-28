@@ -2455,9 +2455,14 @@ impl Job {
             configuration.output_file = Some(path_from_qpdf_json_bytes(&output));
         }
         if let Some(copy_encryption) = job_json_string(&members, b"copyEncryption")? {
-            // qpdf visits job JSON keys in sorted order, so `deterministicId`
-            // is never set yet here and `Config::copyEncryption`'s check
-            // cannot fire; the check happens at `deterministicId` instead.
+            // `Config::copyEncryption` rejects a deterministic ID that is
+            // already configured (`QPDFJob_config.cc:195-200`). qpdf visits
+            // job JSON keys in sorted order, so only a setting made before
+            // this document was loaded can trip it here; a later
+            // `deterministicId` key is checked there instead.
+            if configuration.writer.deterministic_id() {
+                return Err(deterministic_id_with_encryption_usage());
+            }
             configuration.copy_encryption = Some(path_from_qpdf_json_bytes(&copy_encryption));
             configuration.copy_encryption_applies_to_writer = true;
             configuration.writer.clear_encryption_parameters();
@@ -7662,6 +7667,15 @@ mod tests {
         job.initialize_from_json_partial(r#"{"deterministicId":""}"#)
             .unwrap();
         assert!(job.configuration.writer.deterministic_id());
+        // A deterministic ID set before this document is loaded is checked
+        // by `copyEncryption` itself.
+        let error = job
+            .initialize_from_json_partial(r#"{"copyEncryption":"donor.pdf"}"#)
+            .unwrap_err();
+        assert!(
+            matches!(error, Error::Usage(_)) && error.to_string().contains(usage),
+            "{error}"
+        );
         for json in [
             r#"{"copyEncryption":"donor.pdf","deterministicId":""}"#,
             r#"{"deterministicId":"","encrypt":{"userPassword":"u","ownerPassword":"o","256bit":{}}}"#,
