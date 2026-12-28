@@ -1487,6 +1487,212 @@ impl<I: LiveInput> LiveFileParser<'_, '_, '_, I> {
     }
 }
 
+// The deepest container nesting the parser accepts with qpdf's default
+// limits: its `stack_.size() > max_nesting` check (`QPDFParser.cc:445-449`)
+// rejects the container that would open below `parser_max_nesting` (default
+// 499) others. Without this bound, deeply nested input recurses until the
+// stack overflows (the qpdf CVE-2018-9918 class of denial of service).
+#[cfg(test)]
+pub(crate) const MAX_PARSE_DEPTH: usize = 499 + 1;
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ParserDiagnostic {
+    pub(crate) relative_offset: usize,
+    pub(crate) message: Vec<u8>,
+}
+
+/// Handle-producing direct-object parse with the parser diagnostics retained.
+pub(crate) fn parse_qpdf_direct_object_handle_with_diagnostics(
+    input: &[u8],
+    base_offset: i64,
+    top_level_offset: Option<i64>,
+    resolver: &mut dyn HandleResolver,
+) -> Result<(ObjectValue, i64, Vec<ParserDiagnostic>)> {
+    let mut input_source = SliceLiveInput::new(input);
+    let mut rebasing_resolver = OffsetHandleResolver {
+        resolver,
+        base_offset,
+        top_level_offset,
+    };
+    // qpdf parses object-stream members without sanity checks
+    // (`QPDFParser.cc:139-154`).
+    let parsed = parse_live_file_object(&mut input_source, &mut rebasing_resolver, false)?;
+    if !parsed.value.is_initialized() {
+        return Ok((ObjectValue::Null, NO_PARSED_OFFSET, parsed.diagnostics));
+    }
+    let value = parsed
+        .value
+        .into_direct_value()
+        .expect("the live parser returns a direct top-level value");
+    Ok((value.0, value.1, parsed.diagnostics))
+}
+
+/// Handle-native counterpart for an indirect file-object body. The caller
+/// retains the cursor span needed to frame a possible stream.
+#[derive(Debug)]
+pub(crate) struct ParsedFileObjectHandle {
+    pub(crate) value: ObjectHandle,
+    pub(crate) next_offset: usize,
+    pub(crate) diagnostics: Vec<ParserDiagnostic>,
+}
+
+pub(crate) fn parse_qpdf_file_object_handle_with_diagnostics(
+    input: &[u8],
+    base_offset: i64,
+    top_level_offset: Option<i64>,
+    resolver: &mut dyn HandleResolver,
+    sanity_checks: bool,
+) -> Result<ParsedFileObjectHandle> {
+    let mut input_source = SliceLiveInput::new(input);
+    let mut rebasing_resolver = OffsetHandleResolver {
+        resolver,
+        base_offset,
+        top_level_offset,
+    };
+    let parsed = parse_live_file_object(&mut input_source, &mut rebasing_resolver, sanity_checks)?;
+    Ok(ParsedFileObjectHandle {
+        value: parsed.value,
+        next_offset: input_source.position(),
+        diagnostics: parsed.diagnostics,
+    })
+}
+
+struct OffsetHandleResolver<'a> {
+    resolver: &'a mut dyn HandleResolver,
+    base_offset: i64,
+    top_level_offset: Option<i64>,
+}
+
+impl HandleResolver for OffsetHandleResolver<'_> {
+    fn indirect_handle(&mut self, object_ref: ObjectRef) -> ObjectHandle {
+        self.resolver.indirect_handle(object_ref)
+    }
+
+    fn indirect_handle_at(&mut self, object_ref: ObjectRef, offset: i64) -> ObjectHandle {
+        let offset = if self.top_level_offset.is_some() && offset == 0 {
+            self.top_level_offset.unwrap_or(offset)
+        } else {
+            self.base_offset.saturating_add(offset)
+        };
+        self.resolver.indirect_handle_at(object_ref, offset)
+    }
+
+    fn direct_handle(&mut self, value: ObjectValue) -> ObjectHandle {
+        self.resolver.direct_handle(value)
+    }
+
+    fn direct_handle_at(&mut self, value: ObjectValue, offset: i64) -> ObjectHandle {
+        let offset = if self.top_level_offset.is_some() && offset == 0 {
+            self.top_level_offset.unwrap_or(offset)
+        } else {
+            self.base_offset.saturating_add(offset)
+        };
+        self.resolver.direct_handle_at(value, offset)
+    }
+
+    fn description_template(&self) -> Option<Rc<Vec<u8>>> {
+        self.resolver.description_template()
+    }
+
+    fn begin_parse(&self) -> Result<()> {
+        // Forward the guard like every other method: this adapter only rebases
+        // offsets. Falling back to the no-op default would drop the guard for
+        // the one route that reaches the parser through it -- ObjStm member
+        // parsing -- where qpdf does hold it, since `QPDF::readObjectInStream`
+        // passes `this` as the parser's context (`libqpdf/QPDF.cc:1459`).
+        self.resolver.begin_parse()
+    }
+
+    fn end_parse(&self) {
+        self.resolver.end_parse();
+    }
+}
+
+/// Handle-native counterpart of qpdf's content callback parser.
+///
+/// The ordinary `Parser` remains the compatibility surface for existing raw
+/// content consumers. This parser shares the same tokenizer, recovery counters,
+/// and content grammar but builds `ObjectHandle` values directly, so the
+/// ObjectHandle entry points never round-trip through the legacy `Object` tree.
+/// The [`HandleResolver`] shared by every content-stream object parse
+/// ([`parse_live_content_stream_object`]).
+///
+/// Content-stream operands are never indirect references (qpdf's
+/// content-stream branch always emits a scalar for an integer token,
+/// `QPDFParser.cc:313-320`), so [`Self::indirect_handle`] is unreachable; the
+/// weak resolver exists only so parsed values carry the same document
+/// identity/description context as file objects
+/// (`libqpdf/qpdf/QPDFObject_private.hh:79-91`).
+pub(crate) struct ContentHandleResolver {
+    resolver: Option<Weak<dyn DocumentResolver>>,
+}
+
+impl ContentHandleResolver {
+    pub(crate) fn new(context: Option<Rc<dyn DocumentResolver>>) -> Self {
+        Self {
+            resolver: context.as_ref().map(Rc::downgrade),
+        }
+    }
+}
+
+impl HandleResolver for ContentHandleResolver {
+    // cov:ignore-start: content-stream integers always short-circuit to a
+    // scalar before any ref lookahead (QPDFParser.cc:313-320), so this trait
+    // method required by `HandleResolver` is never actually invoked.
+    fn indirect_handle(&mut self, _object_ref: ObjectRef) -> ObjectHandle {
+        unreachable!(
+            "content-stream mode never buffers an integer as a reference candidate (QPDFParser.cc:313-320)"
+        )
+    }
+    // cov:ignore-end
+
+    fn direct_handle(&mut self, value: ObjectValue) -> ObjectHandle {
+        match &self.resolver {
+            Some(resolver) => {
+                ObjectHandle::from_parsed_value_with_resolver(value, resolver.clone())
+            }
+            None => ObjectHandle::from_value(value),
+        }
+    }
+}
+
+/// Parse qpdf's `QUtil::string_to_ll` integer-token boundary
+/// (`QPDFParser.cc:151-157,314-319`; `QUtil.cc:373-385`). An i64 overflow is
+/// a runtime error, not a damaged-PDF parser error, so the resolver can apply
+/// `QPDF::resolve`'s `std::exception` warning reframe.
+#[cfg(test)]
+fn parse_integer_token(token: &Token) -> Result<i64> {
+    let text = std::str::from_utf8(&token.value)
+        .map_err(|_| Error::parse(token.start, "invalid integer"))?;
+    match text.parse::<i64>() {
+        Ok(value) => Ok(value),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::num::IntErrorKind::PosOverflow | std::num::IntErrorKind::NegOverflow
+            ) =>
+        {
+            Err(Error::System(format!(
+                "overflow/underflow converting {text} to 64-bit integer"
+            )))
+        }
+        Err(_) => Err(Error::parse(token.start, "invalid integer")),
+    }
+}
+
+/// qpdf converts indirect-reference components from its `long long` token
+/// buffer to signed `int` before testing whether the object/generation pair
+/// is valid (`QPDFParser.cc:325-326`). `QIntC::to_int` throws
+/// `std::range_error`, a `std::runtime_error` that `Parser::parse` turns into
+/// a warning (`QIntC.hh:87-108`).
+fn qpdf_int(value: i64) -> Result<i32> {
+    i32::try_from(value).map_err(|_| {
+        Error::System(format!(
+            "integer out of range converting {value} from a 8-byte signed type to a 4-byte signed type"
+        ))
+    })
+}
+
 #[cfg(test)]
 mod live_input_tests {
     #[test]
@@ -1784,6 +1990,8 @@ mod live_input_tests {
             base_offset: 100,
             top_level_offset: Some(500),
         };
+        let no_offset = rebasing.indirect_handle(ObjectRef::new(9, 3));
+        assert_eq!(no_offset.object_ref(), Some(ObjectRef::new(9, 3)));
         let handle = rebasing.indirect_handle_at(ObjectRef::new(8, 0), 0);
         assert_eq!(handle.object_ref(), Some(ObjectRef::new(8, 0)));
     }
@@ -2689,6 +2897,16 @@ mod live_input_tests {
 
     #[test]
     fn integer_token_conversion_matches_qpdf_runtime_overflow_boundary() {
+        let minimum = Token::new(TokenType::Integer, b"-9223372036854775808".to_vec());
+        assert_eq!(parse_integer_token(&minimum).unwrap(), i64::MIN);
+
+        let mut invalid_utf8 = Token::new(TokenType::Integer, vec![0xff]);
+        invalid_utf8.start = 17;
+        assert!(matches!(
+            parse_integer_token(&invalid_utf8),
+            Err(Error::Parse { offset: 17, message }) if message == "invalid integer"
+        ));
+
         let overflow = Token::new(TokenType::Integer, b"99999999999999999999".to_vec());
         assert!(matches!(
             parse_integer_token(&overflow),
@@ -3013,210 +3231,4 @@ mod live_input_tests {
         assert_eq!(direct.peek_as_integer(), Some(42));
         assert_eq!(HandleResolver::description_template(&rebasing), None);
     }
-}
-
-// The deepest container nesting the parser accepts with qpdf's default
-// limits: its `stack_.size() > max_nesting` check (`QPDFParser.cc:445-449`)
-// rejects the container that would open below `parser_max_nesting` (default
-// 499) others. Without this bound, deeply nested input recurses until the
-// stack overflows (the qpdf CVE-2018-9918 class of denial of service).
-#[cfg(test)]
-pub(crate) const MAX_PARSE_DEPTH: usize = 499 + 1;
-
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct ParserDiagnostic {
-    pub(crate) relative_offset: usize,
-    pub(crate) message: Vec<u8>,
-}
-
-/// Handle-producing direct-object parse with the parser diagnostics retained.
-pub(crate) fn parse_qpdf_direct_object_handle_with_diagnostics(
-    input: &[u8],
-    base_offset: i64,
-    top_level_offset: Option<i64>,
-    resolver: &mut dyn HandleResolver,
-) -> Result<(ObjectValue, i64, Vec<ParserDiagnostic>)> {
-    let mut input_source = SliceLiveInput::new(input);
-    let mut rebasing_resolver = OffsetHandleResolver {
-        resolver,
-        base_offset,
-        top_level_offset,
-    };
-    // qpdf parses object-stream members without sanity checks
-    // (`QPDFParser.cc:139-154`).
-    let parsed = parse_live_file_object(&mut input_source, &mut rebasing_resolver, false)?;
-    if !parsed.value.is_initialized() {
-        return Ok((ObjectValue::Null, NO_PARSED_OFFSET, parsed.diagnostics));
-    }
-    let value = parsed
-        .value
-        .into_direct_value()
-        .expect("the live parser returns a direct top-level value");
-    Ok((value.0, value.1, parsed.diagnostics))
-}
-
-/// Handle-native counterpart for an indirect file-object body. The caller
-/// retains the cursor span needed to frame a possible stream.
-#[derive(Debug)]
-pub(crate) struct ParsedFileObjectHandle {
-    pub(crate) value: ObjectHandle,
-    pub(crate) next_offset: usize,
-    pub(crate) diagnostics: Vec<ParserDiagnostic>,
-}
-
-pub(crate) fn parse_qpdf_file_object_handle_with_diagnostics(
-    input: &[u8],
-    base_offset: i64,
-    top_level_offset: Option<i64>,
-    resolver: &mut dyn HandleResolver,
-    sanity_checks: bool,
-) -> Result<ParsedFileObjectHandle> {
-    let mut input_source = SliceLiveInput::new(input);
-    let mut rebasing_resolver = OffsetHandleResolver {
-        resolver,
-        base_offset,
-        top_level_offset,
-    };
-    let parsed = parse_live_file_object(&mut input_source, &mut rebasing_resolver, sanity_checks)?;
-    Ok(ParsedFileObjectHandle {
-        value: parsed.value,
-        next_offset: input_source.position(),
-        diagnostics: parsed.diagnostics,
-    })
-}
-
-struct OffsetHandleResolver<'a> {
-    resolver: &'a mut dyn HandleResolver,
-    base_offset: i64,
-    top_level_offset: Option<i64>,
-}
-
-impl HandleResolver for OffsetHandleResolver<'_> {
-    fn indirect_handle(&mut self, object_ref: ObjectRef) -> ObjectHandle {
-        self.resolver.indirect_handle(object_ref)
-    }
-
-    fn indirect_handle_at(&mut self, object_ref: ObjectRef, offset: i64) -> ObjectHandle {
-        let offset = if self.top_level_offset.is_some() && offset == 0 {
-            self.top_level_offset.unwrap_or(offset)
-        } else {
-            self.base_offset.saturating_add(offset)
-        };
-        self.resolver.indirect_handle_at(object_ref, offset)
-    }
-
-    fn direct_handle(&mut self, value: ObjectValue) -> ObjectHandle {
-        self.resolver.direct_handle(value)
-    }
-
-    fn direct_handle_at(&mut self, value: ObjectValue, offset: i64) -> ObjectHandle {
-        let offset = if self.top_level_offset.is_some() && offset == 0 {
-            self.top_level_offset.unwrap_or(offset)
-        } else {
-            self.base_offset.saturating_add(offset)
-        };
-        self.resolver.direct_handle_at(value, offset)
-    }
-
-    fn description_template(&self) -> Option<Rc<Vec<u8>>> {
-        self.resolver.description_template()
-    }
-
-    fn begin_parse(&self) -> Result<()> {
-        // Forward the guard like every other method: this adapter only rebases
-        // offsets. Falling back to the no-op default would drop the guard for
-        // the one route that reaches the parser through it -- ObjStm member
-        // parsing -- where qpdf does hold it, since `QPDF::readObjectInStream`
-        // passes `this` as the parser's context (`libqpdf/QPDF.cc:1459`).
-        self.resolver.begin_parse()
-    }
-
-    fn end_parse(&self) {
-        self.resolver.end_parse();
-    }
-}
-
-/// Handle-native counterpart of qpdf's content callback parser.
-///
-/// The ordinary `Parser` remains the compatibility surface for existing raw
-/// content consumers. This parser shares the same tokenizer, recovery counters,
-/// and content grammar but builds `ObjectHandle` values directly, so the
-/// ObjectHandle entry points never round-trip through the legacy `Object` tree.
-/// The [`HandleResolver`] shared by every content-stream object parse
-/// ([`parse_live_content_stream_object`]).
-///
-/// Content-stream operands are never indirect references (qpdf's
-/// content-stream branch always emits a scalar for an integer token,
-/// `QPDFParser.cc:313-320`), so [`Self::indirect_handle`] is unreachable; the
-/// weak resolver exists only so parsed values carry the same document
-/// identity/description context as file objects
-/// (`libqpdf/qpdf/QPDFObject_private.hh:79-91`).
-pub(crate) struct ContentHandleResolver {
-    resolver: Option<Weak<dyn DocumentResolver>>,
-}
-
-impl ContentHandleResolver {
-    pub(crate) fn new(context: Option<Rc<dyn DocumentResolver>>) -> Self {
-        Self {
-            resolver: context.as_ref().map(Rc::downgrade),
-        }
-    }
-}
-
-impl HandleResolver for ContentHandleResolver {
-    // cov:ignore-start: content-stream integers always short-circuit to a
-    // scalar before any ref lookahead (QPDFParser.cc:313-320), so this trait
-    // method required by `HandleResolver` is never actually invoked.
-    fn indirect_handle(&mut self, _object_ref: ObjectRef) -> ObjectHandle {
-        unreachable!(
-            "content-stream mode never buffers an integer as a reference candidate (QPDFParser.cc:313-320)"
-        )
-    }
-    // cov:ignore-end
-
-    fn direct_handle(&mut self, value: ObjectValue) -> ObjectHandle {
-        match &self.resolver {
-            Some(resolver) => {
-                ObjectHandle::from_parsed_value_with_resolver(value, resolver.clone())
-            }
-            None => ObjectHandle::from_value(value),
-        }
-    }
-}
-
-/// Parse qpdf's `QUtil::string_to_ll` integer-token boundary
-/// (`QPDFParser.cc:151-157,314-319`; `QUtil.cc:373-385`). An i64 overflow is
-/// a runtime error, not a damaged-PDF parser error, so the resolver can apply
-/// `QPDF::resolve`'s `std::exception` warning reframe.
-#[cfg(test)]
-fn parse_integer_token(token: &Token) -> Result<i64> {
-    let text = std::str::from_utf8(&token.value)
-        .map_err(|_| Error::parse(token.start, "invalid integer"))?;
-    match text.parse::<i64>() {
-        Ok(value) => Ok(value),
-        Err(error)
-            if matches!(
-                error.kind(),
-                std::num::IntErrorKind::PosOverflow | std::num::IntErrorKind::NegOverflow
-            ) =>
-        {
-            Err(Error::System(format!(
-                "overflow/underflow converting {text} to 64-bit integer"
-            )))
-        }
-        Err(_) => Err(Error::parse(token.start, "invalid integer")),
-    }
-}
-
-/// qpdf converts indirect-reference components from its `long long` token
-/// buffer to signed `int` before testing whether the object/generation pair
-/// is valid (`QPDFParser.cc:325-326`). `QIntC::to_int` throws
-/// `std::range_error`, a `std::runtime_error` that `Parser::parse` turns into
-/// a warning (`QIntC.hh:87-108`).
-fn qpdf_int(value: i64) -> Result<i32> {
-    i32::try_from(value).map_err(|_| {
-        Error::System(format!(
-            "integer out of range converting {value} from a 8-byte signed type to a 4-byte signed type"
-        ))
-    })
 }

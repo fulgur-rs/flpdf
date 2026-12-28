@@ -68,7 +68,7 @@ jobs:
       full_ci: ${{ github.event.pull_request.stack == null || github.event.pull_request.stack.base.ref == github.event.pull_request.base.ref || github.event.pull_request.stack.position == github.event.pull_request.stack.size }}
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@v7.0.1
 
       - name: Test qpdf module correspondence checker
         run: python3 -m unittest scripts/tests/test_qpdf_module_docs.py
@@ -136,11 +136,9 @@ jobs:
         run: bash scripts/ci-apt-install.sh libjpeg-dev
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8
-        with:
-          toolchain: 1.97.1
-          components: rustfmt, clippy
-          targets: wasm32-wasip1
+        run: |
+          rustup toolchain install
+          rustup target add wasm32-wasip1
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
@@ -198,12 +196,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@v7.0.1
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8
-        with:
-          toolchain: 1.97.1
+        run: rustup toolchain install
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
@@ -231,7 +227,7 @@ jobs:
       - name: Restore qpdf 11.9.0 (macOS)
         id: qpdf-cache
         if: runner.os == 'macOS'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        uses: actions/cache@v6.1.0
         with:
           path: ${{ runner.temp }}/qpdf-${{ env.QPDF_VERSION }}-install
           key: qpdf-${{ runner.os }}-${{ runner.arch }}-${{ env.QPDF_VERSION }}-static-openssl-v1
@@ -522,12 +518,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@v7.0.1
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8
-        with:
-          toolchain: 1.97.1
+        run: rustup toolchain install
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
@@ -574,15 +568,13 @@ jobs:
       id-token: write
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@v7.0.1
         with:
           # Full history so scripts/patch-coverage.sh can find git merge-base
           fetch-depth: 0
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8
-        with:
-          toolchain: 1.97.1
+        run: rustup toolchain install
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
@@ -590,7 +582,9 @@ jobs:
           shared-key: ubuntu-24.04-flpdf-cov
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@88ada01c46e65c47040a0ae865537cc76fcd0e1c # cargo-llvm-cov
+        uses: taiki-e/install-action@v2.87.28
+        with:
+          tool: cargo-llvm-cov
 
       # qpdf oracle hard-fails on Linux CI when missing (skip_if_qpdf_missing),
       # and cargo llvm-cov --workspace exercises those suites — install it.
@@ -639,20 +633,22 @@ jobs:
         run: scripts/patch-coverage.sh --base "origin/${{ github.base_ref || 'main' }}" --lcov target/patch-cov.lcov
 
       - name: Upload coverage artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@v7.0.1
         with:
           name: lcov
           path: target/patch-cov.lcov
           if-no-files-found: error
 
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@v7.1.1
         with:
           files: target/patch-cov.lcov
           use_oidc: true
           fail_ci_if_error: false
 
   fuzz:
+    env:
+      RUSTUP_TOOLCHAIN: nightly-2026-05-24
     name: Fuzz (short)
     needs: quality
     if: needs.quality.outputs.full_ci == 'true'
@@ -662,16 +658,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@v7.0.1
 
       # cargo-fuzz needs nightly (libFuzzer / -Zsanitizer=address). Pin a known-
       # good nightly rather than floating `nightly` so a bad nightly can't break
       # unrelated PRs through this blocking gate.
       - name: Set up Rust (pinned nightly)
-        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8
-        with:
-          toolchain: nightly-2026-05-24
-          components: rust-src
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rust-src
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
@@ -680,7 +673,7 @@ jobs:
           workspaces: fuzz
 
       - name: Install cargo-fuzz
-        uses: taiki-e/install-action@88ada01c46e65c47040a0ae865537cc76fcd0e1c # cargo-fuzz
+        uses: taiki-e/install-action@v2.87.28
         with:
           tool: cargo-fuzz
 
@@ -799,12 +792,10 @@ jobs:
     continue-on-error: true
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@v7.0.1
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8
-        with:
-          toolchain: 1.97.1
+        run: rustup toolchain install
 
       # The survey builds --release with qpdf-zlib-compat, which no other cell
       # here does, so it gets its own key rather than evicting theirs.
@@ -813,13 +804,13 @@ jobs:
         with:
           shared-key: ubuntu-latest-flpdf-qtest
 
-      # Pinned by SHA, like every other action here. What used to make
+      # Pinned in actions.lock. What used to make
       # pinning flpdf-qtest impractical was its parity ledger -- promotions
       # are most of its commit traffic -- but the baseline above replaced any
       # need to track that, so this pin only moves when the vendored corpus or
       # the harness scripts change.
       - name: Run the qtest survey
-        uses: fulgur-rs/flpdf-qtest@50c1652b166b1141263ac9ac93ae0adfa2669961 # v1
+        uses: fulgur-rs/flpdf-qtest@v1
         with:
           baseline: .github/qtest-baseline.jsonl
           # Red when a regression appears, never blocking: continue-on-error
@@ -843,12 +834,10 @@ jobs:
     continue-on-error: true
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@v7.0.1
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8
-        with:
-          toolchain: 1.97.1
+        run: rustup toolchain install
 
       # Same build as the qtest job above, so it shares that job's cache.
       - name: Cache cargo artifacts

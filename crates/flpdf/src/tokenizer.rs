@@ -444,8 +444,8 @@ impl<'a> Tokenizer<'a> {
                 // tokenizer reuses `val`/`raw_val`; the copy is one exact-size
                 // allocation instead of regrowing an empty buffer byte by byte.
                 let value = match token_type {
-                    TokenType::Name | TokenType::String => self.value.as_slice().to_vec(),
-                    TokenType::Real | TokenType::Word => self.raw.as_slice().to_vec(),
+                    TokenType::Name | TokenType::String => self.value.clone(),
+                    TokenType::Real | TokenType::Word => self.raw.clone(),
                     TokenType::Bad => Vec::new(),
                     _ => unreachable!("checked"), // cov:ignore: outer token match proves this variant
                 };

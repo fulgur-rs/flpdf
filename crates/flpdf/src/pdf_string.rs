@@ -193,23 +193,21 @@ pub fn unparse_binary(stored: &[u8]) -> Vec<u8> {
 /// Decode a PDF text string into a Rust string using the canonical PDF string table.
 pub(crate) fn decode_pdf_text_string(bytes: &[u8]) -> Option<String> {
     if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
-        if rest.len() % 2 != 0 {
+        let (pairs, remainder) = rest.as_chunks::<2>();
+        if !remainder.is_empty() {
             return None;
         }
-        let units = rest
-            .chunks_exact(2)
-            .map(|c| u16::from_be_bytes([c[0], c[1]]));
+        let units = pairs.iter().copied().map(u16::from_be_bytes);
         return char::decode_utf16(units)
             .collect::<Result<String, _>>()
             .ok();
     }
     if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
-        if rest.len() % 2 != 0 {
+        let (pairs, remainder) = rest.as_chunks::<2>();
+        if !remainder.is_empty() {
             return None;
         }
-        let units = rest
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]));
+        let units = pairs.iter().copied().map(u16::from_le_bytes);
         return char::decode_utf16(units)
             .collect::<Result<String, _>>()
             .ok();

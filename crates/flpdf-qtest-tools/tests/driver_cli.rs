@@ -1193,7 +1193,7 @@ fn test_55_writes_two_form_xobjects_per_page_with_qpdf_variants() {
     assert_eq!(entries.len(), 32);
 
     let mut transformed_pages = 0;
-    for pair in entries.chunks_exact(2) {
+    for pair in entries.as_chunks::<2>().0 {
         for form in pair {
             output.resolve(form).expect("resolve Form XObject");
             assert!(form.is_form_xobject().expect("classify Form XObject"));
