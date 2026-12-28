@@ -1990,6 +1990,8 @@ mod live_input_tests {
             base_offset: 100,
             top_level_offset: Some(500),
         };
+        let no_offset = rebasing.indirect_handle(ObjectRef::new(9, 3));
+        assert_eq!(no_offset.object_ref(), Some(ObjectRef::new(9, 3)));
         let handle = rebasing.indirect_handle_at(ObjectRef::new(8, 0), 0);
         assert_eq!(handle.object_ref(), Some(ObjectRef::new(8, 0)));
     }
@@ -2895,6 +2897,16 @@ mod live_input_tests {
 
     #[test]
     fn integer_token_conversion_matches_qpdf_runtime_overflow_boundary() {
+        let minimum = Token::new(TokenType::Integer, b"-9223372036854775808".to_vec());
+        assert_eq!(parse_integer_token(&minimum).unwrap(), i64::MIN);
+
+        let mut invalid_utf8 = Token::new(TokenType::Integer, vec![0xff]);
+        invalid_utf8.start = 17;
+        assert!(matches!(
+            parse_integer_token(&invalid_utf8),
+            Err(Error::Parse { offset: 17, message }) if message == "invalid integer"
+        ));
+
         let overflow = Token::new(TokenType::Integer, b"99999999999999999999".to_vec());
         assert!(matches!(
             parse_integer_token(&overflow),
