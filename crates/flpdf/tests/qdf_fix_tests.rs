@@ -28,6 +28,32 @@ fn read(name: &str) -> Vec<u8> {
     fs::read(fixtures_dir().join(name)).unwrap_or_else(|e| panic!("read fixture {name}: {e}"))
 }
 
+/// Run `input` through the fixer the way `fix-qdf < input` does and compare
+/// what it writes and reports with qpdf 12.4.3's, committed as
+/// `tests/fixtures/qdf-fix/qpdf12/<name>.out` and `<name>.err`.
+fn assert_matches_qpdf12(name: &str, input: &[u8]) {
+    let dir = fixtures_dir().join("qpdf12");
+    let expected_out = fs::read(dir.join(format!("{name}.out"))).expect("expected output");
+    // A Windows checkout may turn the fixture's line ends into CRLF.
+    let expected_err = fs::read_to_string(dir.join(format!("{name}.err")))
+        .expect("expected diagnostics")
+        .replace("\r\n", "\n");
+    let mut out = Vec::new();
+    let error = flpdf::fix_qdf_to(b"standard input", input, &mut out).err();
+    let err = match error {
+        None => String::new(),
+        Some(flpdf::Error::SystemBytes(message)) => {
+            format!("{}\n", String::from_utf8_lossy(&message))
+        }
+        Some(error) => format!("fix-qdf: error: {error}\n"),
+    };
+    assert_eq!(err, expected_err, "{name}: diagnostics");
+    assert!(
+        out == expected_out,
+        "{name}: output differs from qpdf 12.4.3"
+    );
+}
+
 /// Cases involving an object stream (`/Type /ObjStm`) and/or a
 /// cross-reference stream (`/Type /XRef`) — qpdf `fix-qdf` accepts both
 /// (`qpdf/fix-qdf.cc`'s `st_in_ostream_*` / `st_in_xref_stream_dict`
@@ -186,19 +212,19 @@ fn empty_qdf_uses_the_recognized_xref_after_a_decoy_line() {
     );
 }
 
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/empty_object_table_without_a_recognized_xref_is_copied.{out,err}`.
 #[test]
-fn empty_object_table_without_a_recognized_xref_is_rejected() {
+fn empty_object_table_without_a_recognized_xref_is_copied() {
     let input = b"%PDF-1.7\n%QDF-1.0\n\nxref decoy, not the classic table\n";
-    let err = flpdf::fix_qdf(input).unwrap_err();
-    let message = err.to_string();
-
-    assert!(
-        matches!(&err, flpdf::Error::Parse { .. }),
-        "an empty object table without qpdf's exact xref line is malformed: {message}"
+    assert_matches_qpdf12(
+        "empty_object_table_without_a_recognized_xref_is_copied",
+        input,
     );
-    assert!(message.contains("no objects found before xref"));
 }
 
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/resumed_post_tail_scan_rejects_a_nonsequential_object_number.{out,err}`.
 #[test]
 fn resumed_post_tail_scan_rejects_a_nonsequential_object_number() {
     let mut input = read("corrupt-length-holder-after-xref.qdf");
@@ -206,16 +232,9 @@ fn resumed_post_tail_scan_rejects_a_nonsequential_object_number() {
         b"9 0 obj\n<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> >>\nendobj\n",
     );
 
-    let err = flpdf::fix_qdf(&input)
-        .expect_err("qpdf resumes st_top after rewriting the post-tail holder");
-    let message = err.to_string();
-    assert!(
-        matches!(err, flpdf::Error::Parse { .. }),
-        "the resumed object-number check must be a parse error: {message}"
-    );
-    assert!(
-        message.contains("non-sequential object numbering"),
-        "unexpected resumed object-number error: {message}"
+    assert_matches_qpdf12(
+        "resumed_post_tail_scan_rejects_a_nonsequential_object_number",
+        &input,
     );
 }
 
@@ -369,12 +388,8 @@ fn committed_goldens_still_match_live_oracle() {
     }
 }
 
-/// Member object numbers inside an ObjStm continue the SAME sequential
-/// counter as top-level objects (qpdf `fix-qdf.cc`'s `checkObjId` increments
-/// one `last_obj` across both `st_top`'s `N 0 obj` matches and
-/// `st_in_ostream_offsets`/`st_in_ostream_obj`'s `%% Object stream: object N`
-/// matches) — a gap inside a stream's members is rejected exactly like a gap
-/// between top-level objects.
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/objstm_member_gap_is_rejected.{out,err}`.
 #[test]
 fn objstm_member_gap_is_rejected() {
     let mut pdf = Vec::new();
@@ -393,21 +408,13 @@ fn objstm_member_gap_is_rejected() {
         b"4 0 obj\n<<\n  /Type /XRef\n  /Length 0\n  /W [ 0 0 0 ]\n  /Root 2 0 R\n  /Size 0\n>>\n\
           stream\nXXXXXXXXXX\nendstream\nendobj\n\nstartxref\n0\n%%EOF\n",
     );
-    let err = flpdf::fix_qdf(&pdf).unwrap_err();
-    assert!(
-        format!("{err}").contains("non-sequential object numbering"),
-        "a numbering gap spanning into an ObjStm's members must be rejected \
-         the same way as a top-level gap, got: {err}"
-    );
+    assert_matches_qpdf12("objstm_member_gap_is_rejected", &pdf);
 }
 
-/// An `/Type /ObjStm` object whose stream body has zero
-/// `%% Object stream: object N` marker lines is malformed — real qpdf
-/// `--qdf --object-streams=generate` never emits an empty object stream —
-/// and must be a `Parse` error rather than silently producing an empty
-/// member table.
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/objstm_with_no_members_is_written_back_unchanged.{out,err}`.
 #[test]
-fn objstm_with_no_members_is_rejected() {
+fn objstm_with_no_members_is_written_back_unchanged() {
     let mut pdf = Vec::new();
     pdf.extend_from_slice(b"%PDF-1.7\n%\xbf\xf7\xa2\xfe\n%QDF-1.0\n\n");
     pdf.extend_from_slice(
@@ -416,72 +423,43 @@ fn objstm_with_no_members_is_rejected() {
     );
     pdf.extend_from_slice(b"xref\n0 2\n0000000000 65535 f \n0000000000 00000 n \n");
     pdf.extend_from_slice(b"trailer <<\n  /Root 1 0 R\n  /Size 2\n>>\nstartxref\n0\n%%EOF\n");
-    let err = flpdf::fix_qdf(&pdf).unwrap_err();
-    assert!(
-        matches!(err, flpdf::Error::Parse { .. }),
-        "an ObjStm with no members must be a Parse error, got: {err:?}"
-    );
+    assert_matches_qpdf12("objstm_with_no_members_is_written_back_unchanged", &pdf);
 }
 
-/// Object recognition still stops correctly when the file ends immediately
-/// after a bare `xref` with no trailing newline at all. `is_xref_keyword_line`
-/// requires an EXACT `"xref\n"` match (mirroring qpdf's
-/// `line.compare("xref\n"sv) == 0`, `qpdf/fix-qdf.cc:130`) and so does NOT
-/// itself recognize this truncated, newline-less line — but `find_next_obj`'s
-/// scan still halts there via its own end-of-input boundary (the current
-/// line's end reaches `input.len()`), so no bogus extra object swallows the
-/// dangling `xref` text either way. The overall result is still a `Parse`
-/// error: the SEPARATE tail-locating scan (`find_line_keyword_from`, used
-/// only after classic-tail mode is established) tolerates end-of-input right
-/// after the keyword and does find this `xref`, but no `trailer` follows it.
+/// An object stream dictionary that ends at `endobj` without a stream is
+/// written back as it was read, as qpdf 12.4.3 `fix-qdf` does.
 #[test]
-fn xref_keyword_at_true_eof_with_no_trailing_byte_stops_object_scan() {
+fn objstm_dictionary_without_a_stream_is_copied() {
+    let pdf = b"%PDF-1.5\n%QDF-1.0\n\n1 0 obj\n<<\n  /Type /ObjStm\n  /N 0\n>>\nendobj\n\n\
+2 0 obj\n<< /Type /Catalog >>\nendobj\n\nxref\n0 3\n0000000000 65535 f \n\
+0000000000 00000 n \n0000000000 00000 n \ntrailer <<\n  /Root 2 0 R\n  /Size 3\n>>\n\
+startxref\n0\n%%EOF\n";
+    assert_matches_qpdf12("objstm_dictionary_without_a_stream_is_copied", pdf);
+}
+
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/xref_keyword_at_true_eof_is_copied.{out,err}`.
+#[test]
+fn xref_keyword_at_true_eof_is_copied() {
     let mut pdf = Vec::new();
     pdf.extend_from_slice(b"%PDF-1.7\n%\xbf\xf7\xa2\xfe\n%QDF-1.0\n\n");
     pdf.extend_from_slice(b"1 0 obj\n<<\n  /Type /Catalog\n>>\nendobj\n\n");
     pdf.extend_from_slice(b"xref");
-    let err = flpdf::fix_qdf(&pdf).unwrap_err();
-    assert!(
-        format!("{err}").contains("no `trailer` keyword"),
-        "the dangling `xref` at true EOF must be recognized as the tail \
-         keyword (stopping object recognition there), not consumed as an \
-         object; got: {err}"
-    );
+    assert_matches_qpdf12("xref_keyword_at_true_eof_is_copied", &pdf);
 }
 
-/// A top-level (non-stream) object with no `endobj` anywhere in the
-/// remainder of the file — e.g. a QDF truncated mid-object — is rejected.
-/// Unlike the `/Type /XRef` truncation case (`corrupt-xref-truncated`
-/// fixture), a non-`/Type /XRef` object has no oracle-defined way to
-/// complete without its `endobj`, so this must stay a hard `Parse` error.
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/object_without_endobj_is_copied.{out,err}`.
 #[test]
-fn object_without_endobj_is_rejected() {
+fn object_without_endobj_is_copied() {
     let mut pdf = Vec::new();
     pdf.extend_from_slice(b"%PDF-1.7\n%\xbf\xf7\xa2\xfe\n%QDF-1.0\n\n");
     pdf.extend_from_slice(b"1 0 obj\n<<\n  /Type /Catalog\n>>\n");
-    let err = flpdf::fix_qdf(&pdf).unwrap_err();
-    assert!(
-        matches!(err, flpdf::Error::Parse { .. }),
-        "a truncated object with no `endobj` must be a Parse error, got: {err:?}"
-    );
-    assert!(
-        format!("{err}").contains("object without matching `endobj`"),
-        "unexpected error: {err}"
-    );
+    assert_matches_qpdf12("object_without_endobj_is_copied", &pdf);
 }
 
-/// A `/Type` value split across a comment (`/Type %comment\n/ObjStm`,
-/// each half on its own line) is NOT recognized as an object stream.
-/// qpdf's `/Type /ObjStm` check is a raw, per-LINE substring search
-/// (`line.find("/Type /ObjStm"sv)`, `qpdf/fix-qdf.cc:142`), evaluated
-/// once per line while streaming the dict; the literal 13-byte text never
-/// appears within a single line here, so it never matches on either line
-/// — confirmed against the live `fix-qdf` binary: this exact fixture is
-/// rejected with `"...: expected object 2"` (the un-classified object's
-/// would-be sole member, object 2, is never counted into the sequential
-/// `1..N` counter, so the next real top-level object — numbered 3 — is
-/// non-sequential). The raw per-line scan is authoritative for this fixture;
-/// a comment-aware `/Type` scan would produce a different result.
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/objstm_type_split_across_comment_line_is_not_recognized.{out,err}`.
 #[test]
 fn objstm_type_split_across_comment_line_is_not_recognized() {
     let mut pdf = Vec::new();
@@ -495,15 +473,9 @@ fn objstm_type_split_across_comment_line_is_not_recognized() {
         b"3 0 obj\n<<\n  /Type /XRef\n  /Length 0\n  /W [ 0 0 0 ]\n  /Root 2 0 R\n  /Size 0\n>>\n\
           stream\nXXXXXXXXXX\nendstream\nendobj\n\nstartxref\n0\n%%EOF\n",
     );
-    let err = flpdf::fix_qdf(&pdf).unwrap_err();
-    assert!(
-        matches!(err, flpdf::Error::Parse { .. }),
-        "comment-split /Type /ObjStm must not classify, leaving object 2's member \
-         uncounted and object 3 non-sequential; got: {err:?}"
-    );
-    assert!(
-        format!("{err}").contains("non-sequential"),
-        "unexpected error: {err}"
+    assert_matches_qpdf12(
+        "objstm_type_split_across_comment_line_is_not_recognized",
+        &pdf,
     );
 }
 
@@ -590,13 +562,10 @@ fn objstm_extends_wrong_generation_is_ignored() {
     assert_eq!(flpdf::fix_qdf(&fixed).unwrap(), fixed, "idempotent");
 }
 
-/// Real `qpdf --qdf` always pairs an object stream with a
-/// cross-reference-stream tail (a classic `xref` table has no entry type
-/// for a compressed object), so this combination cannot arise from genuine
-/// QDF input — an object stream in a file whose tail is a classic table is
-/// `Unsupported`.
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/objstm_in_classic_xref_form_fails_like_qpdf.{out,err}`.
 #[test]
-fn objstm_in_classic_xref_form_is_unsupported() {
+fn objstm_in_classic_xref_form_fails_like_qpdf() {
     let mut pdf = Vec::new();
     pdf.extend_from_slice(b"%PDF-1.7\n%\xbf\xf7\xa2\xfe\n%QDF-1.0\n\n");
     pdf.extend_from_slice(
@@ -606,15 +575,7 @@ fn objstm_in_classic_xref_form_is_unsupported() {
     );
     pdf.extend_from_slice(b"xref\n0 2\n0000000000 65535 f \n0000000000 00000 n \n");
     pdf.extend_from_slice(b"trailer <<\n  /Root 2 0 R\n  /Size 2\n>>\nstartxref\n0\n%%EOF\n");
-    let err = flpdf::fix_qdf(&pdf).unwrap_err();
-    assert!(
-        matches!(err, flpdf::Error::Unsupported(_)),
-        "an ObjStm with a classic xref tail must be Unsupported, got: {err:?}"
-    );
-    assert!(
-        format!("{err}").contains("classic"),
-        "error should explain the classic-xref-tail restriction, got: {err}"
-    );
+    assert_matches_qpdf12("objstm_in_classic_xref_form_fails_like_qpdf", &pdf);
 }
 
 /// A stream body may contain a line-anchored `xref` without being the
@@ -1093,19 +1054,8 @@ fn trailer_close_ignores_brackets_in_string() {
     assert_eq!(flpdf::fix_qdf(&fixed).unwrap(), fixed, "idempotent");
 }
 
-/// A comment-split-`/ObjStm`
-/// fixture. This fixture's FIRST top-level object is numbered `2` (not
-/// `1`) — a construction quirk independent of the comment split itself.
-/// Confirmed against the live `fix-qdf` binary that this exact fixture is
-/// rejected with `"...: expected object 1"`: the oracle fatals purely on
-/// non-sequential numbering, before any `/Type /ObjStm` classification
-/// question is ever reached. flpdf must reject it too, for the same
-/// reason — this supersedes the prior assertion that the error mentions
-/// "ObjStm" (that reasoning predates `find_raw_type_line`'s oracle-raw
-/// per-line scan; per `objstm_type_split_across_comment_line_is_not_recognized`,
-/// a comment-split `/Type`/`/ObjStm` is never classified as an object
-/// stream in the first place, so no "ObjStm"-specific error path is ever
-/// reached here either).
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/objstm_with_comment_between_type_and_objstm_is_rejected.{out,err}`.
 #[test]
 fn objstm_with_comment_between_type_and_objstm_is_rejected() {
     let mut pdf = Vec::new();
@@ -1118,23 +1068,14 @@ fn objstm_with_comment_between_type_and_objstm_is_rejected() {
         b"xref\n0 3\n0000000000 65535 f \n0000000000 00000 n \n0000000000 00000 n \n",
     );
     pdf.extend_from_slice(b"trailer <<\n  /Root 1 0 R\n  /Size 3\n>>\nstartxref\n0\n%%EOF\n");
-    let err = flpdf::fix_qdf(&pdf).unwrap_err();
-    assert!(
-        matches!(err, flpdf::Error::Parse { .. }),
-        "non-sequential top-level numbering (starts at object 2) must be rejected, \
-         got: {err:?}"
-    );
-    assert!(
-        format!("{err}").contains("non-sequential"),
-        "unexpected error: {err}"
+    assert_matches_qpdf12(
+        "objstm_with_comment_between_type_and_objstm_is_rejected",
+        &pdf,
     );
 }
 
-/// A NON-stream object whose literal string
-/// value contains line-anchored `stream`/`endstream`/`endobj` byte sequences
-/// must not be mis-detected as a stream / mis-spanned. The string lives inside
-/// `<<...>>`, before the dict close, so the dict-close-anchored stream scan
-/// must ignore it; the object's real `endobj` is the terminator.
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/stream_keywords_inside_dict_string_not_mistaken_for_stream.{out,err}`.
 #[test]
 fn stream_keywords_inside_dict_string_not_mistaken_for_stream() {
     let mut pdf = Vec::new();
@@ -1147,26 +1088,10 @@ fn stream_keywords_inside_dict_string_not_mistaken_for_stream() {
         b"xref\n0 3\n0000000000 65535 f \n0000000000 00000 n \n0000000000 00000 n \n",
     );
     pdf.extend_from_slice(b"trailer <<\n  /Root 1 0 R\n  /Size 3\n>>\nstartxref\n0\n%%EOF\n");
-    let fixed = flpdf::fix_qdf(&pdf).expect("fix_qdf must succeed (string keywords ignored)");
-    // Both objects preserved; the decoy string kept verbatim; one regenerated xref.
-    assert!(
-        find(
-            &fixed,
-            b"/Note (line\nstream\nfake body\nendstream\nendobj\n)"
-        )
-        .is_some(),
-        "decoy string must be preserved verbatim:\n{}",
-        String::from_utf8_lossy(&fixed)
+    assert_matches_qpdf12(
+        "stream_keywords_inside_dict_string_not_mistaken_for_stream",
+        &pdf,
     );
-    assert!(
-        find(&fixed, b"\n2 0 obj\n").is_some(),
-        "object 2 must not be lost to mis-span"
-    );
-    assert!(
-        find(&fixed, b"\nxref\n0 3\n").is_some(),
-        "exactly one regenerated xref"
-    );
-    assert_eq!(flpdf::fix_qdf(&fixed).unwrap(), fixed, "idempotent");
 }
 
 // ── qpdf's positional stream-length holder state ────────────────────────────
@@ -1275,6 +1200,8 @@ fn no_positional_successor_leaves_qpdf_tail_processing_in_st_after_stream() {
     assert_eq!(flpdf::fix_qdf(&fixed).unwrap(), fixed, "idempotent");
 }
 
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/post_xref_noninteger_holder_is_still_checked_while_in_st_after_stream.{out,err}`.
 #[test]
 fn post_xref_noninteger_holder_is_still_checked_while_in_st_after_stream() {
     let mut input = read("corrupt-length-holder-after-xref.qdf");
@@ -1286,17 +1213,14 @@ fn post_xref_noninteger_holder_is_still_checked_while_in_st_after_stream() {
         replacement.iter().copied(),
     );
 
-    let err = match flpdf::fix_qdf(&input) {
-        Ok(_) => panic!("qdf-fix must reject a non-integer post-xref positional holder"),
-        Err(err) => err,
-    };
-    assert!(
-        matches!(err, flpdf::Error::Parse { .. }),
-        "a post-xref holder must remain subject to qpdf's integer-line check: {err}"
+    assert_matches_qpdf12(
+        "post_xref_noninteger_holder_is_still_checked_while_in_st_after_stream",
+        &input,
     );
-    assert!(err.to_string().contains("expected integer"));
 }
 
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/post_xref_object_number_is_checked_before_its_holder_body.{out,err}`.
 #[test]
 fn post_xref_object_number_is_checked_before_its_holder_body() {
     let mut input = read("corrupt-length-holder-after-xref.qdf");
@@ -1308,65 +1232,55 @@ fn post_xref_object_number_is_checked_before_its_holder_body() {
         replacement.iter().copied(),
     );
 
-    let err = match flpdf::fix_qdf(&input) {
-        Ok(_) => panic!("qdf-fix must reject an out-of-sequence post-xref object"),
-        Err(err) => err,
-    };
-    assert!(
-        matches!(err, flpdf::Error::Parse { .. }),
-        "an out-of-sequence post-xref header must be rejected: {err}"
+    assert_matches_qpdf12(
+        "post_xref_object_number_is_checked_before_its_holder_body",
+        &input,
     );
-    let message = err.to_string();
-    assert!(message.contains("non-sequential object numbering"));
-    assert!(!message.contains("expected integer"));
 }
 
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/unrecognized_positional_header_does_not_advance_object_numbering.<n>.{out,err}`.
 #[test]
 fn unrecognized_positional_header_does_not_advance_object_numbering() {
     let header = b"5 0 obj\n";
-    for replacement in [b"5  0 obj\n".as_slice(), b" 0 obj\n", b"x 0 obj\n"] {
+    for (index, replacement) in [b"5  0 obj\n".as_slice(), b" 0 obj\n", b"x 0 obj\n"]
+        .into_iter()
+        .enumerate()
+    {
         let mut input = read("corrupt-length-position.qdf");
         let position = find(&input, header).expect("holder 5 header");
         input.splice(
             position..position + header.len(),
             replacement.iter().copied(),
         );
-        let err = flpdf::fix_qdf(&input).unwrap_err();
-
-        assert!(
-            format!("{err}").contains("non-sequential object numbering"),
-            "qpdf ignores header {replacement:?}, so the next recognized object must fail its ID check: {err}"
+        assert_matches_qpdf12(
+            &format!("unrecognized_positional_header_does_not_advance_object_numbering.{index}"),
+            &input,
         );
     }
 }
 
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/positional_holder_expected_integer_precedes_successor_body_validation.{out,err}`.
 #[test]
 fn positional_holder_expected_integer_precedes_successor_body_validation() {
     let pdf = read("error-order-holder-before-objstm.qdf");
-    let error =
-        flpdf::fix_qdf(&pdf).expect_err("qpdf checks the holder line before the ObjStm body");
-
-    assert!(matches!(
-        error,
-        flpdf::Error::Parse { message, .. } if message == "fix_qdf: expected integer"
-    ));
+    assert_matches_qpdf12(
+        "positional_holder_expected_integer_precedes_successor_body_validation",
+        &pdf,
+    );
 }
 
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/positional_holder_requires_an_exact_bare_integer_line.<n>.{out,err}`.
 #[test]
 fn positional_holder_requires_an_exact_bare_integer_line() {
     let invalid_bodies: [&[u8]; 4] = [b" 0\n", b"0 \n", b"0\r\n", b""];
-    for body in invalid_bodies {
+    for (index, body) in invalid_bodies.into_iter().enumerate() {
         let input = positional_length_qdf(Some(b"  /Length 2 0 R"), 0, body);
-        let err = match flpdf::fix_qdf(&input) {
-            Err(err) => err,
-            Ok(output) => panic!(
-                "qpdf rejects holder body {body:?}, but fix_qdf returned:\n{}",
-                String::from_utf8_lossy(&output)
-            ),
-        };
-        assert!(
-            matches!(err, flpdf::Error::Parse { .. }),
-            "expected parse error: {err:?}"
+        assert_matches_qpdf12(
+            &format!("positional_holder_requires_an_exact_bare_integer_line.{index}"),
+            &input,
         );
     }
 }
@@ -1396,8 +1310,8 @@ fn noninteger_positional_successor_is_rejected_with_missing_length_target() {
     );
 }
 
-/// The successor's body line must be an integer even when the successor is
-/// an ObjStm dictionary; qpdf fails before it reaches ObjStm processing.
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/objstm_successor_is_rejected_by_integer_line_rule.{out,err}`.
 #[test]
 fn objstm_successor_is_rejected_by_integer_line_rule() {
     let mut pdf = Vec::new();
@@ -1414,15 +1328,7 @@ fn objstm_successor_is_rejected_by_integer_line_rule() {
         b"4 0 obj\n<<\n  /Type /XRef\n  /Root 3 0 R\n  /Size 0\n>>\n\
           stream\nXXXXXXXXXX\nendstream\nendobj\n\nstartxref\n0\n%%EOF\n",
     );
-    let err = flpdf::fix_qdf(&pdf).unwrap_err();
-    assert!(
-        matches!(err, flpdf::Error::Parse { .. }),
-        "an ObjStm successor must fail qpdf's integer-line check, got: {err:?}"
-    );
-    assert!(
-        format!("{err}").contains("integer"),
-        "expected integer error: {err}"
-    );
+    assert_matches_qpdf12("objstm_successor_is_rejected_by_integer_line_rule", &pdf);
 }
 
 /// A second stream immediately after the first cannot act as a bare integer
@@ -1455,57 +1361,32 @@ fn following_stream_is_not_a_bare_integer_holder() {
 // emits objects in ascending file order, so this rejects
 // nothing the writer produces — see `writer_indirect_length_qdf_round_trips`.
 
-/// A sparse high object number (the second object is `1_000_000`, not `2`) is
-/// rejected — it would otherwise drive a multi-megabyte dense xref table.
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/sparse_high_object_number_is_rejected.{out,err}`.
 #[test]
 fn sparse_high_object_number_is_rejected() {
     let pdf = two_object_qdf_with_second_number(1_000_000);
-    let err = flpdf::fix_qdf(&pdf).expect_err("sparse high object number must be rejected");
-    assert!(
-        matches!(err, flpdf::Error::Parse { .. }),
-        "expected Parse error for sparse high object number, got {err:?}"
-    );
-    assert!(
-        format!("{err}").contains("non-sequential object numbering"),
-        "unexpected error: {err}"
-    );
+    assert_matches_qpdf12("sparse_high_object_number_is_rejected", &pdf);
 }
 
-/// `u32::MAX` as an object number is rejected with a normal error, never
-/// overflowing `max_num + 1` (debug panic) or wrapping `/Size` (release build).
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/max_u32_object_number_is_rejected_without_overflow.{out,err}`.
 #[test]
 fn max_u32_object_number_is_rejected_without_overflow() {
     let pdf = two_object_qdf_with_second_number(u32::MAX);
-    let err = flpdf::fix_qdf(&pdf).expect_err("u32::MAX object number must be rejected");
-    assert!(
-        format!("{err}").contains("non-sequential object numbering"),
-        "unexpected error: {err}"
-    );
+    assert_matches_qpdf12("max_u32_object_number_is_rejected_without_overflow", &pdf);
 }
 
-/// A duplicate object number (two `1 0 obj`) is rejected: the second object's
-/// number is 1 where 2 is expected, so it fails the sequential 1..N check.
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/duplicate_object_number_is_rejected.{out,err}`.
 #[test]
 fn duplicate_object_number_is_rejected() {
     let pdf = two_object_qdf_with_second_number(1);
-    let err = flpdf::fix_qdf(&pdf).expect_err("duplicate object number must be rejected");
-    assert!(
-        format!("{err}").contains("non-sequential object numbering"),
-        "unexpected error: {err}"
-    );
+    assert_matches_qpdf12("duplicate_object_number_is_rejected", &pdf);
 }
 
-/// A top-level object header with a non-zero generation (`1 1 obj`) is
-/// rejected. Confirmed against the live oracle: `fix-qdf.cc`'s object-header
-/// regex is `re_n_0_obj = "^(\d+) 0 obj\n$"` (`qpdf/fix-qdf.cc:87`), which
-/// hard-codes generation `0` — a `1 1 obj` line simply does not match, so
-/// `st_top` falls through to its default `std::cout << line;` and echoes it
-/// as plain text WITHOUT calling `checkObjId`/incrementing `last_obj`
-/// (`qpdf/fix-qdf.cc:126-134`). The real `fix-qdf 1 1 obj ... 2 0 obj ...`
-/// binary exits 2 with `expected object 1` at the `2 0 obj` line — the
-/// generation is neither preserved nor threaded through the regenerated
-/// xref (whose type-1 entries have no generation field at all;
-/// `qpdf/fix-qdf.cc:222-233`), it is simply never recognized as an object.
+/// qpdf 12.4.3's `fix-qdf` result for this input is committed under
+/// `tests/fixtures/qdf-fix/qpdf12/nonzero_generation_top_level_object_is_rejected.{out,err}`.
 #[test]
 fn nonzero_generation_top_level_object_is_rejected() {
     let mut pdf = Vec::new();
@@ -1516,18 +1397,7 @@ fn nonzero_generation_top_level_object_is_rejected() {
         b"xref\n0 3\n0000000000 65535 f \n0000000000 00001 n \n0000000000 00000 n \n",
     );
     pdf.extend_from_slice(b"trailer <<\n  /Root 1 1 R\n  /Size 3\n>>\nstartxref\n0\n%%EOF\n");
-    let err = flpdf::fix_qdf(&pdf).expect_err("non-zero top-level generation must be rejected");
-    assert!(
-        matches!(err, flpdf::Error::Parse { .. }),
-        "expected a Parse error, got {err:?}"
-    );
-    assert!(
-        format!("{err}").contains("non-sequential object numbering"),
-        "a `1 1 obj` header must not be recognized as object 1, so the next \
-         real object (`2 0 obj`) must fail the sequential-numbering check \
-         (matching the oracle's `expected object 1` fatal at that same \
-         point), got: {err}"
-    );
+    assert_matches_qpdf12("nonzero_generation_top_level_object_is_rejected", &pdf);
 }
 
 /// Build a minimal QDF whose first object is `1 0 obj` and whose second object

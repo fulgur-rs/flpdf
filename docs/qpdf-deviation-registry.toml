@@ -258,11 +258,11 @@ locations = ["crates/flpdf/src/job/lifecycle.rs (qpdf-deviation marker)"]
 gate = []
 
 [[deviation]]
-id = "fix-qdf-objstm-reject"
-title = "fix-qdf rejects an object stream reached in qpdf's st_at_xref state"
-class = "C"
+id = "fix-qdf-regex"
+title = "fix-qdf's std::regex line patterns replaced by hand-written byte matchers"
+class = "B"
 status = "pending"
-locations = ["crates/flpdf/src/qdf_fix.rs (qpdf-deviation marker)"]
+locations = ["crates/flpdf/src/qdf_fix.rs (match_* helpers)"]
 gate = []
 
 [[deviation]]

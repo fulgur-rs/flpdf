@@ -3,7 +3,7 @@
 mod arg_parser;
 
 use clap::{Args as ClapArgs, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
-use flpdf::fix_qdf;
+use flpdf::fix_qdf_to;
 use flpdf::job::{Job, JobExitCode};
 use flpdf::pipeline::{Flate, FlateAction, Pipeline, StdioFile};
 use flpdf::qutil::same_file as qpdf_same_file;
@@ -17,7 +17,7 @@ use flpdf::{
 };
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io::{BufReader, Read, Seek};
+use std::io::{BufReader, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -339,6 +339,11 @@ enum Commands {
     )]
     QdfFix(QdfFixCommand),
     #[command(
+        name = "fix-qdf",
+        about = "Repair a hand-edited QDF file like qpdf's fix-qdf ([infilename [outfilename]])"
+    )]
+    FixQdf(FixQdfCommand),
+    #[command(
         name = "zlib-flate",
         about = "Compress or uncompress a raw zlib stream on stdin/stdout"
     )]
@@ -461,6 +466,14 @@ struct QdfCommand {
 struct QdfFixCommand {
     input: PathBuf,
     output: PathBuf,
+}
+
+/// Args for the qpdf `fix-qdf` utility surface.
+#[derive(Debug, ClapArgs)]
+struct FixQdfCommand {
+    /// `[infilename [outfilename]]`, `--version` or `--help`.
+    #[arg(value_name = "ARG", allow_hyphen_values = true, num_args = 0..)]
+    args: Vec<OsString>,
 }
 
 /// Args for the qpdf `zlib-flate` utility surface.
@@ -734,6 +747,7 @@ fn apply_raw_overrides(args: &mut Cli, overrides: RawCliOverrides) {
             Commands::CheckLinearization(_)
             | Commands::IsEncrypted(_)
             | Commands::QdfFix(_)
+            | Commands::FixQdf(_)
             | Commands::ZlibFlate(_) => {}
         }
     }
@@ -879,6 +893,13 @@ fn main() {
             std::process::exit(code.as_i32());
         }
         return;
+    }
+    if raw_args
+        .first()
+        .is_some_and(|program| is_fix_qdf_program(program))
+    {
+        let whoami = progname_from_argv0(raw_args.first().cloned());
+        std::process::exit(run_fix_qdf(&raw_args[1..], &whoami));
     }
     if !is_native_subcommand_invocation(&raw_args) {
         run_qpdf_job(raw_args);
@@ -1085,6 +1106,7 @@ fn run_command(command: Commands) -> CliResult<()> {
             cmd.preserve_unreferenced,
         ),
         Commands::QdfFix(cmd) => run_qdf_fix(&cmd.input, &cmd.output),
+        Commands::FixQdf(cmd) => std::process::exit(run_fix_qdf(&cmd.args, &progname())),
         Commands::ZlibFlate(cmd) => {
             let whoami = progname();
             let usage_name = format!("{whoami} zlib-flate");
@@ -1353,9 +1375,145 @@ fn run_qdf(
 /// no `Pdf` open.
 fn run_qdf_fix(input: &std::path::Path, output: &std::path::Path) -> CliResult<()> {
     let bytes = std::fs::read(input)?;
-    let fixed = fix_qdf(&bytes)?;
+    let mut fixed = Vec::new();
+    fix_qdf_to(&arg_parser::os_bytes(input.as_os_str()), &bytes, &mut fixed)?;
     std::fs::write(output, fixed)?;
     Ok(())
+}
+
+fn is_fix_qdf_program(program: &OsStr) -> bool {
+    Path::new(program)
+        .file_name()
+        .is_some_and(|name| name == OsStr::new("fix-qdf") || name == OsStr::new("fix-qdf.exe"))
+}
+
+fn fix_qdf_usage(whoami: &str) {
+    emit_logger_error(format!(
+        "Usage: {whoami} [infilename [outfilename]]\n\
+infilename defaults to standard input\n\
+outfilename defaults to standard output\n"
+    ));
+}
+
+/// qpdf's `fix-qdf` `realmain` (`qpdf/fix-qdf.cc`): `[infilename
+/// [outfilename]]`, reading standard input and writing standard output when
+/// they are omitted. Returns the exit status.
+fn run_fix_qdf(args: &[OsString], whoami: &str) -> i32 {
+    let mut filename: Option<&OsString> = None;
+    let mut outfilename: Option<&OsString> = None;
+    // qpdf's usage() prints and returns, so the tool then reads standard
+    // input like a call without arguments.
+    if args.len() > 2 {
+        fix_qdf_usage(whoami);
+    } else if args.first().is_some_and(|arg| arg == "--version") {
+        emit_logger_info(format!(
+            "{whoami} from qpdf version {}\n",
+            flpdf::qpdf_version()
+        ));
+        return 0;
+    } else if args.first().is_some_and(|arg| arg == "--help") {
+        fix_qdf_usage(whoami);
+    } else if let Some(first) = args.first() {
+        filename = Some(first);
+        outfilename = args.get(1);
+    }
+    let result = (|| -> flpdf::Result<()> {
+        let (name, input) = match filename {
+            None => {
+                let mut input = Vec::new();
+                std::io::stdin().lock().read_to_end(&mut input)?;
+                (b"standard input".to_vec(), input)
+            }
+            Some(path) => {
+                let input = std::fs::read(path).map_err(|source| flpdf::Error::FileIo {
+                    operation: "open",
+                    path: path.into(),
+                    source,
+                })?;
+                (arg_parser::os_bytes(path), input)
+            }
+        };
+        match outfilename {
+            Some(path) => {
+                let file = std::fs::File::create(path).map_err(|source| flpdf::Error::FileIo {
+                    operation: "open",
+                    path: path.into(),
+                    source,
+                })?;
+                let mut out = CxxFilebuf::new(file);
+                let fixed = flpdf::fix_qdf_to(&name, &input, &mut out);
+                // qpdf's error paths end with exit(), which never destroys
+                // the std::ofstream, so its unflushed buffer is lost.
+                if fixed.is_ok() {
+                    out.flush()?;
+                }
+                fixed
+            }
+            None => {
+                let stdout = std::io::stdout();
+                let mut out = stdout.lock();
+                let fixed = flpdf::fix_qdf_to(&name, &input, &mut out);
+                out.flush()?;
+                fixed
+            }
+        }
+    })();
+    match result {
+        Ok(()) => 0,
+        // QdfFixer::fatal prints its diagnostic without the program name.
+        Err(flpdf::Error::SystemBytes(message)) => {
+            let mut message = message;
+            message.push(b'\n');
+            emit_logger_error(message);
+            2
+        }
+        Err(error) => {
+            emit_logger_error(format!("{whoami}: error: {error}\n"));
+            2
+        }
+    }
+}
+
+/// The buffering of libstdc++'s `std::basic_filebuf` with its default
+/// `BUFSIZ` buffer, which decides which bytes of a `std::ofstream` reach the
+/// file before qpdf calls `exit()` (`basic_filebuf::xsputn` / `overflow`):
+/// a write that does not fit in the rest of the put area goes to the file
+/// together with the buffered bytes. Each `write` call is one `sputn`.
+struct CxxFilebuf<W: Write> {
+    inner: W,
+    buffer: Vec<u8>,
+}
+
+impl<W: Write> CxxFilebuf<W> {
+    /// `BUFSIZ` minus the byte `overflow` keeps for its argument.
+    const PUT_AREA: usize = 8191;
+
+    fn new(inner: W) -> Self {
+        Self {
+            inner,
+            buffer: Vec::new(),
+        }
+    }
+}
+
+impl<W: Write> Write for CxxFilebuf<W> {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        if data.len() >= Self::PUT_AREA - self.buffer.len() {
+            // Write the buffered bytes and the new ones directly.
+            self.inner.write_all(&self.buffer)?;
+            self.inner.write_all(data)?;
+            self.buffer.clear();
+        } else {
+            self.buffer.extend_from_slice(data);
+        }
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.write_all(&self.buffer)?;
+        self.buffer.clear();
+        self.inner.flush()
+    }
 }
 
 fn is_zlib_flate_program(program: &OsStr) -> bool {

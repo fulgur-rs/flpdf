@@ -140,7 +140,7 @@
 | `crates/flpdf/src/pipeline/string.rs` | correspondence | Pl_String.cc accumulation, optional pass-through, and finish forwarding |
 | `crates/flpdf/src/pipeline/test_support.rs` | correspondence | flpdf-only test instrumentation for observable Pipeline downstream calls and failures |
 | `crates/flpdf/src/pipeline/tiff_predictor.rs` | correspondence | \`Pl_TIFFPredictor.cc\` incremental TIFF predictor |
-| `crates/flpdf/src/qdf_fix.rs` | correspondence | qpdf/fix-qdf.cc tool behavior outside libqpdf |
+| `crates/flpdf/src/qdf_fix.rs` | correspondence | \`qpdf/fix-qdf.cc\` (\`QdfFixer\`) |
 | `crates/flpdf/src/qpdf_obj_gen.rs` | correspondence | QPDFObjGen.hh/QPDF.cc raw xref identity and valid indirect-reference boundary |
 | `crates/flpdf/src/qpdf_time.rs` | correspondence | \`QUtil::QPDFTime\`, \`get_current_qpdf_time\`, \`qpdf_time_to_pdf_time\`, \`qpdf_time_to_iso8601\`, \`pdf_time_to_qpdf_time\`, and \`pdf_time_to_iso8601\` |
 | `crates/flpdf/src/qutil.rs` | correspondence | \`QUtil.cc\` integer conversion, filesystem identity, and UTF-8 single-byte encoding primitives, used by form appearance generation per \`libqpdf/QPDFFormFieldObjectHelper.cc:811-849\` |

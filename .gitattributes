@@ -57,3 +57,4 @@ tests/fixtures/qpdf12-global/*.pdf -text -diff
 tests/fixtures/qpdf12-global/*.out -text
 tests/fixtures/qpdf12-driver/*.pdf -text -diff
 tests/fixtures/qpdf12-sde/*.txt -text
+tests/fixtures/qdf-fix/qpdf12/* -text -diff

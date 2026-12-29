@@ -4162,7 +4162,7 @@ synonym に限らず flpdf 全体でまだ qpdf と一致していない（clap 
 | flpdf | 行 | 備考 |
 |---|---|---|
 | `signatures.rs` の**検査 API のみ** | — | 署名の読み取り検査。qpdf に相当機能なし |
-| `qdf_fix.rs` | 1,290 | qpdf の counterpart は `qpdf/fix-qdf.cc`（libqpdf 外の別バイナリ）。`st_top` は exact な `xref\n` 行で `st_at_xref` へ遷移し、object が0件でも subsection `0 1` と free object-0 行を出力し、trailer `/Size` を1へ書き換える（`fix-qdf.cc:130,265-287`; `flpdf-bcryr`）。ordinary stream は exact な LF-terminated `N 0 obj` の successor に対し、`st_after_stream` が各 exact `%QDF: ignore_newline` 行を1 byteずつ減算し、次行の bare integer を置換する。`/Length M G R` は読まず、xref/trailer/`startxref`/`%%EOF` でも state は変わらないため、後続 header は tail の後でも positional holder になる。input の終端まで successor が無い場合だけ tail xref/trailer を再生成せずコピーする（`fix-qdf.cc:87-90,240-264,294-303`; `flpdf-nc7jn`）。flpdf は通常走査では最初の exact `xref\n` で停止するが、最後の通常streamが `st_after_stream` に残る場合は tail 全体から後続 header を探し、同じ object-number / integer-line 順序と marker count を適用する（`flpdf-nc7jn`）。flpdf は `endstream` 行の直後を記録し、次の認識済み top-level `ObjectSpan` header までを同じ marker 範囲として走査するため、`endobj` より前の marker も含める（`flpdf-8cmfr`）。flpdf は successor header を認識した時点で object number を検証し、後続 body の parse より先に expected-integer 条件を判定する（`flpdf-14zs3`）。object stream (`/Type /ObjStm`) / cross-reference stream (`/Type /XRef`) は別状態 `st_in_ostream_*` / `st_in_xref_stream_dict` で処理する（flpdf-9hc.43）。 |
+| `qdf_fix.rs` | 520 | qpdf の counterpart は `qpdf/fix-qdf.cc`（libqpdf 外の別バイナリ）。qpdf 12.4.3 の `QdfFixer` を行単位の状態機械ごと移植（`processLines` の各 state、`checkObjId` / `adjustOstreamXref` / `writeOstream` / `writeBinary`）。12.4.3 で加わった、marker の無い `/Type /ObjStm` 辞書を `endobj` / `endstream` でそのまま書き戻す分岐も含む。`fatal` は `Error::SystemBytes`（CLI はプログラム名を付けずに出す）、`std::stoi` の範囲外と `QPDFXRefEntry::getOffset` の型違いは `Error::System` / `Error::Internal`。`fix_qdf_to` が出力先 `Write` に逐次書き、`fix_qdf` は `standard input` 名でのバッファ版。CLI の `fix-qdf` は `realmain`（`[infilename [outfilename]]`、`<whoami>: error: ...`）に対応 | ⚪? `dev:fix-qdf-regex` |
 | `job/attachments.rs` の library-level convenience helpers（`add_attachment_from_path` / `ascii_filename_fallback` / `extract_attachment` / `write_attachment` / `extract_attachment_to_path`） | 469-696 | qpdf の `QPDFJob::addAttachments` / `doShowAttachment`（`QPDFJob.cc:914-926,2046-2087`）は Job/CLI の設定・logger pipeline を所有し、これらの crate-level path/buffer/fallback API に直接対応する公開 API はない。5関数は flpdf 固有の category-(C) として `#[deprecated]` で記録し、qpdf の canonical attachment helpers（`QPDFEmbeddedFileDocumentHelper` / `QPDFFileSpecObjectHelper`）の代替とは扱わない |
 
 
@@ -4386,7 +4386,7 @@ CI で走らない。ファイル全体が gated な 11 件は全て列挙済み
 | ⚪? `dev:rc4-zero-buffer` | `Pl_RC4` の出力バッファ長 0 を拒否（`pipeline/rc4.rs`） | — | 無し |
 | ⚪? `dev:logger-thread-overlay` | default logger の thread-scoped overlay（`logger.rs` の `qpdf-deviation` マーカー） | — | 無し（テスト時の捕捉用） |
 | ⚪? `dev:job-json-recursion-guard` | 再帰的な `jobJsonFile` を拒否（`job/lifecycle.rs` の `qpdf-deviation` マーカー） | — | 無し（qpdf はスタック枯渇） |
-| ⚪? `dev:fix-qdf-objstm-reject` | fix-qdf の `st_at_xref` で object stream を拒否（`qdf_fix.rs` の `qpdf-deviation` マーカー） | — | 無し |
+| ⚪? `dev:fix-qdf-regex` | fix-qdf の `std::regex` 行パターン → 手書きのバイト照合（`qdf_fix.rs` の `match_*`） | — | 無し（同じ行を同じ捕捉で受理する） |
 | ⚪? `dev:libstdcxx-diagnostics` | qpdf が漏らす libstdc++ 例外文言の置換（`job/argv.rs`、`job/page_plan.rs`） | — | 診断文言のみ |
 | ⚪? `dev:dct-diagnostics` | libjpeg-turbo-rs の一般診断が system libjpeg と異なりうる（`pipeline/dct.rs` の `qpdf-deviation` マーカー） | — | 診断文言のみ |
 
