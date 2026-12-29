@@ -1,5 +1,7 @@
 //! Repair a hand-edited QDF file, as qpdf's `fix-qdf` tool does.
 //!
+//! qpdf correspondence: `qpdf/fix-qdf.cc` (`QdfFixer`).
+//!
 //! After a human edits a QDF-form PDF (the flat, normalized layout produced by
 //! [`crate::PdfWriter::set_qdf_mode`] / `qpdf --qdf`), stream lengths, object
 //! stream offset tables, cross-reference offsets, the trailer `/Size` and
