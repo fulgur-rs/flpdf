@@ -482,7 +482,7 @@ impl<'a, W: Write + ?Sized> QdfFixer<'a, W> {
                 field1: self.ostream_id,
                 field2: index,
             };
-        }
+        } // cov:ignore: check_obj_id pushed the entry for this object, so the list is never empty here
     }
 
     fn write_ostream(&mut self) -> Result<()> {
