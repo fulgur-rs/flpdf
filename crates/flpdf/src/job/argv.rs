@@ -1314,7 +1314,7 @@ impl PagesState {
                 }
                 b"password" => {
                     let value = required_value(name, value, "password")?;
-                    let current = self.specs.last().ok_or_else(|| {
+                    let current = self.specs.last_mut().ok_or_else(|| {
                         UsageError::new("in --pages, --password must follow a file name")
                     })?;
                     if current.password.is_some() {
@@ -1323,9 +1323,7 @@ impl PagesState {
                         );
                     }
                     self.passwords.set(&current.path, value)?;
-                    if let Some(current) = self.specs.last_mut() {
-                        current.password = Some(value.to_vec());
-                    }
+                    current.password = Some(value.to_vec());
                     return Ok(());
                 }
                 _ => {}
