@@ -59,11 +59,93 @@ impl Time {
     }
 }
 
+/// Return the current time as seconds since the Unix epoch.
+///
+/// When the `SOURCE_DATE_EPOCH` environment variable is set to a non-empty
+/// value, that value is returned instead, so output that embeds the time can
+/// be reproduced. This is qpdf's `QUtil::get_current_time`.
+///
+/// # Errors
+///
+/// Returns [`crate::Error::System`] when `SOURCE_DATE_EPOCH` is set to
+/// anything other than a non-negative decimal integer that fits in an `i64`.
+#[doc(alias = "QUtil::get_current_time")]
+pub fn get_current_time() -> crate::Result<i64> {
+    if let Some(seconds) = source_date_epoch()? {
+        return Ok(seconds);
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    Ok(i64::try_from(now).unwrap_or(i64::MAX))
+}
+
 /// Return the current local time with its time zone offset.
 ///
-/// This is qpdf's `QUtil::get_current_qpdf_time`.
-pub fn get_current_qpdf_time() -> Time {
-    current_qpdf_time()
+/// When the `SOURCE_DATE_EPOCH` environment variable is set to a non-empty
+/// value, that time is returned in UTC instead, whatever the local time
+/// zone. This is qpdf's `QUtil::get_current_qpdf_time`.
+///
+/// # Errors
+///
+/// Returns [`crate::Error::System`] when `SOURCE_DATE_EPOCH` is set to
+/// anything other than a non-negative decimal integer that fits in an `i64`.
+#[doc(alias = "QUtil::get_current_qpdf_time")]
+pub fn get_current_qpdf_time() -> crate::Result<Time> {
+    if let Some(seconds) = source_date_epoch()? {
+        return Ok(utc_time_from_epoch(seconds));
+    }
+    Ok(current_qpdf_time())
+}
+
+/// The value of the `SOURCE_DATE_EPOCH` environment variable, if set and not
+/// empty (qpdf's `util::source_date_epoch`, `libqpdf/QUtil.cc:870-887`).
+pub(crate) fn source_date_epoch() -> crate::Result<Option<i64>> {
+    parse_source_date_epoch(std::env::var_os("SOURCE_DATE_EPOCH"))
+}
+
+/// Parse a `SOURCE_DATE_EPOCH` value. qpdf treats an empty value as unset and
+/// accepts only ASCII digits that `std::from_chars` converts to `time_t`
+/// without overflow.
+fn parse_source_date_epoch(value: Option<std::ffi::OsString>) -> crate::Result<Option<i64>> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let bytes = value.as_encoded_bytes();
+    if bytes.is_empty() {
+        return Ok(None);
+    }
+    if bytes.iter().all(u8::is_ascii_digit) {
+        let parsed = std::str::from_utf8(bytes)
+            .ok()
+            .and_then(|digits| digits.parse::<i64>().ok());
+        if let Some(seconds) = parsed {
+            return Ok(Some(seconds));
+        }
+    }
+    Err(crate::Error::System(format!(
+        "invalid value for SOURCE_DATE_EPOCH: {}",
+        String::from_utf8_lossy(bytes)
+    )))
+}
+
+/// Convert seconds since the Unix epoch to a UTC [`Time`], as qpdf's
+/// `get_current_qpdf_time` does with `std::chrono::year_month_day` and
+/// `hh_mm_ss` (`libqpdf/QUtil.cc:892-905`).
+fn utc_time_from_epoch(seconds: i64) -> Time {
+    let days = seconds.div_euclid(86_400);
+    let seconds_today = seconds.rem_euclid(86_400);
+    let (year, month, day) = civil_from_days(days);
+    Time::new(
+        year as i32,
+        month as i32,
+        day as i32,
+        (seconds_today / 3_600) as i32,
+        ((seconds_today / 60) % 60) as i32,
+        (seconds_today % 60) as i32,
+        0,
+    )
 }
 
 /// Format `qtm`'s time zone suffix: `Z` for UTC, otherwise a sign followed by
@@ -219,11 +301,15 @@ pub fn pdf_time_to_iso8601(pdf_time: &[u8]) -> Option<String> {
 ///
 /// qpdf computes this once per process (`static std::string now` in
 /// `libqpdf/QPDFJob_config.cc:914`).
-pub(crate) fn default_pdf_date() -> &'static [u8] {
+pub(crate) fn default_pdf_date() -> crate::Result<&'static [u8]> {
     static DEFAULT_DATE: OnceLock<String> = OnceLock::new();
-    DEFAULT_DATE
-        .get_or_init(|| qpdf_time_to_pdf_time(&get_current_qpdf_time()))
-        .as_bytes()
+    if let Some(date) = DEFAULT_DATE.get() {
+        return Ok(date.as_bytes());
+    }
+    // A function-local static whose initializer throws is initialized again
+    // on the next call, so an invalid `SOURCE_DATE_EPOCH` is not cached.
+    let date = qpdf_time_to_pdf_time(&get_current_qpdf_time()?);
+    Ok(DEFAULT_DATE.get_or_init(|| date).as_bytes())
 }
 
 #[cfg(unix)]
@@ -321,27 +407,14 @@ fn current_qpdf_time() -> Time {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    let days = (now / 86_400) as i64;
-    let seconds_today = now % 86_400;
-    let (year, month, day) = civil_from_days(days);
-    Time::new(
-        i32::from(year),
-        i32::from(month),
-        i32::from(day),
-        (seconds_today / 3_600) as i32,
-        ((seconds_today / 60) % 60) as i32,
-        (seconds_today % 60) as i32,
-        0,
-    )
+    utc_time_from_epoch(i64::try_from(now).unwrap_or(i64::MAX))
 }
 
-#[cfg(not(any(unix, windows)))]
-fn civil_from_days(days_since_epoch: i64) -> (u16, u8, u8) {
+fn civil_from_days(days_since_epoch: i64) -> (i64, i64, i64) {
     // Howard Hinnant's proleptic Gregorian conversion, with the Unix epoch
-    // at 1970-01-01. This is only a fallback for targets without qpdf's
-    // Unix or Windows local-time APIs.
-    let shifted = days_since_epoch + 719_468;
-    let era = shifted / 146_097;
+    // at 1970-01-01, as `std::chrono::year_month_day` computes it.
+    let shifted = days_since_epoch.saturating_add(719_468);
+    let era = shifted.div_euclid(146_097);
     let day_of_era = shifted - era * 146_097;
     let year_of_era =
         (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
@@ -351,7 +424,7 @@ fn civil_from_days(days_since_epoch: i64) -> (u16, u8, u8) {
     let day = day_of_year - (153 * month_part + 2) / 5 + 1;
     let month = month_part + if month_part < 10 { 3 } else { -9 };
     let year = year + i64::from(month <= 2);
-    (year as u16, month as u8, day as u8)
+    (year, month, day)
 }
 
 #[cfg(test)]
@@ -387,10 +460,51 @@ mod tests {
     }
 
     #[test]
+    fn parses_source_date_epoch_like_qpdf() {
+        use std::ffi::OsString;
+        assert_eq!(parse_source_date_epoch(None).unwrap(), None);
+        assert_eq!(
+            parse_source_date_epoch(Some(OsString::new())).unwrap(),
+            None
+        );
+        assert_eq!(
+            parse_source_date_epoch(Some(OsString::from("1612969439"))).unwrap(),
+            Some(1_612_969_439)
+        );
+        assert_eq!(
+            parse_source_date_epoch(Some(OsString::from("0"))).unwrap(),
+            Some(0)
+        );
+        for bad in ["potato", "-1", "+1", " 1", "12a", "99999999999999999999"] {
+            let err = parse_source_date_epoch(Some(OsString::from(bad))).unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                format!("invalid value for SOURCE_DATE_EPOCH: {bad}")
+            );
+            assert!(matches!(err, crate::Error::System(_)));
+        }
+    }
+
+    #[test]
+    fn converts_epoch_seconds_to_utc_time() {
+        let time = utc_time_from_epoch(1_612_969_439);
+        assert_eq!(qpdf_time_to_pdf_time(&time), "D:20210210150359Z");
+        assert_eq!(
+            qpdf_time_to_pdf_time(&utc_time_from_epoch(0)),
+            "D:19700101000000Z"
+        );
+        // Leap day and the last second of a day.
+        assert_eq!(
+            qpdf_time_to_pdf_time(&utc_time_from_epoch(951_868_799)),
+            "D:20000229235959Z"
+        );
+    }
+
+    #[test]
     fn caches_the_default_date() {
-        assert_eq!(default_pdf_date(), default_pdf_date());
-        assert!(pdf_time_to_qpdf_time(default_pdf_date()).is_some());
-        let now = get_current_qpdf_time();
+        assert_eq!(default_pdf_date().unwrap(), default_pdf_date().unwrap());
+        assert!(pdf_time_to_qpdf_time(default_pdf_date().unwrap()).is_some());
+        let now = current_qpdf_time();
         assert!(now.year >= 2000);
     }
 

@@ -206,11 +206,26 @@ impl<'a> Parser<'a> {
                 Ok(())
             }
             b"deterministic-id" => {
+                if self
+                    .job
+                    .configuration
+                    .writer
+                    .encryption_parameters()
+                    .is_some()
+                    || self.job.configuration.copy_encryption_applies_to_writer
+                {
+                    return Err(crate::job::lifecycle::deterministic_id_with_encryption_usage());
+                }
                 self.job.configuration.writer.set_deterministic_id(true);
                 Ok(())
             }
             b"empty" => self.select_empty_input(),
             b"encrypt" => {
+                // qpdf 12.4.3's argEncrypt calls Config::encrypt at once
+                // (`QPDFJob_argv.cc:192-197`), which rejects a deterministic ID.
+                if self.job.configuration.writer.deterministic_id() {
+                    return Err(crate::job::lifecycle::deterministic_id_with_encryption_usage());
+                }
                 let inherited = self.job.configuration.encryption_defaults.clone();
                 self.begin_segment(
                     Table::Encryption,
@@ -419,6 +434,9 @@ impl<'a> Parser<'a> {
             }
             b"copy-encryption" => {
                 let value = required_value(name, value, "file")?;
+                if self.job.configuration.writer.deterministic_id() {
+                    return Err(crate::job::lifecycle::deterministic_id_with_encryption_usage());
+                }
                 self.job.configuration.copy_encryption = Some(path_from_bytes(value));
                 self.job.configuration.copy_encryption_applies_to_writer = true;
                 self.job.configuration.writer.clear_encryption_parameters();

@@ -248,6 +248,9 @@ pub struct PdfWriter<'pdf, R: Read + Seek + 'static> {
     pdf: &'pdf mut Pdf<R>,
     settings: WriterSettings,
     output: Option<WriterOutput>,
+    /// qpdf's `m->filename`: the output description that seeds a
+    /// non-deterministic `/ID` (`QPDFWriter.cc:428,527,537,559`).
+    output_description: Vec<u8>,
     write_started: bool,
     write_succeeded: bool,
     result: Option<WriterResult>,
@@ -424,6 +427,11 @@ impl WriterConfiguration {
         self.settings.deterministic_id = value;
     }
 
+    /// Whether the deterministic changing trailer ID policy is set.
+    pub(crate) fn deterministic_id(&self) -> bool {
+        self.settings.deterministic_id
+    }
+
     /// Set qpdf's test-only static trailer ID policy.
     pub fn set_static_id(&mut self, value: bool) {
         self.settings.static_id = value;
@@ -583,6 +591,7 @@ impl<'pdf, R: Read + Seek + 'static> PdfWriter<'pdf, R> {
             pdf,
             settings: WriterSettings::default(),
             output: None,
+            output_description: b"unspecified".to_vec(),
             write_started: false,
             write_succeeded: false,
             result: None,
@@ -613,6 +622,7 @@ impl<'pdf, R: Read + Seek + 'static> PdfWriter<'pdf, R> {
             identifier: Some(QPDF_OUTPUT_PIPELINE),
             writer: Box::new(QpdfFileWriter::new(file)),
         });
+        self.output_description = path.as_os_str().as_encoded_bytes().to_vec();
         Ok(())
     }
 
@@ -623,6 +633,7 @@ impl<'pdf, R: Read + Seek + 'static> PdfWriter<'pdf, R> {
             identifier: None,
             writer: Box::new(writer),
         });
+        self.output_description = b"custom pipeline".to_vec();
         Ok(())
     }
 
@@ -630,6 +641,7 @@ impl<'pdf, R: Read + Seek + 'static> PdfWriter<'pdf, R> {
     pub fn set_output_memory(&mut self) -> Result<()> {
         self.ensure_output_unconfigured()?;
         self.output = Some(WriterOutput::Memory(None));
+        self.output_description = b"memory buffer".to_vec();
         Ok(())
     }
 
@@ -637,6 +649,7 @@ impl<'pdf, R: Read + Seek + 'static> PdfWriter<'pdf, R> {
     pub fn set_output_pipeline<P: Pipeline + 'static>(&mut self, pipeline: P) -> Result<()> {
         self.ensure_output_unconfigured()?;
         self.output = Some(WriterOutput::Pipeline(Box::new(pipeline)));
+        self.output_description = b"custom pipeline".to_vec();
         Ok(())
     }
 
@@ -1137,6 +1150,16 @@ impl<'pdf, R: Read + Seek + 'static> PdfWriter<'pdf, R> {
             options.encrypt = None;
             options.copy_encryption = None;
         }
+        // SOURCE_DATE_EPOCH requests reproducible output, so qpdf 12.4.3 uses
+        // a deterministic ID when no ID has been generated yet and the output
+        // is neither encrypted nor static-ID (`QPDFWriter.cc:2356-2361`).
+        if crate::qpdf_time::source_date_epoch()?.is_some()
+            && !options.encryption_generated_id
+            && !options.static_id
+        {
+            options.deterministic_id = true;
+        }
+        options.output_description = self.output_description.clone();
         Ok(options)
     }
 
@@ -1541,6 +1564,9 @@ impl Default for ProgressStateInner {
 /// Public callers configure [`PdfWriter`] directly.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct WriterOptions {
+    /// qpdf's `m->filename`, appended to the time in a non-deterministic
+    /// `/ID` seed (`QPDFWriter.cc:2112-2116`).
+    pub output_description: Vec<u8>,
     /// Whether encryption setup ran and therefore already generated an ID.
     ///
     /// qpdf generates the ID inside `doWriteSetup`'s encryption setup
@@ -2383,31 +2409,32 @@ pub(crate) const QPDF_STATIC_ID: [u8; 16] = [
     0x31, 0x41, 0x59, 0x26, 0x53, 0x58, 0x97, 0x93, 0x23, 0x84, 0x62, 0x64, 0x33, 0x83, 0x27, 0x95,
 ];
 
-/// Generate a fresh 16-byte file identifier.
+/// Generate qpdf's changing identifier `/ID[1]` for output that is not
+/// deterministic-ID (`QPDFWriter::generateID`, `QPDFWriter.cc:2069-2131`).
 ///
-/// Mirrors qpdf's default-`/ID` algorithm in spirit: an MD5 digest seeded from
-/// volatile per-invocation entropy (wall-clock nanoseconds, the process id, and
-/// a strictly-monotonic process-global counter).  MD5 is already a direct
-/// dependency, so no new crate is introduced.  The counter guarantees two calls
-/// within the same nanosecond tick still produce distinct identifiers, which is
-/// what makes "every save emits a different `/ID`" hold even for back-to-back
-/// writes in a tight loop.
-fn fresh_id_bytes() -> Result<[u8; 16]> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let pid = std::process::id();
-    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
-
-    let mut md5 = crate::md5::Md5::new()?;
-    md5.encode_data_incrementally(&nanos.to_le_bytes())?;
-    md5.encode_data_incrementally(&pid.to_le_bytes())?;
-    md5.encode_data_incrementally(&seq.to_le_bytes())?;
-    md5.digest()
+/// A static ID is the fixed π constant. Otherwise the seed is the current
+/// time in seconds (which `SOURCE_DATE_EPOCH` fixes), the output
+/// description, `" "`, `" QPDF "`, and the `/Info` string values; qpdf
+/// hashes it as a C string, so it stops at the first NUL.
+pub(crate) fn generate_changing_id<R: Read + Seek>(
+    pdf: &mut Pdf<R>,
+    options: &WriterOptions,
+) -> Result<Vec<u8>> {
+    if options.static_id {
+        return Ok(QPDF_STATIC_ID.to_vec());
+    }
+    let mut seed = crate::qpdf_time::get_current_time()?
+        .to_string()
+        .into_bytes();
+    seed.extend_from_slice(&options.output_description);
+    seed.extend_from_slice(b" ");
+    seed.extend_from_slice(b" QPDF ");
+    seed.extend_from_slice(&deterministic_id_info_suffix(pdf));
+    let length = seed
+        .iter()
+        .position(|&byte| byte == 0)
+        .unwrap_or(seed.len());
+    Ok(crate::md5::Md5::digest_of(&seed[..length])?.to_vec())
 }
 
 // ---------------------------------------------------------------------------
@@ -2802,7 +2829,7 @@ pub(crate) fn build_writer_setup<R: Read + Seek>(
     let generated_id = if uses_deterministic_id(options) {
         None
     } else if let Some(source) = options.copy_encryption.as_ref() {
-        let generated = generate_id_handle(None, options.static_id)?;
+        let generated = generate_id_handle(pdf, None, options)?;
         let id1 = generated
             .as_array()
             .and_then(|values| values.get(1).and_then(ObjectHandle::peek_as_string))
@@ -2813,10 +2840,7 @@ pub(crate) fn build_writer_setup<R: Read + Seek>(
         ]))
     } else {
         let source_id0 = source_permanent_id_handle(&pdf.trailer())?;
-        Some(generate_id_handle(
-            source_id0.as_deref(),
-            options.static_id,
-        )?)
+        Some(generate_id_handle(pdf, source_id0.as_deref(), options)?)
     };
 
     let encryption_parameters = if let Some(params) = options.encrypt.as_ref() {
@@ -3058,15 +3082,12 @@ pub(crate) fn source_permanent_id_value_handle(id: &ObjectHandle) -> Result<Opti
 /// handle, preserving the same source-permanent-id and changing-id rules as
 /// the writer's ordinary/static ID policy without crossing back through
 /// `Object`.
-pub(crate) fn generate_id_handle(
+pub(crate) fn generate_id_handle<R: Read + Seek>(
+    pdf: &mut Pdf<R>,
     source_id0: Option<&[u8]>,
-    static_id: bool,
+    options: &WriterOptions,
 ) -> Result<ObjectHandle> {
-    let changing_id = if static_id {
-        QPDF_STATIC_ID.to_vec()
-    } else {
-        fresh_id_bytes()?.to_vec()
-    };
+    let changing_id = generate_changing_id(pdf, options)?;
     let permanent_id = source_id0
         .filter(|id0| !id0.is_empty())
         .map(<[u8]>::to_vec)
@@ -3077,15 +3098,15 @@ pub(crate) fn generate_id_handle(
     ]))
 }
 
-/// Return qpdf's `QPDFWriter::generateID` logic error when deterministic ID
-/// data is requested before the writer has emitted any bytes.
+/// Return qpdf 12.4.3's `QPDFWriter::generateID` error for a deterministic
+/// ID requested for encrypted output.
 ///
-/// qpdf throws this exact message from `QPDFWriter.cc:1868-1874` when
-/// `setEncryptionParameters` or `copyEncryptionParameters` reaches
-/// `generateID` before the deterministic MD5 pipeline has produced its data.
+/// `setEncryptionParameters` and `copyEncryptionParameters` call
+/// `generateID(true)`, which refuses deterministic ID mode for an encrypted
+/// file (`QPDFWriter.cc:2101-2106`).
 pub(crate) fn generate_id_without_data() -> crate::Error {
-    crate::Error::Internal(
-        "INTERNAL ERROR: QPDFWriter::generateID has no data for deterministic ID.  This may happen if deterministic ID and file encryption are requested together."
+    crate::Error::System(
+        "QPDFWriter: unable to generated a deterministic ID because the file to be written is encrypted (even though the file may not require a password)"
             .to_string(),
     )
 }
@@ -3104,12 +3125,11 @@ pub(crate) fn deterministic_id_after_id_generation() -> crate::Error {
     )
 }
 
-/// Select qpdf's logic error for deterministic ID mode combined with
-/// encryption.
+/// Select qpdf's error for deterministic ID mode combined with encryption.
 ///
-/// Without `static_id`, `generateID` fails first because the deterministic
-/// digest has no data yet; with `static_id`, the encryption setup generates
-/// the static `/ID` and `pushMD5Pipeline` fails afterwards instead.
+/// Without `static_id`, `generateID` refuses the encrypted output; with
+/// `static_id`, the encryption setup generates the static `/ID` and the
+/// deterministic digest fails afterwards instead.
 pub(crate) fn deterministic_id_encryption_error(options: &WriterOptions) -> crate::Error {
     if options.static_id {
         deterministic_id_after_id_generation()
@@ -3223,11 +3243,7 @@ fn apply_encrypt_trailer_handle_entries<R: Read + Seek>(
         if let Some(id) = generated_id {
             trailer.replace_key(b"/ID", id.shallow_copy()?)?;
         } else {
-            let id1 = if options.static_id {
-                QPDF_STATIC_ID.to_vec()
-            } else {
-                fresh_id_bytes()?.to_vec() // cov:ignore: writes reuse the setup /ID; only in-crate tests, which share the process-wide provider, get here
-            };
+            let id1 = generate_changing_id(pdf, options)?; // cov:ignore: writes reuse the setup /ID; only in-crate tests, which share the process-wide provider, get here
             trailer.replace_key(
                 b"/ID",
                 ObjectHandle::array(vec![
@@ -3824,7 +3840,17 @@ mod final_handle_writer_tests {
         ))
         .expect("open specialized Generate fixture");
         let setup = WriterSetupState {
-            generated_id: Some(generate_id_handle(None, true).unwrap()),
+            generated_id: Some(
+                generate_id_handle(
+                    &mut pdf,
+                    None,
+                    &WriterOptions {
+                        static_id: true,
+                        ..WriterOptions::default()
+                    },
+                )
+                .unwrap(),
+            ),
             encryption_parameters: None,
             source_object_stream_data: BTreeMap::new(),
             generated_compressible: None,
@@ -4492,7 +4518,7 @@ mod final_handle_writer_tests {
         for (static_id, expected_message, dangling_refs_fixed_expected) in [
             (
                 false,
-                "INTERNAL ERROR: QPDFWriter::generateID has no data for deterministic ID",
+                "QPDFWriter: unable to generated a deterministic ID because the file to be written is encrypted",
                 false,
             ),
             (
@@ -4522,7 +4548,8 @@ mod final_handle_writer_tests {
                 .write()
                 .expect_err("deterministic ID with preserved encryption must fail");
             assert!(
-                matches!(error, Error::Internal(ref message) if message.starts_with(expected_message)),
+                matches!(error, Error::System(ref message) if !static_id && message.starts_with(expected_message))
+                    || matches!(error, Error::Internal(ref message) if static_id && message.starts_with(expected_message)),
                 "static_id={static_id}: unexpected error {error:?}"
             );
             assert_eq!(

@@ -4896,7 +4896,8 @@ fn run_propagates_copy_encryption_error_with_qpdf_source_context() {
         .unwrap()
         .output_file(&output)
         .unwrap()
-        .copy_encryption(donor.clone(), b"wrong-password".to_vec());
+        .copy_encryption(donor.clone(), b"wrong-password".to_vec())
+        .unwrap();
 
     let error = job
         .run()
@@ -6377,6 +6378,7 @@ fn config_add_page_spec_matches_the_json_configured_path_single_source() {
         .output_file(&via_config)
         .unwrap()
         .deterministic_id()
+        .unwrap()
         .add_page_spec(".", "2-3,1", None)
         .unwrap();
     assert_eq!(config_job.run().unwrap(), JobExitCode::Success);
@@ -6601,7 +6603,8 @@ fn config_plaintext_copy_encryption_is_a_noop_for_an_encrypted_primary() {
         .unwrap()
         .output_file(&output)
         .unwrap()
-        .copy_encryption(&donor, Vec::new());
+        .copy_encryption(&donor, Vec::new())
+        .unwrap();
 
     assert_eq!(job.run().unwrap(), JobExitCode::Success);
     let pdf = Pdf::open(BufReader::new(File::open(output).unwrap())).unwrap();
@@ -6713,6 +6716,7 @@ fn config_add_attachment_matches_the_json_configured_path() {
         .output_file(&via_config)
         .unwrap()
         .deterministic_id()
+        .unwrap()
         .add_attachment(AttachmentAddOptions {
             path: attachment.clone(),
             key: b"a.pdf".to_vec(),
@@ -6777,6 +6781,7 @@ fn config_remove_attachment_matches_the_json_configured_path() {
         .output_file(&via_config)
         .unwrap()
         .deterministic_id()
+        .unwrap()
         .remove_attachment(key.clone());
     assert_eq!(config_job.run().unwrap(), JobExitCode::Success);
 
@@ -6819,6 +6824,7 @@ fn config_copy_attachments_from_matches_the_json_configured_path() {
         .output_file(&via_config)
         .unwrap()
         .deterministic_id()
+        .unwrap()
         .copy_attachments_from(donor.clone(), Vec::new(), b"donor-".to_vec());
     assert_eq!(config_job.run().unwrap(), JobExitCode::Success);
 

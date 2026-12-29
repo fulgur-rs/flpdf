@@ -527,8 +527,9 @@ impl PlainWritePlan {
             match setup_generated_id.cloned() {
                 Some(id) => Some(id), // cov:ignore: no caller hands this plan a setup /ID
                 None => Some(crate::writer::generate_id_handle(
+                    pdf,
                     source_id0.as_deref(),
-                    options.static_id,
+                    options,
                 )?), // cov:ignore: writes reuse the setup /ID; only in-crate tests, which share the process-wide provider, get here
             }
         };
