@@ -63,3 +63,6 @@ tests/fixtures/qpdf12-remove/*.json -text
 tests/fixtures/qpdf12-annot/*.pdf -text -diff
 tests/fixtures/qpdf12-annot/*.stdout -text
 tests/fixtures/qpdf12-annot/*.stderr -text
+tests/fixtures/qpdf12-jpeg/*.pdf -text -diff
+tests/fixtures/qpdf12-jpeg/*.stdout -text
+tests/fixtures/qpdf12-jpeg/*.stderr -text

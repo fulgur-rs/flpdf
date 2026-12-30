@@ -6182,6 +6182,7 @@ mod tests {
             config.oi_min_width("43").expect("qpdf width threshold");
             config.oi_min_height("44").expect("qpdf height threshold");
             config.oi_min_area("45").expect("qpdf area threshold");
+            config.jpeg_quality(" +0").expect("qpdf jpeg quality");
         }
 
         assert!(job.configuration.image_options.keep_inline_images);
@@ -6189,8 +6190,14 @@ mod tests {
         assert_eq!(job.configuration.image_options.min_width, 43);
         assert_eq!(job.configuration.image_options.min_height, 44);
         assert_eq!(job.configuration.image_options.min_area, 45);
+        assert_eq!(job.configuration.image_options.jpeg_quality, 0);
 
         let mut invalid = Job::new();
+        assert!(matches!(
+            invalid.config().jpeg_quality("101"),
+            Err(error) if error.to_string()
+                == "invalid jpeg-quality: must be a number between 0 and 100"
+        ));
         assert!(matches!(
             invalid.config().ii_min_bytes("-1"),
             Err(Error::System(message)) if message.contains("underflow")
@@ -7701,6 +7708,19 @@ mod tests {
             assert_eq!(
                 parse_job_compression_level(value).unwrap_err().to_string(),
                 "invalid compression-level: must be a number between 1 and 9",
+                "{value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn job_json_jpeg_quality_uses_qpdf_to_int() {
+        assert_eq!(parse_job_jpeg_quality(b"0").unwrap(), 0);
+        assert_eq!(parse_job_jpeg_quality(b" 100").unwrap(), 100);
+        for value in [&b"101"[..], b"-1", b"x", b""] {
+            assert_eq!(
+                parse_job_jpeg_quality(value).unwrap_err().to_string(),
+                "invalid jpeg-quality: must be a number between 0 and 100",
                 "{value:?}"
             );
         }

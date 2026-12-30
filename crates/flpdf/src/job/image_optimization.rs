@@ -442,6 +442,8 @@ mod tests {
             width: width as u32,
             height: height as u32,
             pixel_format: libjpeg_turbo_rs::PixelFormat::Grayscale,
+            decode_level: DecodeLevel::Specialized,
+            quality: None,
         }
     }
 
@@ -507,6 +509,12 @@ mod tests {
 
         assert_eq!(qpdf_dimension(&ObjectHandle::real(200.9)).unwrap(), 200);
         assert_eq!(qpdf_dimension(&ObjectHandle::real(f64::NAN)).unwrap(), 0);
+        assert_eq!(qpdf_dimension(&ObjectHandle::real(-0.5)).unwrap(), 0);
+        assert_eq!(qpdf_dimension(&ObjectHandle::real(4_294_967_552.0)).unwrap(), 0);
+        assert_eq!(
+            qpdf_dimension(&ObjectHandle::real(4_294_967_295.0)).unwrap(),
+            u32::MAX
+        );
         assert_eq!(qpdf_dimension(&ObjectHandle::integer(-1)).unwrap(), 0);
         assert_eq!(
             qpdf_dimension(&ObjectHandle::integer(i64::MAX)).unwrap(),
@@ -528,7 +536,7 @@ mod tests {
     #[test]
     fn optimizer_preflight_evaluate_and_provider_share_the_same_source() {
         let image = direct_image(200, 200, vec![128; 40_000]);
-        assert!(ImageOptimizer::preflight(&image).unwrap());
+        assert!(ImageOptimizer::preflight(&image, ImageOptimizationOptions::default()).unwrap());
         let optimizer = prepared_gray_optimizer(200, 200, vec![128; 40_000]);
         assert!(matches!(
             optimizer.evaluate().unwrap(),
@@ -550,5 +558,21 @@ mod tests {
             optimizer.evaluate().unwrap(),
             Some(Evaluation::NotSmaller)
         ));
+    }
+
+    #[test]
+    fn a_jpeg_quality_decodes_everything_and_configures_the_encoder() {
+        let default = ImageOptimizationOptions::default();
+        assert_eq!(default.jpeg_quality, -1);
+        assert_eq!(ImageOptimizer::decode_level(default), DecodeLevel::Specialized);
+        assert_eq!(ImageOptimizer::quality(default), None);
+        for (quality, expected) in [(0, Some(0)), (100, Some(100))] {
+            let options = ImageOptimizationOptions {
+                jpeg_quality: quality,
+                ..default
+            };
+            assert_eq!(ImageOptimizer::decode_level(options), DecodeLevel::All);
+            assert_eq!(ImageOptimizer::quality(options), expected);
+        }
     }
 }
