@@ -11,6 +11,7 @@ pub mod check;
 pub(crate) mod hint_page;
 pub(crate) mod hint_shared;
 pub(crate) mod hint_stream;
+pub(crate) mod lin_data;
 pub(crate) mod part1;
 pub(crate) mod plan;
 pub(crate) mod renumber;

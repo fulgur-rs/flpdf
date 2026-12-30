@@ -92,6 +92,7 @@ impl CompactObjectUserSet {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn contains(&self, user: &ObjectUser) -> bool {
         match self {
             Self::Small(values) => values.binary_search(user).is_ok(),
@@ -99,6 +100,7 @@ impl CompactObjectUserSet {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         match self {
             Self::Small(values) => values.len(),
@@ -331,7 +333,7 @@ impl Optimization {
         Ok(maps)
     }
 
-    fn prepare_pdf<R: Read + Seek>(
+    pub(crate) fn prepare_pdf<R: Read + Seek>(
         pdf: &mut Pdf<R>,
         allow_changes: bool,
     ) -> crate::Result<Option<crate::pages::repair::PreparedPages>> {
