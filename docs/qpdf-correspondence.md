@@ -1257,6 +1257,9 @@ writer は live `ObjectHandle` から trailer と `/ID` を取得する。
 compression levelへ適用され、`recompressFlate` (`QPDFJob_config.cc:498-503`、
 `QPDFJob.cc:2870-2872`) は `QPDFWriter::willFilterStream`
 (`QPDFWriter.cc:1260-1270`) の lone-`/FlateDecode` preserve gateだけを解除する。
+qpdf 12.4.3 の gate（`QPDFWriter.cc:1559-1567`）は `Filter.size() == 1 ? Filter[0] : null`
+を見るので、`[/FlateDecode]`・`[/Fl]` の 1 要素配列も bare name と同じく再圧縮しない
+（`writer/plain/body.rs::canonical_is_lone_flate`）。
 flpdfは `WriterSettings`/`WriterOptions` の `compression_level` と
 `pipeline/flate.rs::Flate::set_compression_level` で同じ設定順を保持し、
 CLIのtop-levelとnative rewriteの両方をcanonical `PdfWriter`へ接続する。
