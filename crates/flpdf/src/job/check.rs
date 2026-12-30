@@ -625,8 +625,10 @@ fn create_document_helpers<R: Read + Seek + 'static>(
     first_page: Option<&ObjectHandle>,
 ) -> Result<()> {
     AcroFormDocumentHelper::new(pdf)?;
-    EmbeddedFileDocumentHelper::new(pdf);
-    PageLabelDocumentHelper::new(pdf);
+    // The first query on each helper runs the validation qpdf's cached
+    // document helpers perform when they are created.
+    EmbeddedFileDocumentHelper::new(pdf).has_embedded_files()?;
+    PageLabelDocumentHelper::new(pdf).has_page_labels()?;
     let mut outlines = OutlineDocumentHelper::new(pdf);
     let tree = outlines.get_tree()?;
     outlines.resolve_named_dest(ObjectHandle::string(b"dummy".to_vec()))?;

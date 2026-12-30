@@ -120,11 +120,23 @@ fn embedded_files_tree_with_options<R: Read + Seek>(
         return Ok(None);
     }
 
-    let mut tree = NameTree::new_with_options(root, auto_repair);
+    let mut tree = embedded_files_name_tree(root, auto_repair);
     if let Some(max_depth) = max_depth {
         tree.set_max_depth(max_depth);
     }
+    // qpdf 12.4.3 validates, and repairs, the tree once when the document's
+    // embedded-file helper is created (`QPDFEmbeddedFileDocumentHelper.cc:63-77`).
+    if !pdf.embedded_files_validated {
+        pdf.embedded_files_validated = true;
+        tree.validate(pdf, true)?;
+    }
     Ok(Some(tree))
+}
+
+/// qpdf 12.4.3 accepts only dictionary values in `/EmbeddedFiles`
+/// (`QPDFEmbeddedFileDocumentHelper.cc:69-73,99-101`).
+fn embedded_files_name_tree(root: ObjectHandle, auto_repair: bool) -> NameTree {
+    NameTree::new_with_validator(root, |value| value.try_is_dictionary(), auto_repair)
 }
 
 impl<'a, R: Read + Seek> EmbeddedFileDocumentHelper<'a, R> {
@@ -166,7 +178,7 @@ impl<'a, R: Read + Seek> EmbeddedFileDocumentHelper<'a, R> {
 
         let root = self.new_empty_embedded_files_root(&names)?;
 
-        Ok(Some(NameTree::new(root)))
+        Ok(Some(embedded_files_name_tree(root, true)))
     }
 
     fn new_empty_embedded_files_root(&mut self, names: &ObjectHandle) -> Result<ObjectHandle> {
