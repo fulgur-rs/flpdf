@@ -2580,7 +2580,13 @@ impl<K: TreeKey> NNTree<K> {
                         continue;
                     }
                     cursor.path[last_index].kid_number = kid_number;
-                    let kid = self.prepare_kid(pdf, &parent, kid_number, kid_object)?;
+                    // qpdf's getNextKid hands the sibling straight to deepen,
+                    // which neither warns about nor converts a direct kid it
+                    // starts from (`libqpdf/NNTree.cc:77-90,104-108`).
+                    let kid = match kid_object.object_ref() {
+                        Some(object_ref) => NodeHandle::indirect(object_ref, kid_object),
+                        None => parent.direct_kid(kid_number, kid_object),
+                    };
                     if self.descend(pdf, cursor, kid, !backward, false, false)? {
                         let item_number = cursor
                             .item_number
