@@ -214,3 +214,67 @@ fn iteration_stops_at_a_kid_that_is_not_a_dictionary() {
     assert!(tree.as_map(&mut pdf).unwrap().is_empty());
     assert_eq!(warnings(&pdf), [tree_warning("kid number 0 is invalid")]);
 }
+
+#[test]
+fn iteration_skips_an_invalid_first_value_in_the_next_kid() {
+    let (mut pdf, root) = empty_pdf_with_root(
+        b"<< /Kids [ << /Names [(a) << >>] /Limits [(a) (a)] >> \
+          << /Names [(b) 1 (c) << >>] /Limits [(b) (c)] >> ] >>",
+    );
+    let mut tree = NameTree::new_with_validator(root, is_dictionary, false);
+
+    let keys = tree
+        .as_map(&mut pdf)
+        .unwrap()
+        .into_keys()
+        .collect::<Vec<_>>();
+    assert_eq!(keys, [b"a".to_vec(), b"c".to_vec()]);
+    assert_eq!(
+        warnings(&pdf),
+        [
+            tree_warning("kid number 0 is not an indirect object"),
+            "empty PDF (Name/Number tree node): item 1 is invalid".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn validate_propagates_a_validator_error() {
+    let (mut pdf, root) = empty_pdf_with_root(b"<< /Names [(a) << >>] >>");
+    let mut tree = NameTree::new_with_validator(
+        root,
+        |_| Err(Error::Internal("validator failed".to_owned())),
+        true,
+    );
+
+    let error = tree.validate(&mut pdf, true).unwrap_err();
+    assert!(matches!(error, Error::Internal(ref message) if message == "validator failed"));
+    assert!(warnings(&pdf).is_empty());
+}
+
+#[test]
+fn iteration_leaves_a_direct_sibling_kid_direct_under_auto_repair() {
+    let (mut pdf, root) = empty_pdf_with_root(
+        b"<< /Kids [ << /Names [(a) << >>] /Limits [(a) (a)] >> \
+          << /Names [(b) 1 (c) << >>] /Limits [(b) (c)] >> ] >>",
+    );
+    let mut tree = NameTree::new_with_validator(root.clone(), is_dictionary, true);
+
+    let keys = tree
+        .as_map(&mut pdf)
+        .unwrap()
+        .into_keys()
+        .collect::<Vec<_>>();
+    assert_eq!(keys, [b"a".to_vec(), b"c".to_vec()]);
+    assert_eq!(
+        unparse(&root),
+        "<< /Kids [ 4 0 R << /Limits [ (b) (c) ] /Names [ (b) 1 (c) << >> ] >> ] >>"
+    );
+    assert_eq!(
+        warnings(&pdf),
+        [
+            tree_warning("converting kid number 0 to an indirect object"),
+            "empty PDF (Name/Number tree node): item 1 is invalid".to_owned(),
+        ]
+    );
+}
