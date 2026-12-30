@@ -16,10 +16,10 @@ METADATA = b"<x:xmpmeta xmlns:x='adobe:ns:meta/'/>"
 def pdf(info_entries, extra_objects=(), info_body=None):
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R /Metadata 5 0 R /StructTreeRoot 6 0 R"
-        b" /MarkInfo << /Marked true >> /AcroForm 7 0 R >>",
+        + b" /MarkInfo << /Marked true >> /AcroForm 7 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]"
-        b" /Resources << >> /Contents 4 0 R >>",
+        + b" /Resources << >> /Contents 4 0 R >>",
         None,
         None,
         b"<< /Type /StructTreeRoot >>",
