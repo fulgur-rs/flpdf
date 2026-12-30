@@ -8,7 +8,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.1'
         - 'codecov/codecov-action@v7.1.1'
-        - 'fulgur-rs/flpdf-qtest@6872062a0abd84c6dafb75e5248d24a73982e0ce'
+        - 'fulgur-rs/flpdf-qtest@09fcc3916de1aef776aa2f81d708b9de7456d4e5'
         - 'fulgur-rs/flpdf-qtest@v1'
         - 'swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16'
         - 'taiki-e/install-action@v2.87.28'
@@ -71,9 +71,9 @@ dependencies:
         repo_id: 200299178
         uses:
             - 'actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd'
-    'fulgur-rs/flpdf-qtest@6872062a0abd84c6dafb75e5248d24a73982e0ce':
+    'fulgur-rs/flpdf-qtest@09fcc3916de1aef776aa2f81d708b9de7456d4e5':
         ref: 'main'
-        commit: 'sha1-6872062a0abd84c6dafb75e5248d24a73982e0ce'
+        commit: 'sha1-09fcc3916de1aef776aa2f81d708b9de7456d4e5'
         owner_id: 277315619
         repo_id: 1236782438
         uses:

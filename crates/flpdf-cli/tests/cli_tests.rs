@@ -783,18 +783,21 @@ fn recovery_help_text_matches_qpdf_wording() {
     assert!(suppress_recovery.contains("Avoid attempting to recover when errors are found"));
 }
 
+/// qpdf 12.4.3 rejects a parameter on an option registered with `addBare`
+/// (`QPDFArgParser.cc:344-349`).
 #[test]
-fn check_accepts_qpdf_bare_flag_with_discarded_equals_value() {
+fn check_rejects_a_parameter_like_qpdf() {
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     cmd.args([
         "--check=ignored",
         "../../tests/fixtures/compat/one-page.pdf",
     ])
     .assert()
-    .success()
-    .stdout(predicate::str::contains(format!(
-        "File is not encrypted{EOL}"
-    )));
+    .code(2)
+    .stdout("")
+    .stderr(predicate::str::contains(
+        "--check does not take a parameter, but \"ignored\" was given",
+    ));
 }
 
 #[test]
@@ -1327,53 +1330,25 @@ fn rewrite_default_is_qpdf_equivalent_full_rewrite() {
     );
 }
 
+/// qpdf 12.4.3 rejects `--compression-level=10` while it parses argv
+/// (`QPDFJob_config.cc:22-36,181-185`), so no stream is written.
 #[test]
-fn invalid_compression_level_retries_each_stream_like_qpdf() {
+fn invalid_compression_level_is_a_usage_error_like_qpdf() {
     let temp = tempfile::tempdir().unwrap();
     let input = "../../tests/fixtures/compat/one-page.pdf";
-    let qpdf_output = temp.path().join("qpdf-invalid-level.pdf");
-    let flpdf_output = temp.path().join("flpdf-invalid-level.pdf");
+    let output = temp.path().join("invalid-level.pdf");
 
-    let qpdf = ProcessCommand::new("qpdf")
-        .args(["--recompress-flate", "--compression-level=10", input])
-        .arg(&qpdf_output)
-        .output()
-        .expect("qpdf 11.9.0 must be available");
-    assert_eq!(qpdf.status.code(), Some(3));
-
-    let flpdf = Command::cargo_bin("flpdf")
+    Command::cargo_bin("flpdf")
         .unwrap()
         .env("FLPDF_PROGNAME", "qpdf")
         .args(["--recompress-flate", "--compression-level=10", input])
-        .arg(&flpdf_output)
-        .output()
-        .unwrap();
-    assert_eq!(flpdf.status.code(), Some(3));
-    assert!(
-        contains(
-            &qpdf.stderr,
-            b"stream will be re-processed without filtering"
-        ) && contains(
-            &flpdf.stderr,
-            b"stream will be re-processed without filtering"
-        ),
-        "both writers must report the per-stream raw retry"
-    );
-    assert!(
-        flpdf_output.exists(),
-        "the recovered output must be retained"
-    );
-
-    let check = ProcessCommand::new("qpdf")
-        .args(["--check"])
-        .arg(&flpdf_output)
-        .output()
-        .expect("qpdf --check");
-    assert!(
-        check.status.success(),
-        "the per-stream fallback must leave a valid PDF: {}",
-        String::from_utf8_lossy(&check.stderr)
-    );
+        .arg(&output)
+        .assert()
+        .code(2)
+        .stderr(qpdf_prefixed_usage(
+            "invalid compression-level: must be a number between 1 and 9",
+        ));
+    assert!(!output.exists());
 }
 
 #[test]
@@ -6587,70 +6562,12 @@ fn rewrite_remove_unreferenced_resources_no_accepted() {
 
 // ── newline-before-endstream ──────────────────────────────────────────────────
 
+/// `--newline-before-endstream` is a bare option in qpdf
+/// (`auto_job_init.hh`), so qpdf 12.4.3 rejects every `=value` spelling
+/// (`QPDFArgParser.cc:344-349`) before it reads any file.
 #[test]
-fn rewrite_newline_before_endstream_y_accepted_and_produces_valid_output() {
-    let temp = tempfile::tempdir().unwrap();
-    let input = temp.path().join("in.pdf");
-    let output = temp.path().join("out.pdf");
-    std::fs::write(&input, one_page_pdf_bytes()).unwrap();
-
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args(["--newline-before-endstream=y"])
-        .arg(&input)
-        .arg(&output)
-        .assert()
-        .success();
-
-    assert!(output.exists());
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args(["--check", output.to_str().unwrap()])
-        .assert()
-        .success();
-}
-
-#[test]
-fn rewrite_newline_before_endstream_n_accepted_and_produces_valid_output() {
-    let temp = tempfile::tempdir().unwrap();
-    let input = temp.path().join("in.pdf");
-    let output = temp.path().join("out.pdf");
-    std::fs::write(&input, one_page_pdf_bytes()).unwrap();
-
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args(["--newline-before-endstream=n"])
-        .arg(&input)
-        .arg(&output)
-        .assert()
-        .success();
-
-    assert!(output.exists());
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args(["--check", output.to_str().unwrap()])
-        .assert()
-        .success();
-}
-
-/// Every `--newline-before-endstream` spelling enables the option, because
-/// qpdf registers it with `QPDFArgParser::addBare` (`auto_job_init.hh:58`):
-/// `choices` stays empty, and the dispatch loop only rejects a supplied
-/// parameter when `choices` is non-empty (`QPDFArgParser.cc:99-103,505-534`),
-/// so any `=value` is parsed off and discarded before the handler fires.
-///
-/// `never` is covered here alongside `garbage` on purpose. flpdf-cli used to
-/// accept `=never` as a value meaning "leave the option off", which inverted
-/// what real qpdf does with the very same argv token.
-#[test]
-fn rewrite_newline_before_endstream_every_spelling_uses_qpdf_bare_flag_behavior() {
-    for spelling in [
-        "--newline-before-endstream",
-        "--newline-before-endstream=y",
-        "--newline-before-endstream=n",
-        "--newline-before-endstream=never",
-        "--newline-before-endstream=garbage",
-    ] {
+fn rewrite_newline_before_endstream_rejects_every_parameter_like_qpdf() {
+    for value in ["y", "n", "never", "garbage", ""] {
         let temp = tempfile::tempdir().unwrap();
         let input = temp.path().join("in.pdf");
         let output = temp.path().join("out.pdf");
@@ -6658,23 +6575,18 @@ fn rewrite_newline_before_endstream_every_spelling_uses_qpdf_bare_flag_behavior(
 
         Command::cargo_bin("flpdf")
             .unwrap()
-            .args(["--compress-streams=n", spelling])
+            .args([
+                "--compress-streams=n".to_owned(),
+                format!("--newline-before-endstream={value}"),
+            ])
             .arg(&input)
             .arg(&output)
             .assert()
-            .success();
-
-        let output_bytes = std::fs::read(&output).unwrap();
-        assert!(
-            contains(&output_bytes, b"q Q\nendstream"),
-            "`{spelling}` should enable the newline, as qpdf's bare flag does"
-        );
-
-        Command::cargo_bin("flpdf")
-            .unwrap()
-            .args(["--check", output.to_str().unwrap()])
-            .assert()
-            .success();
+            .code(2)
+            .stderr(predicate::str::contains(format!(
+                "--newline-before-endstream does not take a parameter, but \"{value}\" was given"
+            )));
+        assert!(!output.exists(), "{value}");
     }
 }
 
@@ -6690,10 +6602,7 @@ fn rewrite_newline_before_endstream_every_spelling_uses_qpdf_bare_flag_behavior(
 fn rewrite_repeated_newline_before_endstream_is_accepted_like_qpdf() {
     for repeat in [
         ["--newline-before-endstream", "--newline-before-endstream"],
-        [
-            "--newline-before-endstream",
-            "--newline-before-endstream=never",
-        ],
+        ["--newline-before-endstream", "-newline-before-endstream"],
     ] {
         let temp = tempfile::tempdir().unwrap();
         let input = temp.path().join("in.pdf");
@@ -6720,8 +6629,8 @@ fn rewrite_repeated_newline_before_endstream_is_accepted_like_qpdf() {
 /// Omitting the flag is the only way to get qpdf's default framing, where
 /// exactly `/Length` bytes sit between `stream` and `endstream`. This is the
 /// counterpart of the spelling sweep above: the writer's "no newline" state
-/// stays reachable, just not through an `=never` argv token qpdf cannot parse
-/// the same way.
+/// stays reachable, just not through an `=never` argv token, which qpdf
+/// rejects.
 #[test]
 fn rewrite_without_newline_before_endstream_keeps_qpdf_default_framing() {
     let temp = tempfile::tempdir().unwrap();
@@ -6747,7 +6656,7 @@ fn rewrite_without_newline_before_endstream_keeps_qpdf_default_framing() {
 // ── combination tests ─────────────────────────────────────────────────────────
 
 #[test]
-fn rewrite_full_rewrite_with_compress_n_and_newline_n() {
+fn rewrite_full_rewrite_with_compress_n_and_newline() {
     let temp = tempfile::tempdir().unwrap();
     let input = temp.path().join("in.pdf");
     let output = temp.path().join("out.pdf");
@@ -6755,7 +6664,7 @@ fn rewrite_full_rewrite_with_compress_n_and_newline_n() {
 
     Command::cargo_bin("flpdf")
         .unwrap()
-        .args(["--compress-streams=n", "--newline-before-endstream=n"])
+        .args(["--compress-streams=n", "--newline-before-endstream"])
         .arg(&input)
         .arg(&output)
         .assert()
@@ -8058,13 +7967,8 @@ qpdf --help             general help and a topic list{EOL}{EOL}"
 
 #[test]
 fn add_attachment_equals_form_with_no_positional_matches_qpdf_usage() {
-    // qpdf's `--add-attachment` is a bare option: `--add-attachment=x --`
-    // silently discards `x` and, finding no positional file token before
-    // the terminator, exits 2 ("add attachment: no file specified";
-    // confirmed against /usr/bin/qpdf 11.9.0). Before this fix, flpdf's
-    // pre-scanner did not recognize the `=`-form token at all, so it
-    // dispatched to the add-attachment path with an empty captured segment
-    // list and silently wrote a successful output with nothing embedded.
+    // qpdf's `--add-attachment` is a bare option, so qpdf 12.4.3 rejects
+    // `--add-attachment=x` (`QPDFArgParser.cc:344-349`).
     let temp = tempfile::tempdir().unwrap();
     let input = minimal_pdf_temp();
     let attachment = temp.path().join("one.txt");
@@ -8082,7 +7986,10 @@ fn add_attachment_equals_form_with_no_positional_matches_qpdf_usage() {
         ])
         .assert()
         .code(2)
-        .stderr(qpdf_prefixed_usage("add attachment: no file specified"));
+        .stderr(qpdf_prefixed_usage(&format!(
+            "--add-attachment does not take a parameter, but \"{}\" was given",
+            attachment.to_str().unwrap()
+        )));
 
     assert!(!output.exists());
 }
@@ -8162,10 +8069,9 @@ fn add_attachment_invalid_modification_date_matches_qpdf_usage() {
 }
 
 #[test]
-fn add_attachment_equals_form_with_a_positional_embeds_it_and_drops_the_equals_value() {
-    // Confirmed against /usr/bin/qpdf 11.9.0: `--add-attachment=bogus.txt
-    // payload.txt --` embeds `payload.txt` (the plain positional token)
-    // and silently drops `bogus.txt` (the discarded `=value`).
+fn add_attachment_equals_form_with_a_positional_is_rejected_like_qpdf() {
+    // qpdf 12.4.3 rejects a parameter on the bare `--add-attachment`
+    // (`QPDFArgParser.cc:344-349`) before it looks at the positional.
     let temp = tempfile::tempdir().unwrap();
     let input = minimal_pdf_temp();
     let bogus = temp.path().join("bogus.txt");
@@ -8176,6 +8082,7 @@ fn add_attachment_equals_form_with_a_positional_embeds_it_and_drops_the_equals_v
 
     Command::cargo_bin("flpdf")
         .unwrap()
+        .env("FLPDF_PROGNAME", "qpdf")
         .args([
             input.path().to_str().unwrap(),
             &format!("--add-attachment={}", bogus.to_str().unwrap()),
@@ -8184,15 +8091,12 @@ fn add_attachment_equals_form_with_a_positional_embeds_it_and_drops_the_equals_v
             output.to_str().unwrap(),
         ])
         .assert()
-        .success();
-
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args(["--list-attachments", output.to_str().unwrap()])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("payload.txt"))
-        .stdout(predicate::str::contains("bogus.txt").not());
+        .code(2)
+        .stderr(qpdf_prefixed_usage(&format!(
+            "--add-attachment does not take a parameter, but \"{}\" was given",
+            bogus.to_str().unwrap()
+        )));
+    assert!(!output.exists());
 }
 
 #[test]
@@ -8960,57 +8864,47 @@ fn copy_attachments_from_with_prefix() {
 }
 
 #[test]
-fn bare_segment_equals_forms_discard_attached_values_like_qpdf() {
+fn bare_segment_equals_forms_are_rejected_like_qpdf() {
+    // `--encrypt`, `--pages` and `--copy-attachments-from` are bare options,
+    // so qpdf 12.4.3 rejects a parameter on them (`QPDFArgParser.cc:344-349`).
     let temp = tempfile::tempdir().unwrap();
     let one_page = "../../tests/fixtures/compat/one-page.pdf";
-
-    let encrypted = temp.path().join("encrypted.pdf");
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args([
-            "--encrypt=discarded",
-            "user",
-            "owner",
-            "256",
-            "--",
-            one_page,
-        ])
-        .arg(&encrypted)
-        .assert()
-        .success();
-
-    let pages = temp.path().join("pages.pdf");
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args([one_page, "--pages=discarded", one_page, "--"])
-        .arg(&pages)
-        .assert()
-        .success();
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args(["--show-npages", pages.to_str().unwrap()])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("1"));
-
-    let copied = temp.path().join("copied.pdf");
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args([
-            one_page,
-            "--copy-attachments-from=discarded",
-            "../../tests/fixtures/compat/attachment-two-page.pdf",
-            "--",
-        ])
-        .arg(&copied)
-        .assert()
-        .success();
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args(["--list-attachments", copied.to_str().unwrap()])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("attachment.txt"));
+    let output = temp.path().join("out.pdf");
+    for (option, args) in [
+        (
+            "encrypt",
+            vec![
+                "--encrypt=discarded",
+                "user",
+                "owner",
+                "256",
+                "--",
+                one_page,
+            ],
+        ),
+        ("pages", vec![one_page, "--pages=discarded", one_page, "--"]),
+        (
+            "copy-attachments-from",
+            vec![
+                one_page,
+                "--copy-attachments-from=discarded",
+                "../../tests/fixtures/compat/attachment-two-page.pdf",
+                "--",
+            ],
+        ),
+    ] {
+        Command::cargo_bin("flpdf")
+            .unwrap()
+            .env("FLPDF_PROGNAME", "qpdf")
+            .args(args)
+            .arg(&output)
+            .assert()
+            .code(2)
+            .stderr(qpdf_prefixed_usage(&format!(
+                "--{option} does not take a parameter, but \"discarded\" was given"
+            )));
+        assert!(!output.exists(), "{option}");
+    }
 }
 
 /// qpdf 11.9.0 (observed): `--verbose --copy-attachments-from FILE` prints

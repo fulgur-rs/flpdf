@@ -1505,11 +1505,14 @@ fn encrypt_v5_r6_both_passwords_no_allow_insecure_succeeds() {
     assert!(output.exists(), "both-password 256 encryption must succeed");
 }
 
-/// qpdf's bare-option parser discards an attached `=value` for
-/// `--allow-insecure`, so both forms enable the option.
+/// `--allow-insecure` is a bare option, so qpdf 12.4.3 rejects an attached
+/// `=value` (`QPDFArgParser.cc:344-349`).
 #[test]
-fn encrypt_allow_insecure_ignores_an_attached_value() {
-    for form in ["--allow-insecure=false", "--allow-insecure="] {
+fn encrypt_allow_insecure_rejects_an_attached_value() {
+    for (form, value) in [
+        ("--allow-insecure=false", "false"),
+        ("--allow-insecure=", ""),
+    ] {
         let tmp = tempfile::tempdir().unwrap();
         let output = tmp.path().join("insecure.pdf");
         Command::cargo_bin("flpdf")
@@ -1518,11 +1521,11 @@ fn encrypt_allow_insecure_ignores_an_attached_value() {
             .arg(fixture(UNENCRYPTED_FIXTURE))
             .arg(&output)
             .assert()
-            .success();
-        assert!(
-            output.exists(),
-            "attached value must be discarded for {form:?}"
-        );
+            .code(2)
+            .stderr(predicates::str::contains(format!(
+                "--allow-insecure does not take a parameter, but \"{value}\" was given"
+            )));
+        assert!(!output.exists(), "{form:?}");
     }
 }
 
@@ -3864,9 +3867,10 @@ fn encrypt_force_r5_rejected_for_40_bit() {
         .stderr(predicates::str::contains("--force-R5"));
 }
 
-/// qpdf's bare-option parser discards an attached value on `--force-R5`.
+/// `--force-R5` is a bare option, so qpdf 12.4.3 rejects an attached value
+/// (`QPDFArgParser.cc:344-349`).
 #[test]
-fn encrypt_force_r5_ignores_attached_value() {
+fn encrypt_force_r5_rejects_an_attached_value() {
     let tmp = tempfile::tempdir().unwrap();
     let output = tmp.path().join("nope.pdf");
     Command::cargo_bin("flpdf")
@@ -3875,11 +3879,11 @@ fn encrypt_force_r5_ignores_attached_value() {
         .arg(fixture(UNENCRYPTED_FIXTURE))
         .arg(&output)
         .assert()
-        .success();
-    assert!(
-        output.exists(),
-        "attached bare-option value must be discarded"
-    );
+        .code(2)
+        .stderr(predicates::str::contains(
+            "--force-R5 does not take a parameter, but \"y\" was given",
+        ));
+    assert!(!output.exists());
 }
 
 /// qpdf accepts `--force-R5` without the RC4 weak-crypto opt-in. R=5 is

@@ -698,14 +698,6 @@ fn top_level_parse_errors_follow_qpdf_argv_order() {
             ],
         ),
         (
-            "compression-level-before-job-json",
-            vec![
-                "--compression-level=999999999999999999999".to_owned(),
-                missing_job_argument.clone(),
-                "input.pdf".to_owned(),
-            ],
-        ),
-        (
             "ii-min-bytes-before-job-json",
             vec![
                 "--ii-min-bytes=999999999999999999999".to_owned(),
@@ -792,6 +784,34 @@ fn top_level_parse_errors_follow_qpdf_argv_order() {
         );
         assert_eq!(flpdf.stdout, qpdf.stdout, "stdout differs for {name}");
         assert_eq!(flpdf.stderr, qpdf.stderr, "stderr differs for {name}");
+    }
+}
+
+/// qpdf 12.4.3 checks `--compression-level` with `to_int`
+/// (`QPDFJob_config.cc:22-36,181-185`) while it parses argv, so a bad level
+/// is reported before a later `--job-json-file` is opened.
+#[test]
+fn top_level_compression_level_is_checked_before_a_later_job_json_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let missing_job = directory.path().join("missing.json");
+    for level in ["999999999999999999999", "0", "10", "9junk", "false", ""] {
+        let output = Command::cargo_bin("flpdf")
+            .unwrap()
+            .current_dir(directory.path())
+            .args([
+                format!("--compression-level={level}"),
+                format!("--job-json-file={}", missing_job.display()),
+                "input.pdf".to_owned(),
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{level}");
+        assert!(output.stdout.is_empty(), "{level}");
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            expected_usage("invalid compression-level: must be a number between 1 and 9"),
+            "{level}"
+        );
     }
 }
 

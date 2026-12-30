@@ -10,6 +10,7 @@ use crate::encryption::{EncryptMethod, PasswordMode};
 use crate::job::page_range::PageRange;
 use crate::job::OverlayKind;
 use crate::{EncryptParams, Error, PrintPermission, Result, UsageError};
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -171,6 +172,9 @@ impl<'a> Parser<'a> {
             }
             return self.positional(argument);
         };
+        if MAIN_BARE_OPTIONS.contains(&name) {
+            reject_bare_parameter(name, value)?;
+        }
 
         match name {
             b"add-attachment" => self.begin_segment(
@@ -301,7 +305,13 @@ impl<'a> Parser<'a> {
                 ActiveSegment::UnderlayOverlay(UnderlayOverlayState::new(OverlayKind::Overlay)),
             ),
             b"pages" => {
-                self.begin_segment(Table::Pages, ActiveSegment::Pages(PagesState::default()))
+                let state = PagesState {
+                    passwords: SharedPagePasswords::new(
+                        self.job.configuration.input_file.as_deref(),
+                    ),
+                    ..PagesState::default()
+                };
+                self.begin_segment(Table::Pages, ActiveSegment::Pages(state))
             }
             b"password-is-hex-key" => {
                 self.job.configuration.password_is_hex_key = true;
@@ -981,6 +991,84 @@ fn option_parts(argument: &[u8]) -> Option<(&[u8], Option<&[u8]>)> {
     Some((&rest[..equal], Some(&rest[equal + 1..])))
 }
 
+/// The main table's bare options, as `auto_job_init.hh` registers them with
+/// `addBare` after `selectMainOptionTable`.
+const MAIN_BARE_OPTIONS: &[&[u8]] = &[
+    b"add-attachment",
+    b"allow-weak-crypto",
+    b"check",
+    b"check-linearization",
+    b"coalesce-contents",
+    b"copy-attachments-from",
+    b"decrypt",
+    b"deterministic-id",
+    b"empty",
+    b"encrypt",
+    b"externalize-inline-images",
+    b"filtered-stream-data",
+    b"flatten-rotation",
+    b"generate-appearances",
+    b"global",
+    b"ignore-xref-streams",
+    b"is-encrypted",
+    b"json-input",
+    b"keep-inline-images",
+    b"linearize",
+    b"list-attachments",
+    b"newline-before-endstream",
+    b"no-original-object-ids",
+    b"no-warn",
+    b"optimize-images",
+    b"overlay",
+    b"pages",
+    b"password-is-hex-key",
+    b"preserve-unreferenced",
+    b"preserve-unreferenced-resources",
+    b"progress",
+    b"qdf",
+    b"raw-stream-data",
+    b"recompress-flate",
+    b"remove-acroform",
+    b"remove-info",
+    b"remove-metadata",
+    b"remove-page-labels",
+    b"remove-structure",
+    b"replace-input",
+    b"report-memory-usage",
+    b"requires-password",
+    b"remove-restrictions",
+    b"set-page-labels",
+    b"show-encryption",
+    b"show-encryption-key",
+    b"show-linearization",
+    b"show-npages",
+    b"show-pages",
+    b"show-xref",
+    b"static-aes-iv",
+    b"static-id",
+    b"suppress-password-recovery",
+    b"suppress-recovery",
+    b"test-json-schema",
+    b"underlay",
+    b"verbose",
+    b"warning-exit-0",
+    b"with-images",
+];
+
+/// `QPDFArgParser::handleArgument` rejects `--option=value` for an option
+/// registered with `addBare` (`QPDFArgParser.cc:344-349`).
+fn reject_bare_parameter(name: &[u8], value: Option<&[u8]>) -> Result<()> {
+    let Some(parameter) = value else {
+        return Ok(());
+    };
+    let mut message = b"--".to_vec();
+    message.extend_from_slice(name);
+    message.extend_from_slice(b" does not take a parameter, but \"");
+    message.extend_from_slice(parameter);
+    message.extend_from_slice(b"\" was given");
+    Err(UsageError::new(message).into())
+}
+
 fn required_value<'a>(name: &[u8], value: Option<&'a [u8]>, parameter: &str) -> Result<&'a [u8]> {
     value.ok_or_else(|| {
         UsageError::new(format!(
@@ -1144,6 +1232,60 @@ struct PagesState {
     specs: Vec<PageArgSpec>,
     called_file: bool,
     called_range: bool,
+    passwords: SharedPagePasswords,
+}
+
+/// qpdf 12's `QPDFJob::Inputs::files` as far as page selections use it: one
+/// password per file name, shared by every selection of that file
+/// (`QPDFJob.cc:2481-2528`).
+#[derive(Default)]
+pub(crate) struct SharedPagePasswords {
+    /// The input file name when the selections started, or empty when it is
+    /// not known yet: `Inputs::new_selection` maps `.` to it.
+    input_name: Vec<u8>,
+    /// Empty means no password.
+    files: HashMap<Vec<u8>, Vec<u8>>,
+}
+
+impl SharedPagePasswords {
+    pub(crate) fn new(input_file: Option<&Path>) -> Self {
+        Self {
+            input_name: input_file
+                .map(|path| path.as_os_str().as_encoded_bytes().to_vec())
+                .unwrap_or_default(),
+            files: HashMap::new(),
+        }
+    }
+
+    fn key(&self, path: &Path) -> Vec<u8> {
+        let name = path.as_os_str().as_encoded_bytes();
+        if name == b"." {
+            self.input_name.clone()
+        } else {
+            name.to_vec()
+        }
+    }
+
+    /// The file-level half of `Selection::password`: a selection may not
+    /// give a file a different password than an earlier one did.
+    pub(crate) fn set(&mut self, path: &Path, password: &[u8]) -> Result<()> {
+        let shared = self.files.entry(self.key(path)).or_default();
+        if !(shared.is_empty() || shared.as_slice() == password) {
+            return Err(
+                UsageError::new("different --password already specified for this file").into(),
+            );
+        }
+        password.clone_into(shared);
+        Ok(())
+    }
+
+    /// The password the file of `path` is opened with, if one was given.
+    pub(crate) fn get(&self, path: &Path) -> Option<&[u8]> {
+        self.files
+            .get(&self.key(path))
+            .filter(|password| !password.is_empty())
+            .map(Vec::as_slice)
+    }
 }
 
 struct PageArgSpec {
@@ -1180,6 +1322,7 @@ impl PagesState {
                             UsageError::new("--password already specified for this file").into(),
                         );
                     }
+                    self.passwords.set(&current.path, value)?;
                     current.password = Some(value.to_vec());
                     return Ok(());
                 }
@@ -1257,9 +1400,15 @@ impl PagesState {
         Ok(())
     }
 
-    fn finish(self) -> Result<Vec<PageArgSpec>> {
+    fn finish(mut self) -> Result<Vec<PageArgSpec>> {
         if self.specs.is_empty() {
             return Err(UsageError::new("--pages: no page specifications given").into());
+        }
+        // Every selection of a file opens it with the file's one password.
+        for spec in &mut self.specs {
+            if let Some(password) = self.passwords.get(&spec.path) {
+                spec.password = Some(password.to_vec());
+            }
         }
         Ok(self.specs)
     }
@@ -1432,7 +1581,10 @@ impl AttachmentState {
                         "modification-date",
                     )?)?) // cov:ignore: LLVM maps the covered attachment date continuation to the call setup
                 }
-                b"replace" => self.replace = true,
+                b"replace" => {
+                    reject_bare_parameter(name, value)?;
+                    self.replace = true
+                }
                 _ => return Err(self.unknown(argument).into()),
             }
             return Ok(());
@@ -1499,7 +1651,10 @@ fn apply_global_option(argument: &[u8]) -> Result<()> {
         return Err(qpdf_subparser_unrecognized_argument(argument, b"global").into());
     };
     match name {
-        b"no-default-limits" => Options::set_default_limits(false),
+        b"no-default-limits" => {
+            reject_bare_parameter(name, value)?;
+            Options::set_default_limits(false)
+        }
         b"parser-max-container-size" => Limits::set_parser_max_container_size(
             false,
             global_uint32(name, required_value(name, value, "level")?)?,
@@ -1543,7 +1698,7 @@ fn global_uint32(name: &[u8], value: &[u8]) -> Result<u32> {
 /// `std::stoll(value, &pos)` with `pos == value.size()`: optional leading
 /// white space, an optional sign, then decimal digits to the end, within the
 /// range of a 64-bit signed integer.
-fn stoll_whole(value: &[u8]) -> Option<i64> {
+pub(crate) fn stoll_whole(value: &[u8]) -> Option<i64> {
     let start = value
         .iter()
         .position(|byte| !matches!(byte, b' ' | b'\t' | b'\n' | b'\x0b' | b'\x0c' | b'\r'))?;
@@ -1952,7 +2107,9 @@ fn validate_encryption_choice(name: &[u8], value: Option<&[u8]>, key_len: u32) -
         b"modify" if key_len == 40 => &[b"y", b"n"],
         b"modify" => &[b"all", b"annotate", b"form", b"assembly", b"none"],
         b"use-aes" => &[b"y", b"n"],
-        b"cleartext-metadata" | b"force-V4" | b"force-R5" | b"allow-insecure" => return Ok(()),
+        b"cleartext-metadata" | b"force-V4" | b"force-R5" | b"allow-insecure" => {
+            return reject_bare_parameter(name, value);
+        }
         _ => return Ok(()), // cov:ignore: callers pass only names accepted by encryption_table_accepts
     };
     required_choice(name, value, choices).map(|_| ())
@@ -2512,6 +2669,9 @@ fn handle_sole_help_option(job: &mut Job, argv0: &[u8], argument: &[u8]) -> Resu
     match name {
         b"version" | b"copyright" | b"show-crypto" | b"job-json-help" | b"completion-bash"
         | b"completion-zsh" | b"help" => {
+            if name != b"help" {
+                reject_bare_parameter(name, value)?;
+            }
             job.argv_early_exit = true;
             match name {
                 b"version" => job.logger.info(version_output(program_bytes))?, // cov:ignore: LLVM maps the covered version logger continuation to the call setup
@@ -2756,7 +2916,7 @@ mod tests {
 
     #[test]
     fn add_attachment_rejects_an_unrecognized_dashed_token_with_qpdf_wording() {
-        // Confirmed live: `qpdf in.pdf --add-attachment=x --overlay -- out.pdf`
+        // Confirmed live: `qpdf in.pdf --add-attachment --overlay -- out.pdf`
         // prints exactly this message (flpdf-3yn9.48.193). `--overlay` is not
         // a registered `--add-attachment` sub-flag, and unlike a bare
         // positional token it is not accepted as an opaque attachment
@@ -2767,7 +2927,7 @@ mod tests {
             .initialize_from_raw_argv(&[
                 b"qpdf".to_vec(),
                 b"in.pdf".to_vec(),
-                b"--add-attachment=x".to_vec(),
+                b"--add-attachment".to_vec(),
                 b"--overlay".to_vec(),
                 b"--".to_vec(),
                 b"out.pdf".to_vec(),
@@ -2781,7 +2941,7 @@ mod tests {
 
     #[test]
     fn add_attachment_rejects_an_unrecognized_named_sub_flag_with_the_full_token() {
-        // Confirmed live: `qpdf in.pdf --add-attachment=x --bogus=1 -- out.pdf`
+        // Confirmed live: `qpdf in.pdf --add-attachment --bogus=1 -- out.pdf`
         // prints the *complete* original token, `=1` included -- qpdf
         // captures `o_arg` before splitting on `=` (flpdf-3yn9.48.193).
         let mut job = Job::new();
@@ -2789,7 +2949,7 @@ mod tests {
             .initialize_from_raw_argv(&[
                 b"qpdf".to_vec(),
                 b"in.pdf".to_vec(),
-                b"--add-attachment=x".to_vec(),
+                b"--add-attachment".to_vec(),
                 b"--bogus=1".to_vec(),
                 b"--".to_vec(),
                 b"out.pdf".to_vec(),
@@ -2803,7 +2963,7 @@ mod tests {
 
     #[test]
     fn copy_attachments_from_rejects_an_unrecognized_dashed_token_with_qpdf_wording() {
-        // Confirmed live: `qpdf in.pdf --copy-attachments-from=x --overlay --
+        // Confirmed live: `qpdf in.pdf --copy-attachments-from --overlay --
         // out.pdf` prints this message, with "copy attachment" (not
         // "attachment") naming the sub-parser table
         // (`libqpdf/qpdf/auto_job_init.hh:183`, flpdf-3yn9.48.193).
@@ -2812,7 +2972,7 @@ mod tests {
             .initialize_from_raw_argv(&[
                 b"qpdf".to_vec(),
                 b"in.pdf".to_vec(),
-                b"--copy-attachments-from=x".to_vec(),
+                b"--copy-attachments-from".to_vec(),
                 b"--overlay".to_vec(),
                 b"--".to_vec(),
                 b"out.pdf".to_vec(),

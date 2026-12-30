@@ -167,7 +167,7 @@ fn copy_attachments_applies_stream_data_to_every_stream_like_qpdf() {
         .args([
             "--static-id",
             "--stream-data=uncompress",
-            "--newline-before-endstream=y",
+            "--newline-before-endstream",
             "--copy-attachments-from",
         ])
         .arg(&donor)
@@ -187,7 +187,7 @@ fn copy_attachments_applies_stream_data_to_every_stream_like_qpdf() {
         .args([
             "--static-id",
             "--stream-data=uncompress",
-            "--newline-before-endstream=y",
+            "--newline-before-endstream",
             "--copy-attachments-from",
         ])
         .arg(&donor)
@@ -226,7 +226,7 @@ fn add_attachment_applies_stream_data_decode_level_and_newline_like_qpdf() {
         &[
             Path::new("--stream-data=uncompress"),
             Path::new("--decode-level=all"),
-            Path::new("--newline-before-endstream=y"),
+            Path::new("--newline-before-endstream"),
             Path::new("--add-attachment"),
             &attachment,
             Path::new("--key=option-key"),
@@ -243,7 +243,7 @@ fn add_attachment_applies_stream_data_decode_level_and_newline_like_qpdf() {
             "--static-id",
             "--stream-data=uncompress",
             "--decode-level=all",
-            "--newline-before-endstream=y",
+            "--newline-before-endstream",
             "--add-attachment",
             attachment.to_str().expect("attachment path"),
             "--key=option-key",
@@ -278,7 +278,7 @@ fn remove_attachment_applies_stream_data_decode_level_and_newline_like_qpdf() {
         &[
             Path::new("--stream-data=uncompress"),
             Path::new("--decode-level=all"),
-            Path::new("--newline-before-endstream=y"),
+            Path::new("--newline-before-endstream"),
             Path::new("--remove-attachment=attachment.txt"),
             &input,
         ],
@@ -290,7 +290,7 @@ fn remove_attachment_applies_stream_data_decode_level_and_newline_like_qpdf() {
             "--static-id",
             "--stream-data=uncompress",
             "--decode-level=all",
-            "--newline-before-endstream=y",
+            "--newline-before-endstream",
             "--remove-attachment=attachment.txt",
         ],
         &flpdf_output,
@@ -414,7 +414,7 @@ fn add_attachment_applies_linearization_like_qpdf() {
         &[
             Path::new("--linearize"),
             Path::new("--stream-data=uncompress"),
-            Path::new("--newline-before-endstream=y"),
+            Path::new("--newline-before-endstream"),
             Path::new("--add-attachment"),
             &attachment,
             Path::new("--key=linearized-key"),
@@ -431,7 +431,7 @@ fn add_attachment_applies_linearization_like_qpdf() {
             "--static-id",
             "--linearize",
             "--stream-data=uncompress",
-            "--newline-before-endstream=y",
+            "--newline-before-endstream",
             "--add-attachment",
             attachment.to_str().expect("attachment path"),
             "--key=linearized-key",
@@ -466,7 +466,7 @@ fn remove_attachment_applies_linearization_like_qpdf() {
         &[
             Path::new("--linearize"),
             Path::new("--stream-data=uncompress"),
-            Path::new("--newline-before-endstream=y"),
+            Path::new("--newline-before-endstream"),
             Path::new("--remove-attachment=attachment.txt"),
             &input,
         ],
@@ -478,7 +478,7 @@ fn remove_attachment_applies_linearization_like_qpdf() {
             "--static-id",
             "--linearize",
             "--stream-data=uncompress",
-            "--newline-before-endstream=y",
+            "--newline-before-endstream",
             "--remove-attachment=attachment.txt",
         ],
         &flpdf_output,

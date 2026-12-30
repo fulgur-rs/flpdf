@@ -147,40 +147,31 @@ fn native_rewrite_compression_level_reaches_the_same_writer() {
     );
 }
 
+/// qpdf 12.4.3 accepts only levels 1 through 9 (`to_int` in
+/// `QPDFJob_config.cc:22-36,181-185`), so 0 and 10 are usage errors before
+/// any stream is written.
 #[test]
-fn top_level_compression_level_zero_matches_qpdfs_accepted_boundary() {
-    let output = run_top_level("0");
-    let payload = largest_stream_payload(&output);
-    assert_eq!(
-        decode(&payload),
-        decode(&source_payload()),
-        "level 0 must still emit a valid Flate stream"
-    );
-}
-
-#[test]
-fn top_level_compression_level_above_zlib_domain_is_a_recoverable_stream_warning() {
-    let temp = tempfile::tempdir().unwrap();
-    let output = temp.path().join("out.pdf");
-    Command::cargo_bin("flpdf")
-        .unwrap()
-        .args([
-            "--static-id",
-            "--recompress-flate",
-            "--object-streams=disable",
-            "--compression-level=10",
-        ])
-        .arg(fixture_path())
-        .arg(&output)
-        .assert()
-        .code(3)
-        .stderr(predicate::str::contains(
-            "stream will be re-processed without filtering",
-        ));
-    assert!(
-        output.exists(),
-        "the stream fallback must retain the output"
-    );
+fn top_level_compression_level_outside_one_to_nine_is_rejected_like_qpdf() {
+    for level in ["0", "10", "-1"] {
+        let temp = tempfile::tempdir().unwrap();
+        let output = temp.path().join("out.pdf");
+        Command::cargo_bin("flpdf")
+            .unwrap()
+            .args([
+                "--static-id",
+                "--recompress-flate",
+                "--object-streams=disable",
+                &format!("--compression-level={level}"),
+            ])
+            .arg(fixture_path())
+            .arg(&output)
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains(
+                "invalid compression-level: must be a number between 1 and 9",
+            ));
+        assert!(!output.exists(), "{level}");
+    }
 }
 
 #[test]

@@ -45,7 +45,7 @@ fn repeated_args(first: &str, second: &str, output: &Path) -> Vec<OsString> {
     vec![
         OsString::from("--static-id"),
         OsString::from("--stream-data=uncompress"),
-        OsString::from("--newline-before-endstream=y"),
+        OsString::from("--newline-before-endstream"),
         OsString::from(first),
         OsString::from(second),
         fixture().into_os_string(),

@@ -3833,19 +3833,13 @@ fn create_qpdf_status_handles_wrong_password_without_show_encryption() {
     }
 }
 
-/// qpdf keys its opened-source cache by filename alone
-/// (`page_spec_qpdfs.count(page_spec.filename) == 0`, `QPDFJob.cc:2389`),
-/// reusing the same already-open QPDF for a repeated literal path rather
-/// than reopening it — so a page spec's own `password` is only consulted
-/// the first time a filename is seen. Encode this as an observable pass/fail:
-/// the first spec references an encrypted fixture with its correct (empty)
-/// password; a second spec repeats the exact same path with a wrong
-/// password. If flpdf reopened the file for the second spec (the pre-fix
-/// bug), the wrong password would fail the job; deduplicating by path
-/// (matching qpdf) never attempts that second open, so the wrong password
-/// is never consulted and the job succeeds.
+/// qpdf 12.4.3 keeps one `Input` per filename and every page selection of
+/// that file shares its password (`QPDFJob.cc:2481-2528`): a later spec's
+/// password applies to the file even though the first spec gave none, so the
+/// wrong password fails the job as `qpdf --empty --pages f.pdf 1 f.pdf
+/// --password=wrong 2 --` does.
 #[test]
-fn json_job_run_reuses_an_already_opened_page_source_for_a_repeated_filename() {
+fn json_job_page_specs_share_one_password_per_filename() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/compat/encrypted-r4-three-page.pdf");
     let tempdir = tempfile::tempdir().unwrap();
@@ -3865,14 +3859,12 @@ fn json_job_run_reuses_an_already_opened_page_source_for_a_repeated_filename() {
     let mut job = Job::new();
     job.initialize_from_json(&json).unwrap();
 
+    let error = job.run().unwrap_err();
     assert_eq!(
-        job.run().unwrap(),
-        JobExitCode::Success,
-        "a repeated filename must reuse the first spec's already-open \
-         source and never consult a later spec's password"
+        error.to_string(),
+        format!("{}: invalid password", fixture.display())
     );
-    let mut pdf = Pdf::open(BufReader::new(File::open(output).unwrap())).unwrap();
-    assert_eq!(common::raw_page_count(&mut pdf).unwrap(), 2);
+    assert!(!output.exists());
 }
 
 /// 2-page document with an outline item pointing at page 2 (obj 4).
