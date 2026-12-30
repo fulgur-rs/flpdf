@@ -969,6 +969,19 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         old_annots: ObjectHandle,
         cm: Matrix,
     ) -> Result<AnnotationTransformResult> {
+        self.transform_annotations_for_page(old_annots, cm, None)
+    }
+
+    /// qpdf 12.4.3 `AcroForm::transformAnnotations` with its `new_page`
+    /// argument: a copied annotation that has `/P` is pointed at `new_page`
+    /// (`libqpdf/QPDFAcroFormDocumentHelper.cc:862-871,1166-1168`).
+    #[allow(clippy::mutable_key_type)]
+    fn transform_annotations_for_page(
+        &mut self,
+        old_annots: ObjectHandle,
+        cm: Matrix,
+        new_page: Option<&ObjectHandle>,
+    ) -> Result<AnnotationTransformResult> {
         let mut transformed = AnnotationTransformResult::default();
         let mut orig_to_copy = HashMap::<ObjectHandleIdentity, ObjectHandle>::new();
         let mut copied_field_trees = HashSet::<ObjectHandleIdentity>::new();
@@ -1010,6 +1023,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
             copy_and_transform_appearance_streams(self.pdf, &copied, cm)?;
             let rect = transformed_annotation_rectangle(&copied, cm)?;
             copied.replace_key(b"/Rect", rect)?;
+            replace_annotation_page(&copied, new_page)?;
             transformed.new_annotations.push(copied);
         }
 
@@ -1035,7 +1049,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         source: &mut Pdf<RS>,
     ) -> Result<AnnotationTransformResult> {
         let mut source_helper = AcroFormDocumentHelper::new(source)?;
-        self.transform_annotations_from_with_source_helper(old_annots, cm, &mut source_helper)
+        self.transform_annotations_from_with_source_helper(old_annots, cm, &mut source_helper, None)
     }
 
     #[allow(clippy::mutable_key_type)]
@@ -1044,6 +1058,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         old_annots: ObjectHandle,
         cm: Matrix,
         source_helper: &mut AcroFormDocumentHelper<'_, RS>,
+        new_page: Option<&ObjectHandle>,
     ) -> Result<AnnotationTransformResult> {
         let mut transformed = AnnotationTransformResult::default();
         let source_defaults = source_helper.canonical_acroform_defaults()?;
@@ -1165,6 +1180,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
             )?; // cov:ignore: LLVM maps this multiline appearance-transform call to a defensive continuation edge
             let rect = transformed_annotation_rectangle(&copied, cm)?;
             copied.replace_key(b"/Rect", rect)?;
+            replace_annotation_page(&copied, new_page)?;
             transformed.new_annotations.push(copied);
         }
 
@@ -1281,9 +1297,21 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         )
     }
 
+    /// qpdf 12.4.3 `AcroForm::fixCopiedAnnotations` drops a non-array
+    /// `/Annots` from the source page with a warning and an empty one
+    /// silently (`libqpdf/QPDFAcroFormDocumentHelper.cc:1189-1201`).
     fn nonempty_copied_annotations(from_page: &ObjectHandle) -> Result<Option<ObjectHandle>> {
         let old_annots = from_page.try_get_key(b"/Annots")?;
-        if !old_annots.try_is_array()? || old_annots.try_get_array_n_items()? == 0 {
+        if old_annots.try_is_null()? {
+            return Ok(None);
+        }
+        if !old_annots.try_is_array()? {
+            from_page.warn_if_possible("removing non-array /Annots")?;
+            from_page.remove_key(b"/Annots")?;
+            return Ok(None);
+        }
+        if old_annots.try_get_array_n_items()? == 0 {
+            from_page.remove_key(b"/Annots")?;
             return Ok(None);
         }
         Ok(Some(old_annots))
@@ -1300,7 +1328,8 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         let Some(old_annots) = Self::nonempty_copied_annotations(&from_page)? else {
             return Ok(());
         };
-        let transformed = self.transform_annotations(old_annots, Matrix::default())?;
+        let transformed =
+            self.transform_annotations_for_page(old_annots, Matrix::default(), Some(&to_page))?;
         self.finish_fix_copied_annotations(to_page, transformed, reserved_names, new_fields)
     }
 
@@ -1316,7 +1345,13 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         let Some(old_annots) = Self::nonempty_copied_annotations(&from_page)? else {
             return Ok(());
         };
-        let transformed = self.transform_annotations_from(old_annots, Matrix::default(), source)?;
+        let mut source_helper = AcroFormDocumentHelper::new(source)?;
+        let transformed = self.transform_annotations_from_with_source_helper(
+            old_annots,
+            Matrix::default(),
+            &mut source_helper,
+            Some(&to_page),
+        )?;
         self.finish_fix_copied_annotations(to_page, transformed, reserved_names, new_fields)
     }
 
@@ -2745,6 +2780,20 @@ fn inherited_integer(field: &ObjectHandle, key: &[u8]) -> Result<Option<i64>> {
         Some(value) => Ok(value.try_as_integer()?),
         None => Ok(None),
     }
+}
+
+/// Point a copied annotation's `/P` at the page it was copied to, when it
+/// has one (`libqpdf/QPDFAcroFormDocumentHelper.cc:1166-1168`).
+fn replace_annotation_page(
+    annotation: &ObjectHandle,
+    new_page: Option<&ObjectHandle>,
+) -> Result<()> {
+    if let Some(new_page) = new_page {
+        if annotation.try_has_key(b"/P")? {
+            annotation.replace_key(b"/P", new_page.clone())?;
+        }
+    }
+    Ok(())
 }
 
 fn transformed_annotation_rectangle(annotation: &ObjectHandle, cm: Matrix) -> Result<ObjectHandle> {

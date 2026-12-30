@@ -220,7 +220,9 @@ fn warn_skipped_pages_keys<R: Read + Seek>(
                     crate::ErrorCode::DamagedPdf,
                     pdf.input_description(),
                     object.clone(),
-                    0,
+                    // qpdf 12.4.3 reports the node's parsed offset
+                    // (`QPDF_pages.cc:391-397`, `cur_pages.offset()`).
+                    dict.try_get_parsed_offset()?,
                     format!(
                         "Unknown key /{} in /Pages object is being discarded as a result of flattening the /Pages tree",
                         String::from_utf8_lossy(key.strip_prefix(b"/").unwrap_or(&key)),
