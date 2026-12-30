@@ -2936,6 +2936,13 @@ option-table、`QPDFJob_config.cc:1101-1151` の文法・typed Config、
 `/St` 省略規則と `/PageLabels` replacement order を共有する。旧 CLI の他の
 transformation caller はこの bounded cutover の残 caller として後続 `.48.7` cohort に残る。
 
+qpdf 12.4.3 で追加された `--remove-acroform` / `--remove-info` / `--remove-metadata` /
+`--remove-structure`（argv・job JSON `removeAcroform` / `removeInfo` / `removeMetadata` /
+`removeStructure`・`job::Config`）は、`QPDFJob.cc:445-470` の後処理を
+`Job::apply_catalog_removals` として `prepare_document_transformations` の末尾に写した。
+`--remove-info` は trailer `/Info` を `/ModDate` だけを持つ新しい間接 dictionary に置き換え
+（`/ModDate` が無ければ `/Info` ごと削除）、Catalog の `/Metadata` も削除する。
+
 `generateAppearances` も生成 handler (`auto_job_json_init.hh:383-385`)、Config (`QPDFJob_config.cc:218-221`)、変換順序 (`QPDFJob.cc:2177-2180`) に対応し、既存の `AcroFormDocumentHelper::generate_appearances_if_needed` (`QPDFAcroFormDocumentHelper.cc:393-417`) を `job/lifecycle.rs` から `coalesceContents` の前に呼ぶ。
 
 `checkLinearization` も生成 handler (`auto_job_json_init.hh:217-219`)、Config (`QPDFJob_config.cc:80-85`)、inspection順序 (`QPDFJob.cc:1646-1666`) に対応し、既存の `Job::check_linearization` を job JSON の `checkLinearization` option から呼ぶ。Config と同じく output file を要求しない inspection-only route とし、linearized check の warning/status は共有 completion へ渡す。
