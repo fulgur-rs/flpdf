@@ -96,3 +96,33 @@ pub fn first_widget_ref<R: std::io::Read + std::io::Seek>(pdf: &mut Pdf<R>) -> O
         .object_ref()
         .expect("fixture Widget annotation must be indirect")
 }
+
+/// Drop qpdf 12.4.3's "Computed Linearization Part Assignments" sections from
+/// flpdf's `--show-linearization` stdout when the live qpdf that produced
+/// `qpdf_stdout` (qpdf 11.9) does not print them, so the rest of the output can
+/// still be compared byte for byte.
+pub fn without_qpdf12_part_assignments(flpdf_stdout: &[u8], qpdf_stdout: &[u8]) -> Vec<u8> {
+    const HEADER: &[u8] = b"\nComputed Linearization Part Assignments\n\n";
+    let contains =
+        |haystack: &[u8]| haystack.windows(HEADER.len()).any(|window| window == HEADER);
+    if contains(qpdf_stdout) {
+        return flpdf_stdout.to_vec();
+    }
+    let mut out = Vec::with_capacity(flpdf_stdout.len());
+    let mut rest = flpdf_stdout;
+    while let Some(start) = rest.windows(HEADER.len()).position(|window| window == HEADER) {
+        out.extend_from_slice(&rest[..start]);
+        let mut after = &rest[start + HEADER.len()..];
+        // The section is "part ..." lines and their " <ids>" continuations.
+        while after.starts_with(b"part ") || after.starts_with(b" ") {
+            let end = after
+                .iter()
+                .position(|&byte| byte == b'\n')
+                .map_or(after.len(), |newline| newline + 1);
+            after = &after[end..];
+        }
+        rest = after;
+    }
+    out.extend_from_slice(rest);
+    out
+}

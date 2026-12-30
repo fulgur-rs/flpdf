@@ -1,3 +1,5 @@
+mod common;
+
 use assert_cmd::Command;
 use flpdf::{ObjectHandle, PageDocumentHelper, PageObjectHelper, Pdf};
 use std::fs;
@@ -2755,7 +2757,10 @@ fn job_json_file_show_linearization_matches_qpdf_without_output_file() {
 
     assert!(qpdf.status.success(), "qpdf job JSON failed: {qpdf:?}");
     assert_eq!(flpdf.status.code(), Some(0));
-    assert_eq!(flpdf.stdout, qpdf.stdout);
+    assert_eq!(
+        common::without_qpdf12_part_assignments(&flpdf.stdout, &qpdf.stdout),
+        qpdf.stdout
+    );
     assert_eq!(flpdf.stderr, qpdf.stderr);
 }
 
@@ -2788,7 +2793,10 @@ fn job_json_file_places_show_linearization_before_show_xref() {
 
     assert!(qpdf.status.success(), "qpdf job JSON failed: {qpdf:?}");
     assert_eq!(flpdf.status.code(), Some(0));
-    assert_eq!(flpdf.stdout, qpdf.stdout);
+    assert_eq!(
+        common::without_qpdf12_part_assignments(&flpdf.stdout, &qpdf.stdout),
+        qpdf.stdout
+    );
     assert_eq!(flpdf.stderr, qpdf.stderr);
 }
 

@@ -1,0 +1,362 @@
+xref-compressed-in-compressed.pdf: linearization data:
+
+file_size: 11325
+first_page_object: 65
+first_page_end: 3535
+npages: 30
+xref_zero_offset: 10877
+first_page: 0
+H_offset: 699
+H_length: 279
+
+Page Offsets Hint Table
+
+min_nobjects: 2
+first_page_offset: 978
+nbits_delta_nobjects: 2
+min_page_length: 241
+nbits_delta_page_length: 12
+min_content_offset: 0
+nbits_delta_content_offset: 0
+min_content_length: 241
+nbits_delta_content_length: 12
+nbits_nshared_objects: 2
+nbits_shared_identifier: 3
+nbits_shared_numerator: 0
+shared_denominator: 4
+Page 0:
+  nobjects: 5
+  length: 2557
+  content_offset: 0
+  content_length: 2557
+  nshared_objects: 0
+Page 1:
+  nobjects: 2
+  length: 241
+  content_offset: 0
+  content_length: 241
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 2:
+  nobjects: 2
+  length: 241
+  content_offset: 0
+  content_length: 241
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 3:
+  nobjects: 2
+  length: 241
+  content_offset: 0
+  content_length: 241
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 4:
+  nobjects: 2
+  length: 241
+  content_offset: 0
+  content_length: 241
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 5:
+  nobjects: 2
+  length: 243
+  content_offset: 0
+  content_length: 243
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 6:
+  nobjects: 2
+  length: 244
+  content_offset: 0
+  content_length: 244
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 7:
+  nobjects: 2
+  length: 244
+  content_offset: 0
+  content_length: 244
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 8:
+  nobjects: 2
+  length: 244
+  content_offset: 0
+  content_length: 244
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 9:
+  nobjects: 2
+  length: 244
+  content_offset: 0
+  content_length: 244
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 10:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 11:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 12:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 13:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 14:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 15:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 16:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 17:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 18:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 19:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 20:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 21:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 22:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 23:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 24:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 25:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 26:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 27:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 28:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+Page 29:
+  nobjects: 2
+  length: 245
+  content_offset: 0
+  content_length: 245
+  nshared_objects: 2
+    identifier 0: 2
+    numerator 0: 0
+    identifier 1: 3
+    numerator 1: 0
+
+Shared Objects Hint Table
+
+first_shared_obj: 0
+first_shared_offset: 0
+nshared_first_page: 5
+nshared_total: 5
+nbits_nobjects: 0
+min_group_length: 31
+nbits_delta_group_length: 12
+Shared Object 0:
+  group length: 148
+Shared Object 1:
+  group length: 96
+Shared Object 2:
+  group length: 108
+Shared Object 3:
+  group length: 31
+Shared Object 4:
+  group length: 2174
+
+Outlines Hint Table
+
+first_object: 69
+first_object_offset: 1361
+nobjects: 1
+group_length: 2174
+
+Computed Linearization Part Assignments
+
+part 4 (root, document open):
+ 63
+part 6 (first page):
+ 65-68
+part 7 (other pages, private):
+ 1-13, 15-52, 83, 55-58
+part 8 (other pages, shared):
+ 14
+part 9 (everything else):
+ 59

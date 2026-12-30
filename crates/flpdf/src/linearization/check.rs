@@ -664,11 +664,13 @@ fn check_hint_tables<R: Read + Seek>(
                 )?;
             }
             shared_idx_to_obj.insert(index as u64, current_object);
+            // cov:ignore-start: the sequence starts at an object with an xref row and each group is bounded by the file length, so it cannot reach i32::MAX
             current_object = current_object.checked_add(nobjects).ok_or_else(|| {
                 LinearizationCheckError::InvalidParam {
                     message: format!("shared object {index} sequence overflows qpdf int"),
                 }
             })?;
+            // cov:ignore-end
         }
     }
 
@@ -1785,7 +1787,7 @@ pub fn check_linearization_path(
 #[cfg(test)]
 mod tests {
     use super::{
-        check_hint_tables, check_hint_tables_with_computed_data, check_linearization_warnings,
+        check_hint_tables, check_linearization_warnings,
         compute_hint_data, length_next_n, load_hint_stream_with_damage, HintTableCheckInput,
         LinearizationCheckError,
     };
@@ -1794,6 +1796,15 @@ mod tests {
     use crate::{ObjGen, ObjectHandle, PageDocumentHelper, PageInput, Pdf, XrefEntry};
     use std::collections::{BTreeMap, BTreeSet};
     use std::io::Cursor;
+
+    fn check_hint_tables_computing(
+        pdf: &mut Pdf<Cursor<Vec<u8>>>,
+        pages: &[ObjGen],
+        input: HintTableCheckInput<'_>,
+    ) -> std::result::Result<(), LinearizationCheckError> {
+        let computed = compute_hint_data(pdf).expect("compute hint data");
+        check_hint_tables(pdf, pages, computed, input)
+    }
 
     struct LinearizedTwoPageInputs {
         file_bytes: Vec<u8>,
@@ -1965,14 +1976,14 @@ mod tests {
         assert!(matches!(
             error,
             LinearizationCheckError::Exc(error) if error.get_message_detail()
-                == "the object stream containing an object is itself contained in an object stream"
+                == b"the object stream containing an object is itself contained in an object stream".as_slice()
         ));
         let error = super::linearization_offset(&pdf, &BTreeMap::new(), object)
             .expect_err("a missing entry is neither type 1 nor type 2");
         assert!(matches!(
             error,
             LinearizationCheckError::Exc(error) if error.get_message_detail()
-                == "getLinearizationOffset called for xref entry not of type 1 or 2"
+                == b"getLinearizationOffset called for xref entry not of type 1 or 2".as_slice()
         ));
     }
 
@@ -2019,7 +2030,7 @@ mod tests {
         }
 
         let mut warnings = Vec::new();
-        check_hint_tables(
+        check_hint_tables_computing(
             &mut pdf,
             &pages,
             fixture_hint_input(&file_bytes, &page_hints, &shared_hints, &mut warnings),
@@ -2040,7 +2051,7 @@ mod tests {
             mut page_hints,
             mut shared_hints,
         } = linearized_two_page_inputs();
-        let mut computed = compute_hint_data(&mut pdf, &pages).expect("compute page users");
+        let mut computed = compute_hint_data(&mut pdf).expect("compute page users");
         // Exercise the Part-8 verifier boundary with an object that has a real
         // raw xref row; the production classifier is covered separately.
         computed.part8_objects = vec![pages[1]];
@@ -2055,7 +2066,7 @@ mod tests {
         shared_hints.entries.truncate(1);
 
         let mut warnings = Vec::new();
-        check_hint_tables_with_computed_data(
+        check_hint_tables(
             &mut pdf,
             &pages,
             computed,
@@ -2076,7 +2087,7 @@ mod tests {
             mut page_hints,
             mut shared_hints,
         } = linearized_two_page_inputs();
-        let mut computed = compute_hint_data(&mut pdf, &pages).expect("compute page users");
+        let mut computed = compute_hint_data(&mut pdf).expect("compute page users");
         computed.part8_objects = vec![pages[1]];
         for entry in &mut page_hints.entries {
             entry.nshared_objects = 0;
@@ -2089,7 +2100,7 @@ mod tests {
         shared_hints.entries.truncate(1);
 
         let mut warnings = Vec::new();
-        let error = check_hint_tables_with_computed_data(
+        let error = check_hint_tables(
             &mut pdf,
             &pages,
             computed,
@@ -2098,8 +2109,8 @@ mod tests {
         .expect_err("qpdf treats an unknown first shared object as a hard error");
         assert!(matches!(
             error,
-            LinearizationCheckError::InvalidParam { message }
-                if message == "unknown object in shared object hint table"
+            LinearizationCheckError::Exc(error)
+                if error.get_message_detail() == b"unknown object in shared object hint table".as_slice()
         ));
         assert!(warnings.iter().any(|warning| {
             warning == "first shared object number mismatch: hint table = -1; computed = 1"
@@ -2126,7 +2137,7 @@ mod tests {
         shared_hints.entries[0].nobjects_minus_one = 0x8000_0000;
 
         let mut warnings = Vec::new();
-        check_hint_tables(
+        check_hint_tables_computing(
             &mut pdf,
             &pages,
             fixture_hint_input(&file_bytes, &page_hints, &shared_hints, &mut warnings),
@@ -2138,36 +2149,6 @@ mod tests {
             }),
             "{warnings:?}"
         );
-    }
-
-    #[test]
-    fn check_hint_tables_rejects_shared_object_sequence_integer_overflow() {
-        let LinearizedTwoPageInputs {
-            file_bytes,
-            mut pdf,
-            pages,
-            page_hints,
-            mut shared_hints,
-        } = linearized_two_page_inputs();
-        let mut computed = compute_hint_data(&mut pdf, &pages).expect("compute page users");
-        computed.part8_objects.clear();
-        shared_hints.nshared_total = shared_hints.nshared_first_page + 1;
-        shared_hints.first_shared_obj = i32::MAX as u32 as u64;
-        shared_hints.entries.push(Default::default());
-
-        let mut warnings = Vec::new();
-        let error = check_hint_tables_with_computed_data(
-            &mut pdf,
-            &pages,
-            computed,
-            fixture_hint_input(&file_bytes, &page_hints, &shared_hints, &mut warnings),
-        )
-        .expect_err("the last object number cannot wrap the signed qpdf identity");
-        assert!(matches!(
-            error,
-            LinearizationCheckError::InvalidParam { message }
-                if message == "shared object 4 sequence overflows qpdf int"
-        ));
     }
 
     #[test]
@@ -2184,17 +2165,22 @@ mod tests {
         shared_hints.entries.clear();
 
         let mut warnings = Vec::new();
-        let error = check_hint_tables(
+        let error = check_hint_tables_computing(
             &mut pdf,
             &pages,
             fixture_hint_input(&file_bytes, &page_hints, &shared_hints, &mut warnings),
         )
         .expect_err("page hint identifiers must resolve through the shared table");
-        assert!(matches!(
-            error,
-            LinearizationCheckError::InvalidParam { message }
-                if message == "unable to get object for item 2 in shared objects hint table"
-        ));
+        assert!(
+            matches!(
+                &error,
+                LinearizationCheckError::Exc(error)
+                    if error.get_message_detail()
+                        == b"unable to get object 2 for item in shared objects hint table".as_slice()
+                        && error.get_file_position() == 0
+            ),
+            "{error:?}"
+        );
     }
 
     #[test]
@@ -2209,7 +2195,7 @@ mod tests {
         page_hints.min_nobjects += 1;
 
         let mut warnings = Vec::new();
-        check_hint_tables(
+        check_hint_tables_computing(
             &mut pdf,
             &pages,
             fixture_hint_input(&file_bytes, &page_hints, &shared_hints, &mut warnings),
@@ -2372,8 +2358,9 @@ mod tests {
         assert!(
             matches!(
                 &error,
-                LinearizationCheckError::InvalidParam { message }
-                    if message == "getLinearizationOffset called for xref entry not of type 1 or 2"
+                LinearizationCheckError::Exc(error)
+                    if error.get_message_detail()
+                        == b"getLinearizationOffset called for xref entry not of type 1 or 2".as_slice()
             ),
             "expected qpdf's raw xref failure boundary; got {error:?}"
         );
@@ -2463,7 +2450,7 @@ mod tests {
         };
 
         let computed =
-            super::compute_hint_data(&mut pdf, &pages).expect("classify objects by raw page users");
+            super::compute_hint_data(&mut pdf).expect("classify objects by raw page users");
 
         assert!(computed
             .part8_objects

@@ -1,0 +1,4 @@
+WARNING: lin9.pdf: page 0 has shared identifier entries
+WARNING: lin9.pdf: page 0: shared object 19: in hint table but not computed list
+WARNING: lin9.pdf: object count mismatch for page 2: hint table = 2; computed = 3
+qpdf: operation succeeded with warnings

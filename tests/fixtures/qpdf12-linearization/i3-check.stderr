@@ -1,0 +1,39 @@
+WARNING: i3.pdf: shared object 1 length mismatch: hint table = 346; computed = 64
+WARNING: i3.pdf: shared object 2 length mismatch: hint table = 354; computed = 346
+WARNING: i3.pdf: shared object 3 length mismatch: hint table = 32; computed = 354
+WARNING: i3.pdf: shared object 4 length mismatch: hint table = 37; computed = 32
+WARNING: i3.pdf: shared object 5 length mismatch: hint table = 225; computed = 37
+WARNING: i3.pdf: shared object 6 length mismatch: hint table = 151; computed = 225
+WARNING: i3.pdf: shared object 7 length mismatch: hint table = 360; computed = 151
+WARNING: i3.pdf: shared object 8 length mismatch: hint table = 34; computed = 360
+WARNING: i3.pdf: shared object 9 length mismatch: hint table = 38; computed = 34
+WARNING: i3.pdf: shared object 10 length mismatch: hint table = 232; computed = 38
+WARNING: i3.pdf: shared object 11 length mismatch: hint table = 151; computed = 232
+WARNING: i3.pdf: shared object 12 length mismatch: hint table = 360; computed = 151
+WARNING: i3.pdf: shared object 13 length mismatch: hint table = 34; computed = 360
+WARNING: i3.pdf: shared object 14 length mismatch: hint table = 38; computed = 34
+WARNING: i3.pdf: shared object 15 length mismatch: hint table = 85; computed = 38
+WARNING: i3.pdf: shared object 16 length mismatch: hint table = 233; computed = 85
+WARNING: i3.pdf: shared object 17 length mismatch: hint table = 151; computed = 233
+WARNING: i3.pdf: shared object 18 length mismatch: hint table = 52; computed = 151
+WARNING: i3.pdf: shared object 21 length mismatch: hint table = 38; computed = 52
+WARNING: i3.pdf: shared object 22 length mismatch: hint table = 33; computed = 38
+WARNING: i3.pdf: shared object 23 length mismatch: hint table = 40; computed = 33
+WARNING: i3.pdf: shared object 24 length mismatch: hint table = 38; computed = 40
+WARNING: i3.pdf: shared object 25 length mismatch: hint table = 33; computed = 38
+WARNING: i3.pdf: shared object 26 length mismatch: hint table = 40; computed = 33
+WARNING: i3.pdf: shared object 27 length mismatch: hint table = 38; computed = 40
+WARNING: i3.pdf: shared object 28 length mismatch: hint table = 355; computed = 38
+WARNING: i3.pdf: shared object 29 length mismatch: hint table = 34; computed = 355
+WARNING: i3.pdf: shared object 30 length mismatch: hint table = 33; computed = 34
+WARNING: i3.pdf: shared object 31 length mismatch: hint table = 56; computed = 33
+WARNING: i3.pdf: shared object 32 length mismatch: hint table = 84; computed = 56
+WARNING: i3.pdf: shared object 33 length mismatch: hint table = 265; computed = 84
+WARNING: i3.pdf: shared object 34 length mismatch: hint table = 253; computed = 265
+WARNING: i3.pdf: shared object 35 length mismatch: hint table = 301; computed = 253
+WARNING: i3.pdf: shared object 36 length mismatch: hint table = 58; computed = 301
+WARNING: i3.pdf: shared object 37 length mismatch: hint table = 55; computed = 58
+WARNING: i3.pdf: object count mismatch for page 0: hint table = 39; computed = 38
+WARNING: i3.pdf: page 0 has shared identifier entries
+WARNING: i3.pdf: error encountered while checking linearization data: i3.pdf: unable to get object 38 for item in shared objects hint table
+qpdf: operation succeeded with warnings

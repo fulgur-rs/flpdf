@@ -32,11 +32,23 @@ fn golden_pdf(stem: &str) -> PathBuf {
 }
 
 /// Committed reference text whose first line is normalized to `FIXTURE`.
+///
+/// qpdf 12.4.3 adds a "Computed Linearization Part Assignments" section to
+/// the dump, so its reference under `tests/golden/qpdf12/` is preferred.
 fn golden_text(stem: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/golden/references")
+    let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/golden");
+    let qpdf12 = golden
+        .join("qpdf12/references")
         .join(stem)
         .join("show-linearization.txt");
+    let path = if qpdf12.exists() {
+        qpdf12
+    } else {
+        golden
+            .join("references")
+            .join(stem)
+            .join("show-linearization.txt")
+    };
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read text golden {path:?}: {e}"))
 }
 
@@ -215,6 +227,18 @@ mod live_qpdf {
             .join("linearize.pdf")
     }
 
+    /// qpdf 12.4.3 ends the dump with "Computed Linearization Part
+    /// Assignments"; a live qpdf 11.9 does not print that section, so compare
+    /// the rest of the dump against it.
+    fn strip_part_assignments_for_qpdf_11(flpdf_out: &mut String, qpdf_stdout: &str) {
+        const SECTION: &str = "\nComputed Linearization Part Assignments\n";
+        if !qpdf_stdout.contains(SECTION) {
+            if let Some(start) = flpdf_out.find(SECTION) {
+                flpdf_out.truncate(start);
+            }
+        }
+    }
+
     /// Run `qpdf --show-linearization <path>` and `show_linearization_path` on
     /// the SAME committed path; assert the full stdout is byte-identical.
     fn assert_parity_with_live_qpdf(stem: &str) {
@@ -231,8 +255,9 @@ mod live_qpdf {
         );
         let qpdf_stdout = String::from_utf8(qpdf_out.stdout).expect("qpdf output is UTF-8");
 
-        let flpdf_out = show_linearization_path(&path)
+        let mut flpdf_out = show_linearization_path(&path)
             .unwrap_or_else(|e| panic!("show_linearization_path({stem}): {e}"));
+        strip_part_assignments_for_qpdf_11(&mut flpdf_out, &qpdf_stdout);
 
         assert_eq!(
             flpdf_out, qpdf_stdout,

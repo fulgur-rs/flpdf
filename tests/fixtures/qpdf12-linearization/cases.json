@@ -1,0 +1,66 @@
+{
+  "badlin1-show": [
+    "--show-linearization",
+    "badlin1.pdf"
+  ],
+  "badlin1-check": [
+    "--check-linearization",
+    "badlin1.pdf"
+  ],
+  "i3-show": [
+    "--show-linearization",
+    "i3.pdf"
+  ],
+  "i3-check": [
+    "--check-linearization",
+    "i3.pdf"
+  ],
+  "lin-special-show": [
+    "--show-linearization",
+    "lin-special.pdf"
+  ],
+  "lin-special-check": [
+    "--check-linearization",
+    "lin-special.pdf"
+  ],
+  "lin1-show": [
+    "--show-linearization",
+    "lin1.pdf"
+  ],
+  "lin1-check": [
+    "--check-linearization",
+    "lin1.pdf"
+  ],
+  "lin3-show": [
+    "--show-linearization",
+    "lin3.pdf"
+  ],
+  "lin3-check": [
+    "--check-linearization",
+    "lin3.pdf"
+  ],
+  "lin5-show": [
+    "--show-linearization",
+    "lin5.pdf"
+  ],
+  "lin5-check": [
+    "--check-linearization",
+    "lin5.pdf"
+  ],
+  "lin9-show": [
+    "--show-linearization",
+    "lin9.pdf"
+  ],
+  "lin9-check": [
+    "--check-linearization",
+    "lin9.pdf"
+  ],
+  "xref-compressed-in-compressed-show": [
+    "--show-linearization",
+    "xref-compressed-in-compressed.pdf"
+  ],
+  "xref-compressed-in-compressed-check": [
+    "--check-linearization",
+    "xref-compressed-in-compressed.pdf"
+  ]
+}

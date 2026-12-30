@@ -1,5 +1,7 @@
 //! qpdf 11.9.0 inspection combinations must share one ordered job route.
 
+mod common;
+
 use std::path::Path;
 use std::process::{Command, Output};
 use std::{fs, path::PathBuf};
@@ -165,7 +167,10 @@ fn assert_matches_qpdf(args: &[&str], input: &str) {
         "exit code mismatch for {args:?}"
     );
     assert_eq!(
-        normalize_stdout(args, &flpdf.stdout),
+        normalize_stdout(
+            args,
+            &common::without_qpdf12_part_assignments(&flpdf.stdout, &qpdf.stdout)
+        ),
         normalize_stdout(args, &qpdf.stdout),
         "stdout mismatch for {args:?}"
     );
