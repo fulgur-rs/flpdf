@@ -345,8 +345,24 @@ impl<'a> Parser<'a> {
                 self.job.configuration.writer.set_recompress_flate(true);
                 Ok(())
             }
+            b"remove-acroform" => {
+                self.job.configuration.remove_acroform = true;
+                Ok(())
+            }
+            b"remove-info" => {
+                self.job.configuration.remove_info = true;
+                Ok(())
+            }
+            b"remove-metadata" => {
+                self.job.configuration.remove_metadata = true;
+                Ok(())
+            }
             b"remove-page-labels" => {
                 self.job.configuration.remove_page_labels = true;
+                Ok(())
+            }
+            b"remove-structure" => {
+                self.job.configuration.remove_structure = true;
                 Ok(())
             }
             b"replace-input" => self.select_replace_input(),

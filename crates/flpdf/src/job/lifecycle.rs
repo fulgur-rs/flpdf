@@ -363,6 +363,10 @@ struct JobConfiguration {
     remove_unreferenced_resources: RemoveUnreferencedResources,
     set_page_labels: Option<Vec<PageLabelSpec>>,
     remove_page_labels: bool,
+    remove_acroform: bool,
+    remove_info: bool,
+    remove_metadata: bool,
+    remove_structure: bool,
     json_version: Option<i32>,
     json_output: bool,
     json_decode_level: crate::writer::DecodeLevel,
@@ -580,7 +584,11 @@ fn job_json_schema() -> crate::json::Json {
         "isEncrypted",
         "keepInlineImages",
         "optimizeImages",
+        "removeAcroform",
+        "removeInfo",
+        "removeMetadata",
         "removePageLabels",
+        "removeStructure",
         "reportMemoryUsage",
         "collate",
         "flattenAnnotations",
@@ -3009,8 +3017,20 @@ impl Job {
             }
             configuration.set_page_labels = Some(labels);
         }
+        if job_json_bare(&members, b"removeAcroform")? {
+            configuration.remove_acroform = true;
+        }
+        if job_json_bare(&members, b"removeInfo")? {
+            configuration.remove_info = true;
+        }
+        if job_json_bare(&members, b"removeMetadata")? {
+            configuration.remove_metadata = true;
+        }
         if job_json_bare(&members, b"removePageLabels")? {
             configuration.remove_page_labels = true;
+        }
+        if job_json_bare(&members, b"removeStructure")? {
+            configuration.remove_structure = true;
         }
         if let Some(value) = job_json_choice(
             &members,
@@ -4070,6 +4090,56 @@ impl Job {
             job.open_job_source(&option.path, &option.password)
         })?;
 
+        Self::apply_catalog_removals(pdf, configuration)
+    }
+
+    /// qpdf 12.4.3 `QPDFJob::createQPDF` strips these Catalog and trailer
+    /// entries after `handleTransformations` and after the page inputs are
+    /// released (`libqpdf/QPDFJob.cc:445-470`), in this order.
+    fn apply_catalog_removals<R>(pdf: &mut Pdf<R>, configuration: &JobConfiguration) -> Result<()>
+    where
+        R: Read + Seek,
+    {
+        if !(configuration.remove_acroform
+            || configuration.remove_info
+            || configuration.remove_metadata
+            || configuration.remove_structure)
+        {
+            return Ok(());
+        }
+        let root = pdf.root_handle()?;
+        if configuration.remove_acroform {
+            root.remove_key(b"/AcroForm")?;
+        }
+        if configuration.remove_info {
+            let trailer = pdf.trailer();
+            // `trailer["/Info"]["/ModDate"]` is a quiet lookup: anything that
+            // is not a dictionary yields null without a warning
+            // (`libqpdf/QPDF_Dictionary.cc:21-31`).
+            let info = trailer.try_get_key(b"/Info")?;
+            let mod_date = if info.try_is_dictionary()? {
+                info.try_get_key(b"/ModDate")?
+            } else {
+                ObjectHandle::null()
+            };
+            if mod_date.try_is_null()? {
+                trailer.remove_key(b"/Info")?;
+            } else {
+                let info = pdf.make_indirect_object_handle(ObjectHandle::dictionary(vec![(
+                    b"/ModDate".to_vec(),
+                    mod_date,
+                )]))?;
+                trailer.replace_key(b"/Info", info)?;
+            }
+            root.remove_key(b"/Metadata")?;
+        }
+        if configuration.remove_metadata {
+            root.remove_key(b"/Metadata")?;
+        }
+        if configuration.remove_structure {
+            root.remove_key(b"/StructTreeRoot")?;
+            root.remove_key(b"/MarkInfo")?;
+        }
         Ok(())
     }
 
@@ -5341,9 +5411,42 @@ impl Config<'_> {
         Ok(self)
     }
 
+    /// Configure qpdf's `removeAcroform` bare option: drop the Catalog's
+    /// `/AcroForm` after all other transformations.
+    #[doc(alias = "removeAcroform")]
+    pub fn remove_acroform(&mut self) -> &mut Self {
+        self.job.configuration.remove_acroform = true;
+        self
+    }
+
+    /// Configure qpdf's `removeInfo` bare option: drop the document
+    /// information dictionary (keeping only its `/ModDate`, if any) and the
+    /// Catalog's `/Metadata`.
+    #[doc(alias = "removeInfo")]
+    pub fn remove_info(&mut self) -> &mut Self {
+        self.job.configuration.remove_info = true;
+        self
+    }
+
+    /// Configure qpdf's `removeMetadata` bare option: drop the Catalog's
+    /// `/Metadata`.
+    #[doc(alias = "removeMetadata")]
+    pub fn remove_metadata(&mut self) -> &mut Self {
+        self.job.configuration.remove_metadata = true;
+        self
+    }
+
     /// Configure qpdf's `removePageLabels` bare option.
     pub fn remove_page_labels(&mut self) -> &mut Self {
         self.job.configuration.remove_page_labels = true;
+        self
+    }
+
+    /// Configure qpdf's `removeStructure` bare option: drop the Catalog's
+    /// `/StructTreeRoot` and `/MarkInfo`.
+    #[doc(alias = "removeStructure")]
+    pub fn remove_structure(&mut self) -> &mut Self {
+        self.job.configuration.remove_structure = true;
         self
     }
 
