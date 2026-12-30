@@ -3359,16 +3359,15 @@ impl Job {
                     // distinct page source (`QPDFJob.cc:2400-2417`).
                     source.set_input_source_stay_open(false);
                 }
+                super::page_specs::parse_page_input_ranges(&mut source, source_index, &specs)?;
                 opened[source_index - 1] = Some(source);
-            }
-            let source = if source_index == 0 {
-                &mut page_sources[0]
             } else {
-                opened[source_index - 1]
-                    .as_mut()
-                    .ok_or_else(|| Error::Internal("page source was not opened".to_owned()))?
-            };
-            super::page_specs::parse_page_input_ranges(source, source_index, &specs)?;
+                super::page_specs::parse_page_input_ranges(
+                    &mut page_sources[0],
+                    source_index,
+                    &specs,
+                )?;
+            }
         }
         for source in opened {
             page_sources.push(
