@@ -1623,6 +1623,9 @@ pub struct Job {
     /// document lifecycle starts. Keep that result on the job so a caller that
     /// uniformly invokes `run` observes the same successful early exit.
     argv_early_exit: bool,
+    /// Exit status of an argv option that ends the run early (qpdf's
+    /// `std::exit` inside an argument handler).
+    pub(crate) argv_early_exit_code: JobExitCode,
 }
 
 /// Fluent configuration proxy for the qpdf `QPDFJob::Config` surface.
@@ -1720,6 +1723,7 @@ impl Job {
             empty_primary_created: false,
             page_input_remove_unreferenced: None,
             argv_early_exit: false,
+            argv_early_exit_code: JobExitCode::Success,
         }
     }
 
@@ -3574,6 +3578,10 @@ impl Job {
     where
         R: Read + Seek + 'static,
     {
+        // qpdf 12.4.3 checks QPDF_ZOPFLI before writing (`QPDFJob.cc:476-480`).
+        if self.creates_output() && !crate::pipeline::Flate::zopfli_check_env(Some(&self.logger))? {
+            self.warnings = true;
+        }
         if !self.creates_output() {
             let configuration = self.configuration.clone();
             if let Err(failure) = self.run_configured_inspection(pdf, &configuration, false) {
@@ -3849,7 +3857,7 @@ impl Job {
     /// including encryption-status queries.
     pub fn run(&mut self) -> Result<JobExitCode> {
         if self.argv_early_exit {
-            return Ok(JobExitCode::Success);
+            return Ok(self.argv_early_exit_code);
         }
         let Some(mut pdf) = self.create_qpdf()? else {
             return Ok(self.get_exit_code());

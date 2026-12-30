@@ -38,6 +38,7 @@ pub(super) fn initialize_expanded(job: &mut Job, expanded: Vec<Vec<u8>>) -> Resu
     // (`libqpdf/QPDFJob_argv.cc:418-430`). Start each parser at the qpdf main
     // option table, but keep the owning job's configuration as its state.
     job.argv_early_exit = false;
+    job.argv_early_exit_code = JobExitCode::Success;
     // qpdf sets the diagnostic prefix from `QPDFArgParser::getProgname()`
     // immediately before parsing (`QPDFJob_argv.cc:418-428`). That value is
     // the basename of argv[0], independent of the completion executable
@@ -2313,6 +2314,10 @@ const QPDF_HELP_TOPICS: &[&[u8]] = &[
 
 const QPDF_HELP_ALL: &str = include_str!("../../qpdf-help-all.txt");
 const QPDF_COPYRIGHT: &str = include_str!("../../qpdf-copyright.txt");
+/// qpdf 12.4.3 `completions/bash/qpdf` (`auto_job_completion_bash.hh`).
+const QPDF_COMPLETION_BASH: &str = include_str!("../../qpdf-completion-bash.txt");
+/// qpdf 12.4.3 `completions/zsh/_qpdf` (`auto_job_completion_zsh.hh`).
+const QPDF_COMPLETION_ZSH: &str = include_str!("../../qpdf-completion-zsh.txt");
 const QPDF_JSON_HELP_1: &[u8] = include_bytes!("../../qpdf-json-help-1.txt");
 const QPDF_JSON_HELP_2: &[u8] = include_bytes!("../../qpdf-json-help-2.txt");
 const QPDF_JSON_HELP_LATEST: &[u8] = include_bytes!("../../qpdf-json-help-latest.txt");
@@ -2524,86 +2529,22 @@ fn copyright_output(program: &[u8]) -> Vec<u8> {
     output
 }
 
-fn completion_command(
-    argv0: &[u8],
-    zsh: bool,
-    qpdf_executable: Option<&[u8]>,
-    appdir: Option<&[u8]>,
-    appimage: Option<&[u8]>,
-) -> (Vec<u8>, bool) {
-    let executable = qpdf_executable
-        .map(ToOwned::to_owned)
-        .or_else(|| {
-            appdir
-                .filter(|appdir| appdir.len() < argv0.len() && argv0.starts_with(appdir))
-                .and(appimage.map(ToOwned::to_owned))
-        })
-        .unwrap_or_else(|| argv0.to_vec());
-    let program = program_name_bytes(argv0);
-    let mut command = Vec::new();
-    if zsh {
-        command.extend_from_slice(b"autoload -U +X bashcompinit && bashcompinit && ");
-    }
-    command.extend_from_slice(b"complete -o bashdefault -o default");
-    if !zsh {
-        command.extend_from_slice(b" -o nospace");
-    }
-    command.extend_from_slice(b" -C \"");
-    command.extend_from_slice(&executable);
-    command.extend_from_slice(b"\" ");
-    command.extend_from_slice(program);
-    command.push(b'\n');
-    let slash = executable.iter().position(|byte| *byte == b'/');
-    (command, slash.is_some_and(|offset| offset != 0))
+/// qpdf 12.4.3 `QPDFArgParser::argCompletionBash`/`argCompletionZsh`
+/// (`QPDFArgParser.cc:160-174`) print a fixed completion script.
+fn completion(job: &Job, zsh: bool) -> Result<()> {
+    job.logger.info(if zsh {
+        QPDF_COMPLETION_ZSH
+    } else {
+        QPDF_COMPLETION_BASH
+    })
 }
 
-fn os_string_bytes(value: &std::ffi::OsString) -> Vec<u8> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        value.as_os_str().as_bytes().to_vec()
-    }
-
-    #[cfg(not(unix))]
-    {
-        value.to_string_lossy().as_bytes().to_vec()
-    }
-}
-
-fn completion_with_values(
-    job: &Job,
-    argv0: &[u8],
-    zsh: bool,
-    qpdf_executable: Option<&[u8]>,
-    appdir: Option<&[u8]>,
-    appimage: Option<&[u8]>,
-) -> Result<()> {
-    let (command, relative) = completion_command(argv0, zsh, qpdf_executable, appdir, appimage);
-    job.logger.info(command)?;
-    if relative {
-        let mut warning = b"WARNING: ".to_vec();
-        warning.extend_from_slice(program_name_bytes(argv0));
-        warning.extend_from_slice(b" completion enabled using relative path to executable\n");
-        job.logger.error(warning)?;
-    }
+/// qpdf 12.4.3 `ArgParser::argZopfli` (`QPDFJob_argv.cc:109-129`) for a
+/// build without zopfli: report it and exit with status 2.
+fn zopfli(job: &mut Job) -> Result<()> {
+    job.logger.error("zopfli support is not enabled\n")?;
+    job.argv_early_exit_code = JobExitCode::Error;
     Ok(())
-}
-
-fn completion(job: &Job, argv0: &[u8], zsh: bool) -> Result<()> {
-    let qpdf_executable = std::env::var_os("QPDF_EXECUTABLE");
-    let appdir = std::env::var_os("APPDIR");
-    let appimage = std::env::var_os("APPIMAGE");
-    let qpdf_executable = qpdf_executable.as_ref().map(os_string_bytes);
-    let appdir = appdir.as_ref().map(os_string_bytes);
-    let appimage = appimage.as_ref().map(os_string_bytes);
-    completion_with_values(
-        job,
-        argv0,
-        zsh,
-        qpdf_executable.as_deref(),
-        appdir.as_deref(),
-        appimage.as_deref(),
-    )
 }
 
 /// qpdf `ArgParser::argShowCrypto` (`QPDFJob_argv.cc:153-163`): the default
@@ -2683,8 +2624,8 @@ fn handle_sole_help_option(job: &mut Job, argv0: &[u8], argument: &[u8]) -> Resu
     };
     let program_bytes = program_name_bytes(argv0);
     match name {
-        b"version" | b"copyright" | b"show-crypto" | b"job-json-help" | b"completion-bash"
-        | b"completion-zsh" | b"help" => {
+        b"version" | b"copyright" | b"show-crypto" | b"job-json-help" | b"zopfli"
+        | b"completion-bash" | b"completion-zsh" | b"help" => {
             if name != b"help" {
                 reject_bare_parameter(name, value)?;
             }
@@ -2693,8 +2634,9 @@ fn handle_sole_help_option(job: &mut Job, argv0: &[u8], argument: &[u8]) -> Resu
                 b"version" => job.logger.info(version_output(program_bytes))?, // cov:ignore: LLVM maps the covered version logger continuation to the call setup
                 b"copyright" => job.logger.info(copyright_output(program_bytes))?, // cov:ignore: LLVM maps the covered copyright logger continuation to the call setup
                 b"show-crypto" => show_crypto(job)?,
-                b"completion-bash" => completion(job, argv0, false)?,
-                b"completion-zsh" => completion(job, argv0, true)?,
+                b"zopfli" => zopfli(job)?,
+                b"completion-bash" => completion(job, false)?,
+                b"completion-zsh" => completion(job, true)?,
                 b"help" => {
                     if let Some(value) = value {
                         if !known_help_target(value) {
