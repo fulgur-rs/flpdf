@@ -1,0 +1,126 @@
+%PDF-1.7
+%¿÷¢þ
+%QDF-1.0
+
+1 0 obj
+<<
+  /AcroForm <<
+    /DA (/F1 10 Tf 0 g)
+    /DR <<
+      /Font <<
+        /F1 2 0 R
+      >>
+    >>
+    /Fields [
+      3 0 R
+    ]
+  >>
+  /Pages 4 0 R
+  /Type /Catalog
+>>
+endobj
+
+2 0 obj
+<<
+  /BaseFont /Helvetica
+  /Subtype /Type1
+  /Type /Font
+>>
+endobj
+
+3 0 obj
+<<
+  /DA (/F1 10 Tf 0 g)
+  /FT /Ch
+  /Opt [
+    (one)
+    [
+      (2)
+      (two)
+    ]
+    [
+      (3)
+    ]
+    [
+      (4)
+      7
+    ]
+    (five)
+  ]
+  /P 5 0 R
+  /Rect [
+    100
+    100
+    200
+    180
+  ]
+  /Subtype /Widget
+  /T (list)
+  /Type /Annot
+  /V (two)
+>>
+endobj
+
+4 0 obj
+<<
+  /Count 1
+  /Kids [
+    5 0 R
+  ]
+  /Type /Pages
+>>
+endobj
+
+%% Page 1
+5 0 obj
+<<
+  /Annots [
+    3 0 R
+  ]
+  /Contents 6 0 R
+  /MediaBox [
+    0
+    0
+    612
+    792
+  ]
+  /Parent 4 0 R
+  /Resources <<
+  >>
+  /Type /Page
+>>
+endobj
+
+%% Contents for page 1
+6 0 obj
+<<
+  /Length 7 0 R
+>>
+stream
+BT /F1 12 Tf 72 720 Td (Hi) Tj ET
+endstream
+endobj
+
+%QDF: ignore_newline
+7 0 obj
+33
+endobj
+
+xref
+0 8
+0000000000 65535 f 
+0000000025 00000 n 
+0000000215 00000 n 
+0000000292 00000 n 
+0000000580 00000 n 
+0000000662 00000 n 
+0000000848 00000 n 
+0000000958 00000 n 
+trailer <<
+  /Root 1 0 R
+  /Size 8
+  /ID [<31415926535897932384626433832795><31415926535897932384626433832795>]
+>>
+startxref
+977
+%%EOF

@@ -1,0 +1,389 @@
+%PDF-1.7
+%¿÷¢þ
+%QDF-1.0
+
+1 0 obj
+<<
+  /AcroForm 2 0 R
+  /Pages 3 0 R
+  /Type /Catalog
+>>
+endobj
+
+2 0 obj
+<<
+  /DR 4 0 R
+  /Fields [
+    5 0 R
+    6 0 R
+    7 0 R
+  ]
+>>
+endobj
+
+3 0 obj
+<<
+  /Count 3
+  /Kids [
+    8 0 R
+    9 0 R
+    10 0 R
+  ]
+  /Type /Pages
+>>
+endobj
+
+4 0 obj
+<<
+>>
+endobj
+
+5 0 obj
+<<
+  /FT /Tx
+  /Rect [
+    92
+    100
+    112
+    300
+  ]
+  /Subtype /Widget
+  /T (over)
+  /Type /Annot
+  /V (z)
+>>
+endobj
+
+6 0 obj
+<<
+  /FT /Tx
+  /Rect [
+    92
+    100
+    112
+    300
+  ]
+  /Subtype /Widget
+  /T (over+1)
+  /Type /Annot
+  /V (z)
+>>
+endobj
+
+7 0 obj
+<<
+  /FT /Tx
+  /Rect [
+    380.181818
+    230.636364
+    534.727273
+    246.090909
+  ]
+  /Subtype /Widget
+  /T (over+2)
+  /Type /Annot
+  /V (z)
+>>
+endobj
+
+%% Page 1
+8 0 obj
+<<
+  /Annots [
+    5 0 R
+  ]
+  /Contents 11 0 R
+  /MediaBox [
+    0
+    0
+    612
+    792
+  ]
+  /Parent 3 0 R
+  /Resources <<
+    /XObject <<
+      /Fx0 13 0 R
+      /Fx1 15 0 R
+    >>
+  >>
+  /Rotate -270
+  /Type /Page
+>>
+endobj
+
+%% Page 2
+9 0 obj
+<<
+  /Annots [
+    6 0 R
+  ]
+  /Contents 17 0 R
+  /MediaBox [
+    0
+    0
+    612
+    792
+  ]
+  /Parent 3 0 R
+  /Resources <<
+    /XObject <<
+      /Fx0 19 0 R
+      /Fx1 15 0 R
+    >>
+  >>
+  /Rotate 450
+  /Type /Page
+>>
+endobj
+
+%% Page 3
+10 0 obj
+<<
+  /Annots [
+    7 0 R
+  ]
+  /Contents 21 0 R
+  /MediaBox [
+    0
+    0
+    612
+    792
+  ]
+  /Parent 3 0 R
+  /Resources <<
+    /XObject <<
+      /Fx0 23 0 R
+      /Fx1 15 0 R
+    >>
+  >>
+  /Rotate -540
+  /Type /Page
+>>
+endobj
+
+%% Contents for page 1
+11 0 obj
+<<
+  /Length 12 0 R
+>>
+stream
+q
+0 1 -1 0 612 0 cm
+/Fx0 Do
+Q
+q
+0 1 -1 0 612 0 cm
+/Fx1 Do
+Q
+endstream
+endobj
+
+12 0 obj
+60
+endobj
+
+13 0 obj
+<<
+  /BBox [
+    0
+    0
+    612
+    792
+  ]
+  /Matrix [
+    0
+    -1
+    1
+    0
+    0
+    612
+  ]
+  /Resources <<
+  >>
+  /Subtype /Form
+  /Type /XObject
+  /Length 14 0 R
+>>
+stream
+BT /F1 12 Tf 72 720 Td (Hi) Tj ET
+endstream
+endobj
+
+%QDF: ignore_newline
+14 0 obj
+33
+endobj
+
+15 0 obj
+<<
+  /BBox [
+    0
+    0
+    612
+    792
+  ]
+  /Matrix [
+    0
+    1
+    -1
+    0
+    792
+    0
+  ]
+  /Resources <<
+  >>
+  /Subtype /Form
+  /Type /XObject
+  /Length 16 0 R
+>>
+stream
+BT /F1 12 Tf 72 720 Td (Hi) Tj ET
+endstream
+endobj
+
+%QDF: ignore_newline
+16 0 obj
+33
+endobj
+
+%% Contents for page 2
+17 0 obj
+<<
+  /Length 18 0 R
+>>
+stream
+q
+0 1 -1 0 612 0 cm
+/Fx0 Do
+Q
+q
+0 1 -1 0 612 0 cm
+/Fx1 Do
+Q
+endstream
+endobj
+
+18 0 obj
+60
+endobj
+
+19 0 obj
+<<
+  /BBox [
+    0
+    0
+    612
+    792
+  ]
+  /Matrix [
+    0
+    -1
+    1
+    0
+    0
+    612
+  ]
+  /Resources <<
+  >>
+  /Subtype /Form
+  /Type /XObject
+  /Length 20 0 R
+>>
+stream
+BT /F1 12 Tf 72 720 Td (Hi) Tj ET
+endstream
+endobj
+
+%QDF: ignore_newline
+20 0 obj
+33
+endobj
+
+%% Contents for page 3
+21 0 obj
+<<
+  /Length 22 0 R
+>>
+stream
+q
+-1 0 0 -1 612 792 cm
+/Fx0 Do
+Q
+q
+-0.77273 0 0 -0.77273 612 632.45455 cm
+/Fx1 Do
+Q
+endstream
+endobj
+
+22 0 obj
+84
+endobj
+
+23 0 obj
+<<
+  /BBox [
+    0
+    0
+    612
+    792
+  ]
+  /Matrix [
+    -1
+    0
+    0
+    -1
+    612
+    792
+  ]
+  /Resources <<
+  >>
+  /Subtype /Form
+  /Type /XObject
+  /Length 24 0 R
+>>
+stream
+BT /F1 12 Tf 72 720 Td (Hi) Tj ET
+endstream
+endobj
+
+%QDF: ignore_newline
+24 0 obj
+33
+endobj
+
+xref
+0 25
+0000000000 65535 f 
+0000000025 00000 n 
+0000000097 00000 n 
+0000000177 00000 n 
+0000000270 00000 n 
+0000000292 00000 n 
+0000000424 00000 n 
+0000000558 00000 n 
+0000000731 00000 n 
+0000000979 00000 n 
+0000001226 00000 n 
+0000001488 00000 n 
+0000001605 00000 n 
+0000001625 00000 n 
+0000001889 00000 n 
+0000001909 00000 n 
+0000002173 00000 n 
+0000002216 00000 n 
+0000002333 00000 n 
+0000002353 00000 n 
+0000002617 00000 n 
+0000002660 00000 n 
+0000002801 00000 n 
+0000002821 00000 n 
+0000003088 00000 n 
+trailer <<
+  /Root 1 0 R
+  /Size 25
+  /ID [<31415926535897932384626433832795><31415926535897932384626433832795>]
+>>
+startxref
+3108
+%%EOF

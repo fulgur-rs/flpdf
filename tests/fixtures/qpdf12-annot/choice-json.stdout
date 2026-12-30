@@ -1,0 +1,40 @@
+{
+  "version": 2,
+  "parameters": {
+    "decodelevel": "generalized"
+  },
+  "acroform": {
+    "fields": [
+      {
+        "alternativename": "list",
+        "annotation": {
+          "annotationflags": 0,
+          "appearancestate": "",
+          "object": "5 0 R"
+        },
+        "choices": [
+          "one",
+          "two",
+          "five"
+        ],
+        "defaultvalue": null,
+        "fieldflags": 0,
+        "fieldtype": "/Ch",
+        "fullname": "list",
+        "ischeckbox": false,
+        "ischoice": true,
+        "isradiobutton": false,
+        "istext": false,
+        "mappingname": "list",
+        "object": "5 0 R",
+        "pageposfrom1": 1,
+        "parent": null,
+        "partialname": "list",
+        "quadding": 0,
+        "value": "u:two"
+      }
+    ],
+    "hasacroform": true,
+    "needappearances": false
+  }
+}

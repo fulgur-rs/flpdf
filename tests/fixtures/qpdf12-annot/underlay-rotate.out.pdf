@@ -1,0 +1,174 @@
+%PDF-1.7
+%¿÷¢þ
+%QDF-1.0
+
+1 0 obj
+<<
+  /AcroForm <<
+    /Fields [
+      2 0 R
+    ]
+  >>
+  /Pages 3 0 R
+  /Type /Catalog
+>>
+endobj
+
+2 0 obj
+<<
+  /FT /Tx
+  /P 4 0 R
+  /Rect [
+    100
+    500
+    300
+    520
+  ]
+  /Subtype /Widget
+  /T (over)
+  /Type /Annot
+  /V (z)
+>>
+endobj
+
+3 0 obj
+<<
+  /Count 1
+  /Kids [
+    4 0 R
+  ]
+  /Type /Pages
+>>
+endobj
+
+%% Page 1
+4 0 obj
+<<
+  /Annots [
+    2 0 R
+  ]
+  /Contents 5 0 R
+  /MediaBox [
+    0
+    0
+    612
+    792
+  ]
+  /Parent 3 0 R
+  /Resources <<
+    /XObject <<
+      /Fx0 7 0 R
+      /Fx1 9 0 R
+    >>
+  >>
+  /Rotate 990
+  /Type /Page
+>>
+endobj
+
+%% Contents for page 1
+5 0 obj
+<<
+  /Length 6 0 R
+>>
+stream
+q
+0 -1 1 0 0 792 cm
+/Fx1 Do
+Q
+q
+0 -1 1 0 0 792 cm
+/Fx0 Do
+Q
+endstream
+endobj
+
+6 0 obj
+60
+endobj
+
+7 0 obj
+<<
+  /BBox [
+    0
+    0
+    612
+    792
+  ]
+  /Matrix [
+    0
+    1
+    -1
+    0
+    792
+    0
+  ]
+  /Resources <<
+  >>
+  /Subtype /Form
+  /Type /XObject
+  /Length 8 0 R
+>>
+stream
+BT /F1 12 Tf 72 720 Td (Hi) Tj ET
+endstream
+endobj
+
+%QDF: ignore_newline
+8 0 obj
+33
+endobj
+
+9 0 obj
+<<
+  /BBox [
+    0
+    0
+    612
+    792
+  ]
+  /Matrix [
+    0
+    -1
+    1
+    0
+    0
+    612
+  ]
+  /Resources <<
+  >>
+  /Subtype /Form
+  /Type /XObject
+  /Length 10 0 R
+>>
+stream
+BT /F1 12 Tf 72 720 Td (Hi) Tj ET
+endstream
+endobj
+
+%QDF: ignore_newline
+10 0 obj
+33
+endobj
+
+xref
+0 11
+0000000000 65535 f 
+0000000025 00000 n 
+0000000131 00000 n 
+0000000275 00000 n 
+0000000357 00000 n 
+0000000614 00000 n 
+0000000729 00000 n 
+0000000748 00000 n 
+0000001010 00000 n 
+0000001029 00000 n 
+0000001292 00000 n 
+trailer <<
+  /Root 1 0 R
+  /Size 11
+  /ID [<31415926535897932384626433832795><31415926535897932384626433832795>]
+>>
+startxref
+1312
+%%EOF
