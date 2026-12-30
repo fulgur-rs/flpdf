@@ -2206,6 +2206,22 @@ the corresponding `new_with_options`, `new_empty_with_options`, and
 `find_with_options` methods (`QPDFNameTreeObjectHelper.hh:46,50,147`;
 `QPDFNumberTreeObjectHelper.hh:44,51,162`).
 
+Name and number trees follow qpdf 12.4.3's validation
+(`libqpdf/NNTree.cc:31-37,115-124,350-356,495-530,655-700,744-746,799-826`;
+`include/qpdf/QPDFNameTreeObjectHelper.hh:49-59`): every tree carries a value
+validator (`NameTree::new_with_validator` / `NumberTree::new_with_validator`,
+default accepts any value), iteration skips an invalid value with
+"item N is invalid", `deepen` warns "kid number N is invalid" for a kid that
+is not a dictionary, `find` and `insert` reject invalid values, `validate`
+warns "attempting to repair after error" and repairs, repair keeps only valid
+pairs ordered and deduplicated by key, and more than five warnings on a file
+whose xref was reconstructed stop with "too many errors - giving up". The page
+label (`QPDFPageLabelDocumentHelper.cc` constructor), embedded file and
+outline named-destination (`QPDFOutlineDocumentHelper.cc:115-137`) helpers
+create their trees with qpdf's validators and validate them once per
+document; `--check` creates the embedded file and page label helpers
+(`QPDFJob.cc` `doCheck`).
+
 | `QPDFEmbeddedFileDocumentHelper.cc` | 122 | `embedded_files.rs`(678) | ✅ D1 完成（`flpdf-jzy7`）: `has_embedded_files`/`get_embedded_files`/`get_embedded_file`/`replace_embedded_file`/`remove_embedded_file` が `QPDFEmbeddedFileDocumentHelper.hh` の公開 API と 1:1 対応。モジュール doc の自己申告も更新済み。D2 は未達のまま — `job/json_sections.rs` の `build_attachments_section` はこのヘルパーを経由せず `NameTree` を直接歩く（`flpdf-q2fo` で解消予定） |
 | `QPDFFileSpecObjectHelper` / `QPDFEFStreamObjectHelper` | 280 | `filespec_helper/filespec.rs` + `filespec_helper/embedded_file_stream.rs` + `filespec_helper/shared.rs` | ✅ D1 完成（`flpdf-d9sq`）。2026-08-23 の `flpdf-3yn9.34` で qpdf の2 helper責務へ物理分割し、high-level attachment file I/O は `job/attachments.rs` に移設した。FileSpec/EFの読み書き・stream decodeはcanonical `ObjectHandle`とprovider pathを維持する。D2 は未達のまま — `job/json_sections.rs::filespec_dict_to_json` が `FileSpec`/`EmbeddedFileStream` を経由せず同じ Mac/DOS 優先順位ロジックを再実装している（`flpdf-q2fo` で解消予定）。旧 `copy_attachments_from`（`copyForeignObject` 以前の独自 `sanitize_imported_object` walk）は `flpdf-s5cw.7` で `Job::copy_attachments`（`job/attachments.rs`）へ置き換えられ削除済み |
 | `ResourceFinder.cc` | 56 | `resource_finder.rs`（operator/name tracking、qpdf `getNames()` 相当のカテゴリ横断 flat set、resource type/offset 集約）。production consumer は `resource_replacer.rs` と `resources.rs` の resource pruning | ✅ |
