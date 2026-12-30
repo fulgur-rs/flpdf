@@ -2729,8 +2729,6 @@ fn read_password_file(job: &Job, value: &[u8]) -> Result<Option<Vec<u8>>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Logger;
-    use std::ffi::OsString;
 
     #[test]
     fn crypto_provider_output_puts_the_default_first() {
