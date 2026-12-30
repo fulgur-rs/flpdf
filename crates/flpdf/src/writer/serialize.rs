@@ -1273,7 +1273,6 @@ mod tests {
             id0: b"id".to_vec(),
             static_aes_iv: true,
             encrypt_metadata: true,
-            metadata_ref: None,
         }
     }
 

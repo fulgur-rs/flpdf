@@ -509,6 +509,12 @@ pub(crate) trait DocumentResolver {
         self.resolve_indirect(object_ref, handle)
     }
 
+    /// qpdf's `QPDF::getRoot` for the document that owns a handle. A
+    /// resolver without a document has no catalog and reports null.
+    fn get_root(&self) -> Result<ObjectHandle> {
+        Ok(ObjectHandle::null())
+    }
+
     /// The owning document identity carried by qpdf's `QPDF*` on parser-made
     /// direct values (`QPDFValue::setDescription`,
     /// `libqpdf/qpdf/QPDFValue.hh:60-66`). Detached/test resolvers have no
@@ -630,6 +636,7 @@ pub(crate) trait DocumentResolver {
         offset: i64,
         length: usize,
         stream_dict: &ObjectHandle,
+        is_root_metadata: bool,
         pipeline: &mut dyn crate::pipeline::Pipeline,
         suppress_warnings: bool,
         will_retry: bool,
@@ -639,6 +646,7 @@ pub(crate) trait DocumentResolver {
             offset,
             length,
             stream_dict,
+            is_root_metadata,
             pipeline,
             suppress_warnings,
             will_retry,
@@ -657,6 +665,7 @@ pub(crate) trait DocumentResolver {
         offset: i64,
         length: usize,
         stream_dict: &ObjectHandle,
+        is_root_metadata: bool,
         pipeline: &mut dyn crate::pipeline::Pipeline,
         suppress_warnings: bool,
         will_retry: bool,
@@ -673,6 +682,7 @@ pub(crate) trait DocumentResolver {
             offset,
             length,
             stream_dict,
+            is_root_metadata,
             pipeline,
             suppress_warnings,
             will_retry,
@@ -6908,6 +6918,33 @@ impl ObjectHandle {
         Ok(())
     }
 
+    /// Return whether this stream is the document catalog's `/Metadata`
+    /// stream: its dictionary has `/Type /Metadata` and `/Subtype /XML`, and
+    /// it is the same object as the catalog's `/Metadata` value.
+    ///
+    /// Only this stream is left unencrypted when metadata encryption is off,
+    /// and the writer always writes it uncompressed in that case.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when this handle is not a stream, or when the owning
+    /// document has no `/Root` dictionary.
+    #[doc(alias = "isRootMetadata")]
+    pub fn is_root_metadata(&self) -> Result<bool> {
+        let dict = self.try_get_stream_dict()?;
+        if !dict.try_is_dictionary_of_type_with_subtype(b"Metadata", b"XML")? {
+            return Ok(false);
+        }
+        let resolver = self.0.borrow().resolver();
+        let Some(resolver) = resolver.and_then(|resolver| resolver.upgrade()) else {
+            return Ok(false);
+        };
+        Ok(resolver
+            .get_root()?
+            .try_get_key(b"/Metadata")?
+            .is_same_object_as(self))
+    }
+
     /// Return the live dictionary owned by a stream after lazily resolving the
     /// receiver. This is qpdf's public `QPDFObjectHandle::getDict()` boundary
     /// (`include/qpdf/QPDFObjectHandle.hh:968-970`), whose implementation calls
@@ -7895,11 +7932,13 @@ impl ObjectHandle {
                 object_gen.get_gen()
             )));
         };
+        let is_root_metadata = self.is_root_metadata()?;
         resolver.pipe_stream_data_qpdf_obj_gen(
             object_gen,
             parsed_offset,
             stream_length,
             stream_dict,
+            is_root_metadata,
             pipeline,
             suppress_warnings,
             will_retry,
@@ -9166,6 +9205,7 @@ mod object_json_writer_tests {
             _offset: i64,
             _length: usize,
             _stream_dict: &ObjectHandle,
+            _is_root_metadata: bool,
             _pipeline: &mut dyn Pipeline,
             _suppress_warnings: bool,
             _will_retry: bool,
@@ -14043,6 +14083,7 @@ mod mutation_tests {
             _offset: i64,
             _length: usize,
             _stream_dict: &ObjectHandle,
+            _is_root_metadata: bool,
             pipeline: &mut dyn Pipeline,
             suppress_warnings: bool,
             will_retry: bool,

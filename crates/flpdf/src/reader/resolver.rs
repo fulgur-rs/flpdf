@@ -1048,6 +1048,7 @@ struct ForeignStreamData<R: Read + Seek + 'static> {
     parsed_offset: i64,
     stream_length: usize,
     local_dict: ObjectHandle,
+    is_root_metadata: bool,
     description: Vec<u8>,
 }
 
@@ -1085,6 +1086,7 @@ impl<R: Read + Seek + 'static> StreamDataProvider for OriginalStreamDataProvider
             self.foreign_data.parsed_offset,
             self.foreign_data.stream_length,
             &self.foreign_data.local_dict,
+            self.foreign_data.is_root_metadata,
             pipeline,
             suppress_warnings,
             will_retry,
@@ -1506,6 +1508,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 parsed_offset: source.get_parsed_offset(),
                 stream_length,
                 local_dict: destination_dict.clone(),
+                is_root_metadata: source.is_root_metadata()?,
                 description,
             }),
             destination_resolver,
@@ -3658,6 +3661,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         offset: i64,
         length: usize,
         stream_dict: &ObjectHandle,
+        is_root_metadata: bool,
         pipeline: &mut dyn Pipeline,
         suppress_warnings: bool,
         will_retry: bool,
@@ -3667,6 +3671,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
             offset,
             length,
             stream_dict,
+            is_root_metadata,
             pipeline,
             suppress_warnings,
             will_retry,
@@ -3680,6 +3685,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
         offset: i64,
         length: usize,
         stream_dict: &ObjectHandle,
+        is_root_metadata: bool,
         pipeline: &mut dyn Pipeline,
         suppress_warnings: bool,
         will_retry: bool,
@@ -3695,6 +3701,7 @@ impl<R: Read + Seek> ResolverHandle<R> {
             offset,
             length,
             stream_dict,
+            is_root_metadata,
             pipeline,
             suppress_warnings,
             will_retry,
@@ -5370,6 +5377,7 @@ fn pipe_stream_data_from_input<R: Read + Seek + 'static>(
     offset: i64,
     length: usize,
     stream_dict: &ObjectHandle,
+    is_root_metadata: bool,
     pipeline: &mut dyn Pipeline,
     suppress_warnings: bool,
     will_retry: bool,
@@ -5383,6 +5391,7 @@ fn pipe_stream_data_from_input<R: Read + Seek + 'static>(
         offset,
         length,
         stream_dict,
+        is_root_metadata,
         pipeline,
         suppress_warnings,
         will_retry,
@@ -5399,6 +5408,7 @@ fn pipe_stream_data_from_qpdf_obj_gen<R: Read + Seek + 'static>(
     offset: i64,
     length: usize,
     stream_dict: &ObjectHandle,
+    is_root_metadata: bool,
     pipeline: &mut dyn Pipeline,
     suppress_warnings: bool,
     will_retry: bool,
@@ -5418,7 +5428,8 @@ fn pipe_stream_data_from_qpdf_obj_gen<R: Read + Seek + 'static>(
         );
     };
 
-    let inspection = inspect_stream_encryption(&encryption_snapshot, stream_dict)?;
+    let inspection =
+        inspect_stream_encryption(&encryption_snapshot, stream_dict, is_root_metadata)?;
     if inspection.is_xref {
         return pipe_stream_data_to_pipeline_for_input(
             input,
@@ -5699,10 +5710,10 @@ struct StreamEncryptionInspection {
 fn inspect_stream_encryption(
     encryption: &EncryptionState,
     stream_dict: &ObjectHandle,
+    is_root_metadata: bool,
 ) -> Result<StreamEncryptionInspection> {
     let stream_type = stream_dict.try_get_key(b"/Type")?.try_as_name()?;
     let is_xref = stream_type.as_deref() == Some(b"XRef");
-    let is_metadata = stream_type.as_deref() == Some(b"Metadata");
     let default_source = "/StmF from /Encrypt dictionary";
 
     // qpdf's `/Type /XRef` return is outside this gate, but all subsequent
@@ -5740,16 +5751,19 @@ fn inspect_stream_encryption(
                     ) else {
                         continue; // cov:ignore: equal-length in-range array indexes always exist
                     };
-                    let is_crypt = filter_item.try_is_name_and_equals(b"Crypt")?;
-                    let has_dictionary_params = crypt_params.try_is_dictionary_of_type(b"")?;
-                    if !is_crypt || !has_dictionary_params {
+                    if !filter_item.try_is_name_and_equals(b"Crypt")? {
                         continue;
                     }
-                    let name = crypt_params.try_get_key(b"/Name")?;
-                    if name.try_as_name()?.is_some() {
-                        method = Some(interpret_cf_from_handle(encryption, &name)?);
-                        method_source = "stream's Crypt decode parameters (array)";
-                    } // cov:ignore: llvm maps the covered assignment branch to its closing brace
+                    // qpdf 12.4.3 stops at the first `/Crypt` filter, whether
+                    // or not its parameters name a crypt filter.
+                    if crypt_params.try_is_dictionary_of_type(b"")? {
+                        let name = crypt_params.try_get_key(b"/Name")?;
+                        if name.try_as_name()?.is_some() {
+                            method = Some(interpret_cf_from_handle(encryption, &name)?);
+                            method_source = "stream's Crypt decode parameters (array)";
+                        } // cov:ignore: llvm maps the covered assignment branch to its closing brace
+                    }
+                    break;
                 }
             } // cov:ignore: llvm maps the covered equal-length branch to its closing brace
         } // cov:ignore: llvm maps the covered Crypt-filter branch exit to this closing brace
@@ -5759,7 +5773,7 @@ fn inspect_stream_encryption(
     // when an explicit `/Crypt` lookup produced that unknown method, which is
     // observable in the eventual warning text.
     if matches!(method, None | Some(EncryptionMode::Unknown)) {
-        method = if !encryption.encrypt_metadata && is_metadata {
+        method = if !encryption.encrypt_metadata && is_root_metadata {
             Some(EncryptionMode::Identity)
         } else {
             None
@@ -6040,6 +6054,10 @@ impl<R: Read + Seek> DocumentResolver for ResolverHandle<R> {
         Some(self.pdf_unique_id.get())
     }
 
+    fn get_root(&self) -> Result<ObjectHandle> {
+        ResolverHandle::get_root(self)
+    }
+
     fn reconstructed_xref(&self) -> bool {
         ResolverHandle::reconstructed_xref(self)
     }
@@ -6096,6 +6114,7 @@ impl<R: Read + Seek> DocumentResolver for ResolverHandle<R> {
         offset: i64,
         length: usize,
         stream_dict: &ObjectHandle,
+        is_root_metadata: bool,
         pipeline: &mut dyn Pipeline,
         suppress_warnings: bool,
         will_retry: bool,
@@ -6106,6 +6125,7 @@ impl<R: Read + Seek> DocumentResolver for ResolverHandle<R> {
             offset,
             length,
             stream_dict,
+            is_root_metadata,
             pipeline,
             suppress_warnings,
             will_retry,
@@ -6118,6 +6138,7 @@ impl<R: Read + Seek> DocumentResolver for ResolverHandle<R> {
         offset: i64,
         length: usize,
         stream_dict: &ObjectHandle,
+        is_root_metadata: bool,
         pipeline: &mut dyn Pipeline,
         suppress_warnings: bool,
         will_retry: bool,
@@ -6128,6 +6149,7 @@ impl<R: Read + Seek> DocumentResolver for ResolverHandle<R> {
             offset,
             length,
             stream_dict,
+            is_root_metadata,
             pipeline,
             suppress_warnings,
             will_retry,
@@ -8443,6 +8465,7 @@ mod tests {
             0,
             0,
             &dict,
+            false,
             &mut sink,
             false,
             false,
@@ -8471,6 +8494,7 @@ mod tests {
             0,
             0,
             &dict,
+            false,
             &mut retry_sink,
             false,
             false,
@@ -8512,6 +8536,7 @@ mod tests {
             0,
             0,
             &dict,
+            false,
             &mut sink,
             false,
             false,

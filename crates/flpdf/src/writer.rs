@@ -2517,15 +2517,10 @@ pub(crate) struct EncryptionParameters {
     pub(crate) static_aes_iv: bool,
     /// Whether the `/Metadata` stream is encrypted alongside the rest of the
     /// document (mirrors [`crate::EncryptParams::encrypt_metadata`]). When `false`
-    /// (qpdf `--cleartext-metadata`, V=4/V=5 only), the `/Metadata` stream in
-    /// [`metadata_ref`](Self::metadata_ref) is left in the clear instead of
+    /// (qpdf `--cleartext-metadata`, V=4/V=5 only), the stream for which
+    /// [`ObjectHandle::is_root_metadata`] holds is left in the clear instead of
     /// being run through the cipher.
     pub(crate) encrypt_metadata: bool,
-    /// Indirect reference of the document `/Catalog`'s `/Metadata` stream, when
-    /// one exists AND `encrypt_metadata` is `false`. Used by the emission loop
-    /// to exempt exactly that object from encryption. `None` whenever metadata
-    /// is encrypted (the common case) or the document has no `/Metadata`.
-    pub(crate) metadata_ref: Option<ObjectRef>,
 }
 
 impl EncryptionParameters {
@@ -2540,7 +2535,6 @@ impl EncryptionParameters {
             id0: self.id0,
             static_aes_iv: self.static_aes_iv,
             encrypt_metadata: self.encrypt_metadata,
-            metadata_ref: self.metadata_ref,
         }
     }
 }
@@ -2556,26 +2550,6 @@ pub(crate) struct EncryptionContext {
     pub(crate) id0: Vec<u8>,
     pub(crate) static_aes_iv: bool,
     pub(crate) encrypt_metadata: bool,
-    pub(crate) metadata_ref: Option<ObjectRef>,
-}
-
-/// Resolve the document `/Catalog`'s `/Metadata` indirect reference, if any.
-/// Used to exempt the XMP metadata stream from encryption under
-/// `--cleartext-metadata`.
-///
-/// `pub(crate)`: also used by [`crate::linearization::writer::write_linearized_for_pdf_writer`],
-/// which needs the same `--cleartext-metadata` exemption for linearized output.
-///
-/// # Errors
-///
-/// Propagates Catalog and `/Metadata` lookup failures; a missing or non-object
-/// `/Metadata` value remains `Ok(None)`.
-pub(crate) fn resolve_metadata_stream_ref<R: Read + Seek>(
-    pdf: &mut Pdf<R>,
-) -> Result<Option<ObjectRef>> {
-    let root_handle = pdf.root_handle()?;
-    let metadata = root_handle.try_get_key(b"/Metadata")?;
-    Ok(metadata.object_ref())
 }
 
 /// `id0` is the `/ID[0]` bytes the file encryption key is derived from
@@ -2594,7 +2568,6 @@ pub(crate) fn resolve_metadata_stream_ref<R: Read + Seek>(
 pub(crate) fn build_encryption_parameters(
     options: &WriterOptions,
     params: &crate::encryption::EncryptParams,
-    metadata_ref: Option<ObjectRef>,
     id0: &[u8],
 ) -> Result<EncryptionParameters> {
     use crate::encryption::standard::{
@@ -2711,13 +2684,6 @@ pub(crate) fn build_encryption_parameters(
         id0,
         static_aes_iv: options.static_aes_iv,
         encrypt_metadata: params.encrypt_metadata,
-        // Only exempt the /Metadata stream when cleartext metadata was actually
-        // requested (the caller passes None when encrypt_metadata is true).
-        metadata_ref: if params.encrypt_metadata {
-            None
-        } else {
-            metadata_ref
-        },
     })
 }
 
@@ -2773,7 +2739,6 @@ fn generate_v5r6_secrets(
 pub(crate) fn build_copy_encryption_parameters(
     src: &crate::encryption::CopyEncryptionSource,
     options: &WriterOptions,
-    metadata_ref: Option<ObjectRef>,
 ) -> Result<EncryptionParameters> {
     let (encrypt_dict, encryption_v, encryption_r, cipher, file_key) =
         canonical_copy_encryption(src)?;
@@ -2789,7 +2754,6 @@ pub(crate) fn build_copy_encryption_parameters(
         id0: src.id0.clone(),
         static_aes_iv: options.static_aes_iv,
         encrypt_metadata,
-        metadata_ref: if encrypt_metadata { None } else { metadata_ref },
     })
 }
 
@@ -2853,28 +2817,9 @@ pub(crate) fn build_writer_setup<R: Read + Seek>(
                 Error::Unsupported("writer setup: generated encryption ID is malformed".into())
                 // cov:ignore-end
             })?; // cov:ignore: generated ID invariant makes this continuation unreachable
-        let metadata_ref = if params.encrypt_metadata {
-            None
-        } else {
-            resolve_metadata_stream_ref(pdf)?
-        };
-        Some(build_encryption_parameters(
-            options,
-            params,
-            metadata_ref,
-            &id0,
-        )?) // cov:ignore: shared Standard builder is exercised; LLVM maps this continuation to setup
+        Some(build_encryption_parameters(options, params, &id0)?) // cov:ignore: shared Standard builder is exercised; LLVM maps this continuation to setup
     } else if let Some(source) = options.copy_encryption.as_ref() {
-        let metadata_ref = if copy_encryption_encrypts_metadata_from_dict(&source.encrypt_dict) {
-            None
-        } else {
-            resolve_metadata_stream_ref(pdf)?
-        };
-        Some(build_copy_encryption_parameters(
-            source,
-            options,
-            metadata_ref,
-        )?)
+        Some(build_copy_encryption_parameters(source, options)?)
     } else {
         None
     };
@@ -3951,7 +3896,6 @@ mod final_handle_writer_tests {
             id0: b"id".to_vec(),
             static_aes_iv,
             encrypt_metadata: true,
-            metadata_ref: None,
         }
     }
 
@@ -4676,7 +4620,6 @@ mod final_handle_writer_tests {
             id0: b"id".to_vec(),
             static_aes_iv: true,
             encrypt_metadata: true,
-            metadata_ref: None,
         };
 
         assert_eq!(
@@ -4721,7 +4664,6 @@ mod final_handle_writer_tests {
                 id0: b"id".to_vec(),
                 static_aes_iv: true,
                 encrypt_metadata: true,
-                metadata_ref: None,
             };
             assert_eq!(
                 effective_pdf_version_and_ext_with_encryption(
