@@ -2629,6 +2629,19 @@ password per file name like `QPDFJob::Inputs::files`
 file"); `argv.rs::SharedPagePasswords` holds that map for argv and job JSON,
 and every selection of a file is opened with the file's password.
 
+### qpdf 12.4.3 page-input order (2026-12-27)
+
+`QPDFJob::handlePageSpecs` initializes the primary input first and then calls
+`Inputs::process_all`, which walks the filename-keyed `Inputs::files` map: each
+file is opened ("processing F"), checked for shared resources and has its
+selection ranges parsed before the next file is opened
+(`QPDFJob.cc:2346-2362,2386-2465,2532-2541`). The keep-files-open threshold
+counts that map, so the primary input is included. flpdf follows the same order
+in `lifecycle.rs::prepare_document` (`Job::page_input_map_order`,
+`page_specs::page_input_remove_unreferenced`,
+`page_specs::parse_page_input_ranges`) and keeps the decisions on the job for
+the page-copy step.
+
 ### argv-order immediate callback validation (`flpdf-sk77s`, 2026-09-16)
 
 qpdf の main option table は `addRequiredParameter` / `addOptionalParameter` /

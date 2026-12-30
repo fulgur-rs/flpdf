@@ -105,9 +105,14 @@ fn verbose_pages_progress_lines_are_ordered_matching_qpdf() {
         .expect("adding-from line present");
     let i_wrote = stdout.find("wrote file").expect("wrote-file line present");
 
-    assert!(i_kfo < i_check, "keep-open-files must precede checking");
+    // qpdf 12.4.3 checks the primary input before it selects the keep-open
+    // mode (`QPDFJob::handlePageSpecs`).
     assert!(i_check < i_nosh, "checking must precede no-shared");
-    assert!(i_nosh < i_rm, "no-shared must precede removing");
+    assert!(
+        i_nosh < i_kfo,
+        "the primary check must precede keep-open-files"
+    );
+    assert!(i_kfo < i_rm, "keep-open-files must precede removing");
     assert!(i_rm < i_add, "removing must precede adding");
     assert!(i_add < i_wrote, "adding must precede wrote-file");
 }

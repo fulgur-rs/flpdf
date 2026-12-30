@@ -227,73 +227,109 @@ fn prefixed_info_line(job: &super::Job, body: &[u8]) -> Vec<u8> {
     message
 }
 
-/// Run qpdf's per-source page-job resource preflight and emit the diagnostics
+/// Make qpdf's `Input::remove_unreferenced` decision for one page source.
+///
+/// This is the resource half of `QPDFJob::Input::initialize`
+/// (`libqpdf/QPDFJob.cc:2346-2362`): with `--remove-unreferenced-resources`
+/// left at `auto`, qpdf runs `shouldRemoveUnreferencedResources`, which
+/// reports each source under its own name as soon as that source is opened.
+pub(crate) fn page_input_remove_unreferenced<R: Read + Seek>(
+    job: &super::Job,
+    source: &mut Pdf<R>,
+    resource_mode: RemoveUnreferencedResources,
+) -> Result<bool> {
+    // `Input::initialize` takes the repaired page list before it asks
+    // whether to remove unreferenced resources (`QPDFJob.cc:2351-2356`), so
+    // duplicate leaves are already cloned when the heuristic runs.
+    crate::PageDocumentHelper::new(source).get_all_pages()?;
+    match resource_mode {
+        RemoveUnreferencedResources::No => Ok(false),
+        RemoveUnreferencedResources::Yes => Ok(true),
+        RemoveUnreferencedResources::Auto => {
+            let verbose = job.verbose();
+            let logger = job.logger();
+            if verbose {
+                let mut message = prefixed_info_line(job, &source.input_source_description());
+                message.extend_from_slice(b": checking for shared resources\n");
+                logger.info(message)?;
+            }
+            let should_remove =
+                should_remove_unreferenced_resources_with_report(source, |finding| {
+                    if verbose {
+                        logger.info(shared_resource_finding_message(finding))
+                    } else {
+                        Ok(())
+                    }
+                })?; // cov:ignore: llvm-cov attributes this executed generic preflight call to its closing delimiter
+            if verbose && !should_remove {
+                logger.info(prefixed_info_line(job, b"no shared resources found\n"))?;
+            }
+            Ok(should_remove)
+        }
+    }
+}
+
+/// Parse the page ranges of every selection that refers to one source.
+///
+/// `QPDFJob::Inputs::process_all` does this right after it initializes the
+/// file, so a bad range is reported before later files are opened
+/// (`libqpdf/QPDFJob.cc:2443-2464`).
+pub(crate) fn parse_page_input_ranges<R: Read + Seek>(
+    source: &mut Pdf<R>,
+    source_index: usize,
+    specs: &[PageSpecInput],
+) -> Result<()> {
+    let source_name = source.input_source_description();
+    for (spec_index, spec) in specs.iter().enumerate() {
+        if spec.source_index == source_index {
+            PagePlan::build(source, &spec.range)
+                .map_err(|error| page_spec_error(&source_name, source_index, spec_index, error))?;
+        }
+    }
+    Ok(())
+}
+
+/// Collect qpdf's per-source resource decisions and emit the diagnostics
 /// that surround the page-copy phase.
 ///
-/// qpdf performs this work after all page specifications have been parsed but
-/// before it removes the primary page tree (`libqpdf/QPDFJob.cc:2440-2472`).
-/// The source map is ordered by the raw filename, while the later page-add
+/// The job's file-opening step records each decision while it opens the
+/// sources, as `QPDFJob::Inputs::process_all` does
+/// (`libqpdf/QPDFJob.cc:2423-2465`). Sources handed in already opened are
+/// decided here in the same order: the primary first, from
+/// `QPDFJob::handlePageSpecs` (`QPDFJob.cc:2537-2538`), then the other
+/// sources in the order of qpdf's filename-keyed map. The later page-add
 /// lines follow specification order. Return the decisions by source index so
 /// the merge primitive does not scan the same document a second time.
 fn report_page_spec_diagnostics<R: Read + Seek>(
-    job: &super::Job,
+    job: &mut super::Job,
     sources: &mut [Pdf<R>],
     specs: &[PageSpecInput],
     resource_mode: RemoveUnreferencedResources,
 ) -> Result<Vec<bool>> {
     let source_names: Vec<Vec<u8>> = sources.iter().map(Pdf::input_source_description).collect();
-    let mut source_order: Vec<(usize, Vec<u8>)> = source_names
-        .iter()
-        .enumerate()
-        .map(|(index, name)| (index, job.page_spec_source_sort_key(index, name)))
-        .collect();
-    source_order.sort_by(|(left_index, left_name), (right_index, right_name)| {
-        left_name
-            .cmp(right_name)
-            .then_with(|| left_index.cmp(right_index))
-    });
+    let decisions = match job.page_input_remove_unreferenced.take() {
+        Some(decisions) if decisions.len() == sources.len() => decisions,
+        _ => {
+            let mut decisions = vec![false; sources.len()];
+            // qpdf's file map only holds the primary input and the files a
+            // selection names, so a source no specification uses is never
+            // opened or checked.
+            let used: std::collections::BTreeSet<usize> =
+                specs.iter().map(|spec| spec.source_index).collect();
+            for source_index in job
+                .page_input_open_order(&source_names)
+                .into_iter()
+                .filter(|&index| index == 0 || used.contains(&index))
+            {
+                decisions[source_index] =
+                    page_input_remove_unreferenced(job, &mut sources[source_index], resource_mode)?;
+            }
+            decisions
+        }
+    };
 
     let verbose = job.verbose();
     let logger = job.logger();
-    let mut decisions = vec![false; sources.len()];
-    let mut decisions_by_source_id = BTreeMap::new();
-    for (source_index, _source_sort_key) in source_order {
-        let source_name = &source_names[source_index];
-        let source_id = sources[source_index].unique_id();
-        if let Some(&decision) = decisions_by_source_id.get(&source_id) {
-            decisions[source_index] = decision;
-            continue;
-        }
-
-        let decision = match resource_mode {
-            RemoveUnreferencedResources::No => false,
-            RemoveUnreferencedResources::Yes => true,
-            RemoveUnreferencedResources::Auto => {
-                if verbose {
-                    let mut message = prefixed_info_line(job, source_name.as_slice());
-                    message.extend_from_slice(b": checking for shared resources\n");
-                    logger.info(message)?;
-                }
-                let should_remove = should_remove_unreferenced_resources_with_report(
-                    &mut sources[source_index],
-                    |finding| {
-                        if verbose {
-                            logger.info(shared_resource_finding_message(finding))
-                        } else {
-                            Ok(())
-                        }
-                    },
-                )?; // cov:ignore: llvm-cov attributes this executed generic preflight call to its closing delimiter
-                if verbose && !should_remove {
-                    logger.info(prefixed_info_line(job, b"no shared resources found\n"))?;
-                }
-                should_remove
-            }
-        };
-        decisions_by_source_id.insert(source_id, decision);
-        decisions[source_index] = decision;
-    }
-
     if verbose {
         logger.info(prefixed_info_line(
             job,
@@ -1706,46 +1742,64 @@ mod tests {
     }
 
     #[test]
-    fn page_spec_report_reuses_one_decision_per_source_identity() {
-        let (job, output) = verbose_job();
-        let inherited = inherited_resources_pdf();
-        let mut duplicate_identity = three_page_pdf();
-        duplicate_identity.unique_id = inherited.unique_id;
+    fn page_spec_report_checks_every_source_primary_first_like_qpdf() {
+        let (mut job, output) = verbose_job();
         let range = PageRange::parse_numrange("1").expect("one-page range");
         let specs = [
-            PageSpecInput::new(0, range.clone()),
-            PageSpecInput::new(1, range),
+            PageSpecInput::new(1, range.clone()),
+            PageSpecInput::new(0, range),
         ];
-        let mut sources = [inherited, duplicate_identity];
+        let mut sources = [three_page_pdf(), inherited_resources_pdf()];
 
         let decisions = report_page_spec_diagnostics(
-            &job,
+            &mut job,
             &mut sources,
             &specs,
             RemoveUnreferencedResources::Auto,
         )
         .expect("resource report");
-        assert_eq!(decisions, [true, true]);
+        assert_eq!(decisions, [false, true]);
         let output = output.lock().unwrap().clone();
+        let text = String::from_utf8_lossy(&output);
+        let no_shared = text
+            .find("no shared resources found")
+            .expect("primary report");
+        let non_leaf = text
+            .find("found resources in non-leaf page node")
+            .expect("secondary report");
         assert!(
-            output
-                .windows(b"found resources in non-leaf page node".len())
-                .any(|window| window == b"found resources in non-leaf page node"),
-            "verbose report must include the first finding: {output:?}"
+            no_shared < non_leaf,
+            "qpdf reports the primary input first: {text:?}"
         );
-        assert_eq!(
-            output
-                .windows(b"checking for shared resources".len())
-                .filter(|window| window == b"checking for shared resources")
-                .count(),
-            1,
-            "a repeated source identity is preflighted once: {output:?}"
-        );
+        assert_eq!(text.matches("checking for shared resources").count(), 2);
+    }
+
+    #[test]
+    fn page_spec_report_uses_the_decisions_made_while_opening() {
+        let (mut job, output) = verbose_job();
+        job.page_input_remove_unreferenced = Some(vec![true]);
+        let mut source = three_page_pdf();
+        let specs = [PageSpecInput::new(
+            0,
+            PageRange::parse_numrange("1").expect("one-page range"),
+        )];
+
+        let decisions = report_page_spec_diagnostics(
+            &mut job,
+            std::slice::from_mut(&mut source),
+            &specs,
+            RemoveUnreferencedResources::Auto,
+        )
+        .expect("resource report");
+        assert_eq!(decisions, [true]);
+        assert!(job.page_input_remove_unreferenced.is_none());
+        let output = output.lock().unwrap().clone();
+        assert!(!String::from_utf8_lossy(&output).contains("checking for shared resources"));
     }
 
     #[test]
     fn page_spec_report_rejects_a_missing_source_after_reporting_preflight() {
-        let (job, _output) = verbose_job();
+        let (mut job, _output) = verbose_job();
         let mut source = three_page_pdf();
         let specs = [PageSpecInput::new(
             1,
@@ -1754,7 +1808,7 @@ mod tests {
 
         assert!(matches!(
             report_page_spec_diagnostics(
-                &job,
+                &mut job,
                 std::slice::from_mut(&mut source),
                 &specs,
                 RemoveUnreferencedResources::Auto,

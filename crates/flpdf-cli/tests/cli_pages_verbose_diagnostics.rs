@@ -1,4 +1,9 @@
 //! qpdf 11.9.0 differential tests for verbose `--pages` diagnostics.
+//!
+//! qpdf 12.4.3 changed the order of the page-input lines: the primary input
+//! is checked before "selecting --keep-open-files", and every other file is
+//! checked right after it is opened. Those stdout expectations are written
+//! out from qpdf 12.4.3; stderr is still compared with qpdf 11.9.0.
 
 use assert_cmd::Command;
 #[cfg(target_os = "linux")]
@@ -80,6 +85,16 @@ fn run_flpdf_os(args: &[OsString]) -> Output {
         .output()
         .expect("flpdf should spawn")
 }
+/// Join qpdf 12.4.3 stdout lines, each ended by a newline.
+fn qpdf12_stdout(lines: &[String]) -> Vec<u8> {
+    let mut stdout = Vec::new();
+    for line in lines {
+        stdout.extend_from_slice(line.as_bytes());
+        stdout.push(b'\n');
+    }
+    stdout
+}
+
 fn assert_success(output: &Output, label: &str) {
     assert!(
         output.status.success(),
@@ -116,10 +131,22 @@ fn verbose_pages_multi_source_diagnostics_match_qpdf() {
     let flpdf = run_flpdf(&args);
     assert_success(&flpdf, "flpdf verbose multi-source pages");
 
+    let (p, s) = (primary.to_str().unwrap(), secondary.to_str().unwrap());
     assert_eq!(
         normalize_text_newlines(&flpdf.stdout),
-        normalize_text_newlines(&qpdf.stdout),
-        "verbose multi-source --pages stdout must match qpdf"
+        qpdf12_stdout(&[
+            format!("qpdf: {p}: checking for shared resources"),
+            "qpdf: no shared resources found".to_owned(),
+            "qpdf: selecting --keep-open-files=y".to_owned(),
+            format!("qpdf: processing {s}"),
+            format!("qpdf: {s}: checking for shared resources"),
+            "  found resources in non-leaf page node 2 0".to_owned(),
+            "qpdf: removing unreferenced pages from primary input".to_owned(),
+            format!("qpdf: adding pages from {p}"),
+            format!("qpdf: adding pages from {s}"),
+            format!("qpdf: wrote file {}", output.to_str().unwrap()),
+        ]),
+        "verbose multi-source --pages stdout must match qpdf 12.4.3"
     );
     assert_eq!(
         normalize_text_newlines(&flpdf.stderr),
@@ -174,8 +201,15 @@ fn verbose_pages_single_source_reports_the_real_preflight() {
 
     assert_eq!(
         normalize_text_newlines(&flpdf.stdout),
-        normalize_text_newlines(&qpdf.stdout),
-        "verbose single-source --pages stdout must match qpdf"
+        qpdf12_stdout(&[
+            format!("qpdf: {input}: checking for shared resources"),
+            "  found resources in non-leaf page node 2 0".to_owned(),
+            "qpdf: selecting --keep-open-files=y".to_owned(),
+            "qpdf: removing unreferenced pages from primary input".to_owned(),
+            format!("qpdf: adding pages from {input}"),
+            format!("qpdf: wrote file {}", args.last().unwrap()),
+        ]),
+        "verbose single-source --pages stdout must match qpdf 12.4.3"
     );
     assert_eq!(
         normalize_text_newlines(&flpdf.stderr),
@@ -213,10 +247,22 @@ fn verbose_pages_overlay_diagnostics_match_qpdf() {
     let flpdf = run_flpdf(&args);
     assert_success(&flpdf, "flpdf verbose pages overlay");
 
+    let (p, o) = (primary.to_str().unwrap(), overlay.to_str().unwrap());
     assert_eq!(
         normalize_text_newlines(&flpdf.stdout),
-        normalize_text_newlines(&qpdf.stdout),
-        "verbose --pages --overlay stdout must match qpdf"
+        qpdf12_stdout(&[
+            format!("qpdf: {p}: checking for shared resources"),
+            "qpdf: no shared resources found".to_owned(),
+            "qpdf: selecting --keep-open-files=y".to_owned(),
+            "qpdf: removing unreferenced pages from primary input".to_owned(),
+            format!("qpdf: adding pages from {p}"),
+            "qpdf: processing underlay/overlay".to_owned(),
+            "  page 1".to_owned(),
+            format!("    {o} overlay 1"),
+            "  page 2".to_owned(),
+            format!("qpdf: wrote file {}", output.to_str().unwrap()),
+        ]),
+        "verbose --pages --overlay stdout must match qpdf 12.4.3"
     );
     assert_eq!(
         normalize_text_newlines(&flpdf.stderr),
@@ -253,10 +299,32 @@ fn verbose_pages_split_reports_merge_and_split_preflights_like_qpdf() {
     let flpdf = run_flpdf(&args);
     assert_success(&flpdf, "flpdf verbose pages then split-pages");
 
+    let (p, s) = (primary.to_str().unwrap(), secondary.to_str().unwrap());
+    let chunk = |n: usize| {
+        temp.path()
+            .join(format!("pages-{n}.pdf"))
+            .to_str()
+            .unwrap()
+            .to_owned()
+    };
     assert_eq!(
         normalize_text_newlines(&flpdf.stdout),
-        normalize_text_newlines(&qpdf.stdout),
-        "verbose --pages --split-pages stdout must match qpdf"
+        qpdf12_stdout(&[
+            format!("qpdf: {p}: checking for shared resources"),
+            "qpdf: no shared resources found".to_owned(),
+            "qpdf: selecting --keep-open-files=y".to_owned(),
+            format!("qpdf: processing {s}"),
+            format!("qpdf: {s}: checking for shared resources"),
+            "  found resources in non-leaf page node 2 0".to_owned(),
+            "qpdf: removing unreferenced pages from primary input".to_owned(),
+            format!("qpdf: adding pages from {p}"),
+            format!("qpdf: adding pages from {s}"),
+            format!("qpdf: {p}: checking for shared resources"),
+            "qpdf: no shared resources found".to_owned(),
+            format!("qpdf: wrote file {}", chunk(1)),
+            format!("qpdf: wrote file {}", chunk(2)),
+        ]),
+        "verbose --pages --split-pages stdout must match qpdf 12.4.3"
     );
     assert_eq!(
         normalize_text_newlines(&flpdf.stderr),
@@ -309,8 +377,17 @@ fn rewrite_pages_split_keeps_write_time_password_notice_after_split_preflight() 
     };
     assert_eq!(
         without_destination(&flpdf.stdout),
-        without_destination(&qpdf.stdout),
-        "rewrite --pages --split-pages stdout must keep qpdf's write-time notice order"
+        [
+            format!("qpdf: {primary}: checking for shared resources"),
+            "qpdf: no shared resources found".to_owned(),
+            "qpdf: selecting --keep-open-files=y".to_owned(),
+            "qpdf: removing unreferenced pages from primary input".to_owned(),
+            format!("qpdf: adding pages from {primary}"),
+            format!("qpdf: {primary}: checking for shared resources"),
+            "qpdf: no shared resources found".to_owned(),
+            "qpdf: automatically converting Unicode password to single-byte encoding as required for 40-bit or 128-bit encryption".to_owned(),
+        ],
+        "rewrite --pages --split-pages stdout must keep qpdf 12.4.3's write-time notice order"
     );
     for stdout in [&qpdf.stdout, &flpdf.stdout] {
         assert!(
@@ -453,9 +530,32 @@ fn verbose_pages_preserves_non_utf8_source_and_output_path_bytes() {
     let flpdf = run_flpdf_os(&args);
     assert_success(&flpdf, "flpdf verbose non-UTF-8 pages");
 
+    let line = |parts: &[&[u8]]| {
+        let mut line = parts.concat();
+        line.push(b'\n');
+        line
+    };
+    let (p, s, o) = (
+        primary.as_os_str().as_encoded_bytes(),
+        secondary.as_os_str().as_encoded_bytes(),
+        output.as_os_str().as_encoded_bytes(),
+    );
+    let expected = [
+        line(&[b"qpdf: ", p, b": checking for shared resources"]),
+        line(&[b"qpdf: no shared resources found"]),
+        line(&[b"qpdf: selecting --keep-open-files=y"]),
+        line(&[b"qpdf: processing ", s]),
+        line(&[b"qpdf: ", s, b": checking for shared resources"]),
+        line(&[b"  found resources in non-leaf page node 2 0"]),
+        line(&[b"qpdf: removing unreferenced pages from primary input"]),
+        line(&[b"qpdf: adding pages from ", p]),
+        line(&[b"qpdf: adding pages from ", s]),
+        line(&[b"qpdf: wrote file ", o]),
+    ]
+    .concat();
     assert_eq!(
         normalize_text_newlines(&flpdf.stdout),
-        normalize_text_newlines(&qpdf.stdout),
+        expected,
         "verbose non-UTF-8 --pages stdout must preserve raw path bytes"
     );
     assert_eq!(
@@ -500,10 +600,25 @@ fn verbose_empty_pages_source_preflights_match_qpdf() {
     let flpdf = run_flpdf(&args);
     assert_success(&flpdf, "flpdf verbose empty pages");
 
+    let (f, s) = (first.to_str().unwrap(), second.to_str().unwrap());
     assert_eq!(
         normalize_text_newlines(&flpdf.stdout),
-        normalize_text_newlines(&qpdf.stdout),
-        "verbose --empty --pages stdout must match qpdf"
+        qpdf12_stdout(&[
+            "qpdf: empty PDF: checking for shared resources".to_owned(),
+            "qpdf: no shared resources found".to_owned(),
+            "qpdf: selecting --keep-open-files=y".to_owned(),
+            format!("qpdf: processing {s}"),
+            format!("qpdf: {s}: checking for shared resources"),
+            "  found resources in non-leaf page node 2 0".to_owned(),
+            format!("qpdf: processing {f}"),
+            format!("qpdf: {f}: checking for shared resources"),
+            "qpdf: no shared resources found".to_owned(),
+            "qpdf: removing unreferenced pages from primary input".to_owned(),
+            format!("qpdf: adding pages from {f}"),
+            format!("qpdf: adding pages from {s}"),
+            format!("qpdf: wrote file {}", output.to_str().unwrap()),
+        ]),
+        "verbose --empty --pages stdout must match qpdf 12.4.3"
     );
     assert_eq!(
         normalize_text_newlines(&flpdf.stderr),
@@ -562,5 +677,137 @@ fn empty_pages_repeated_collated_sources_match_qpdf() {
         normalize_text_newlines(&flpdf_pages.stdout),
         normalize_text_newlines(&qpdf_pages.stdout),
         "--empty --pages repeated/collated page layout must match qpdf"
+    );
+}
+
+#[test]
+fn page_ranges_are_parsed_as_each_file_is_opened_like_qpdf12() {
+    let temp = tempfile::tempdir().expect("temporary directory");
+    let primary = fixture("three-page.pdf");
+    // Both page files live in one directory so the map order is a-, then b-.
+    let bad = temp.path().join("a-one-page.pdf");
+    std::fs::copy(fixture("one-page.pdf"), &bad).expect("copy page fixture");
+    let later = temp.path().join("b-missing.pdf");
+    let (p, b, l) = (
+        primary.to_str().unwrap(),
+        bad.to_str().unwrap(),
+        later.to_str().unwrap(),
+    );
+    let args = vec![
+        "--verbose".to_owned(),
+        p.to_owned(),
+        "--pages".to_owned(),
+        b.to_owned(),
+        "1-5".to_owned(),
+        l.to_owned(),
+        "--".to_owned(),
+        temp.path().join("out.pdf").to_str().unwrap().to_owned(),
+    ];
+
+    let flpdf = run_flpdf(&args);
+    assert_eq!(flpdf.status.code(), Some(2));
+    // qpdf 12.4.3 opens a-one-page.pdf, checks it and parses its range before
+    // it opens the later file, so the range error wins over the missing file.
+    assert_eq!(
+        normalize_text_newlines(&flpdf.stdout),
+        qpdf12_stdout(&[
+            format!("qpdf: {p}: checking for shared resources"),
+            "qpdf: no shared resources found".to_owned(),
+            "qpdf: selecting --keep-open-files=y".to_owned(),
+            format!("qpdf: processing {b}"),
+            format!("qpdf: {b}: checking for shared resources"),
+            "qpdf: no shared resources found".to_owned(),
+        ]),
+    );
+    assert_eq!(
+        normalize_text_newlines(&flpdf.stderr),
+        qpdf12_stdout(&[format!(
+            "qpdf: parsing numeric range for {b}: error at * in numeric range *1-5: number 5 out of range"
+        )]),
+    );
+}
+
+/// One page object listed twice in `/Kids`, with an indirect `/Resources`
+/// that holds a font the content never uses.
+fn duplicate_leaf_pdf() -> Vec<u8> {
+    let content: &[u8] = b"BT /F1 12 Tf 72 720 Td (Hi) Tj ET";
+    let bodies: [&[u8]; 7] = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R 3 0 R] /Count 2 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources 4 0 R /Contents 5 0 R >>",
+        b"<< /Font << /F1 6 0 R /F2 7 0 R >> >>",
+        b"",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>",
+    ];
+    let mut pdf = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, body) in bodies.iter().enumerate() {
+        offsets.push(pdf.len());
+        let number = index + 1;
+        if number == 5 {
+            pdf.extend_from_slice(
+                format!("5 0 obj\n<< /Length {} >>\nstream\n", content.len()).as_bytes(),
+            );
+            pdf.extend_from_slice(content);
+            pdf.extend_from_slice(b"\nendstream\nendobj\n");
+        } else {
+            pdf.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+            pdf.extend_from_slice(body);
+            pdf.extend_from_slice(b"\nendobj\n");
+        }
+    }
+    let xref = pdf.len();
+    pdf.extend_from_slice(b"xref\n0 8\n0000000000 65535 f \n");
+    for offset in offsets {
+        pdf.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    pdf.extend_from_slice(
+        format!("trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+    );
+    pdf
+}
+
+#[test]
+fn shared_resource_check_sees_the_repaired_page_list_like_qpdf12() {
+    let temp = tempfile::tempdir().expect("temporary directory");
+    let input = temp.path().join("dup.pdf");
+    std::fs::write(&input, duplicate_leaf_pdf()).expect("write duplicate-leaf PDF");
+    let output = temp.path().join("out.pdf");
+    let (i, o) = (input.to_str().unwrap(), output.to_str().unwrap());
+    let args: Vec<String> = [
+        "--verbose",
+        "--qdf",
+        "--static-id",
+        i,
+        "--pages",
+        ".",
+        "1",
+        "--",
+        o,
+    ]
+    .iter()
+    .map(|arg| (*arg).to_owned())
+    .collect();
+
+    let flpdf = run_flpdf(&args);
+    assert_eq!(flpdf.status.code(), Some(3));
+    // qpdf 12.4.3 `Input::initialize` repairs the page tree before the
+    // resource check, so the copied leaf (object 8) shares /Resources 4 0.
+    assert_eq!(
+        normalize_text_newlines(&flpdf.stdout),
+        qpdf12_stdout(&[
+            format!("qpdf: {i}: checking for shared resources"),
+            "  found shared resources in leaf node 8 0: 4 0".to_owned(),
+            "qpdf: selecting --keep-open-files=y".to_owned(),
+            "qpdf: removing unreferenced pages from primary input".to_owned(),
+            format!("qpdf: adding pages from {i}"),
+            format!("qpdf: wrote file {o}"),
+        ]),
+    );
+    let written = std::fs::read(&output).expect("read output");
+    assert!(
+        !written.windows(7).any(|window| window == b"Courier"),
+        "the unused /F2 font must be removed"
     );
 }
