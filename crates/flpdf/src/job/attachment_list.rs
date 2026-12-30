@@ -796,17 +796,14 @@ mod tests {
     }
 
     #[test]
-    fn non_dictionary_filespec_value_still_lists_the_key() {
-        // qpdf warns ("Embedded file object is not a dictionary") and carries
-        // on with empty values rather than failing the listing.
+    fn non_dictionary_filespec_value_is_dropped_by_tree_repair() {
+        // qpdf 12.4.3 validates the embedded-files tree with a dictionary
+        // value check; the repair drops the entry, warns, and lists nothing.
         let mut direct_pdf = Pdf::open(Cursor::new(inline_non_dictionary_filespec_pdf_bytes()))
             .expect("open direct non-dictionary Filespec fixture");
         let (direct_listed, direct_status) =
             run_listing_with_status(&mut direct_pdf, true).expect("list direct Filespec");
-        assert_eq!(
-            as_text(&direct_listed),
-            "k.txt -> 0,0\n  preferred name: \n  all names:\n  all data streams:\n",
-        );
+        assert_eq!(as_text(&direct_listed), "");
         assert_eq!(direct_status, JobExitCode::Warning);
         assert!(
             !direct_pdf.any_warnings(),
@@ -818,10 +815,7 @@ mod tests {
         attach_raw_tree_value(&mut dangling_pdf, b"k.txt", dangling);
         let (dangling_listed, dangling_status) =
             run_listing_with_status(&mut dangling_pdf, true).expect("list dangling Filespec");
-        assert_eq!(
-            as_text(&dangling_listed),
-            "k.txt -> 0,0\n  preferred name: \n  all names:\n  all data streams:\n",
-        );
+        assert_eq!(as_text(&dangling_listed), "");
         assert_eq!(dangling_status, JobExitCode::Warning);
         assert!(
             !dangling_pdf.any_warnings(),

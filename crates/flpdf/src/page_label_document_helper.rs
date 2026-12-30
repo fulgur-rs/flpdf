@@ -1400,20 +1400,17 @@ mod tests {
     }
 
     #[test]
-    fn get_label_for_page_reports_qpdf_short_number_tree_error() {
+    fn get_label_for_page_ignores_a_short_number_tree_pair() {
+        // qpdf 12.4.3 validates the tree first; a lone key without a value
+        // is skipped without a warning and the page has no label.
         let mut pdf = pdf_with_pagelabels(vec![ObjectHandle::integer(0)]);
-        let error = pdf
+        let label = pdf
             .page_labels()
             .get_label_for_page(0)
-            .expect_err("qpdf rejects a short /Nums pair during find");
-        assert!(error.to_string().contains("items array is too short"));
-        assert!(pdf
-            .repair_diagnostics()
-            .entries()
-            .iter()
-            .any(|warning| warning
-                .message_string()
-                .contains("update ivalue: items array is too short")));
+            .expect("a short /Nums pair is skipped");
+        assert!(label.is_none());
+        assert!(pdf.repair_diagnostics().entries().is_empty());
+        assert!(!pdf.any_warnings());
     }
 
     #[test]

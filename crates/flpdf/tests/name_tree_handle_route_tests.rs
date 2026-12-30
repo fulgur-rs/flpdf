@@ -98,7 +98,7 @@ fn assert_invalid_tree_key_error(error: Error) {
     assert!(
         error
             .to_string()
-            .contains("item at index 0 is not the right type"),
+            .contains("encountered invalid key in find"),
         "unexpected qpdf tree error: {error}"
     );
 }
@@ -156,8 +156,15 @@ fn assert_single_repair_warning<R: Read + Seek>(pdf: &Pdf<R>) {
     let diagnostics = pdf.get_warnings();
     let warnings = diagnostics.entries();
     assert_eq!(warnings.len(), 1);
-    assert!(String::from_utf8_lossy(warnings[0].get_message_detail())
-        .contains("attempting to repair after error"));
+    let detail = String::from_utf8_lossy(warnings[0].get_message_detail()).into_owned();
+    assert!(
+        detail.contains("attempting to repair after error"),
+        "{detail}"
+    );
+    assert!(
+        detail.contains("encountered invalid key in find"),
+        "{detail}"
+    );
 }
 
 #[test]
@@ -325,52 +332,52 @@ fn name_tree_find_reports_error_when_search_reaches_direct_wrong_typed_key() {
 }
 
 #[test]
-fn name_tree_auto_repair_preserves_direct_wrong_key_error_and_warning_order() {
+fn name_tree_auto_repair_drops_direct_wrong_key_and_warns() {
     let mut pdf = Pdf::empty().expect("create empty PDF");
     let wrong_type_key = ObjectHandle::integer(7);
     let mut tree = name_tree_with_wrong_first_key(&mut pdf, wrong_type_key, true);
 
-    let error = match tree.find(&mut pdf, b"a") {
-        Ok(_) => panic!("qpdf repair leaves this malformed tree unsearchable"),
-        Err(error) => error,
-    };
-
-    assert_invalid_tree_key_error(error);
+    // qpdf 12.4.3 repair drops the pair with the wrong-typed key, so the
+    // repaired tree is empty and the search finds nothing.
+    assert!(!tree
+        .find(&mut pdf, b"a")
+        .expect("search the repaired tree")
+        .valid());
     assert_single_repair_warning(&pdf);
 }
 
 #[test]
-fn name_tree_auto_repair_preserves_indirect_wrong_key_error_and_warning_order() {
+fn name_tree_auto_repair_drops_indirect_wrong_key_and_warns() {
     let mut pdf = Pdf::empty().expect("create empty PDF");
     let wrong_type_key = maybe_make_indirect(&mut pdf, ObjectHandle::integer(7), true);
     let mut tree = name_tree_with_wrong_first_key(&mut pdf, wrong_type_key, true);
 
-    let error = match tree.find(&mut pdf, b"a") {
-        Ok(_) => panic!("qpdf repair leaves this malformed tree unsearchable"),
-        Err(error) => error,
-    };
-
-    assert_invalid_tree_key_error(error);
+    // qpdf 12.4.3 repair drops the pair with the wrong-typed key, so the
+    // repaired tree is empty and the search finds nothing.
+    assert!(!tree
+        .find(&mut pdf, b"a")
+        .expect("search the repaired tree")
+        .valid());
     assert_single_repair_warning(&pdf);
 }
 
 #[test]
-fn number_tree_auto_repair_preserves_direct_wrong_key_error_and_warning_order() {
+fn number_tree_auto_repair_drops_direct_wrong_key_and_warns() {
     let mut pdf = Pdf::empty().expect("create empty PDF");
     let wrong_type_key = ObjectHandle::string(b"not-an-integer".to_vec());
     let mut tree = number_tree_with_wrong_first_key(&mut pdf, wrong_type_key, true);
 
-    let error = match tree.find(&mut pdf, -1) {
-        Ok(_) => panic!("qpdf repair leaves this malformed tree unsearchable"),
-        Err(error) => error,
-    };
-
-    assert_invalid_tree_key_error(error);
+    // qpdf 12.4.3 repair drops the pair with the wrong-typed key, so the
+    // repaired tree is empty and the search finds nothing.
+    assert!(!tree
+        .find(&mut pdf, -1)
+        .expect("search the repaired tree")
+        .valid());
     assert_single_repair_warning(&pdf);
 }
 
 #[test]
-fn number_tree_auto_repair_preserves_indirect_wrong_key_error_and_warning_order() {
+fn number_tree_auto_repair_drops_indirect_wrong_key_and_warns() {
     let mut pdf = Pdf::empty().expect("create empty PDF");
     let wrong_type_key = maybe_make_indirect(
         &mut pdf,
@@ -379,12 +386,12 @@ fn number_tree_auto_repair_preserves_indirect_wrong_key_error_and_warning_order(
     );
     let mut tree = number_tree_with_wrong_first_key(&mut pdf, wrong_type_key, true);
 
-    let error = match tree.find(&mut pdf, -1) {
-        Ok(_) => panic!("qpdf repair leaves this malformed tree unsearchable"),
-        Err(error) => error,
-    };
-
-    assert_invalid_tree_key_error(error);
+    // qpdf 12.4.3 repair drops the pair with the wrong-typed key, so the
+    // repaired tree is empty and the search finds nothing.
+    assert!(!tree
+        .find(&mut pdf, -1)
+        .expect("search the repaired tree")
+        .valid());
     assert_single_repair_warning(&pdf);
 }
 

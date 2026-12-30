@@ -2798,37 +2798,23 @@ fn show_object_invalid_selector_matches_qpdf_no_output() {
 }
 
 #[test]
-fn json_outlines_short_first_name_tree_pair_exits_two_without_complete_json() {
+fn json_outlines_short_first_name_tree_pair_is_skipped_by_tree_validation() {
     let fixture = fixture_with_short_first_name_tree_pair();
 
+    // qpdf 12.4.3 validates the named-destination tree before the lookup;
+    // the lone key without a value is skipped silently, so the destination
+    // resolves to null and the JSON is complete.
     let mut cmd = Command::cargo_bin("flpdf").unwrap();
     let assert = cmd
         .args(["--json=2", "--json-key=outlines"])
         .arg(fixture.path())
         .assert()
-        .code(2);
+        .code(0);
     let output = assert.get_output();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let repair = stderr
-        .find("attempting to repair after error:")
-        .unwrap_or_else(|| panic!("missing repair warning in {stderr}"));
-    let fatal = stderr
-        .rfind("update ivalue: items array is too short")
-        .unwrap_or_else(|| panic!("missing fatal error in {stderr}"));
-    assert!(repair < fatal, "{stderr}");
-    assert_eq!(
-        stderr.matches("attempting to repair after error:").count(),
-        1
-    );
-    assert_eq!(
-        stderr
-            .matches("update ivalue: items array is too short")
-            .count(),
-        2
-    );
-    assert!(output.stdout.starts_with(b"{\n  \"version\": 2,"));
-    assert!(!output.stdout.ends_with(b"}\n"));
-    assert!(serde_json::from_slice::<serde_json::Value>(&output.stdout).is_err());
+    assert!(output.stderr.is_empty(), "{:?}", output.stderr);
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(json["outlines"][0]["title"], "One");
+    assert!(json["outlines"][0]["dest"].is_null());
 }
 
 #[test]
@@ -8641,7 +8627,7 @@ fn list_attachments_missing_ef_exits_three_with_two_type_warnings() {
 }
 
 #[test]
-fn list_attachments_non_dictionary_filespec_exits_three_with_constructor_warning() {
+fn list_attachments_non_dictionary_filespec_is_dropped_by_tree_repair() {
     let temp = tempfile::tempdir().unwrap();
     let input = temp.path().join("non-dictionary-filespec.pdf");
     std::fs::write(
@@ -8657,16 +8643,15 @@ fn list_attachments_non_dictionary_filespec_exits_three_with_constructor_warning
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(3));
-    assert_eq!(
-        output.stdout,
-        format!(
-            "k.txt -> 0,0{EOL}  preferred name: {EOL}  all names:{EOL}  all data streams:{EOL}"
-        )
-        .into_bytes()
-    );
+    // qpdf 12.4.3 validates the embedded-files tree with a dictionary
+    // value check and repairs it, which drops the only entry.
+    assert!(output.stdout.is_empty(), "{:?}", output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("Embedded file object is not a dictionary"));
-    assert!(stderr.contains("operation for dictionary attempted on object of type string"));
+    assert!(
+        stderr.contains("(Name/Number tree node (object 6)): attempting to repair after error: ")
+    );
+    assert!(stderr.contains("(Name/Number tree node (object 6)): invalid value in validate"));
+    assert!(!stderr.contains("Embedded file object is not a dictionary"));
     assert!(stderr.contains("flpdf: operation succeeded with warnings"));
 }
 

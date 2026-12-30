@@ -879,7 +879,7 @@ mod tests {
                 b"/Names",
                 handle_array(vec![
                     ObjectHandle::string(b"a".to_vec()),
-                    ObjectHandle::integer(1),
+                    handle_dictionary(Vec::new()),
                 ]),
             ),
             (
