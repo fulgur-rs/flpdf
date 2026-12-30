@@ -301,17 +301,17 @@ const LARGE_PAGE_COUNT: usize = 8;
 const SMALL_PAGE_OBJECT_COUNT: usize = 2;
 const LARGE_PAGE_OBJECT_COUNT: usize = 16;
 // The route without a direct-nesting counter measures 2,375 allocated bytes
-// per added page-private object and 2,396 bytes per page/object edge on the
+// per added page-private object and 2,376 bytes per page/object edge on the
 // page-count axis, with one allocation per object as in qpdf 12's
 // `QPDFObject`. A synthetic duplicate `Vec<BTreeSet<ObjectRef>>` measures
-// 2,405 and 2,432, respectively. Each bound sits between the current route
+// 2,405 and 2,412, respectively. Each bound sits between the current route
 // and that retired ownership table, with the allocation sizes taken from
 // `Layout`. Both figures include 272 bytes (two allocations) per object for
 // qpdf's `setDataKey`, which derives every written object's key through MD5
 // with a fresh crypto implementation in each of the two layout passes
 // (`QPDFWriter.cc:843-847`), encrypted or not.
 const PAGE_PRIVATE_OBJECT_ALLOCATED_BYTES_BOUND: usize = 2_390;
-const PAGE_PRIVATE_PAGE_ALLOCATED_BYTES_BOUND: usize = 2_414;
+const PAGE_PRIVATE_PAGE_ALLOCATED_BYTES_BOUND: usize = 2_394;
 
 #[test]
 fn linearization_page_private_cost_scales_with_pages_and_objects() {

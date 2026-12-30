@@ -7971,6 +7971,7 @@ mod tests {
                 offset,
                 b"payload bytes".len(),
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -8000,6 +8001,7 @@ mod tests {
                 0,
                 plaintext.len(),
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -8026,7 +8028,16 @@ mod tests {
         let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         assert!(resolver
-            .pipe_stream_data(object_ref, 0, source.len(), &dict, &mut sink, false, false,)
+            .pipe_stream_data(
+                object_ref,
+                0,
+                source.len(),
+                &dict,
+                false,
+                &mut sink,
+                false,
+                false,
+            )
             .expect("decryptStream preparation"));
         assert_eq!(sink.get_buffer().expect("buffer"), source);
         assert!(resolver.encryption_parameters().borrow().is_none());
@@ -8052,6 +8063,7 @@ mod tests {
                 0,
                 b"ciphertext".len(),
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -8081,6 +8093,7 @@ mod tests {
                 0,
                 b"ciphertext".len(),
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -8108,6 +8121,7 @@ mod tests {
                 0,
                 b"ciphertext".len(),
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -8140,6 +8154,7 @@ mod tests {
                 0,
                 ciphertext.len(),
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -8169,6 +8184,7 @@ mod tests {
                 0,
                 plaintext.len(),
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -8208,6 +8224,7 @@ mod tests {
                 0,
                 ciphertext.len(),
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -8245,6 +8262,7 @@ mod tests {
                 0,
                 ciphertext.len(),
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -8303,6 +8321,7 @@ mod tests {
                 0,
                 ciphertext.len(),
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -8348,6 +8367,7 @@ mod tests {
                 0,
                 stream_ciphertext.len(),
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -8406,6 +8426,7 @@ mod tests {
                     0,
                     ciphertext.len(),
                     &dict,
+                    false,
                     &mut sink,
                     false,
                     false,
@@ -8574,6 +8595,7 @@ mod tests {
                 0,
                 ciphertext.len(),
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -8586,15 +8608,17 @@ mod tests {
     /// every `/Crypt` match overwrites the local method, so the last matching
     /// index supplies the one prepended pipeline stage (`:1077-1094`).
     #[test]
-    fn a_paired_crypt_filter_array_selects_its_last_crypt_method() {
+    fn a_paired_crypt_filter_array_stops_at_its_first_crypt() {
         let object_ref = ObjectRef::new(4, 0);
         let mut encryption = v4_encryption(EncryptionMode::Identity);
         encryption
             .crypt_filters
             .insert(b"TestRc4".to_vec(), EncryptionMode::Rc4);
-        let plaintext = b"array Crypt selects RC4";
+        let plaintext = b"array Crypt selects Identity";
         let ciphertext = rc4_stream_ciphertext(object_ref, plaintext, &encryption);
-        let resolver = resolver_over(ciphertext);
+        // qpdf 12.4.3 takes the first `/Crypt` entry and stops, so the
+        // Identity filter wins and the RC4 bytes pass through unchanged.
+        let resolver = resolver_over(ciphertext.clone());
         *resolver.encryption_parameters().borrow_mut() = Some(encryption);
         let dict = crate::ObjectHandle::dictionary(vec![
             (
@@ -8622,12 +8646,13 @@ mod tests {
                 0,
                 plaintext.len(),
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
             )
             .expect("decryptStream preparation"));
-        assert_eq!(sink.get_buffer().expect("buffer"), plaintext);
+        assert_eq!(sink.get_buffer().expect("buffer"), ciphertext);
     }
 
     #[test]
@@ -8653,6 +8678,7 @@ mod tests {
                 0,
                 plaintext.len(),
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -8684,6 +8710,7 @@ mod tests {
                 0,
                 ciphertext.len(),
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -8718,6 +8745,7 @@ mod tests {
                 0,
                 plaintext.len(),
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -8764,6 +8792,7 @@ mod tests {
                 0,
                 ciphertext.len(),
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -8787,7 +8816,7 @@ mod tests {
     }
 
     #[test]
-    fn cleartext_metadata_without_crypt_skips_the_stmf_stage() {
+    fn cleartext_root_metadata_without_crypt_skips_the_stmf_stage() {
         let object_ref = ObjectRef::new(4, 0);
         let mut encryption = v4_encryption(EncryptionMode::Rc4);
         encryption.encrypt_metadata = false;
@@ -8807,12 +8836,46 @@ mod tests {
                 0,
                 ciphertext.len(),
                 &dict,
+                true,
                 &mut sink,
                 false,
                 false,
             )
             .expect("decryptStream preparation"));
         assert_eq!(sink.get_buffer().expect("buffer"), ciphertext);
+    }
+
+    /// qpdf 12.4.3 leaves only the catalog's `/Metadata` stream in the clear
+    /// (`QPDF_encryption.cc:1074-1078`); any other `/Type /Metadata` stream
+    /// is decrypted with `/StmF`.
+    #[test]
+    fn a_metadata_stream_that_is_not_the_root_one_uses_stmf() {
+        let object_ref = ObjectRef::new(4, 0);
+        let mut encryption = v4_encryption(EncryptionMode::Rc4);
+        encryption.encrypt_metadata = false;
+        let plaintext = b"cleartext metadata";
+        let ciphertext = rc4_stream_ciphertext(object_ref, plaintext, &encryption);
+        let resolver = resolver_over(ciphertext.clone());
+        *resolver.encryption_parameters().borrow_mut() = Some(encryption);
+        let dict = crate::ObjectHandle::dictionary(vec![(
+            b"Type".to_vec(),
+            crate::ObjectHandle::name(b"Metadata".to_vec()),
+        )]);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
+
+        assert!(resolver
+            .pipe_stream_data(
+                object_ref,
+                0,
+                ciphertext.len(),
+                &dict,
+                false,
+                &mut sink,
+                false,
+                false,
+            )
+            .expect("decryptStream preparation"));
+        assert_eq!(sink.get_buffer().expect("buffer"), plaintext);
     }
 
     /// `EncryptMetadata true` disables qpdf's cleartext-Metadata exception,
@@ -8839,6 +8902,7 @@ mod tests {
                 0,
                 plaintext.len(),
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -8884,6 +8948,7 @@ mod tests {
                 0,
                 plaintext.len(),
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -8912,6 +8977,7 @@ mod tests {
                 offset,
                 available + 100,
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -8950,6 +9016,7 @@ mod tests {
                 9,
                 1_000,
                 &dict,
+                false,
                 &mut sink,
                 true,
                 false,
@@ -8975,7 +9042,16 @@ mod tests {
         let mut sink = crate::pipeline::test_support::RecordingSink::new(&[1], &[]);
 
         let ok = resolver
-            .pipe_stream_data(ObjectRef::new(4, 0), 9, 7, &dict, &mut sink, false, false)
+            .pipe_stream_data(
+                ObjectRef::new(4, 0),
+                9,
+                7,
+                &dict,
+                false,
+                &mut sink,
+                false,
+                false,
+            )
             .expect("decryptStream preparation");
 
         assert!(!ok);
@@ -9006,7 +9082,16 @@ mod tests {
         let mut sink = crate::pipeline::test_support::RecordingSink::new(&[1], &[]);
 
         let ok = resolver
-            .pipe_stream_data(ObjectRef::new(4, 0), 9, 7, &dict, &mut sink, false, true)
+            .pipe_stream_data(
+                ObjectRef::new(4, 0),
+                9,
+                7,
+                &dict,
+                false,
+                &mut sink,
+                false,
+                true,
+            )
             .expect("decryptStream preparation");
 
         assert!(!ok);
@@ -9043,6 +9128,7 @@ mod tests {
                     9,
                     7,
                     &dict,
+                    false,
                     &mut sink,
                     false,
                     true,
@@ -9068,7 +9154,16 @@ mod tests {
         let trace = sink.trace();
 
         let ok = resolver
-            .pipe_stream_data(ObjectRef::new(4, 0), 9, 7, &dict, &mut sink, true, false)
+            .pipe_stream_data(
+                ObjectRef::new(4, 0),
+                9,
+                7,
+                &dict,
+                false,
+                &mut sink,
+                true,
+                false,
+            )
             .expect("decryptStream preparation");
 
         assert!(!ok);
@@ -9087,7 +9182,16 @@ mod tests {
         let trace = sink.trace();
 
         let ok = resolver
-            .pipe_stream_data(ObjectRef::new(4, 0), 9, 7, &dict, &mut sink, true, false)
+            .pipe_stream_data(
+                ObjectRef::new(4, 0),
+                9,
+                7,
+                &dict,
+                false,
+                &mut sink,
+                true,
+                false,
+            )
             .expect("decryptStream preparation");
 
         assert!(!ok);
@@ -9115,6 +9219,7 @@ mod tests {
                 past_end,
                 7,
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -9152,7 +9257,16 @@ mod tests {
         let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         let ok = resolver
-            .pipe_stream_data(ObjectRef::new(4, 0), -1, 7, &dict, &mut sink, false, false)
+            .pipe_stream_data(
+                ObjectRef::new(4, 0),
+                -1,
+                7,
+                &dict,
+                false,
+                &mut sink,
+                false,
+                false,
+            )
             .expect("decryptStream preparation");
 
         assert!(!ok);
@@ -9179,7 +9293,16 @@ mod tests {
         let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
         let ok = resolver
-            .pipe_stream_data(ObjectRef::new(4, 0), 9, 0, &dict, &mut sink, false, false)
+            .pipe_stream_data(
+                ObjectRef::new(4, 0),
+                9,
+                0,
+                &dict,
+                false,
+                &mut sink,
+                false,
+                false,
+            )
             .expect("decryptStream preparation");
 
         assert!(ok);
@@ -9234,7 +9357,16 @@ mod tests {
             let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
 
             let ok = resolver
-                .pipe_stream_data(ObjectRef::new(4, 0), 9, 7, &dict, &mut sink, false, false)
+                .pipe_stream_data(
+                    ObjectRef::new(4, 0),
+                    9,
+                    7,
+                    &dict,
+                    false,
+                    &mut sink,
+                    false,
+                    false,
+                )
                 .expect("decryptStream preparation");
 
             assert!(!ok, "seeks={fail_seeks}");
@@ -9273,6 +9405,7 @@ mod tests {
                     offset,
                     length,
                     &dict,
+                    false,
                     &mut sink,
                     true,
                     false,
@@ -9329,7 +9462,16 @@ mod tests {
         // One good pipe, so the last read is at offset 9.
         let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
         assert!(resolver
-            .pipe_stream_data(ObjectRef::new(4, 0), 9, 7, &dict, &mut sink, false, false)
+            .pipe_stream_data(
+                ObjectRef::new(4, 0),
+                9,
+                7,
+                &dict,
+                false,
+                &mut sink,
+                false,
+                false
+            )
             .expect("decryptStream preparation"));
 
         resolver.with_reader_mut(|reader| reader.fail_seeks = true);
@@ -9340,6 +9482,7 @@ mod tests {
                 1_000,
                 7,
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false
@@ -9371,6 +9514,7 @@ mod tests {
                 9,
                 usize::MAX,
                 &dict,
+                false,
                 &mut sink,
                 false,
                 false,
@@ -9745,7 +9889,9 @@ mod tests {
             let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
             assert!(pdf
                 .resolver
-                .pipe_stream_data(object_ref, offset, length, &dict, &mut sink, false, false,)
+                .pipe_stream_data(
+                    object_ref, offset, length, &dict, false, &mut sink, false, false,
+                )
                 .expect("decryptStream preparation"));
             assert_eq!(
                 sink.get_buffer().expect("flpdf stream bytes"),
