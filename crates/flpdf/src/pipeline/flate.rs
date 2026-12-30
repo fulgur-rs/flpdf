@@ -841,6 +841,25 @@ impl Pipeline for Flate<'_> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn zopfli_is_never_supported_and_the_environment_is_checked_like_qpdf() {
+        assert!(!Flate::zopfli_supported());
+        assert!(!Flate::zopfli_enabled());
+        for value in [None, Some("disabled"), Some("silent")] {
+            assert!(
+                Flate::zopfli_check_value(value.map(std::ffi::OsStr::new), None).unwrap(),
+                "{value:?}"
+            );
+        }
+        let error =
+            Flate::zopfli_check_value(Some(std::ffi::OsStr::new("force")), None).unwrap_err();
+        assert!(
+            matches!(&error, crate::Error::System(message)
+                if message == "QPDF_ZOPFLI=force, and zopfli support is not enabled"),
+            "{error:?}"
+        );
+    }
+
     use super::{
         lock_compression_level_for_tests, Flate, FlateAction, FlateStage, BUF_ERROR_WARNING,
         Z_BUF_ERROR,

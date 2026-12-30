@@ -2742,53 +2742,6 @@ mod tests {
     }
 
     #[test]
-    fn completion_reports_a_relative_executable_warning() {
-        let logger = Logger::create();
-        logger.set_info(Some(logger.discard()));
-        logger.set_error(Some(logger.discard()));
-        let mut job = Job::new();
-        job.set_logger(logger);
-
-        completion_with_values(&job, b"./qpdf", false, None, None, None).unwrap();
-    }
-
-    #[test]
-    fn completion_matches_qpdf_appimage_and_relative_path_selection() {
-        let (command, relative) = completion_command(
-            b"/opt/bundle/usr/bin/qpdf",
-            false,
-            None,
-            Some(b"/opt/bundle"),
-            Some(b"/opt/qpdf.AppImage"),
-        );
-        assert_eq!(
-            command,
-            b"complete -o bashdefault -o default -o nospace -C \"/opt/qpdf.AppImage\" qpdf\n"
-        );
-        assert!(!relative);
-
-        let (command, relative) = completion_command(b"./qpdf", false, None, None, None);
-        assert_eq!(
-            command,
-            b"complete -o bashdefault -o default -o nospace -C \"./qpdf\" qpdf\n"
-        );
-        assert!(relative);
-
-        let (command, relative) = completion_command(
-            b"qpdf",
-            true,
-            Some(b"./custom-qpdf"),
-            Some(b"/opt/bundle"),
-            Some(b"/opt/qpdf.AppImage"),
-        );
-        assert_eq!(
-            command,
-            b"autoload -U +X bashcompinit && bashcompinit && complete -o bashdefault -o default -C \"./custom-qpdf\" qpdf\n"
-        );
-        assert!(relative);
-    }
-
-    #[test]
     fn program_name_matches_qpdf_basename_and_exe_stripping() {
         assert_eq!(program_name_bytes(b"/opt/custom-qpdf"), b"custom-qpdf");
         assert_eq!(program_name_bytes(b"C:\\tools\\qpdf.exe"), b"qpdf");
@@ -2797,30 +2750,6 @@ mod tests {
             b"custom\\qpdf"
         );
         assert_eq!(program_name_bytes(b"/tmp/"), b"");
-    }
-
-    #[test]
-    fn completion_preserves_raw_executable_and_program_name_bytes() {
-        let (command, relative) =
-            completion_command(b"/opt/qpdf", false, Some(b"/tmp/qpdf-\xff"), None, None);
-        assert_eq!(
-            command,
-            b"complete -o bashdefault -o default -o nospace -C \"/tmp/qpdf-\xff\" qpdf\n"
-        );
-        assert!(!relative);
-
-        let (command, relative) = completion_command(b"/tmp/custom-\xff", false, None, None, None);
-        assert_eq!(
-            command,
-            b"complete -o bashdefault -o default -o nospace -C \"/tmp/custom-\xff\" custom-\xff\n"
-        );
-        assert!(!relative);
-    }
-
-    #[test]
-    fn os_string_bytes_preserves_the_completion_executable() {
-        let executable = OsString::from("/tmp/qpdf");
-        assert_eq!(os_string_bytes(&executable), b"/tmp/qpdf");
     }
 
     #[test]

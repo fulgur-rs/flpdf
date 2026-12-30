@@ -532,38 +532,36 @@ fn raw_argv_help_table_and_completion_emit_qpdf_output() {
     assert!(String::from_utf8_lossy(&info.lock().unwrap().bytes)
         .starts_with("Run \"custom-qpdf --help=topic\""));
 
-    let (logger, info) = logger_with_info_sink();
-    let mut completion = Job::new();
-    completion.set_logger(logger);
-    completion
-        .initialize_from_raw_argv(&[b"qpdfjob".to_vec(), b"--completion-bash".to_vec()])
-        .unwrap();
-    assert_eq!(
-        info.lock().unwrap().bytes,
-        b"complete -o bashdefault -o default -o nospace -C \"qpdfjob\" qpdfjob\n"
-    );
-
-    let (logger, info) = logger_with_info_sink();
-    let mut custom_completion = Job::new();
-    custom_completion.set_logger(logger);
-    custom_completion
-        .initialize_from_raw_argv(&[b"/opt/custom-qpdf".to_vec(), b"--completion-bash".to_vec()])
-        .unwrap();
-    assert_eq!(
-        info.lock().unwrap().bytes,
-        b"complete -o bashdefault -o default -o nospace -C \"/opt/custom-qpdf\" custom-qpdf\n"
-    );
-
-    let (logger, info) = logger_with_info_sink();
-    let mut custom_zsh_completion = Job::new();
-    custom_zsh_completion.set_logger(logger);
-    custom_zsh_completion
-        .initialize_from_raw_argv(&[b"/opt/custom-qpdf".to_vec(), b"--completion-zsh".to_vec()])
-        .unwrap();
-    assert_eq!(
-        info.lock().unwrap().bytes,
-        b"autoload -U +X bashcompinit && bashcompinit && complete -o bashdefault -o default -C \"/opt/custom-qpdf\" custom-qpdf\n"
-    );
+    // qpdf 12.4.3 prints fixed completion scripts whatever argv[0] is
+    // (`QPDFArgParser.cc:160-174`).
+    for (argv0, option, start) in [
+        (
+            b"qpdfjob".as_slice(),
+            b"--completion-bash".as_slice(),
+            "# qpdf bash completion\n",
+        ),
+        (
+            b"/opt/custom-qpdf",
+            b"--completion-bash",
+            "# qpdf bash completion\n",
+        ),
+        (
+            b"/opt/custom-qpdf",
+            b"--completion-zsh",
+            "#compdef qpdf\n# qpdf zsh completion\n",
+        ),
+    ] {
+        let (logger, info) = logger_with_info_sink();
+        let mut completion = Job::new();
+        completion.set_logger(logger);
+        completion
+            .initialize_from_raw_argv(&[argv0.to_vec(), option.to_vec()])
+            .unwrap();
+        assert_eq!(completion.run().unwrap(), JobExitCode::Success);
+        let output = String::from_utf8(info.lock().unwrap().bytes.clone()).unwrap();
+        assert!(output.starts_with(start), "{output}");
+        assert!(!output.contains("custom-qpdf"));
+    }
 
     for option in [
         "--copyright",
