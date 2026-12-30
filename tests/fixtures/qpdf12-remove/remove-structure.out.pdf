@@ -1,0 +1,113 @@
+%PDF-1.7
+%¿÷¢þ
+%QDF-1.0
+
+%% Original object ID: 1 0
+1 0 obj
+<<
+  /AcroForm 3 0 R
+  /Metadata 4 0 R
+  /Pages 6 0 R
+  /Type /Catalog
+>>
+endobj
+
+%% Original object ID: 8 0
+2 0 obj
+<<
+  /ModDate (D:20250101000000Z)
+  /Title (Sample)
+>>
+endobj
+
+%% Original object ID: 7 0
+3 0 obj
+<<
+  /Fields [
+  ]
+>>
+endobj
+
+%% Original object ID: 5 0
+4 0 obj
+<<
+  /Subtype /XML
+  /Type /Metadata
+  /Length 5 0 R
+>>
+stream
+<x:xmpmeta xmlns:x='adobe:ns:meta/'/>
+endstream
+endobj
+
+%QDF: ignore_newline
+5 0 obj
+37
+endobj
+
+%% Original object ID: 2 0
+6 0 obj
+<<
+  /Count 1
+  /Kids [
+    7 0 R
+  ]
+  /Type /Pages
+>>
+endobj
+
+%% Page 1
+%% Original object ID: 3 0
+7 0 obj
+<<
+  /Contents 8 0 R
+  /MediaBox [
+    0
+    0
+    612
+    792
+  ]
+  /Parent 6 0 R
+  /Resources <<
+  >>
+  /Type /Page
+>>
+endobj
+
+%% Contents for page 1
+%% Original object ID: 4 0
+8 0 obj
+<<
+  /Length 9 0 R
+>>
+stream
+BT /F1 12 Tf 72 720 Td (Hi) Tj ET
+endstream
+endobj
+
+%QDF: ignore_newline
+9 0 obj
+33
+endobj
+
+xref
+0 10
+0000000000 65535 f 
+0000000052 00000 n 
+0000000169 00000 n 
+0000000267 00000 n 
+0000000332 00000 n 
+0000000480 00000 n 
+0000000526 00000 n 
+0000000635 00000 n 
+0000000822 00000 n 
+0000000932 00000 n 
+trailer <<
+  /Info 2 0 R
+  /Root 1 0 R
+  /Size 10
+  /ID [<31415926535897932384626433832795><31415926535897932384626433832795>]
+>>
+startxref
+951
+%%EOF

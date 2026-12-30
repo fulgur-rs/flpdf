@@ -7111,3 +7111,42 @@ fn argv_rejects_dashed_encryption_argument_after_partial_positionals() {
         "{error}"
     );
 }
+
+#[test]
+fn config_remove_options_strip_catalog_and_info_entries() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/qpdf12-remove");
+    let dir = tempfile::tempdir().expect("scratch directory");
+    let out = dir.path().join("out.pdf");
+    let mut job = Job::new();
+    job.config()
+        .input_file(fixtures.join("in.pdf"))
+        .expect("input file")
+        .output_file(&out)
+        .expect("output file")
+        .remove_acroform()
+        .remove_info()
+        .remove_metadata()
+        .remove_structure();
+    assert_eq!(job.run().unwrap(), JobExitCode::Success);
+
+    let mut pdf = Pdf::open(BufReader::new(File::open(&out).unwrap())).unwrap();
+    let root = pdf.root_handle().unwrap();
+    for key in [
+        b"/AcroForm".as_slice(),
+        b"/Metadata",
+        b"/StructTreeRoot",
+        b"/MarkInfo",
+    ] {
+        assert!(
+            !root.try_has_key(key).unwrap(),
+            "{}",
+            String::from_utf8_lossy(key)
+        );
+    }
+    let info = pdf.trailer().try_get_key(b"/Info").unwrap();
+    assert!(!info.try_has_key(b"/Title").unwrap());
+    assert_eq!(
+        info.try_get_key(b"/ModDate").unwrap().as_string(),
+        Some(b"D:20250101000000Z".to_vec())
+    );
+}
