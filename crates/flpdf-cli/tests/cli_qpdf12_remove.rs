@@ -69,6 +69,14 @@ fn remove_info_keeps_an_indirect_moddate() {
 }
 
 #[test]
+fn remove_info_drops_an_info_that_is_not_a_dictionary() {
+    assert_matches_qpdf12(
+        &["--remove-info", "in-info-not-dict.pdf"],
+        "remove-info-not-dict.out.pdf",
+    );
+}
+
+#[test]
 fn remove_metadata_matches_qpdf12() {
     assert_matches_qpdf12(&["--remove-metadata", "in.pdf"], "remove-metadata.out.pdf");
 }

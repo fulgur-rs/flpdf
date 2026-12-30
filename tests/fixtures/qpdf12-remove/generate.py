@@ -13,7 +13,7 @@ CONTENT = b"BT /F1 12 Tf 72 720 Td (Hi) Tj ET"
 METADATA = b"<x:xmpmeta xmlns:x='adobe:ns:meta/'/>"
 
 
-def pdf(info_entries, extra_objects=()):
+def pdf(info_entries, extra_objects=(), info_body=None):
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R /Metadata 5 0 R /StructTreeRoot 6 0 R"
         b" /MarkInfo << /Marked true >> /AcroForm 7 0 R >>",
@@ -24,7 +24,7 @@ def pdf(info_entries, extra_objects=()):
         None,
         b"<< /Type /StructTreeRoot >>",
         b"<< /Fields [] >>",
-        b"<< " + info_entries + b" >>",
+        info_body if info_body is not None else b"<< " + info_entries + b" >>",
     ]
     objects.extend(extra_objects)
     out = bytearray(b"%PDF-1.7\n")
@@ -55,6 +55,7 @@ INPUTS = {
     "in.pdf": pdf(b"/Title (Sample) /ModDate (D:20250101000000Z)"),
     "in-no-moddate.pdf": pdf(b"/Title (Sample)"),
     "in-indirect-moddate.pdf": pdf(b"/Title (Sample) /ModDate 9 0 R", [b"(D:20250101000000Z)"]),
+    "in-info-not-dict.pdf": pdf(b"", info_body=b"42"),
 }
 
 CASES = {
@@ -62,6 +63,7 @@ CASES = {
     "remove-info": ["--remove-info", "in.pdf"],
     "remove-info-no-moddate": ["--remove-info", "in-no-moddate.pdf"],
     "remove-info-indirect-moddate": ["--remove-info", "in-indirect-moddate.pdf"],
+    "remove-info-not-dict": ["--remove-info", "in-info-not-dict.pdf"],
     "remove-metadata": ["--remove-metadata", "in.pdf"],
     "remove-structure": ["--remove-structure", "in.pdf"],
     "remove-all-job-json": ["--job-json-file=remove-all.json"],
