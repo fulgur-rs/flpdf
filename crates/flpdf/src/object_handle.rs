@@ -6932,7 +6932,12 @@ impl ObjectHandle {
     #[doc(alias = "isRootMetadata")]
     pub fn is_root_metadata(&self) -> Result<bool> {
         let dict = self.try_get_stream_dict()?;
-        if !dict.try_is_dictionary_of_type_with_subtype(b"Metadata", b"XML")? {
+        // A dictionary without `/Type` cannot match; checking for the key
+        // first keeps the common content-stream case from building a null
+        // handle for the missing value.
+        if !dict.try_has_key(b"/Type")?
+            || !dict.try_is_dictionary_of_type_with_subtype(b"Metadata", b"XML")?
+        {
             return Ok(false);
         }
         let resolver = self.0.borrow().resolver();
