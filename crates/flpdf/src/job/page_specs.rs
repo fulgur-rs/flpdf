@@ -238,6 +238,10 @@ pub(crate) fn page_input_remove_unreferenced<R: Read + Seek>(
     source: &mut Pdf<R>,
     resource_mode: RemoveUnreferencedResources,
 ) -> Result<bool> {
+    // `Input::initialize` takes the repaired page list before it asks
+    // whether to remove unreferenced resources (`QPDFJob.cc:2351-2356`), so
+    // duplicate leaves are already cloned when the heuristic runs.
+    crate::PageDocumentHelper::new(source).get_all_pages()?;
     match resource_mode {
         RemoveUnreferencedResources::No => Ok(false),
         RemoveUnreferencedResources::Yes => Ok(true),
@@ -307,7 +311,16 @@ fn report_page_spec_diagnostics<R: Read + Seek>(
         Some(decisions) if decisions.len() == sources.len() => decisions,
         _ => {
             let mut decisions = vec![false; sources.len()];
-            for source_index in job.page_input_open_order(&source_names) {
+            // qpdf's file map only holds the primary input and the files a
+            // selection names, so a source no specification uses is never
+            // opened or checked.
+            let used: std::collections::BTreeSet<usize> =
+                specs.iter().map(|spec| spec.source_index).collect();
+            for source_index in job
+                .page_input_open_order(&source_names)
+                .into_iter()
+                .filter(|&index| index == 0 || used.contains(&index))
+            {
                 decisions[source_index] =
                     page_input_remove_unreferenced(job, &mut sources[source_index], resource_mode)?;
             }
