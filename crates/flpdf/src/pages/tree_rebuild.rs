@@ -1389,7 +1389,8 @@ mod tests {
             .collect();
         assert_eq!(
             warnings,
-            ["Pages object: object 3 0: Unknown key /UserUnit in /Pages object is being discarded as a result of flattening the /Pages tree"],
+            // qpdf 12.4.3 reports the node's parsed offset.
+            ["Pages object: object 3 0, offset 123: Unknown key /UserUnit in /Pages object is being discarded as a result of flattening the /Pages tree"],
             "only the flattened intermediate /Pages node should warn"
         );
 

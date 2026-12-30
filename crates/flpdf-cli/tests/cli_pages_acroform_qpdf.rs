@@ -361,15 +361,12 @@ fn repeated_and_foreign_pages_fix_acroform_in_final_order() {
         assert_distinct_ids(&annotation_object_ids(json), "annotation objects");
     }
 
-    assert_eq!(
-        widget_page_position(&qpdf_output, "Approval+2"),
-        1,
-        "qpdf keeps the repeated primary widget's /P on its first page"
-    );
+    // qpdf 12.4.3 points a copied widget's /P at the page it was copied to
+    // (`QPDFAcroFormDocumentHelper.cc:1166-1168`); qpdf 11.9.0 kept page 1.
     assert_eq!(
         widget_page_position(&flpdf_output, "Approval+2"),
-        1,
-        "flpdf must keep the repeated primary widget's /P on its first page"
+        3,
+        "the repeated primary widget's /P must point at its new page"
     );
 }
 
@@ -429,10 +426,12 @@ fn repeated_single_source_acroform_copies_each_page_occurrence() {
         2,
         "same-source annotation objects",
     );
+    // qpdf 12.4.3 points a copied widget's /P at the page it was copied to
+    // (`QPDFAcroFormDocumentHelper.cc:1166-1168`); qpdf 11.9.0 kept page 1.
     assert_eq!(
         widget_page_position(&flpdf_output, "Approval+1"),
-        1,
-        "same-source repeated widget /P must point to the first page"
+        2,
+        "same-source repeated widget /P must point at its new page"
     );
 }
 
@@ -1600,10 +1599,16 @@ fn repeated_page_specs_remove_an_orphan_widget_acroform_like_qpdf() {
         !flpdf_qdf.contains("/AcroForm"),
         "flpdf must remove the empty AcroForm from the Catalog"
     );
+    // The copied widget's /P now follows qpdf 12.4.3, so the bytes are
+    // compared with its output (`tests/fixtures/qpdf12-annot`).
     assert_eq!(
         std::fs::read(&flpdf_output).expect("read flpdf output"),
-        std::fs::read(&qpdf_output).expect("read qpdf output"),
-        "repeated-page output must remain byte-identical to qpdf"
+        std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tests/fixtures/qpdf12-annot/orphan-widget-repeat.out.pdf")
+        )
+        .expect("read qpdf 12.4.3 output"),
+        "repeated-page output must remain byte-identical to qpdf 12.4.3"
     );
 }
 

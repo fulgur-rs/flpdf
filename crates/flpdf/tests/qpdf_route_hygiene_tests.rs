@@ -322,11 +322,11 @@ fn acroform_fix_copied_annotations_keeps_qpdf_transform_and_mutation_order() {
     for (function, transform) in [
         (
             "fn fix_copied_annotations_with_options(",
-            "self.transform_annotations(old_annots, Matrix::default())",
+            "self.transform_annotations_for_page(old_annots, Matrix::default(), Some(&to_page))",
         ),
         (
             "fn fix_copied_annotations_from_with_options<",
-            "self.transform_annotations_from(old_annots, Matrix::default(), source)",
+            "self.transform_annotations_from_with_source_helper(",
         ),
     ] {
         let body = source
