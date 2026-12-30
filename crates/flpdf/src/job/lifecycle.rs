@@ -582,7 +582,6 @@ fn job_json_schema() -> crate::json::Json {
         "optimizeImages",
         "removePageLabels",
         "reportMemoryUsage",
-        "rotate",
         "collate",
         "flattenAnnotations",
         "flattenRotation",
@@ -607,6 +606,10 @@ fn job_json_schema() -> crate::json::Json {
     schema
         .add_dictionary_member("setPageLabels", job_schema_array(scalar.clone()))
         .expect("static qpdf job schema setPageLabels is valid");
+    // qpdf 12.4.3 takes `rotate` as an array (`auto_job_schema.hh:163-165`).
+    schema
+        .add_dictionary_member("rotate", job_schema_array(scalar.clone()))
+        .expect("static qpdf job schema rotate is valid");
 
     let attachment = job_schema_dictionary([
         ("file", scalar.clone()),
@@ -2647,19 +2650,26 @@ impl Job {
         if let Some(value) = job_json_string(&members, b"splitPages")? {
             configuration.split_pages = Some(parse_job_split_pages(&value)?);
         }
-        if let Some(value) = job_json_string(&members, b"rotate")? {
-            // qpdf's JSON handler passes `parameter.c_str()` into Config, so
-            // JSON input truncates at its first NUL before the private
-            // parseRotationParameter receives the value. Direct Config and
-            // CLI callers retain the full std::string/argv bytes instead.
-            let value = &value[..value
-                .iter()
-                .position(|&byte| byte == 0)
-                .unwrap_or(value.len())];
-            let rotation = parse_rotation_parameter(value)?;
-            configuration
-                .rotations
-                .insert(rotation.range, rotation.spec);
+        if let Some(value) = members.get(b"rotate".as_slice()) {
+            // qpdf 12.4.3 calls Config::rotate for each `.rotate[]` item
+            // (`auto_job_json_init.hh:457-461`).
+            for item in job_json_items(value) {
+                let value = item.get_string().ok_or_else(|| {
+                    Error::Usage(UsageError::new(".rotate: value must be a string"))
+                })?;
+                // qpdf's JSON handler passes `parameter.c_str()` into Config,
+                // so JSON input truncates at its first NUL before the private
+                // parseRotationParameter receives the value. Direct Config and
+                // CLI callers retain the full std::string/argv bytes instead.
+                let value = &value[..value
+                    .iter()
+                    .position(|&byte| byte == 0)
+                    .unwrap_or(value.len())];
+                let rotation = parse_rotation_parameter(value)?;
+                configuration
+                    .rotations
+                    .insert(rotation.range, rotation.spec);
+            }
         }
         if job_json_bare(&members, b"removeRestrictions")? {
             configuration.remove_restrictions = true;

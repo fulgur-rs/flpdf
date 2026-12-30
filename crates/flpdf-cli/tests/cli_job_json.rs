@@ -652,7 +652,7 @@ fn top_level_parse_errors_follow_qpdf_argv_order() {
         (
             "rotate-before-json-output",
             vec![
-                "--rotate=91".to_owned(),
+                "--rotate=90:1-".to_owned(),
                 "--json-output=1".to_owned(),
                 "input.pdf".to_owned(),
             ],
@@ -661,14 +661,14 @@ fn top_level_parse_errors_follow_qpdf_argv_order() {
             "json-output-before-rotate",
             vec![
                 "--json-output=1".to_owned(),
-                "--rotate=91".to_owned(),
+                "--rotate=90:1-".to_owned(),
                 "input.pdf".to_owned(),
             ],
         ),
         (
             "rotate-before-json",
             vec![
-                "--rotate=91".to_owned(),
+                "--rotate=90:1-".to_owned(),
                 "--json=0".to_owned(),
                 "input.pdf".to_owned(),
             ],
@@ -677,14 +677,14 @@ fn top_level_parse_errors_follow_qpdf_argv_order() {
             "json-before-rotate",
             vec![
                 "--json=0".to_owned(),
-                "--rotate=91".to_owned(),
+                "--rotate=90:1-".to_owned(),
                 "input.pdf".to_owned(),
             ],
         ),
         (
             "rotate-before-collate",
             vec![
-                "--rotate=91".to_owned(),
+                "--rotate=90:1-".to_owned(),
                 "--collate=1,".to_owned(),
                 "input.pdf".to_owned(),
             ],
@@ -693,7 +693,7 @@ fn top_level_parse_errors_follow_qpdf_argv_order() {
             "collate-before-rotate",
             vec![
                 "--collate=1,".to_owned(),
-                "--rotate=91".to_owned(),
+                "--rotate=90:1-".to_owned(),
                 "input.pdf".to_owned(),
             ],
         ),
@@ -749,14 +749,14 @@ fn top_level_parse_errors_follow_qpdf_argv_order() {
             "job-json-before-rotate",
             vec![
                 missing_job_argument.clone(),
-                "--rotate=91".to_owned(),
+                "--rotate=90:1-".to_owned(),
                 "input.pdf".to_owned(),
             ],
         ),
         (
             "rotate-before-job-json",
             vec![
-                "--rotate=91".to_owned(),
+                "--rotate=90:1-".to_owned(),
                 missing_job_argument,
                 "input.pdf".to_owned(),
             ],

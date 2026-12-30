@@ -2,13 +2,14 @@
 //!
 //! qpdf correspondence: `QPDFJob::parseRotationParameter`.
 //!
-//! (`libqpdf/QPDFJob.cc:369-415`) and its private `RotationSpec` state.
+//! (`libqpdf/QPDFJob.cc:349-390` in qpdf 12.4.3) and its private
+//! `RotationSpec` state.
 //!
 //! Rotation parsing keeps qpdf's raw range bytes separate from the angle and
 //! relative flag. Range syntax is owned by `QUtil::parse_numrange`, so the JSON
 //! and direct CLI rotation routes cannot drift into separate page-range ASTs.
 
-use crate::qutil::parse_numrange;
+use crate::qutil::{parse_numrange, qpdf_string_to_int_checked, QpdfIntParse};
 use crate::{Error, Result};
 
 /// qpdf's private `QPDFJob::RotationSpec` (`include/qpdf/QPDFJob.hh:426-435`).
@@ -63,7 +64,6 @@ fn parse_rotation_parts(
             angle = &[];
         }
     }
-    let negative = angle_bytes.first() == Some(&b'-');
     let range = match range_bytes {
         Some(bytes) if !bytes.is_empty() => bytes.to_vec(),
         _ => b"1-z".to_vec(),
@@ -71,14 +71,22 @@ fn parse_rotation_parts(
     if parse_numrange(&range, 0).is_err() {
         return Err(invalid_rotation_parameter(parameter));
     }
-    let angle_value = match angle {
-        b"0" => 0,
-        b"90" => 90,
-        b"180" => 180,
-        b"270" => 270,
-        _ => return Err(invalid_rotation_parameter(parameter)),
+    let angle = match qpdf_string_to_int_checked(&String::from_utf8_lossy(angle)) {
+        QpdfIntParse::NoDigits => 0,
+        QpdfIntParse::Value(value) => value % 360,
+        QpdfIntParse::Overflow(message) => return Err(Error::System(message)),
     };
-    let angle = if negative { -angle_value } else { angle_value };
+    if angle % 90 != 0 {
+        let mut message =
+            b"invalid parameter to rotate (angle must be a multiple of 90): ".to_vec();
+        message.extend_from_slice(parameter);
+        return Err(Error::Usage(crate::UsageError::new(message)));
+    }
+    let angle = if relative && angle_bytes.first() == Some(&b'-') {
+        -angle
+    } else {
+        angle
+    };
     Ok(RotationParameter {
         range,
         spec: RotationSpec { angle, relative },
@@ -134,9 +142,39 @@ mod tests {
 
     #[test]
     fn parse_rotation_parameter_rejects_invalid_angle_or_range() {
-        assert!(parse_rotation_parameter(b"45").is_err());
-        assert!(parse_rotation_parameter(b"90:1-").is_err());
-        assert!(parse_rotation_parameter(b"x90").is_err());
+        assert_eq!(
+            parse_rotation_parameter(b"45").unwrap_err().to_string(),
+            "invalid parameter to rotate (angle must be a multiple of 90): 45"
+        );
+        assert_eq!(
+            parse_rotation_parameter(b"90:1-").unwrap_err().to_string(),
+            "invalid parameter to rotate: 90:1-"
+        );
+        assert!(matches!(
+            parse_rotation_parameter(b"99999999999999999999:1").unwrap_err(),
+            Error::System(_)
+        ));
+    }
+
+    /// qpdf 12.4.3 reduces the angle modulo 360 and reads a missing or
+    /// non-numeric angle as 0 (`QPDFJob.cc:365-389`).
+    #[test]
+    fn parse_rotation_parameter_reduces_angles_like_qpdf_12() {
+        for (parameter, angle, relative) in [
+            (&b"+450:1"[..], 90, true),
+            (b"900:1", 180, false),
+            (b"-1890:1", -90, true),
+            (b"x90", 0, false),
+            (b"+:1", 0, true),
+            (b"360", 0, false),
+            (b"90abc", 90, false),
+        ] {
+            assert_eq!(
+                parse_rotation_parameter(parameter).unwrap().spec,
+                RotationSpec { angle, relative },
+                "{parameter:?}"
+            );
+        }
     }
 
     #[test]
@@ -156,12 +194,10 @@ mod tests {
 
     #[test]
     fn parse_rotation_parameter_keeps_direct_nul_bytes_until_qutil() {
-        let error = parse_rotation_parameter(b"90\0junk").unwrap_err();
-        assert!(matches!(error, Error::Usage(_)));
-        assert_eq!(
-            error.raw_message(),
-            Some(b"invalid parameter to rotate: 90".as_slice())
-        );
+        // `QUtil::string_to_int(angle_str.c_str())` stops at the NUL.
+        let parsed = parse_rotation_parameter(b"90\0junk").unwrap();
+        assert_eq!(parsed.spec.angle, 90);
+        assert_eq!(parsed.range, b"1-z");
         let parsed = parse_rotation_parameter(b"90:1\0junk").unwrap();
         assert_eq!(parsed.range, b"1\0junk");
     }
