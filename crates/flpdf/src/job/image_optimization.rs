@@ -2,11 +2,11 @@
 //!
 //! qpdf correspondence: QPDFJob::ImageOptimizer and Pl_DCT image compression.
 //!
-//! qpdf 11.9.0 image-optimization transformation.
+//! qpdf 12.4.3 image-optimization transformation.
 //!
 //! The implementation follows `QPDFJob::ImageOptimizer` and the surrounding
-//! `QPDFJob::handleTransformations` call order (`libqpdf/QPDFJob.cc:36-236,
-//! 2137-2174`). Image data is decoded through the canonical specialized stream
+//! `QPDFJob::handleTransformations` call order (`libqpdf/QPDFJob.cc:36-246,
+//! 2121-2163`). Image data is decoded through the canonical specialized stream
 //! pipeline, encoded through the qpdf-shaped `Pl_DCT` compression stage, and
 //! installed as a deferred stream provider only when the encoded payload is
 //! smaller than the original.
@@ -38,6 +38,10 @@ pub struct ImageOptimizationOptions {
     pub inline_min_bytes: usize,
     /// Do not externalize inline images before optimizing XObjects.
     pub keep_inline_images: bool,
+    /// JPEG quality (`0..=100`) used for the recompressed images. A negative
+    /// value keeps libjpeg's default quality. Any non-negative value also
+    /// lets images that are already DCT-encoded be decoded and recompressed.
+    pub jpeg_quality: i32,
 }
 
 impl Default for ImageOptimizationOptions {
@@ -48,6 +52,7 @@ impl Default for ImageOptimizationOptions {
             min_area: DEFAULT_OI_MIN_AREA,
             inline_min_bytes: DEFAULT_II_MIN_BYTES,
             keep_inline_images: false,
+            jpeg_quality: -1,
         }
     }
 }
@@ -85,7 +90,7 @@ pub fn optimize_images<R: Read + Seek + 'static>(
                     "image {} on page {page_number}",
                     String::from_utf8_lossy(&key)
                 );
-                if !ImageOptimizer::preflight(&image)? {
+                if !ImageOptimizer::preflight(&image, options)? {
                     log_skip(
                         logger,
                         message_prefix,
@@ -234,17 +239,34 @@ struct ImageOptimizer {
     width: u32,
     height: u32,
     pixel_format: libjpeg_turbo_rs::PixelFormat,
+    decode_level: DecodeLevel,
+    quality: Option<u8>,
 }
 
 impl ImageOptimizer {
-    fn preflight(image: &ObjectHandle) -> Result<bool> {
+    /// qpdf's constructor: a requested quality recompresses existing JPEGs,
+    /// so the source is decoded at `qpdf_dl_all`
+    /// (`libqpdf/QPDFJob.cc:89-108`).
+    fn decode_level(options: ImageOptimizationOptions) -> DecodeLevel {
+        if options.jpeg_quality >= 0 {
+            DecodeLevel::All
+        } else {
+            DecodeLevel::Specialized
+        }
+    }
+
+    fn quality(options: ImageOptimizationOptions) -> Option<u8> {
+        u8::try_from(options.jpeg_quality).ok()
+    }
+
+    fn preflight(image: &ObjectHandle, options: ImageOptimizationOptions) -> Result<bool> {
         let mut discard = Discard;
         let mut filtering_attempted = false;
         let succeeded = image.pipe_stream_data(
             &mut discard,
             &mut filtering_attempted,
             0,
-            DecodeLevel::Specialized,
+            Self::decode_level(options),
             true,
             false,
         )?; // cov:ignore: the preflight pipeline call is the qpdf filterability probe; its successful continuation is attributed to the opening expressions
@@ -260,13 +282,13 @@ impl ImageOptimizer {
         if !width_value.try_is_number()? || !height_value.try_is_number()? {
             return Ok(PrepareResult::Skip(SkipReason::MissingKeys));
         }
-        let width = qpdf_dimension(&width_value)?;
-        let height = qpdf_dimension(&height_value)?;
 
         let bits_per_component = dictionary.try_get_key(b"/BitsPerComponent")?;
         if !bits_per_component.try_is_integer()? || bits_per_component.try_get_int_value()? != 8 {
             return Ok(PrepareResult::Skip(SkipReason::BitsPerComponent));
         }
+        let width = qpdf_dimension(&width_value)?;
+        let height = qpdf_dimension(&height_value)?;
 
         let colorspace = dictionary.try_get_key(b"/ColorSpace")?;
         colorspace.try_dereference()?;
@@ -294,6 +316,8 @@ impl ImageOptimizer {
             width,
             height,
             pixel_format,
+            decode_level: Self::decode_level(options),
+            quality: Self::quality(options),
         }))
     }
 
@@ -306,7 +330,7 @@ impl ImageOptimizer {
             &mut encoder,
             &mut filtering_attempted,
             0,
-            DecodeLevel::Specialized,
+            self.decode_level,
             false,
             false,
         )?; // cov:ignore: the second pipe is over the same immutable source already accepted by preflight; only an external mutable provider can return false here
@@ -338,6 +362,7 @@ impl ImageOptimizer {
             self.width as usize,
             self.height as usize,
             self.pixel_format,
+            self.quality,
         )
     }
 }
@@ -355,7 +380,7 @@ impl StreamDataProvider for ImageOptimizer {
             &mut encoder,
             &mut filtering_attempted,
             0,
-            DecodeLevel::Specialized,
+            self.decode_level,
             false,
             false,
         )?; // cov:ignore: provider output is consumed by the writer's already-valid downstream pipeline
@@ -363,16 +388,19 @@ impl StreamDataProvider for ImageOptimizer {
     }
 }
 
+/// qpdf reads an integer dimension with `getUIntValueAsUInt` (warning and
+/// saturating when out of range) and treats a real outside the `JDIMENSION`
+/// range as `0` (`libqpdf/QPDFJob.cc:137-156`).
 fn qpdf_dimension(value: &ObjectHandle) -> Result<u32> {
     if value.try_is_integer()? {
-        let value = value.try_get_int_value()?;
-        return Ok(value.clamp(0, i64::from(u32::MAX)) as u32);
+        return value.try_get_uint_value_as_uint();
     }
     let value = value.try_get_numeric_value()?;
-    if value.is_nan() {
-        return Ok(0);
+    if (0.0..=f64::from(u32::MAX)).contains(&value) {
+        Ok(value as u32)
+    } else {
+        Ok(0)
     }
-    Ok(value.clamp(0.0, f64::from(u32::MAX)) as u32)
 }
 
 #[cfg(test)]

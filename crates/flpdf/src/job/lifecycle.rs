@@ -573,6 +573,7 @@ fn job_json_schema() -> crate::json::Json {
         "suppressRecovery",
         "coalesceContents",
         "compressionLevel",
+        "jpegQuality",
         "externalizeInlineImages",
         "iiMinBytes",
         "oiMinArea",
@@ -1261,6 +1262,11 @@ fn preserve_unreferenced_for_page_merge(configuration: &JobConfiguration) -> boo
 
 fn parse_job_compression_level(value: &[u8]) -> Result<i32> {
     config_to_int("compression-level", value, 9, 1)
+}
+
+/// `QPDFJob::Config::jpegQuality` (`libqpdf/QPDFJob_config.cc:187-192`).
+fn parse_job_jpeg_quality(value: &[u8]) -> Result<i32> {
+    config_to_int("jpeg-quality", value, 100, 0)
 }
 
 /// qpdf's `to_int` (`QPDFJob_config.cc:22-36`): `std::stoi` must consume the
@@ -2614,6 +2620,9 @@ impl Job {
             configuration
                 .writer
                 .set_compression_level(parse_job_compression_level(&value)?);
+        }
+        if let Some(value) = job_json_string(&members, b"jpegQuality")? {
+            configuration.image_options.jpeg_quality = parse_job_jpeg_quality(&value)?;
         }
         if let Some(value) = job_json_choice(
             &members,
@@ -5691,6 +5700,19 @@ impl Config<'_> {
     pub fn ii_min_bytes(&mut self, value: impl AsRef<[u8]>) -> Result<&mut Self> {
         self.job.configuration.image_options.inline_min_bytes =
             parse_qpdf_collate_uint(value.as_ref())?;
+        Ok(self)
+    }
+
+    /// Set qpdf's `jpegQuality` (`0..=100`) for images recompressed by
+    /// `optimizeImages`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a usage error unless `value` is a whole number from 0 to 100.
+    #[doc(alias = "jpegQuality")]
+    pub fn jpeg_quality(&mut self, value: impl AsRef<[u8]>) -> Result<&mut Self> {
+        self.job.configuration.image_options.jpeg_quality =
+            parse_job_jpeg_quality(value.as_ref())?;
         Ok(self)
     }
 
