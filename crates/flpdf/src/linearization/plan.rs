@@ -1838,7 +1838,8 @@ impl LinearizationPlan {
                     ));
                 }
                 // cov:ignore-end
-            }
+            } // cov:ignore: LLVM gives the closing brace of this covered block a zero-count region
+
             // `calculateLinearizationData`'s `c_outline_data_`: the first
             // `/Outlines` dictionary unit counts once, then every other
             // outline unit (`QPDF_linearization.cc:1571-1581`).
@@ -2530,7 +2531,8 @@ impl LinearizationPlan {
                         .iter()
                         .filter(|object_ref| !listed.contains(object_ref)),
                 );
-            }
+            } // cov:ignore: LLVM gives the closing brace of this covered block a zero-count region
+
             // cov:ignore-start: linearized output keeps page dictionaries out of object streams, so each later page is its own other-page-private unit
             if !private.contains(&page_refs[page_idx]) {
                 return Err(qpdf_stop_on_error(
