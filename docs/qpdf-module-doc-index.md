@@ -78,6 +78,7 @@
 | `crates/flpdf/src/linearization/hint_page.rs` | correspondence | QPDF_linearization.cc page-offset hint planning split into a data module |
 | `crates/flpdf/src/linearization/hint_shared.rs` | correspondence | QPDF_linearization.cc shared-object hint planning split into a data module |
 | `crates/flpdf/src/linearization/hint_stream.rs` | correspondence | QPDF_linearization.cc plus BitStream.cc and BitWriter.cc hint encoding responsibilities |
+| `crates/flpdf/src/linearization/lin_data.rs` | correspondence | \`Lin::ObjUser\`, \`Lin::ObjCategory\`, \`Lin::prepare\`, \`Lin::updateObjectMaps\`, \`Lin::resolveCompressedObject\`, and the part assignment half of \`Lin::calculateLinearizationData\` (qpdf 12.4.3 \`libqpdf/QPDF_linearization.cc:56-440,1383-1640\`) |
 | `crates/flpdf/src/linearization/linearize_objstm_generate_tests.rs` | correspondence | QPDFWriter.cc linearized ObjStm emission |
 | `crates/flpdf/src/linearization/mod.rs` | correspondence | QPDF.hh public linearization inspection methods |
 | `crates/flpdf/src/linearization/part1.rs` | correspondence | QPDFWriter.cc first-part linearized output split from the writer |

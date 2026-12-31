@@ -1,9 +1,6 @@
 //! Linearization object categories and part assignment.
 //!
-//! qpdf correspondence: `Lin::ObjUser`, `Lin::ObjCategory`, `Lin::prepare`,
-//! `Lin::updateObjectMaps`, `Lin::resolveCompressedObject`, and the part
-//! assignment half of `Lin::calculateLinearizationData`
-//! (qpdf 12.4.3 `libqpdf/QPDF_linearization.cc:56-440,1383-1640`).
+//! qpdf correspondence: `Lin::ObjUser`, `Lin::ObjCategory`, `Lin::prepare`, `Lin::updateObjectMaps`, `Lin::resolveCompressedObject`, and the part assignment half of `Lin::calculateLinearizationData` (qpdf 12.4.3 `libqpdf/QPDF_linearization.cc:56-440,1383-1640`).
 //!
 //! qpdf 12.4.2 replaced the per-object user sets of `QPDF_optimization.cc`
 //! with one category per object, folded in as each traversal reaches the
