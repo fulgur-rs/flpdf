@@ -300,18 +300,19 @@ const SMALL_PAGE_COUNT: usize = 2;
 const LARGE_PAGE_COUNT: usize = 8;
 const SMALL_PAGE_OBJECT_COUNT: usize = 2;
 const LARGE_PAGE_OBJECT_COUNT: usize = 16;
-// The route without a direct-nesting counter measures 2,375 allocated bytes
-// per added page-private object and 2,376 bytes per page/object edge on the
+// The route without a direct-nesting counter measures 2,712 allocated bytes
+// per added page-private object and 2,779 bytes per page/object edge on the
 // page-count axis, with one allocation per object as in qpdf 12's
-// `QPDFObject`. A synthetic duplicate `Vec<BTreeSet<ObjectRef>>` measures
-// 2,405 and 2,412, respectively. Each bound sits between the current route
+// `QPDFObject` (qpdf 12.4.2+'s `Lin::prepare` walk adds its category and
+// `page_objs_` entries; the route measured 2,375 and 2,376 before that port).
+// A synthetic duplicate `Vec<BTreeSet<ObjectRef>>` measures 2,743 and above. Each bound sits between the current route
 // and that retired ownership table, with the allocation sizes taken from
 // `Layout`. Both figures include 272 bytes (two allocations) per object for
 // qpdf's `setDataKey`, which derives every written object's key through MD5
 // with a fresh crypto implementation in each of the two layout passes
 // (`QPDFWriter.cc:843-847`), encrypted or not.
-const PAGE_PRIVATE_OBJECT_ALLOCATED_BYTES_BOUND: usize = 2_390;
-const PAGE_PRIVATE_PAGE_ALLOCATED_BYTES_BOUND: usize = 2_394;
+const PAGE_PRIVATE_OBJECT_ALLOCATED_BYTES_BOUND: usize = 2_727;
+const PAGE_PRIVATE_PAGE_ALLOCATED_BYTES_BOUND: usize = 2_797;
 
 #[test]
 fn linearization_page_private_cost_scales_with_pages_and_objects() {
@@ -452,7 +453,10 @@ const LARGE_OBJECT_COUNT: usize = 4096;
 /// [`SMALL_OBJECT_COUNT`] and [`LARGE_OBJECT_COUNT`], and each regression was
 /// applied to the production route and measured, not estimated:
 ///
-/// - qpdf-shaped writer-owned state: **697.3** bytes per object.
+/// - qpdf-shaped writer-owned state: **731.5** bytes per object. This
+///   includes qpdf 12.4.2+'s `obj_categories_` (one category per written
+///   unit, kept by `Lin` for the hint tables); before that port the route
+///   measured **697.3**.
 /// - the complete renumber map cloned once before pass 1 (`let mut
 ///   local_renumber = renumber.to_owned()` in place of the move):
 ///   **750.9** bytes per object.
@@ -462,15 +466,15 @@ const LARGE_OBJECT_COUNT: usize = 4096;
 ///   28% to spare.
 ///
 /// The bound sits between the current slope and the cheaper of the two
-/// regressions — 1.8% of headroom above the shared-state route, 5.4% below
-/// the first regression it has to reject. It discriminates rather than
-/// accommodates: a second complete per-object map costs more than the
-/// 12 bytes per object of slack.
+/// regressions (both measured against the 697.3 route, so each costs at
+/// least as much on top of the current one) — 1.3% of headroom above the
+/// shared-state route. It discriminates rather than accommodates: a second
+/// complete per-object map costs more than the 10 bytes per object of slack.
 ///
 /// The counter sums `Layout` sizes, so the slope is independent of the system
 /// allocator and of the optimization level; the debug and release figures were
 /// byte-identical when this was measured.
-const PEAK_BYTES_PER_OBJECT_BOUND: usize = 710;
+const PEAK_BYTES_PER_OBJECT_BOUND: usize = 741;
 
 /// The two-pass route keeps one copy of the per-object bookkeeping, not two.
 ///

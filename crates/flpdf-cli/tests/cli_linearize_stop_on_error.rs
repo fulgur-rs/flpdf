@@ -31,10 +31,10 @@ fn skip_if_qpdf_missing() -> bool {
     true
 }
 
-/// Reference the first page from a non-Root trailer key. qpdf's object-user
-/// walk then gives that page both a page user and a trailer-key user, so the
-/// first page is not lc_first_page_private and QPDF_linearization.cc:1194
-/// stops the write.
+/// Reference the first page from a non-Root trailer key. qpdf 12.4.3's
+/// `Lin::prepare` reaches the page from the page walk before the trailer keys,
+/// so it stays first-page private and the file linearizes (qpdf 11.9.0's
+/// object-user walk stopped the write here).
 fn first_page_shared_by_trailer_pdf() -> Vec<u8> {
     let mut pdf = b"%PDF-1.3\n".to_vec();
     let catalog = pdf.len();
@@ -103,15 +103,49 @@ fn assert_linearize_rejected_like_qpdf(pdf_bytes: &[u8], tag: &str) {
     );
 }
 
-#[test]
-fn linearize_rejects_a_first_page_that_is_not_private_like_qpdf() {
-    assert_linearize_rejected_like_qpdf(&first_page_shared_by_trailer_pdf(), "first-page-shared");
+/// Linearize `pdf_bytes` and compare with the committed qpdf 12.4.3 output.
+fn assert_linearizes_like_qpdf12(pdf_bytes: &[u8], golden: &str) {
+    let tempdir = tempfile::tempdir().unwrap();
+    let input = tempdir.path().join("input.pdf");
+    let output = tempdir.path().join("output.pdf");
+    std::fs::write(&input, pdf_bytes).unwrap();
+    let flpdf = Command::cargo_bin("flpdf")
+        .unwrap()
+        .env("FLPDF_PROGNAME", "qpdf")
+        .args(["--deterministic-id", "--linearize"])
+        .arg(&input)
+        .arg(&output)
+        .output()
+        .unwrap();
+    assert_eq!(flpdf.status.code(), Some(0), "stderr: {:?}", flpdf.stderr);
+    assert!(flpdf.stderr.is_empty(), "stderr: {:?}", flpdf.stderr);
+    // The hint stream is DEFLATE-compressed, so the bytes match qpdf only
+    // with the zlib backend.
+    if !cfg!(feature = "qpdf-zlib-compat") {
+        return;
+    }
+    let expected = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/golden/qpdf12")
+            .join(golden),
+    )
+    .unwrap();
+    assert!(
+        std::fs::read(&output).unwrap() == expected,
+        "output must match qpdf 12.4.3's {golden}"
+    );
 }
 
-/// Reference a later (non-first) page from a non-Root trailer key. qpdf's
-/// object-user walk then gives that page both a page user and a trailer-key
-/// user, so it is not lc_other_page_private and
-/// QPDF_linearization.cc:1226-1231 stops the write.
+#[test]
+fn linearize_keeps_a_first_page_reached_from_the_trailer_private_like_qpdf() {
+    assert_linearizes_like_qpdf12(
+        &first_page_shared_by_trailer_pdf(),
+        "linearize-first-page-shared-by-trailer.pdf",
+    );
+}
+
+/// Reference a later (non-first) page from a non-Root trailer key. qpdf 12.4.3
+/// keeps the page private to its page, so the file linearizes.
 fn other_page_shared_by_trailer_pdf() -> Vec<u8> {
     let mut pdf = b"%PDF-1.3\n".to_vec();
     let catalog = pdf.len();
@@ -137,8 +171,11 @@ fn other_page_shared_by_trailer_pdf() -> Vec<u8> {
 }
 
 #[test]
-fn linearize_rejects_an_other_page_that_is_not_private_like_qpdf() {
-    assert_linearize_rejected_like_qpdf(&other_page_shared_by_trailer_pdf(), "other-page-shared");
+fn linearize_keeps_an_other_page_reached_from_the_trailer_private_like_qpdf() {
+    assert_linearizes_like_qpdf12(
+        &other_page_shared_by_trailer_pdf(),
+        "linearize-other-page-shared-by-trailer.pdf",
+    );
 }
 
 /// Embed /Pages as a direct dictionary value instead of an indirect

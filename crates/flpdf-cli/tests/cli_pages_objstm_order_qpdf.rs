@@ -392,13 +392,17 @@ fn generated_objstm_length_target_reached_through_alias_matches_qpdf() {
     );
 }
 
+/// qpdf 12.4.3's linearized layout of this merge differs from qpdf 11.9.0's,
+/// so it is compared with committed qpdf 12.4.3 output (see
+/// `tests/golden/qpdf12/README.md`).
 #[test]
 fn annotated_multi_source_linearize_matches_qpdf() {
-    if skip_if_qpdf_missing() {
-        return;
-    }
-    assert_annotated_linearized_matches_qpdf(
-        &[
+    let temp = tempfile::tempdir().unwrap();
+    let flpdf_output = temp.path().join("flpdf.pdf");
+    Command::cargo_bin("flpdf")
+        .unwrap()
+        .args(["--static-id", "--linearize"])
+        .args([
             ANNOTATION_ORDER_FOREIGN,
             "--pages",
             ANNOTATION_ORDER_FOREIGN,
@@ -406,8 +410,14 @@ fn annotated_multi_source_linearize_matches_qpdf() {
             ANNOTATION_ORDER_FXO,
             "1",
             "--",
-        ],
-        "annotated multi-source linearization must match qpdf",
+        ])
+        .arg(&flpdf_output)
+        .assert()
+        .success();
+    assert!(
+        std::fs::read(&flpdf_output).unwrap()
+            == include_bytes!("../../../tests/golden/qpdf12/annotated-multi-source-linearize.pdf"),
+        "annotated multi-source linearization must match qpdf 12.4.3"
     );
 }
 

@@ -103,14 +103,20 @@ pub fn first_widget_ref<R: std::io::Read + std::io::Seek>(pdf: &mut Pdf<R>) -> O
 /// still be compared byte for byte.
 pub fn without_qpdf12_part_assignments(flpdf_stdout: &[u8], qpdf_stdout: &[u8]) -> Vec<u8> {
     const HEADER: &[u8] = b"\nComputed Linearization Part Assignments\n\n";
-    let contains =
-        |haystack: &[u8]| haystack.windows(HEADER.len()).any(|window| window == HEADER);
+    let contains = |haystack: &[u8]| {
+        haystack
+            .windows(HEADER.len())
+            .any(|window| window == HEADER)
+    };
     if contains(qpdf_stdout) {
         return flpdf_stdout.to_vec();
     }
     let mut out = Vec::with_capacity(flpdf_stdout.len());
     let mut rest = flpdf_stdout;
-    while let Some(start) = rest.windows(HEADER.len()).position(|window| window == HEADER) {
+    while let Some(start) = rest
+        .windows(HEADER.len())
+        .position(|window| window == HEADER)
+    {
         out.extend_from_slice(&rest[..start]);
         let mut after = &rest[start + HEADER.len()..];
         // The section is "part ..." lines and their " <ids>" continuations.

@@ -30,11 +30,11 @@
 //!   damaged-PDF exception while checking the hint data
 //! - `Err(LinearizationCheckError::Io(…))` — I/O failure reading the file
 
+use super::lin_data::{self, LinDataError, LinHintData, LinParts};
 use super::show::{
     read_h_generic, read_h_page_offset, read_h_shared_object, read_hint_offsets, HGeneric,
     HPageOffset, HSharedObject, HintTableError, ShowLinearizationError,
 };
-use super::lin_data::{self, LinDataError, LinHintData, LinParts};
 use crate::qpdf_obj_gen::ObjGen;
 use crate::{DecodeLevel, ObjectHandle, ObjectRef, PageDocumentHelper, Pdf, Result, XrefEntry};
 use std::collections::{BTreeMap, BTreeSet};
@@ -797,7 +797,9 @@ fn check_hint_tables<R: Read + Seek>(
         if computed.outline_nobjects == 0 {
             return Ok(());
         }
-        if i64::from(computed.outline_first_object) == i64::try_from(outline_hint.first_object).unwrap_or(-1) {
+        if i64::from(computed.outline_first_object)
+            == i64::try_from(outline_hint.first_object).unwrap_or(-1)
+        {
             let outlines = pdf
                 .root_handle()
                 .and_then(|root| root.try_get_key(b"/Outlines"))
@@ -1314,11 +1316,8 @@ fn check_linearization_inner<R: Read + Seek>(
     // stop inside the part assignment ends the check; the parts assigned so
     // far stay visible to `--show-linearization`'s dump.
     // -----------------------------------------------------------------------
-    let lin_hint = calculate_linearization_data(
-        pdf,
-        parts,
-        collect_soft_warnings.then_some(&mut *warnings),
-    )?;
+    let lin_hint =
+        calculate_linearization_data(pdf, parts, collect_soft_warnings.then_some(&mut *warnings))?;
 
     // -----------------------------------------------------------------------
     // 6. /E must match the source extent envelope of qpdf's part 6, not merely
@@ -1787,14 +1786,13 @@ pub fn check_linearization_path(
 #[cfg(test)]
 mod tests {
     use super::{
-        check_hint_tables, check_linearization_warnings,
-        compute_hint_data, length_next_n, load_hint_stream_with_damage, HintTableCheckInput,
-        LinearizationCheckError,
+        check_hint_tables, check_linearization_warnings, compute_hint_data, length_next_n,
+        load_hint_stream_with_damage, HintTableCheckInput, LinearizationCheckError,
     };
     use crate::linearization::show::{HPageOffset, HSharedObject};
     use crate::object_handle::ObjectValue;
     use crate::{ObjGen, ObjectHandle, PageDocumentHelper, PageInput, Pdf, XrefEntry};
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeMap;
     use std::io::Cursor;
 
     fn check_hint_tables_computing(
@@ -2427,7 +2425,7 @@ mod tests {
         let shared_resources = pdf
             .make_indirect_from_object_handle(ObjectHandle::dictionary(vec![]))
             .expect("install shared resources");
-        let pages = {
+        let _pages = {
             let mut helper = PageDocumentHelper::new(&mut pdf);
             helper
                 .add_page(

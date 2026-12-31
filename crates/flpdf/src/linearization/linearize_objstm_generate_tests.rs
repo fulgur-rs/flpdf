@@ -384,16 +384,14 @@ fn openaction_generate_routes_open_document_container_to_first_half() {
 }
 
 /// A fixture whose catalog `/Outlines` reaches an outline dict + 80 items that no
-/// page references (and no `/PageMode /UseOutlines`). qpdf categorizes them
-/// `in_outlines` and emits an Outlines Hint Table (qpdf's `HGeneric`) plus the
-/// hint-stream dict `/O` key. Pins the new outline hint table emission +
-/// round-trip (deflate-independent: the decoded `nobjects` / `first_object` do
-/// not depend on the compression backend, so this runs without qpdf-zlib-compat).
+/// page references (and no `/PageMode /UseOutlines`). In generate mode qpdf
+/// 12.4.3 packs the outline objects into the same object stream as the pages
+/// tree; the stream's single category is the pages tree, so no outline unit
+/// remains, and the hint stream has no Outlines Hint Table and no `/O` key.
 #[test]
-fn outlines_generate_emits_outline_hint_table_and_o_key() {
+fn outlines_generate_shares_pages_container_and_omits_outline_hint_table() {
     let bytes = linearize_generate("objstm-lin-outlines-80-80.pdf");
 
-    // The hint-stream dictionary must carry the `/O` (outlines hint table) key.
     let hint_dict_start = bytes
         .windows(b"/Filter /FlateDecode /S ".len())
         .position(|w| w == b"/Filter /FlateDecode /S ")
@@ -405,29 +403,19 @@ fn outlines_generate_emits_outline_hint_table_and_o_key() {
             .expect("hint dict close");
     let hint_dict = &bytes[hint_dict_start..dict_end];
     assert!(
-        hint_dict.windows(4).any(|w| w == b" /O "),
-        "hint stream dict must carry the /O key when outlines exist: {:?}",
+        !hint_dict.windows(4).any(|w| w == b" /O "),
+        "hint stream dict must not carry the /O key: {:?}",
         String::from_utf8_lossy(hint_dict)
     );
 
-    // Decode the linearization data and assert the Outlines Hint Table is present
-    // with one output unit (the single ObjStm container holding all 81 outline
-    // objects). first_object = 3 is deflate-independent (object numbering).
     let dump = crate::linearization::show_linearization_bytes(&bytes, "outlines.pdf")
         .expect("show-linearization decode");
     assert!(
-        dump.contains("Outlines Hint Table"),
-        "decoded linearization data must include the Outlines Hint Table:\n{dump}"
-    );
-    // `first_object: <n>` is emitted only by the outline (generic) table dump;
-    // object 3 is the single ObjStm container holding all 81 outline objects
-    // (deflate-independent — object numbering does not depend on the backend).
-    assert!(
-        dump.contains("first_object: 3"),
-        "outline hint table first_object must be the outline container (3):\n{dump}"
+        !dump.contains("Outlines Hint Table"),
+        "decoded linearization data must not include an Outlines Hint Table:\n{dump}"
     );
 
-    // Round-trip: every object resolves (the outline container's members included).
+    // Round-trip: every object resolves (the shared container's members included).
     let mut pdf = Pdf::open(Cursor::new(bytes)).expect("Pdf::open round-trip");
     let refs = canonical_object_refs(&mut pdf);
     assert!(!refs.is_empty(), "round-tripped doc must expose objects");
@@ -439,31 +427,25 @@ fn outlines_generate_emits_outline_hint_table_and_o_key() {
 
 /// A /JS action stream shared by `/OpenAction` and an outline item's `/A`.
 ///
-/// The shared stream is reachable from BOTH the catalog's `/OpenAction` subtree
-/// (qpdf `in_open_document`) AND its `/Outlines` subtree (qpdf `in_outlines`).
-/// qpdf's canonical classification orders `in_outlines` above `in_open_document`
-/// (lc_outlines before lc_open_document), so the shared object is an outline, not
-/// an open-document object.  Being an `Object::Stream` it is ineligible for ObjStm
-/// packing, so qpdf emits it plain in the SECOND half (after `/E`), AFTER the
-/// outline ObjStm container — never in the pre-`/O` open-document region.
-///
-/// Regression: before the step-6b precedence fix the stream landed in
-/// `part4_open_document_plain` (pre-`/O`, first half); before the writer's
-/// post-container ordering fix it was numbered before, and emitted before, the
-/// second-half container.
+/// qpdf 12.4.3 categorizes each object by the first traversal that reaches it
+/// (`Lin::prepare`): the catalog's `/OpenAction` is visited before
+/// `/Outlines`, so the shared stream is an open-document object. Being a
+/// stream it cannot be packed, so it is written plain in the pre-`/O` region,
+/// numbered right after the catalog and before the open-document ObjStm.
 #[test]
-fn outline_od_shared_stream_emits_ineligible_outline_stream_after_container() {
+fn outline_od_shared_stream_is_an_open_document_object() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/compat/objstm-lin-outline-od-shared-stream.pdf");
     let f1 = std::fs::File::open(&path).unwrap_or_else(|e| panic!("open {path:?}: {e}"));
     let mut pdf = Pdf::open(std::io::BufReader::new(f1)).unwrap();
     let plan = LinearizationPlan::from_pdf(&mut pdf, true).unwrap();
 
-    // in_outlines wins over in_open_document: the shared stream is an outline, so
-    // it must NOT be routed to the open-document pre-/O plain list.
-    assert!(
-        plan.part4_open_document_plain.is_empty(),
-        "the OD+outline stream must be classified as an outline, not open-document; \
+    // qpdf 12.4.3 reaches the shared stream from the catalog's /OpenAction
+    // before /Outlines, so it is an open-document object (plain, pre-/O).
+    assert_eq!(
+        plan.part4_open_document_plain.len(),
+        1,
+        "the OD+outline stream must be classified as open-document; \
          part4_open_document_plain = {:?}",
         plan.part4_open_document_plain
     );
@@ -493,17 +475,16 @@ fn outline_od_shared_stream_emits_ineligible_outline_stream_after_container() {
         .position(|w| w == js_marker.as_bytes())
         .expect("shared /JS stream object header present");
 
-    // The second-half outline ObjStm container (holding the eligible outline
-    // dicts) precedes the ineligible stream; both are after /E.
-    let container_off = bytes[e_off..]
-        .windows(b"/Type /ObjStm".len())
-        .position(|w| w == b"/Type /ObjStm")
-        .map(|p| e_off + p)
-        .expect("second-half outline ObjStm container present");
+    // qpdf 12.4.3 numbers the open-document stream right after the catalog,
+    // ahead of the open-document object stream, both before /E.
+    let container_number =
+        first_objstm_container_number(&bytes).expect("open-document ObjStm container present");
+    let container_off = first_objstm_marker_offset(&bytes).expect("ObjStm marker present");
     assert!(
-        e_off < container_off && container_off < js_off,
-        "the ineligible outline stream (obj {js_number}, offset {js_off}) must follow \
-         the second-half ObjStm container (offset {container_off}), both after /E ({e_off})"
+        js_number < container_number && js_off < container_off && container_off < e_off,
+        "the open-document stream (obj {js_number}, offset {js_off}) must precede the \
+         open-document ObjStm container (obj {container_number}, offset {container_off}), \
+         both before /E ({e_off})"
     );
 
     // Round-trip: every object (including the outline container's members) resolves.
@@ -516,31 +497,22 @@ fn outline_od_shared_stream_emits_ineligible_outline_stream_after_container() {
 }
 
 /// The `/PageMode /UseOutlines` sibling of
-/// [`outline_od_shared_stream_emits_ineligible_outline_stream_after_container`].
-///
-/// With `/UseOutlines` the outline objects (and the ineligible OD+outline `/JS`
-/// stream) route to qpdf part6 — the first-page section, BEFORE `/E` — instead of
-/// part9.  The stream is still emitted plain, and qpdf numbers it AFTER its part6
-/// ObjStm container, so it is a first-half POST-container plain object (the mirror
-/// of the second half's post-container plain pass).
-///
-/// Regression: before the first-half post-container ordering fix the ineligible
-/// stream was numbered BEFORE the part6 container (the two object numbers were
-/// swapped), diverging from qpdf by 3 bytes. The physical emission order is
-/// container-then-stream either way, so this guard asserts on the object NUMBERS.
+/// [`outline_od_shared_stream_is_an_open_document_object`]: `/UseOutlines` does
+/// not change the shared stream's open-document category.
 #[test]
-fn useoutline_od_shared_stream_emits_ineligible_outline_stream_after_first_half_container() {
+fn useoutline_od_shared_stream_is_an_open_document_object() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/compat/objstm-lin-useoutline-od-shared-stream.pdf");
     let f1 = std::fs::File::open(&path).unwrap_or_else(|e| panic!("open {path:?}: {e}"));
     let mut pdf = Pdf::open(std::io::BufReader::new(f1)).unwrap();
     let plan = LinearizationPlan::from_pdf(&mut pdf, true).unwrap();
 
-    // in_outlines wins over in_open_document: the shared stream is an outline, so
-    // it must NOT be routed to the open-document pre-/O plain list.
-    assert!(
-        plan.part4_open_document_plain.is_empty(),
-        "the OD+outline stream must be classified as an outline, not open-document; \
+    // qpdf 12.4.3 reaches the shared stream from the catalog's /OpenAction
+    // before /Outlines, so it is an open-document object (plain, pre-/O).
+    assert_eq!(
+        plan.part4_open_document_plain.len(),
+        1,
+        "the OD+outline stream must be classified as open-document; \
          part4_open_document_plain = {:?}",
         plan.part4_open_document_plain
     );
@@ -570,25 +542,14 @@ fn useoutline_od_shared_stream_emits_ineligible_outline_stream_after_first_half_
         .position(|w| w == js_marker.as_bytes())
         .expect("shared /JS stream object header present");
 
-    // Discriminating invariant: qpdf numbers the part6 ObjStm
-    // container BEFORE the ineligible outline stream, so the container's object
-    // number is LESS than the stream's. The physical order is container-then-
-    // stream regardless of the fix — only the numbers swap — so this asserts on
-    // the object NUMBERS, not byte offsets.
+    // qpdf 12.4.3 numbers the open-document stream right after the catalog,
+    // ahead of the open-document object stream, both before /E.
     let container_number =
-        first_objstm_container_number(&bytes).expect("first-half outline ObjStm container present");
+        first_objstm_container_number(&bytes).expect("open-document ObjStm container present");
     assert!(
-        container_number < js_number,
-        "the part6 ObjStm container (obj {container_number}) must be numbered before the \
-         ineligible outline stream (obj {js_number})"
-    );
-    // Both objects live in the first-page section (before /E): UseOutlines routes
-    // the outline section into the first half, not part9 (the mirror of the
-    // no-UseOutlines case where they follow /E).
-    assert!(
-        js_off < e_off,
-        "the ineligible outline stream (obj {js_number}, offset {js_off}) must precede \
-         /E ({e_off}) — it belongs to the first-page section under UseOutlines"
+        js_number < container_number && js_off < e_off,
+        "the open-document stream (obj {js_number}, offset {js_off}) must be numbered \
+         before the ObjStm container (obj {container_number}) and precede /E ({e_off})"
     );
 
     // Round-trip: every object (including the outline container's members) resolves.
@@ -889,12 +850,11 @@ fn objstm_bearing_input_drops_source_structural_containers() {
     }
 }
 
-// /PageMode /UseOutlines causes outline containers to route to
-// FirstPage (part6). Exercises route_objstm_containers FirstPage arm and
-// page-0 nobjects fold without qpdf-zlib-compat. Byte-parity is gated on
-// qpdf-zlib-compat in cmp_linearize_objstm_tests.rs.
+// /PageMode /UseOutlines with the outline objects packed into the pages-tree
+// object stream (qpdf 12.4.3 gives the stream the pages-tree category).
+// Byte-parity is gated on qpdf-zlib-compat in cmp_linearize_objstm_tests.rs.
 #[test]
-fn useoutlines_generate_routes_outlines_to_first_page_and_round_trips() {
+fn useoutlines_generate_shares_pages_container_and_round_trips() {
     let bytes = linearize_generate("objstm-lin-useoutlines-80-80.pdf");
 
     // The output must parse as a valid linearized PDF.
@@ -906,7 +866,8 @@ fn useoutlines_generate_routes_outlines_to_first_page_and_round_trips() {
             .unwrap_or_else(|e| panic!("object {r} did not resolve: {e}"));
     }
 
-    // The hint-stream dict must carry /O (outline objects present in part6).
+    // qpdf 12.4.3 packs the outline objects into the pages-tree object stream,
+    // so no outline unit remains and the hint stream has no /O key.
     let hint_dict_start = bytes
         .windows(b"/Filter /FlateDecode /S ".len())
         .position(|w| w == b"/Filter /FlateDecode /S ")
@@ -918,24 +879,23 @@ fn useoutlines_generate_routes_outlines_to_first_page_and_round_trips() {
             .expect("hint dict close");
     let hint_dict = &bytes[hint_dict_start..dict_end];
     assert!(
-        hint_dict.windows(4).any(|w| w == b" /O "),
-        "hint stream dict must carry /O key when /PageMode /UseOutlines: {:?}",
+        !hint_dict.windows(4).any(|w| w == b" /O "),
+        "hint stream dict must not carry the /O key: {:?}",
         String::from_utf8_lossy(hint_dict)
     );
 
-    // The linearization data must show page-0 nobjects = 4: the page object
-    // (part2), its content stream (part2), the first-page shared-dicts
-    // container (part3), and the outline container (now in part6 = page-0 section).
+    // The linearization data must show page-0 nobjects = 3: the page object,
+    // its content stream and the first-page shared-dicts container.
     let dump = crate::linearization::show_linearization_bytes(&bytes, "useoutlines.pdf")
         .expect("show-linearization decode");
     assert!(
-        dump.contains("nobjects: 4"),
-        "page-0 nobjects must be 4 when outlines route to first-page section:\n{dump}"
+        dump.contains("nobjects: 3"),
+        "page-0 nobjects must be 3:\n{dump}"
     );
 }
 
 #[test]
-fn direct_outlines_root_precedes_its_first_half_objstm_container() {
+fn direct_outlines_root_follows_its_first_half_objstm_container() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/json-diff/direct-outlines.pdf");
     let bytes = linearize_generate_at(&path);
@@ -945,8 +905,9 @@ fn direct_outlines_root_precedes_its_first_half_objstm_container() {
         .expect("plain /Outlines root is emitted");
     let objstm_offset = first_objstm_marker_offset(&bytes).expect("ObjStm is emitted");
     assert!(
-        outline_offset < objstm_offset,
-        "qpdf part6 order requires the plain outline root before its ObjStm container"
+        objstm_offset < outline_offset,
+        "qpdf 12.4.3 part6 places the outlines unit after the first-page shared \
+         ObjStm container"
     );
 }
 
@@ -1015,14 +976,13 @@ fn acroform_widget_page0_peeled_from_first_page_section() {
         );
     }
 
-    // page_hints[0].object_count must reflect only the true first-page section:
-    //   part2 = {page0(3), c0(21)} = 2 objects
-    //   part3 = {shared fonts 11..=20} = 10 objects
-    //   total = 12
-    // Without the fix widgets(5) are in part2, giving 7+10 = 17.
+    // page_hints[0].object_count must reflect only the true first-page section.
+    // qpdf 12.4.3 packs the shared fonts into an object stream together with the
+    // open-document widgets; the stream's single category is open-document, so
+    // the first page counts only page0(3) and its content c0(21).
     assert_eq!(
-        plan.page_hints[0].object_count, 12,
-        "page 0 object_count must be 12 (page + content + 10 shared fonts, widgets peeled)"
+        plan.page_hints[0].object_count, 2,
+        "page 0 object_count must be 2 (page + content; fonts share the open-document container)"
     );
 }
 
@@ -1253,16 +1213,17 @@ fn acroform_widget_peeled_to_open_document_in_disable_mode() {
         );
     }
 
-    // qpdf part4 = [lc_root] ++ lc_open_document (ascending source number).
-    // The plan keeps the root in the same first-half routing vector so the
-    // renumber map can assign its promoted slot; the writer emits that Catalog
-    // once at the physical start of the first half and skips it in this loop.
-    // Thus the vector is [Catalog (src 1), AcroForm dict (src 5), widgets
-    // (src 6..10)] in qpdf source order.
+    // qpdf part4 = the catalog, then the open-document units in ascending
+    // source number. The catalog stays with the remaining objects so the
+    // renumber map promotes it to its own first-half slot; the open-document
+    // plain vector holds the AcroForm dict (src 5) and the widgets (src 6..10).
+    assert!(
+        plan.part4_rest.contains(&ObjectRef::new(1, 0)),
+        "the catalog must stay in part4_rest for its promoted slot"
+    );
     assert_eq!(
         plan.part4_open_document_plain,
-        std::iter::once(1u32)
-            .chain(5u32..=10)
+        (5u32..=10)
             .map(|n| ObjectRef {
                 number: n,
                 generation: 0,

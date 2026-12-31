@@ -36,12 +36,12 @@
 //! objects in the file, because a zero-width column consumes no bits and the
 //! stream's size therefore cannot limit them.
 
-use super::lin_data::{self, LinParts};
 use super::check::{
     check_linearization_parameters, check_linearization_warnings_with_hint_data,
     load_hint_stream_with_damage, HintStreamLoadError, LinearizationCheckError,
     LinearizationParameterCheck,
 };
+use super::lin_data::{self, LinParts};
 use crate::bit_stream::{BitStream, BitStreamError};
 #[cfg(test)]
 use crate::ObjectRef;
@@ -1615,14 +1615,8 @@ mod tests {
             nobjects: 2,
             group_length: 99,
         };
-        let dump_outline = format_dump(
-            b"f.pdf",
-            &p,
-            &po,
-            &so,
-            Some(&outline),
-            &LinParts::default(),
-        );
+        let dump_outline =
+            format_dump(b"f.pdf", &p, &po, &so, Some(&outline), &LinParts::default());
         assert!(dump_outline
             .windows(b"\nOutlines Hint Table\n\n".len())
             .any(|window| window == b"\nOutlines Hint Table\n\n"));
