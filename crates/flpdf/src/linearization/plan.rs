@@ -2385,6 +2385,36 @@ impl LinearizationPlan {
         let mut per_page_private_objects: Vec<Vec<ObjectRef>> = Vec::with_capacity(page_refs.len());
         per_page_private_objects.push(page0_private);
 
+        // Other-page-private units grouped by page once, in category-map
+        // order then object-stream member order, so each page below only
+        // looks at its own group.
+        let mut other_page_private_by_page: BTreeMap<usize, Vec<ObjectRef>> = BTreeMap::new();
+        if let Some(categories) = &lin_categories {
+            let plain = categories
+                .keys()
+                .filter_map(|object_gen| object_gen.to_object_ref())
+                .filter(|object_ref| !lin_containers.contains(&object_ref.number));
+            let members = object_stream_data.keys().map(|&member| {
+                live_generation
+                    .get(&member)
+                    .copied()
+                    .unwrap_or(ObjectRef::new(member, 0))
+            });
+            for object_ref in plain.chain(members) {
+                let other_page_private = category_of(object_ref).filter(|category| {
+                    category.category() == super::lin_data::Category::OtherPagePrivate
+                });
+                if let Some(page) =
+                    other_page_private.and_then(|category| usize::try_from(category.pageno()).ok())
+                {
+                    other_page_private_by_page
+                        .entry(page)
+                        .or_default()
+                        .push(object_ref);
+                }
+            }
+        } // cov:ignore: the linearization plan records a Lin category for every unit it reaches
+
         // Pages 1..N: private objects = closure(i) ∩ (reachable from exactly
         // 1 page).  Excluding only part2_set / part3_set is too narrow:
         // globally-shared objects like the Catalog or /Pages tree intermediate
@@ -2461,31 +2491,15 @@ impl LinearizationPlan {
             // other-page-private unit the page closure does not list still
             // belongs to that page (`QPDF_linearization.cc:1523-1534`).
             let mut private = private;
-            if let Some(categories) = &lin_categories {
+            if let Some(extra) = other_page_private_by_page.get(&page_idx) {
                 let listed: BTreeSet<ObjectRef> = private.iter().copied().collect();
-                let plain = categories
-                    .keys()
-                    .filter_map(|object_gen| object_gen.to_object_ref())
-                    .filter(|object_ref| !lin_containers.contains(&object_ref.number));
-                let members = object_stream_data.keys().map(|&member| {
-                    live_generation
-                        .get(&member)
-                        .copied()
-                        .unwrap_or(ObjectRef::new(member, 0))
-                });
-                for object_ref in plain.chain(members) {
-                    if listed.contains(&object_ref) {
-                        continue;
-                    }
-                    if category_of(object_ref).is_some_and(|category| {
-                        category.category() == super::lin_data::Category::OtherPagePrivate
-                            && usize::try_from(category.pageno()).ok() == Some(page_idx)
-                    }) {
-                        private.push(object_ref);
-                    }
-                }
-            } // cov:ignore: the linearization plan records a Lin category for every unit it reaches
-              // cov:ignore-start: linearized output keeps page dictionaries out of object streams, so each later page is its own other-page-private unit
+                private.extend(
+                    extra
+                        .iter()
+                        .filter(|object_ref| !listed.contains(object_ref)),
+                );
+            }
+            // cov:ignore-start: linearized output keeps page dictionaries out of object streams, so each later page is its own other-page-private unit
             if !private.contains(&page_refs[page_idx]) {
                 return Err(qpdf_stop_on_error(
                     pdf,
