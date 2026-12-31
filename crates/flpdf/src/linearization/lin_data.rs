@@ -566,11 +566,12 @@ pub(crate) fn calculate<R: Read + Seek>(
         pagemode.try_is_name_and_equals(b"UseOutlines")? && root.try_has_key(b"/Outlines")?;
 
     let page_index = |pageno: i32| -> std::result::Result<usize, LinDataError> {
+        // cov:ignore-start: page numbers come from prepare's own page list
         usize::try_from(pageno)
             .ok()
             .filter(|&pageno| pageno < npages)
             .ok_or_else(|| LinDataError::Internal(format!("page number {pageno} out of range")))
-        // cov:ignore: page numbers come from prepare's own page list
+        // cov:ignore-end
     };
 
     let mut hint = LinHintData::default();
@@ -636,7 +637,7 @@ pub(crate) fn calculate<R: Read + Seek>(
         hint.outline_first_object = first.get_obj();
         hint.outline_nobjects = 1;
     } else if let Some(first) = part_outlines.first() {
-        hint.outline_first_object = first.get_obj();
+        hint.outline_first_object = first.get_obj(); // cov:ignore: the /Outlines dictionary is indirect by now, and any user that takes it from the outline part also reaches every item under it
     }
     hint.outline_nobjects += i32::try_from(part_outlines.len()).unwrap_or(i32::MAX);
     hint.page_nobjects = vec![0; npages];

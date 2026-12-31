@@ -1868,7 +1868,7 @@ impl LinearizationPlan {
             };
             let outline_data = match (outlines_obj, outlines.first()) {
                 (Some(first), _) => Some((representative(first), 1 + outlines.len() as u32)),
-                (None, Some(&first)) => Some((representative(first), outlines.len() as u32)),
+                (None, Some(&first)) => Some((representative(first), outlines.len() as u32)), // cov:ignore: the /Outlines dictionary is indirect by now, and any user that takes it from the outline part also reaches every item under it
                 (None, None) => None,
             };
             optimization.set_lin_outline_data(outline_data);
@@ -2484,8 +2484,8 @@ impl LinearizationPlan {
                         private.push(object_ref);
                     }
                 }
-            }
-            // cov:ignore-start: linearized output keeps page dictionaries out of object streams, so each later page is its own other-page-private unit
+            } // cov:ignore: the linearization plan records a Lin category for every unit it reaches
+              // cov:ignore-start: linearized output keeps page dictionaries out of object streams, so each later page is its own other-page-private unit
             if !private.contains(&page_refs[page_idx]) {
                 return Err(qpdf_stop_on_error(
                     pdf,
