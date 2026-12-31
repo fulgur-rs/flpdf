@@ -979,6 +979,14 @@ pub fn run(args: &[OsString], stdout: &mut dyn Write, stderr: &mut dyn Write) ->
             stderr,
             &mut diagnostics_written,
         ),
+        102 => test_100_102::run_test_102(
+            &mut pdf,
+            &filename_diagnostic,
+            arg2,
+            stdout,
+            stderr,
+            &mut diagnostics_written,
+        ),
         _ => return write_error(stdout, stderr, &format!("invalid test {n}")),
     };
     if let Err(error) = result {
@@ -1067,7 +1075,7 @@ fn run_test_89_from_json(filename: &OsStr, stdout: &mut dyn Write, stderr: &mut 
 /// ignored tests do not acquire accidental filesystem or recovery behavior
 /// from the Rust adapter.
 fn qpdf_ignores_filename(n: i32) -> bool {
-    matches!(n, 61 | 81 | 83 | 84 | 85 | 86 | 87 | 92 | 95 | 96)
+    matches!(n, 61 | 81 | 83 | 84 | 85 | 86 | 87 | 92 | 95 | 96 | 102)
 }
 
 fn open_pdf_error_bytes(n: i32, filename: &[u8], error: &Error) -> Vec<u8> {

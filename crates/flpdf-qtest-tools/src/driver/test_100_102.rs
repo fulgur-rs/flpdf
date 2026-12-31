@@ -147,3 +147,28 @@ pub(crate) fn run_test_100<R: Read + Seek>(
     }
     Ok(())
 }
+
+/// test_102: use a QPDFJob after the original handle is gone.
+///
+/// qpdf copies the `QPDFJob` (its members are one shared `Members` object)
+/// and destroys the original before `createQPDF` / `writeQPDF`. A Rust `Job`
+/// has one owner, so the driver moves it instead; the moved-to value is the
+/// only handle left, as `j2` is in qpdf.
+pub(crate) fn run_test_102<R: Read + Seek>(
+    _pdf: &mut Pdf<R>,
+    _filename: &[u8],
+    _arg2: Option<&OsStr>,
+    _stdout: &mut dyn Write,
+    _stderr: &mut dyn Write,
+    _diagnostics_written: &mut usize,
+) -> flpdf::Result<()> {
+    let mut j = Box::new(flpdf::job::Job::new());
+    j.initialize_from_json(
+        r#"{"inputFile": "minimal.pdf", "outputFile": "a.pdf",  "qdf": "", "staticId": ""}"#,
+    )?;
+    let mut j2 = *j;
+    let Some(mut q) = j2.create_qpdf()? else {
+        return Ok(());
+    };
+    j2.write_qpdf(&mut q)
+}
