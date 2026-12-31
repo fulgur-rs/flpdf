@@ -1856,7 +1856,6 @@ impl LinearizationPlan {
             // The writer numbers an object stream by its members, so a
             // container unit is carried by its lowest member, under that
             // member's live generation.
-            let live_object_refs = pdf.canonical_object_refs();
             let representative = |unit: ObjGen| -> ObjGen {
                 u32::try_from(unit.get_obj())
                     .ok()
@@ -1865,6 +1864,7 @@ impl LinearizationPlan {
                             .iter()
                             .find(|&(_, &owner)| owner == container)
                             .map(|(&member, _)| {
+                                let live_object_refs = pdf.canonical_object_refs();
                                 let at = live_object_refs
                                     .partition_point(|object_ref| object_ref.number < member);
                                 let generation = live_object_refs
