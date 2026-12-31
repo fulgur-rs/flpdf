@@ -850,10 +850,10 @@ impl crate::writer::object::DynamicDirectStreamWriter for LiveDirectStreamWriter
         stream.try_dereference()?;
         let (dict, data, dictionary_options) =
             canonical_stream_output_for_rewrite(stream, self.options, false)?;
-        let is_metadata_stream = dict.try_is_dictionary_of_type(b"Metadata")?;
+        let is_root_metadata = stream.is_root_metadata()?;
         let encrypt_stream = self
             .encryption_context
-            .is_some_and(|context| context.encrypt_metadata || !is_metadata_stream);
+            .is_some_and(|context| context.encrypt_metadata || !is_root_metadata);
         let mut stream_length = data.len();
         if let Some(context) = self.encryption_context {
             crate::writer::adjust_aes_stream_length(&mut stream_length, context, encrypt_stream)?;
@@ -1156,8 +1156,9 @@ impl<'pdf, 'output, 'sink, R: Read + Seek + 'static> crate::writer::write_object
                 self.output_number(object.qpdf_obj_gen().unwrap_or(ObjGen::new(0, 0)))?;
             let emitted_ref = ObjectRef::new(output_number, 0);
             let encryption_context = self.encryption_context;
+            let is_root_metadata = object.is_root_metadata()?;
             let encrypt_stream = encryption_context
-                .is_some_and(|context| context.encrypt_metadata || context.metadata_ref != source);
+                .is_some_and(|context| context.encrypt_metadata || !is_root_metadata);
             let mut stream_length = data.len();
             if let Some(context) = encryption_context {
                 crate::writer::adjust_aes_stream_length(
@@ -2532,7 +2533,7 @@ fn canonical_stream_data_with_rewrite_policy(
     // writer policy would preserve or compress a lone-Flate source. The plain
     // route is unencrypted, so this exception always applies here.
     let is_metadata_stream = apply_full_rewrite_metadata_policy
-        && stream_dict.try_is_dictionary_of_type(b"Metadata")?
+        && handle.is_root_metadata()?
         && options
             .encrypt
             .as_ref()
@@ -2747,7 +2748,7 @@ fn canonical_stream_filter_request(
     }
     let source_has_lone_flate = canonical_is_lone_flate(&stream_dict)?;
     let is_metadata_stream = apply_full_rewrite_metadata_policy
-        && stream_dict.try_is_dictionary_of_type(b"Metadata")?
+        && handle.is_root_metadata()?
         && options
             .encrypt
             .as_ref()
@@ -3986,7 +3987,6 @@ mod object_emitter_tests {
             id0: b"id".to_vec(),
             static_aes_iv: true,
             encrypt_metadata: true,
-            metadata_ref: None,
         }
     }
 

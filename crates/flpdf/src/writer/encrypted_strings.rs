@@ -484,7 +484,6 @@ mod tests {
             id0: b"id".to_vec(),
             static_aes_iv: true,
             encrypt_metadata: true,
-            metadata_ref: None,
         };
         let mut emitter = EncryptedStringEmitter::from_context(&context);
         let dict = ObjectHandle::direct_stream(
@@ -539,7 +538,6 @@ mod tests {
             id0: b"id".to_vec(),
             static_aes_iv: true,
             encrypt_metadata: true,
-            metadata_ref: None,
         };
         let direct_stream = ObjectHandle::direct_stream(
             ObjectHandle::dictionary(vec![(b"/Length".to_vec(), ObjectHandle::integer(8))]),

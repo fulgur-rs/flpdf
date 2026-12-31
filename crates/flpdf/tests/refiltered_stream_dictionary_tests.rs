@@ -93,11 +93,27 @@ fn rewrite_stream_result(
     configure_stream: impl FnOnce(&ObjectHandle),
     configure_writer: impl FnOnce(&mut PdfWriter<'_, std::io::Cursor<Vec<u8>>>),
 ) -> flpdf::Result<Vec<u8>> {
+    rewrite_stream_result_with_root_metadata(configure_stream, configure_writer, false)
+}
+
+/// Like [`rewrite_stream_result`], optionally also making the stream the
+/// catalog's `/Metadata`.
+fn rewrite_stream_result_with_root_metadata(
+    configure_stream: impl FnOnce(&ObjectHandle),
+    configure_writer: impl FnOnce(&mut PdfWriter<'_, std::io::Cursor<Vec<u8>>>),
+    root_metadata: bool,
+) -> flpdf::Result<Vec<u8>> {
     let mut pdf = Pdf::empty().unwrap();
     let stream = pdf
         .new_stream_with_data(Rc::new(b"71>\n".to_vec()))
         .unwrap();
     configure_stream(&stream);
+    if root_metadata {
+        pdf.root_handle()
+            .unwrap()
+            .replace_key(b"/Metadata", stream.clone())
+            .unwrap();
+    }
     pdf.trailer().replace_key(b"/Extra", stream).unwrap();
     let mut writer = PdfWriter::new(&mut pdf);
     configure_writer(&mut writer);
@@ -231,7 +247,7 @@ fn filter_on_write_false_preserves_filter_and_external_file_keys() {
 
 #[test]
 fn metadata_filter_veto_removes_source_parameters_without_adding_flate() {
-    let bytes = rewrite_stream(
+    let bytes = rewrite_stream_result_with_root_metadata(
         |stream| {
             add_external_keys(stream);
             let dictionary = stream.as_stream_dict().unwrap();
@@ -239,11 +255,16 @@ fn metadata_filter_veto_removes_source_parameters_without_adding_flate() {
                 .replace_key(b"/Type", ObjectHandle::name(b"Metadata".to_vec()))
                 .unwrap();
             dictionary
+                .replace_key(b"/Subtype", ObjectHandle::name(b"XML".to_vec()))
+                .unwrap();
+            dictionary
                 .replace_key(b"/Filter", ObjectHandle::name(b"ASCIIHexDecode".to_vec()))
                 .unwrap();
         },
         |writer| writer.set_compress_streams(true),
-    );
+        true,
+    )
+    .unwrap();
     let dictionary = emitted_stream_dict(bytes);
     assert_eq!(
         dictionary

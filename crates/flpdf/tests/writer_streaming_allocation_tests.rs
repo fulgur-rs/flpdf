@@ -878,6 +878,11 @@ fn cleartext_metadata_stays_clear_while_other_encrypted_streams_do_not() {
         .expect("metadata stream dictionary")
         .replace_key(b"/Type", ObjectHandle::name(b"Metadata".to_vec()))
         .expect("mark metadata stream");
+    metadata
+        .as_stream_dict()
+        .expect("metadata stream dictionary")
+        .replace_key(b"/Subtype", ObjectHandle::name(b"XML".to_vec()))
+        .expect("mark XML metadata stream");
     let secret = pdf
         .new_stream_with_data(Rc::new(secret_payload.to_vec()))
         .expect("create encrypted stream");

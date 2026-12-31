@@ -14,6 +14,7 @@ use crate::common::test_driver_program_name_bytes;
 pub(crate) mod handle;
 pub(crate) mod test_02_09;
 pub(crate) mod test_0_1;
+pub(crate) mod test_100_102;
 pub(crate) mod test_10_17;
 pub(crate) mod test_18_25;
 pub(crate) mod test_26_33;
@@ -963,6 +964,14 @@ pub fn run(args: &[OsString], stdout: &mut dyn Write, stderr: &mut dyn Write) ->
             &mut diagnostics_written,
         ),
         99 => test_88_98::run_test_99(
+            &mut pdf,
+            &filename_diagnostic,
+            arg2,
+            stdout,
+            stderr,
+            &mut diagnostics_written,
+        ),
+        100 => test_100_102::run_test_100(
             &mut pdf,
             &filename_diagnostic,
             arg2,
