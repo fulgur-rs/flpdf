@@ -1161,6 +1161,10 @@ pub(crate) fn load_xref_state_from_source(
     let tail_length = usize::try_from(logical_length.min(1054)).unwrap_or(1054);
     let tail_start = logical_length.saturating_sub(tail_length as u64);
     let tail = read_live_source_range(owner, tail_start, tail_length)?;
+    // In inspection mode qpdf 12.4.3 reconstructs even when recovery is
+    // suppressed (`QPDF_objects.cc:259-274`), and that catch block also covers
+    // the `startxref` failures below.
+    let recover = owner.attempt_recovery() || crate::global::Options::inspection_mode();
     let startxref = match parse_startxref(&tail) {
         Ok(offset) => offset,
         // QPDF::parse performs QUtil::string_to_ll before its read_xref try
@@ -1170,7 +1174,7 @@ pub(crate) fn load_xref_state_from_source(
             deliver_canonical_diagnostics(owner, &mut initial_diagnostics)?;
             return Err(error);
         }
-        Err(error) if owner.attempt_recovery() => {
+        Err(error) if recover => {
             // The canonical recovery scanner reads the same live source in
             // chunks. Keep no complete input snapshot merely because qpdf's
             // `read_xref` handoff failed at `startxref`.
@@ -1204,7 +1208,7 @@ pub(crate) fn load_xref_state_from_source(
             } // cov:ignore-end
         };
         let error = qpdf_read_xref_runtime_error(&options.description, source_error);
-        if owner.attempt_recovery() {
+        if recover {
             return load_xref_state_from_window(
                 &[],
                 0,
@@ -1253,7 +1257,7 @@ pub(crate) fn load_xref_state_from_source(
                 .windows(b"/Type /XRef".len())
                 .any(|bytes| bytes == b"/Type /XRef")
         });
-    if owner.attempt_recovery() && !starts_classic_xref && !looks_like_xref_stream {
+    if recover && !starts_classic_xref && !looks_like_xref_stream {
         // qpdf's outer parse does not make a speculative live object read when
         // the startxref bytes are visibly neither a classic table nor an xref
         // stream. Enter the one recovery path directly so its diagnostics are
