@@ -1,12 +1,10 @@
 use std::ffi::OsStr;
 use std::io::{Cursor, Read, Seek, Write};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
 
 use flpdf::{
-    pipeline::Discard, qutil, EncryptParams, Error, Logger, NameTree, ObjectHandle,
-    PageObjectHelper, Pdf, PdfOpenOptions, PdfWriter, Pipeline, PipelineError, PipelineResult,
-    ReadSeek,
+    pipeline::Discard, qutil, EncryptParams, Error, NameTree, ObjectHandle, PageObjectHelper, Pdf,
+    PdfOpenOptions, PdfWriter, Pipeline, ReadSeek,
 };
 
 use super::{emit_new_diagnostics, os_str_diagnostic_bytes};
@@ -494,116 +492,29 @@ pub(crate) fn run_test_61(
     Ok(())
 }
 
-/// test_62 (test_driver.cc:2262-2287): int/unsigned-int size-boundary
-/// checks on trailer values written via `QPDFObjectHandle::newInteger` and
-/// read back through `getIntValue`/`getUIntValue`/`getIntValueAsInt`/
-/// `getUIntValueAsUInt`.
-///
-/// `t.replaceKey(...)` mutates the live trailer: `Pdf::trailer()` is
-/// memoized (`pdf.rs:286-296`, "Repeated calls return the same shared
-/// handle"), so `ObjectHandle::replace_key` on it is observed by every later
-/// `trailer()`/`get_key` call, as with qpdf's `getTrailer()`.
-///
-/// `getIntValue` (unclamped `i64`, no warning path exercised for a plain
-/// integer) is real via [`ObjectHandle::try_get_int_value`]. The three
-/// narrowing/unsigned accessors are exposed by the canonical `ObjectHandle`
-/// route as `try_get_uint_value`, `try_get_int_value_as_int`, and
-/// `try_get_uint_value_as_uint`; each retains qpdf's warning and saturation
-/// behavior instead of implementing a driver conversion shim.
+/// test_62 (qpdf 12.4.3 `test_driver.cc:2280-2293`): the `Pipeline`
+/// convenience writers. qpdf moved the int size checks this test used to run
+/// to `libtests/objects` and ignores the file name for this test.
 pub(crate) fn run_test_62<R: Read + Seek>(
-    pdf: &mut Pdf<R>,
-    filename: &[u8],
+    _pdf: &mut Pdf<R>,
+    _filename: &[u8],
     _arg2: Option<&OsStr>,
-    stdout: &mut dyn Write,
-    stderr: &mut dyn Write,
+    _stdout: &mut dyn Write,
+    _stderr: &mut dyn Write,
     _diagnostics_written: &mut usize,
 ) -> flpdf::Result<()> {
-    let _ = (filename, stdout); // test_62 writes only its qpdf warning lines.
-
-    with_default_error_capture(stderr, || {
-        let t = pdf.trailer();
-        // `QIntC::to_ulonglong(INT_MAX)`/`to_longlong(INT_MIN)`/`to_longlong(UINT_MAX)`
-        // (test_driver.cc:2268-2273) are lossless casts here: every product below fits
-        // comfortably inside i64/u64, so no `QIntC` narrowing check can fire.
-        let q1_l: u64 = 3_u64 * u64::from(u32::try_from(i32::MAX).expect("i32::MAX fits in u32"));
-        let q1: i64 = i64::try_from(q1_l).expect("q1_l fits in i64");
-        let q2_l: i64 = 3_i64 * i64::from(i32::MIN);
-        let q2: i64 = q2_l;
-        let q3_i: u32 = u32::MAX;
-        let q3: i64 = i64::from(q3_i);
-
-        t.replace_key(b"/Q1", ObjectHandle::integer(q1))?;
-        t.replace_key(b"/Q2", ObjectHandle::integer(q2))?;
-        t.replace_key(b"/Q3", ObjectHandle::integer(q3))?;
-
-        // qpdf: `assert_compare_numbers(q1, t.getKey("/Q1").getIntValue());` (test_driver.cc:2277).
-        assert_eq!(t.try_get_key(b"/Q1")?.try_get_int_value()?, q1);
-        assert_eq!(t.try_get_key(b"/Q1")?.try_get_uint_value()?, q1_l);
-        assert_eq!(t.try_get_key(b"/Q1")?.try_get_int_value_as_int()?, i32::MAX);
-        assert_eq!(
-            t.try_get_key(b"/Q1")?.try_get_uint_value_as_uint()?,
-            u32::MAX
-        );
-        assert_eq!(t.try_get_key(b"/Q2")?.try_get_int_value()?, q2_l);
-        assert_eq!(t.try_get_key(b"/Q2")?.try_get_uint_value()?, 0);
-        assert_eq!(t.try_get_key(b"/Q2")?.try_get_int_value_as_int()?, i32::MIN);
-        assert_eq!(t.try_get_key(b"/Q2")?.try_get_uint_value_as_uint()?, 0);
-        assert_eq!(t.try_get_key(b"/Q3")?.try_get_int_value_as_int()?, i32::MAX);
-        assert_eq!(
-            t.try_get_key(b"/Q3")?.try_get_uint_value_as_uint()?,
-            u32::MAX
-        );
-
-        // qpdf's programmatic integers have no owning QPDF, so warnIfPossible
-        // writes the six range warnings directly to the default error logger.
-        // Capture that process-global sink only at this library boundary so
-        // the caller-owned stderr writer receives the same bytes in unit tests
-        // and in the actual test-driver binary; no document-diagnostic replay
-        // or semantic adapter is involved.
-        Ok(())
-    })
-}
-
-struct DefaultErrorCaptureSink(Arc<Mutex<Vec<u8>>>);
-
-impl Pipeline for DefaultErrorCaptureSink {
-    fn identifier(&self) -> &str {
-        "test driver default error capture"
+    let mut out = Vec::new();
+    {
+        let mut pl = flpdf::pipeline::String::new("", None, &mut out);
+        let us: u16 = 1;
+        let ui: u32 = 2;
+        let ull: u64 = 3;
+        let l: i64 = 4;
+        let s: i16 = 5;
+        pl.shl(us)?.shl(ui)?.shl(ull)?.shl(l)?.shl(s)?;
     }
-
-    fn write(&mut self, data: &[u8]) -> PipelineResult<()> {
-        self.0
-            .lock()
-            .map_err(|_| PipelineError::runtime("default error capture mutex poisoned"))?
-            .extend_from_slice(data);
-        Ok(())
-    }
-
-    fn finish(&mut self) -> PipelineResult<()> {
-        Ok(())
-    }
-}
-
-fn with_default_error_capture(
-    stderr: &mut dyn Write,
-    body: impl FnOnce() -> flpdf::Result<()>,
-) -> flpdf::Result<()> {
-    let _guard = crate::driver::DEFAULT_ERROR_CAPTURE_LOCK
-        .get_or_init(|| Mutex::new(()))
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let logger = Logger::default_logger();
-    let captured = Arc::new(Mutex::new(Vec::new()));
-    let result = logger.with_error_capture(
-        flpdf::PipelineHandle::new(DefaultErrorCaptureSink(Arc::clone(&captured))),
-        body,
-    );
-    let captured = captured
-        .lock()
-        .map_err(|_| PipelineError::runtime("default error capture mutex poisoned"))?
-        .clone();
-    stderr.write_all(&captured)?;
-    result
+    assert_eq!(out, b"12345");
+    Ok(())
 }
 
 /// test_63 (test_driver.cc:2289-2301): set R6 (AES-256) encryption
@@ -644,11 +555,8 @@ pub(crate) fn run_test_63<R: Read + Seek>(
 
 #[cfg(test)]
 mod tests {
-    use super::{run_test_61, test_56_59_body, DefaultErrorCaptureSink};
-    use flpdf::{Logger, ObjectHandle, Pdf, Pipeline};
-    use std::ffi::OsString;
-    use std::sync::{mpsc, Arc, Barrier, Mutex};
-    use std::thread;
+    use super::{run_test_61, test_56_59_body};
+    use flpdf::Pdf;
 
     struct CurrentDirGuard(std::path::PathBuf);
 
@@ -698,66 +606,6 @@ mod tests {
         assert_eq!(stdout, b"");
         assert!(stderr.is_empty());
         assert!(directory.path().join("a.pdf").is_file());
-    }
-
-    #[test]
-    fn default_error_capture_sink_forwards_bytes() {
-        let captured = Arc::new(Mutex::new(Vec::new()));
-        let mut sink = DefaultErrorCaptureSink(Arc::clone(&captured));
-
-        assert_eq!(sink.identifier(), "test driver default error capture");
-        sink.write(b"warning\n").expect("capture sink write");
-        sink.finish().expect("capture sink finish");
-        assert_eq!(&*captured.lock().unwrap(), b"warning\n");
-    }
-
-    #[test]
-    fn default_error_capture_is_not_contaminated_by_parallel_repair_warnings() {
-        let directory = tempfile::tempdir().expect("create malformed-input directory");
-        let malformed = directory.path().join("malformed.pdf");
-        std::fs::write(&malformed, b"not a PDF").expect("write malformed input");
-        // Two rendezvous points, not one. The first only starts the worker;
-        // without the second the capture scope can close before the worker
-        // emits its repair warnings, and the contamination this test exists to
-        // catch never has a window to happen -- the process-global
-        // implementation passes that schedule too.
-        let ready = Arc::new(Barrier::new(2));
-        let (worker_finished_tx, worker_finished_rx) = mpsc::channel();
-        let worker_ready = Arc::clone(&ready);
-        let worker = thread::spawn(move || {
-            worker_ready.wait();
-            let args = vec![
-                OsString::from("test_large_file"),
-                OsString::from("read"),
-                OsString::from("small"),
-                malformed.into_os_string(),
-            ];
-            let _ = crate::large_file::run(&args);
-            worker_finished_tx
-                .send(())
-                .expect("signal after malformed repair warning");
-        });
-
-        let mut pdf = Pdf::empty().expect("create test 62 document");
-        let mut captured_stderr = Vec::new();
-        let capture_result = super::with_default_error_capture(&mut captured_stderr, || {
-            ready.wait();
-            let t = pdf.trailer();
-            t.replace_key(b"/Q1", ObjectHandle::integer(3 * i64::from(i32::MAX)))?;
-            assert_eq!(t.try_get_key(b"/Q1")?.try_get_int_value_as_int()?, i32::MAX);
-            Logger::default_logger().warn(b"owner warning\n")?;
-            worker_finished_rx
-                .recv()
-                .expect("wait for malformed repair warning");
-            Ok(())
-        });
-        worker.join().expect("malformed-input worker");
-        capture_result.expect("test 62 should complete");
-
-        assert_eq!(
-            captured_stderr,
-            b"requested value of integer is too big; returning INT_MAX\nowner warning\n"
-        );
     }
 
     #[test]

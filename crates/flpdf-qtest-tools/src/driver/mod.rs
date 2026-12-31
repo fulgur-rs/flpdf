@@ -27,9 +27,6 @@ pub(crate) mod test_72_79;
 pub(crate) mod test_80_87;
 pub(crate) mod test_88_98;
 
-pub(crate) static DEFAULT_ERROR_CAPTURE_LOCK: std::sync::OnceLock<std::sync::Mutex<()>> =
-    std::sync::OnceLock::new();
-
 #[cfg(test)]
 pub(crate) static CURRENT_DIR_LOCK: std::sync::OnceLock<std::sync::Mutex<()>> =
     std::sync::OnceLock::new();
@@ -1075,7 +1072,10 @@ fn run_test_89_from_json(filename: &OsStr, stdout: &mut dyn Write, stderr: &mut 
 /// ignored tests do not acquire accidental filesystem or recovery behavior
 /// from the Rust adapter.
 fn qpdf_ignores_filename(n: i32) -> bool {
-    matches!(n, 61 | 81 | 83 | 84 | 85 | 86 | 87 | 92 | 95 | 96 | 102)
+    matches!(
+        n,
+        61 | 62 | 81 | 83 | 84 | 85 | 86 | 87 | 92 | 95 | 96 | 102
+    )
 }
 
 fn open_pdf_error_bytes(n: i32, filename: &[u8], error: &Error) -> Vec<u8> {
@@ -1466,32 +1466,6 @@ mod tests {
         assert_eq!(run(&args, &mut stdout, &mut stderr), 0);
         assert!(stdout.ends_with(b"test 0 done\n"));
         assert!(stderr.is_empty());
-    }
-
-    #[test]
-    fn test_62_integer_accessors_match_qpdf_output() {
-        let args = vec![
-            OsString::from("flpdf-test-driver"),
-            OsString::from("62"),
-            OsString::from(format!(
-                "{}/../../tests/fixtures/minimal.pdf",
-                env!("CARGO_MANIFEST_DIR")
-            )),
-        ];
-        let mut stdout = Vec::new();
-        let mut stderr = Vec::new();
-
-        assert_eq!(run(&args, &mut stdout, &mut stderr), 0);
-        assert_eq!(stdout, b"test 62 done\n");
-        assert_eq!(
-            stderr,
-            b"requested value of integer is too big; returning INT_MAX\n\
-requested value of unsigned integer is too big; returning UINT_MAX\n\
-unsigned value request for negative number; returning 0\n\
-requested value of integer is too small; returning INT_MIN\n\
-unsigned integer value request for negative number; returning 0\n\
-requested value of integer is too big; returning INT_MAX\n"
-        );
     }
 
     fn fixture(name: &str) -> String {

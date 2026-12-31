@@ -1,6 +1,6 @@
 //! Streaming pipeline traits and lifecycle errors.
 //!
-//! qpdf correspondence: Pipeline.cc write/finish chaining lifecycle represented by a public Rust trait; PipelineError models qpdf's logic_error/runtime_error exception channel.
+//! qpdf correspondence: Pipeline.cc write/finish chaining lifecycle and the writeCStr/writeString/operator<< convenience writers represented by a public Rust trait; PipelineError models qpdf's logic_error/runtime_error exception channel.
 //!
 
 use std::borrow::Cow;
@@ -172,7 +172,89 @@ pub trait Pipeline {
         Ok(())
     }
     fn finish(&mut self) -> PipelineResult<()>;
+
+    /// Write a C string without its terminating NUL.
+    #[doc(alias = "writeCStr")]
+    fn write_cstr(&mut self, cstr: &std::ffi::CStr) -> PipelineResult<()> {
+        self.write(cstr.to_bytes())
+    }
+
+    /// Write every byte of a string.
+    #[doc(alias = "writeString")]
+    fn write_string(&mut self, string: &[u8]) -> PipelineResult<()> {
+        self.write(string)
+    }
+
+    /// Write a string or the decimal form of an integer and return the
+    /// pipeline, so calls can be chained: `pl.shl(1_u16)?.shl("x")?`.
+    ///
+    /// This mirrors qpdf's `Pipeline::operator<<` overloads; like them it is a
+    /// convenience writer, not a general formatter.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the underlying [`Pipeline::write`].
+    #[doc(alias = "operator<<")]
+    fn shl<T: PipelineShl>(&mut self, value: T) -> PipelineResult<&mut Self>
+    where
+        Self: Sized,
+    {
+        value.write_to(self)?;
+        Ok(self)
+    }
 }
+
+mod shl_sealed {
+    pub trait Sealed {}
+}
+
+/// A value [`Pipeline::shl`] can write: one of the argument types of qpdf's
+/// `Pipeline::operator<<` overloads.
+pub trait PipelineShl: shl_sealed::Sealed {
+    /// Write this value to `pipeline`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the underlying [`Pipeline::write`].
+    fn write_to<P: Pipeline + ?Sized>(self, pipeline: &mut P) -> PipelineResult<()>;
+}
+
+impl shl_sealed::Sealed for &std::ffi::CStr {}
+impl PipelineShl for &std::ffi::CStr {
+    fn write_to<P: Pipeline + ?Sized>(self, pipeline: &mut P) -> PipelineResult<()> {
+        pipeline.write_cstr(self)
+    }
+}
+
+impl shl_sealed::Sealed for &str {}
+impl PipelineShl for &str {
+    fn write_to<P: Pipeline + ?Sized>(self, pipeline: &mut P) -> PipelineResult<()> {
+        pipeline.write_string(self.as_bytes())
+    }
+}
+
+impl shl_sealed::Sealed for &[u8] {}
+impl PipelineShl for &[u8] {
+    fn write_to<P: Pipeline + ?Sized>(self, pipeline: &mut P) -> PipelineResult<()> {
+        pipeline.write_string(self)
+    }
+}
+
+// qpdf's integer overloads all write `std::to_string(i)`. `long` and
+// `unsigned long` are 64-bit on the LP64 targets qpdf's suite runs on, so
+// they share the `long long` forms here.
+macro_rules! pipeline_shl_integer {
+    ($($integer:ty),*) => {$(
+        impl shl_sealed::Sealed for $integer {}
+        impl PipelineShl for $integer {
+            fn write_to<P: Pipeline + ?Sized>(self, pipeline: &mut P) -> PipelineResult<()> {
+                pipeline.write_string(self.to_string().as_bytes())
+            }
+        }
+    )*};
+}
+
+pipeline_shl_integer!(i16, i32, i64, u16, u32, u64);
 
 /// A `next` slot that is either borrowed from the caller or owned by the stage.
 ///
