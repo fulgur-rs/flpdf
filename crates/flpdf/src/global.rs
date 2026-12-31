@@ -408,6 +408,20 @@ mod tests {
     }
 
     #[test]
+    fn inspection_mode_cannot_be_turned_off() {
+        assert!(!super::options::inspection_mode());
+        assert!(Options::no_inspection().is_ok());
+        super::options::set_inspection_mode(true);
+        super::options::set_inspection_mode(false);
+        assert!(super::options::inspection_mode());
+        assert!(matches!(
+            Options::no_inspection(),
+            Err(crate::Error::Internal(message))
+                if message == "Attempted unsupported operation in inspection mode"
+        ));
+    }
+
+    #[test]
     fn fuzz_mode_sets_qpdf_memory_limits() {
         Options::set_fuzz_mode(false);
         assert!(!super::options::fuzz_mode());

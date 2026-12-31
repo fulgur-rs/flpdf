@@ -604,6 +604,33 @@ fn test_100_keeps_only_root_metadata_in_the_clear() {
 }
 
 #[test]
+fn test_101_lists_what_inspection_mode_recovers() {
+    // qpdf 12.4.3's `test_driver 101 - -` (`qpdf/qtest/inspection-mode.test`),
+    // whose warnings and objects make up `inspection-mode.out`.
+    let directory = tempfile::tempdir().expect("temporary directory");
+    fs::copy(
+        qpdf12_driver_fixture("inspect.pdf"),
+        directory.path().join("inspect.pdf"),
+    )
+    .expect("copy inspect.pdf");
+    let assertion = driver()
+        .args(["101", "-", "-"])
+        .current_dir(directory.path())
+        .assert()
+        .code(0);
+    let output = assertion.get_output();
+    let expected = fs::read(qpdf12_driver_fixture("inspection-mode.out")).expect("expected output");
+    let strip_cr =
+        |bytes: &[u8]| -> Vec<u8> { bytes.iter().copied().filter(|&b| b != b'\r').collect() };
+    let mut combined = strip_cr(&output.stderr);
+    combined.extend(strip_cr(&output.stdout));
+    assert_eq!(
+        String::from_utf8_lossy(&combined),
+        String::from_utf8_lossy(&strip_cr(&expected))
+    );
+}
+
+#[test]
 fn test_102_runs_a_job_after_its_original_handle_is_gone() {
     // qpdf 12.4.3's `test_driver 102 -` writes `a.pdf`, which
     // `qpdf/qtest/qpdfjob.test` compares with `test102.pdf`.
