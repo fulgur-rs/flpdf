@@ -2048,7 +2048,7 @@ mod tests {
 
     #[test]
     fn compute_hint_data_stops_on_a_first_page_inside_an_object_stream() {
-        // Pages 3 and 6 live in object stream 1; page 3 also points back at
+        // Pages 3 and 5 live in object stream 7; page 3 also points back at
         // the /Pages node from /PieceInfo and has a content stream with an
         // indirect /DecodeParms.
         let file_bytes = include_bytes!(concat!(
@@ -2064,7 +2064,7 @@ mod tests {
             .expect("a compressed first page cannot be linearized");
         assert_eq!(
             error.to_string(),
-            "unsupported PDF feature: offset 369: part 6 has other than exactly one object (first page dictionary)"
+            "unsupported PDF feature: offset 196: part 6 has other than exactly one object (first page dictionary)"
         );
     }
 
@@ -2092,7 +2092,7 @@ mod tests {
     }
 
     #[test]
-    fn compute_hint_data_takes_the_first_outline_object_when_outlines_are_direct() {
+    fn compute_hint_data_counts_a_direct_outlines_dictionary_as_the_outlines_object() {
         let mut inputs = lin3_inputs();
         let root = inputs.pdf.root_handle().expect("root");
         let outlines = root.try_get_key(b"/Outlines").expect("/Outlines");
@@ -2103,9 +2103,9 @@ mod tests {
         )
         .expect("replace /Outlines");
         let computed = compute_hint_data(&mut inputs.pdf).expect("compute hint data");
-        // With no indirect /Outlines object, the hint starts at the first
-        // object placed in the outline part (112 in lin3) and counts only the
-        // outline items.
+        // Like qpdf's optimize, the direct /Outlines dictionary is made
+        // indirect first (lin3 has 111 objects, so it becomes object 112) and
+        // starts the outline hint table.
         assert_ne!(first.get_obj_gen().get_obj(), 0);
         assert_eq!(computed.outline_first_object, 112);
         assert!(computed.outline_nobjects > 0);
