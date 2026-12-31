@@ -575,6 +575,20 @@ fn qpdf12_driver_fixture(name: &str) -> std::path::PathBuf {
 }
 
 #[test]
+fn test_62_exercises_the_pipeline_convenience_writers() {
+    // qpdf 12.4.3's `test_driver 62 -` (`qpdf/qtest/misc.test`) ignores the
+    // file name, so a real file prints the same.
+    for filename in ["-", minimal_pdf()] {
+        driver()
+            .args(["62", filename])
+            .assert()
+            .code(0)
+            .stdout("test 62 done\n")
+            .stderr("");
+    }
+}
+
+#[test]
 fn test_100_keeps_only_root_metadata_in_the_clear() {
     // qpdf 12.4.3's `test_driver 100 compressed-metadata.pdf`
     // (`qpdf/qtest/cleartext-metadata.test`).

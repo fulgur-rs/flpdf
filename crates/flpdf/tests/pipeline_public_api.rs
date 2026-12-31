@@ -833,3 +833,54 @@ fn live_qpdf_stdio_records_match_rust() {
         rust_stdio_records()
     );
 }
+
+#[test]
+fn convenience_writers_match_qpdf_write_cstr_write_string_and_shift() {
+    let mut sink = ExternalSink(Vec::new());
+    sink.write_cstr(c"cstr").expect("write_cstr");
+    sink.write_string(b"-string").expect("write_string");
+    let bytes: &[u8] = b"/bytes";
+    sink.shl(c"/c")
+        .and_then(|pl| pl.shl("/s"))
+        .and_then(|pl| pl.shl(bytes))
+        .and_then(|pl| pl.shl(-5_i16))
+        .and_then(|pl| pl.shl(-6_i32))
+        .and_then(|pl| pl.shl(i64::MIN))
+        .and_then(|pl| pl.shl(u16::MAX))
+        .and_then(|pl| pl.shl(7_u32))
+        .and_then(|pl| pl.shl(u64::MAX))
+        .expect("shl chain");
+    assert_eq!(
+        sink.0,
+        b"cstr-string/c/s/bytes-5-6-922337203685477580865535718446744073709551615".to_vec()
+    );
+}
+
+#[test]
+fn convenience_writers_write_nothing_for_empty_strings() {
+    let mut sink = ExternalSink(Vec::new());
+    sink.write_cstr(c"").expect("empty write_cstr");
+    sink.write_string(b"").expect("empty write_string");
+    sink.shl("").expect("empty shl");
+    assert!(sink.0.is_empty());
+}
+
+#[test]
+fn shift_returns_the_downstream_write_error() {
+    struct Failing;
+    impl Pipeline for Failing {
+        fn identifier(&self) -> &str {
+            "failing"
+        }
+        fn write(&mut self, _data: &[u8]) -> PipelineResult<()> {
+            Err(PipelineError::runtime("write failed"))
+        }
+        // cov:ignore-start: the failing sink is never finished
+        fn finish(&mut self) -> PipelineResult<()> {
+            Ok(())
+        }
+        // cov:ignore-end
+    }
+    let error = Failing.shl(1_u32).err().expect("shl must fail");
+    assert_eq!(error.message(), "write failed");
+}
