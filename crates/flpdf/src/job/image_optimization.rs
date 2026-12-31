@@ -510,7 +510,10 @@ mod tests {
         assert_eq!(qpdf_dimension(&ObjectHandle::real(200.9)).unwrap(), 200);
         assert_eq!(qpdf_dimension(&ObjectHandle::real(f64::NAN)).unwrap(), 0);
         assert_eq!(qpdf_dimension(&ObjectHandle::real(-0.5)).unwrap(), 0);
-        assert_eq!(qpdf_dimension(&ObjectHandle::real(4_294_967_552.0)).unwrap(), 0);
+        assert_eq!(
+            qpdf_dimension(&ObjectHandle::real(4_294_967_552.0)).unwrap(),
+            0
+        );
         assert_eq!(
             qpdf_dimension(&ObjectHandle::real(4_294_967_295.0)).unwrap(),
             u32::MAX
@@ -564,7 +567,10 @@ mod tests {
     fn a_jpeg_quality_decodes_everything_and_configures_the_encoder() {
         let default = ImageOptimizationOptions::default();
         assert_eq!(default.jpeg_quality, -1);
-        assert_eq!(ImageOptimizer::decode_level(default), DecodeLevel::Specialized);
+        assert_eq!(
+            ImageOptimizer::decode_level(default),
+            DecodeLevel::Specialized
+        );
         assert_eq!(ImageOptimizer::quality(default), None);
         for (quality, expected) in [(0, Some(0)), (100, Some(100))] {
             let options = ImageOptimizationOptions {

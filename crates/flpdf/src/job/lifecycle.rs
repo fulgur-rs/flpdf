@@ -5711,8 +5711,7 @@ impl Config<'_> {
     /// Returns a usage error unless `value` is a whole number from 0 to 100.
     #[doc(alias = "jpegQuality")]
     pub fn jpeg_quality(&mut self, value: impl AsRef<[u8]>) -> Result<&mut Self> {
-        self.job.configuration.image_options.jpeg_quality =
-            parse_job_jpeg_quality(value.as_ref())?;
+        self.job.configuration.image_options.jpeg_quality = parse_job_jpeg_quality(value.as_ref())?;
         Ok(self)
     }
 
