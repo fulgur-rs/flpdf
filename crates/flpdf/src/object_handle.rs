@@ -9581,6 +9581,45 @@ mod object_json_writer_tests {
         assert!(bytes.is_empty());
     }
 
+    fn xml_metadata_stream_value() -> ObjectValue {
+        ObjectValue::Stream(Box::new(StreamValue {
+            stream_dict: ObjectHandle::dictionary(vec![
+                (b"Type".to_vec(), ObjectHandle::name(b"Metadata".to_vec())),
+                (b"Subtype".to_vec(), ObjectHandle::name(b"XML".to_vec())),
+            ]),
+            stream_data: None,
+            stream_provider: None,
+            filter_on_write: true,
+            stream_token_filters: Default::default(),
+            stream_length: 0,
+        }))
+    }
+
+    struct MetadataStreamResolver;
+
+    impl DocumentResolver for MetadataStreamResolver {
+        fn resolve_indirect(&self, _object_ref: ObjectRef, handle: &ObjectHandle) -> Result<()> {
+            handle.set_resolved(xml_metadata_stream_value());
+            Ok(())
+        }
+    }
+
+    /// `isRootMetadata` compares against the owning document's catalog; a
+    /// resolver with no document reports a null root, and a direct stream
+    /// has no owner at all, so neither can be root metadata.
+    #[test]
+    fn a_metadata_stream_without_a_document_catalog_is_not_root_metadata() {
+        let resolver: Rc<dyn DocumentResolver> = Rc::new(MetadataStreamResolver);
+        let owned = ObjectHandle::new_indirect_with_resolver(
+            ObjectRef::new(7, 0),
+            Rc::downgrade(&resolver),
+        );
+        assert!(!owned.is_root_metadata().unwrap());
+
+        let direct = ObjectHandle::from_value(xml_metadata_stream_value());
+        assert!(!direct.is_root_metadata().unwrap());
+    }
+
     #[test]
     fn stream_json_reports_failure_after_both_source_attempts() {
         let resolver = Rc::new(AlwaysFailStreamResolver);

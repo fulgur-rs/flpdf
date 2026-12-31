@@ -8604,9 +8604,9 @@ mod tests {
         assert_eq!(sink.get_buffer().expect("buffer"), ciphertext);
     }
 
-    /// qpdf walks equally-sized `/Filter` and `/DecodeParms` arrays in order;
-    /// every `/Crypt` match overwrites the local method, so the last matching
-    /// index supplies the one prepended pipeline stage (`:1077-1094`).
+    /// qpdf 12.4.3 walks equally-sized `/Filter` and `/DecodeParms` arrays in
+    /// order and stops at the first `/Crypt` entry, so that index alone can
+    /// supply the prepended pipeline stage.
     #[test]
     fn a_paired_crypt_filter_array_stops_at_its_first_crypt() {
         let object_ref = ObjectRef::new(4, 0);
@@ -8653,6 +8653,81 @@ mod tests {
             )
             .expect("decryptStream preparation"));
         assert_eq!(sink.get_buffer().expect("buffer"), ciphertext);
+    }
+
+    /// A first `/Crypt` entry without a parameter dictionary keeps `/StmF`,
+    /// and the array walk still stops there: a later `/Identity` entry is not
+    /// consulted.
+    #[test]
+    fn a_first_crypt_without_parameters_in_an_array_keeps_stmf_and_stops() {
+        let object_ref = ObjectRef::new(4, 0);
+        let encryption = v4_encryption(EncryptionMode::Rc4);
+        let plaintext = b"first Crypt without parameters keeps /StmF";
+        let ciphertext = rc4_stream_ciphertext(object_ref, plaintext, &encryption);
+        let resolver = resolver_over(ciphertext);
+        *resolver.encryption_parameters().borrow_mut() = Some(encryption);
+        let dict = crate::ObjectHandle::dictionary(vec![
+            (
+                b"Filter".to_vec(),
+                crate::ObjectHandle::array(vec![
+                    crate::ObjectHandle::name(b"Crypt".to_vec()),
+                    crate::ObjectHandle::name(b"Crypt".to_vec()),
+                ]),
+            ),
+            (
+                b"DecodeParms".to_vec(),
+                crate::ObjectHandle::array(vec![
+                    crate::ObjectHandle::null(),
+                    crypt_filter_decode_params(b"Identity"),
+                ]),
+            ),
+        ]);
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
+
+        assert!(resolver
+            .pipe_stream_data(
+                object_ref,
+                0,
+                plaintext.len(),
+                &dict,
+                false,
+                &mut sink,
+                false,
+                false,
+            )
+            .expect("decryptStream preparation"));
+        assert_eq!(sink.get_buffer().expect("buffer"), plaintext);
+    }
+
+    /// The `DocumentResolver` entry point forwards the root-metadata flag, so
+    /// cleartext root metadata in a `/EncryptMetadata false` file is not
+    /// decrypted while other streams are.
+    #[test]
+    fn the_document_resolver_entry_point_forwards_root_metadata() {
+        use crate::object_handle::DocumentResolver;
+
+        let object_ref = ObjectRef::new(4, 0);
+        let mut encryption = v4_encryption(EncryptionMode::Rc4);
+        encryption.encrypt_metadata = false;
+        let plaintext = b"root metadata stays clear";
+        let resolver = resolver_over(plaintext.to_vec());
+        *resolver.encryption_parameters().borrow_mut() = Some(encryption);
+        let dict = crate::ObjectHandle::dictionary(Vec::new());
+        let mut sink = crate::pipeline::buffer::Buffer::new("stream data", None);
+
+        assert!(DocumentResolver::pipe_stream_data(
+            &*resolver,
+            object_ref,
+            0,
+            plaintext.len(),
+            &dict,
+            true,
+            &mut sink,
+            false,
+            false,
+        )
+        .expect("decryptStream preparation"));
+        assert_eq!(sink.get_buffer().expect("buffer"), plaintext);
     }
 
     #[test]
