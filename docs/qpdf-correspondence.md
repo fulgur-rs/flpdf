@@ -87,6 +87,16 @@ including exact subnormals and the normal-precision tininess threshold
 against qpdf 11.9.0. Arithmetic consumers now call the canonical real factory
 without their old pre-rounding adapter.
 
+⚪? `dev:doc-helper-get` (B) Uncached document-helper `get`: qpdf 12.4.3's
+`QPDFAcroFormDocumentHelper::get`, `QPDFEmbeddedFileDocumentHelper::get`,
+`QPDFOutlineDocumentHelper::get`, `QPDFPageDocumentHelper::get` and
+`QPDFPageLabelDocumentHelper::get` return a helper cached in `QPDF::Doc`
+(`libqpdf/qpdf/QPDF_private.hh:380-453`). flpdf's helpers borrow the `Pdf`
+mutably, so each `get` builds a new one over the same document after the same
+inspection-mode check (`Error::Internal`, qpdf's `std::logic_error`). The
+helpers keep no per-document state of their own beyond the caches `Pdf`
+already holds, so output does not change.
+
 ### 2026-08-02 の再測（`flpdf-1e5g` / Phase 2 着手時）
 
 分類と対応先モジュールは「維持する」対象であり、行数と違って追随義務がある。

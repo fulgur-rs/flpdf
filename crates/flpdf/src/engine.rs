@@ -264,6 +264,7 @@ impl<R: Read + Seek> Pdf<R> {
         let uncompressed_after_compressed = loaded_state.uncompressed_after_compressed;
         let classic_trailer_offset = loaded_state.classic_trailer_offset;
         let pages_check_after_reconstruction = loaded_state.pages_check_after_reconstruction;
+        let inspection_return = loaded_state.inspection_return;
         let loaded = loaded_state.loaded;
         // QPDF's parser registers indirect references while reading every
         // trailer, including historical /Prev sections (QPDFParser.cc:168-175).
@@ -324,9 +325,29 @@ impl<R: Read + Seek> Pdf<R> {
         pdf.install_parsed_xref_stream_handles(parsed_xref_streams)?;
         if let Some(max_warnings) = pages_check_after_reconstruction {
             if let Err(error) = pdf.check_pages_after_reconstruction(max_warnings) {
-                let diagnostics = pdf.repair_diagnostics();
-                return Err(Error::with_open_diagnostics(error, diagnostics));
+                if !inspection_return {
+                    let diagnostics = pdf.repair_diagnostics();
+                    return Err(Error::with_open_diagnostics(error, diagnostics));
+                }
+                // The check ends qpdf's `reconstruct_xref`, so in inspection
+                // mode its failure is the "error reconstructing xref" warning
+                // too (`QPDF_objects.cc:261-266`).
+                let mut message = b"error reconstructing xref: ".to_vec();
+                message.extend_from_slice(&error.what_bytes());
+                pdf.resolver.push_qpdf_warning(Exc::new(
+                    ErrorCode::DamagedPdf,
+                    pdf.resolver.input_description(),
+                    b"",
+                    -1,
+                    message,
+                ))?;
             }
+        }
+        if inspection_return {
+            // qpdf's `Objects::parse` returns from its `catch` block in
+            // inspection mode, before `initialize` of the encryption
+            // parameters and before the document counts as parsed.
+            return Ok(pdf);
         }
         let encryption_inspection = match pdf.initialize_encryption_inspection() {
             Ok(inspection) => inspection,

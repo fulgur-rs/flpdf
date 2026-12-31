@@ -282,6 +282,21 @@ pub struct AcroFormDocumentHelper<'a, R: Read + Seek + 'static> {
 }
 
 impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
+    /// Create the helper as qpdf's `QPDFAcroFormDocumentHelper::get` does.
+    ///
+    /// flpdf builds a new helper on each call where qpdf returns one cached
+    /// per document; the helper reads the same document either way.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Internal`](crate::Error::Internal) when inspection
+    /// mode is on (see [`crate::global::options::set_inspection_mode`]), or
+    /// when [`Self::new`] fails.
+    pub fn get(pdf: &'a mut Pdf<R>) -> Result<Self> {
+        crate::global::Options::no_inspection()?;
+        Self::new(pdf)
+    }
+
     /// Create a new helper borrowing `pdf` mutably and eagerly build qpdf's
     /// annotation/field cache.
     ///

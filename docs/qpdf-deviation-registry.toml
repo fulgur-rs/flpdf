@@ -283,3 +283,17 @@ class = "C"
 status = "pending"
 locations = ["crates/flpdf/src/pipeline/dct.rs (qpdf-deviation marker)"]
 gate = []
+
+[[deviation]]
+id = "doc-helper-get"
+title = "Document-helper get builds a new helper instead of returning one cached per document"
+class = "B"
+status = "pending"
+locations = [
+  "crates/flpdf/src/acroform_document_helper.rs",
+  "crates/flpdf/src/embedded_files.rs",
+  "crates/flpdf/src/outline_document_helper.rs",
+  "crates/flpdf/src/page_document_helper.rs",
+  "crates/flpdf/src/page_label_document_helper.rs",
+]
+gate = []
