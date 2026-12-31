@@ -329,7 +329,7 @@ impl Optimization {
                         .entry(object)
                         .or_default()
                         .insert(page as u32);
-                }
+                } // cov:ignore: page object numbers are positive
             }
         }
     }

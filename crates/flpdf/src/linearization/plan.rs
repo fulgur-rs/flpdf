@@ -1798,7 +1798,7 @@ impl LinearizationPlan {
         } else {
             &preserve_object_stream_data
         };
-        let lin_categories = {
+        let categories = {
             let skipped = &skipped_raw_stream_parameter_streams;
             let mut skip = |stream: &ObjectHandle| -> Result<i32> {
                 Ok(
@@ -1812,14 +1812,14 @@ impl LinearizationPlan {
                     },
                 )
             };
-            Some(super::lin_data::prepare_pages(
+            super::lin_data::prepare_pages(
                 pdf,
                 page_handles.clone(),
                 object_stream_data,
                 Some(&mut skip),
-            )?)
+            )?
         };
-        if let Some(categories) = &lin_categories {
+        {
             // `calculateLinearizationData` places the first page dictionary
             // alone at the head of part 6 and stops otherwise
             // (`QPDF_linearization.cc:1514-1517, 1604-1606`).
@@ -1830,12 +1830,14 @@ impl LinearizationPlan {
                     .is_some_and(|category| {
                         category.category() == super::lin_data::Category::FirstPagePrivate
                     });
+                // cov:ignore-start: linearized output keeps page dictionaries out of object streams, so the first page is always its own first-page-private unit
                 if !first_page_is_private {
                     return Err(qpdf_stop_on_error(
                         pdf,
                         b"part 6 has other than exactly one object (first page dictionary)",
                     ));
                 }
+                // cov:ignore-end
             }
             // `calculateLinearizationData`'s `c_outline_data_`: the first
             // `/Outlines` dictionary unit counts once, then every other
@@ -1874,9 +1876,7 @@ impl LinearizationPlan {
         }
         // Move the categories into the optimization: the plan reads them back
         // from there instead of keeping a second per-object map.
-        if let Some(categories) = lin_categories {
-            optimization.set_lin_categories(categories.obj_categories, object_stream_data.clone());
-        }
+        optimization.set_lin_categories(categories.obj_categories, object_stream_data.clone());
         let lin_categories = optimization.lin_categories_map();
         let category_of = |object_ref: ObjectRef| -> Option<super::lin_data::ObjCategory> {
             let categories = lin_categories.as_ref()?;
@@ -2067,7 +2067,7 @@ impl LinearizationPlan {
                 .filter_map(|(object_gen, _)| object_gen.to_object_ref())
                 .collect()
         } else {
-            optimization.objects_for_root_key(b"Outlines").collect()
+            optimization.objects_for_root_key(b"Outlines").collect() // cov:ignore: the linearization plan records a Lin category for every unit it reaches
         };
         let document_other_objects: BTreeSet<ObjectRef> = optimization
             .object_users()
@@ -2249,7 +2249,7 @@ impl LinearizationPlan {
                     _ => {}
                 }
                 continue;
-            }
+            } // cov:ignore: the linearization plan records a Lin category for every unit it reaches
             if root_objects.contains(obj_ref)
                 || all_outline_refs.contains(obj_ref)
                 || open_document_objects.contains(obj_ref)
@@ -2301,7 +2301,7 @@ impl LinearizationPlan {
                     continue;
                 }
                 let Some(category) = category_of(object_ref) else {
-                    continue;
+                    continue; // cov:ignore: the linearization plan records a Lin category for every unit it reaches
                 };
                 match category.category() {
                     super::lin_data::Category::FirstPagePrivate => part2_objects.push(object_ref),
@@ -2309,14 +2309,14 @@ impl LinearizationPlan {
                     _ => {}
                 }
             }
-        }
-        // qpdf packs first-half shared objects in the source/discovery order
-        // assigned by the input document. A page-selection merge records that
-        // order separately because its fresh target references no longer carry
-        // the primary source's object numbers; ordinary parsed documents fall
-        // back to their live references. This is also the order used by qpdf's
-        // `std::set<QPDFObjGen>` part-6 packing after the primary/foreign
-        // provenance has been accounted for.
+        } // cov:ignore: the linearization plan records a Lin category for every unit it reaches
+          // qpdf packs first-half shared objects in the source/discovery order
+          // assigned by the input document. A page-selection merge records that
+          // order separately because its fresh target references no longer carry
+          // the primary source's object numbers; ordinary parsed documents fall
+          // back to their live references. This is also the order used by qpdf's
+          // `std::set<QPDFObjGen>` part-6 packing after the primary/foreign
+          // provenance has been accounted for.
         part3_objects.sort_unstable_by_key(|r| pdf.writer_object_order_key(*r));
 
         // qpdf numbers the first-page section (qpdf part6) as: the first-page
@@ -2406,7 +2406,7 @@ impl LinearizationPlan {
                         }
                         return category.category() == super::lin_data::Category::OtherPagePrivate
                             && usize::try_from(category.pageno()).ok() == Some(page_idx);
-                    }
+                    } // cov:ignore: the linearization plan records a Lin category for every unit it reaches
                     if part2_set.contains(r) || part3_set.contains(r) {
                         return false;
                     }
@@ -2485,16 +2485,14 @@ impl LinearizationPlan {
                     }
                 }
             }
+            // cov:ignore-start: linearized output keeps page dictionaries out of object streams, so each later page is its own other-page-private unit
             if !private.contains(&page_refs[page_idx]) {
-                let message = if lin_categories.is_some() {
-                    format!("unable to linearize page {page_idx}")
-                } else {
-                    format!(
-                        "INTERNAL ERROR: QPDF::calculateLinearizationData: page object for page {page_idx} not in lc_other_page_private"
-                    )
-                };
-                return Err(qpdf_stop_on_error(pdf, message));
+                return Err(qpdf_stop_on_error(
+                    pdf,
+                    format!("unable to linearize page {page_idx}"),
+                ));
             }
+            // cov:ignore-end
             if page_idx < page_hints.len() {
                 // Use private count; guarantee at least 1 so hint table isn't all zeros.
                 let count = private.len().max(1) as u32;
@@ -2594,7 +2592,7 @@ impl LinearizationPlan {
                         }
                     }
                     Category::OtherPageShared => part4_other_pages_shared.push(r),
-                    Category::FirstPageShared | Category::FirstPagePrivate => {}
+                    Category::FirstPageShared | Category::FirstPagePrivate => {} // cov:ignore: first-page units already went to parts 2 and 3, so part 4 never holds them
                     _ => part4_rest.push(r),
                 }
                 continue;
@@ -4209,9 +4207,11 @@ fn generated_object_stream_membership<R: Read + Seek>(
 ) -> crate::Result<BTreeMap<u32, u32>> {
     let eligible: BTreeSet<ObjectRef> = match optimization.generate_objstm_eligible() {
         Some(eligible) => eligible.iter().copied().collect(),
+        // cov:ignore-start: generate mode records the eligible set before it plans the containers
         None => crate::writer::object_streams::get_compressible_objgens(pdf)?
             .into_iter()
             .collect(),
+        // cov:ignore-end
     };
     let batches = objstm_membership_linearized_with_eligibility(
         pdf,
@@ -4317,7 +4317,7 @@ pub(crate) fn part9_category_order_key<'a>(
             Some((Category::Outlines, _)) => (3, 1),
             _ => (4, 0),
         };
-    }
+    } // cov:ignore: the linearization plan records a Lin category for every unit it reaches
     let users = optimization.users_for_members(member_refs.iter());
     let has_outline = users.iter().any(is_outline_user);
     let has_document_other = users.iter().any(is_document_other_user);
@@ -4441,7 +4441,7 @@ fn route_preserve_objstm_containers(
                 .and_then(|object_gen| optimization.lin_category(object_gen))
             {
                 return lin_category_container_part(category, outlines_in_first_page);
-            }
+            } // cov:ignore: the linearization plan records a Lin category for every unit it reaches
             let users: BTreeSet<crate::optimization::ObjectUser> =
                 optimization.users_for(source).iter().cloned().collect();
             classify_container_users(&users, outlines_in_first_page)

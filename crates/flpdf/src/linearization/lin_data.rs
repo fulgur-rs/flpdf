@@ -336,6 +336,7 @@ fn update_object_maps(
             let index = usize::try_from(id)
                 .ok()
                 .filter(|&id| id > 0 && id < visited.len());
+            // cov:ignore-start: max_obj leaves room past the document's object count, so every object the document can resolve has an in-range number
             let Some(index) = index else {
                 if !cur.oh.try_is_null()? {
                     state.warnings.push(format!(
@@ -346,6 +347,7 @@ fn update_object_maps(
                 }
                 continue;
             };
+            // cov:ignore-end
             if visited[index] {
                 continue;
             }
@@ -568,6 +570,7 @@ pub(crate) fn calculate<R: Read + Seek>(
             .ok()
             .filter(|&pageno| pageno < npages)
             .ok_or_else(|| LinDataError::Internal(format!("page number {pageno} out of range")))
+        // cov:ignore: page numbers come from prepare's own page list
     };
 
     let mut hint = LinHintData::default();
@@ -588,7 +591,7 @@ pub(crate) fn calculate<R: Read + Seek>(
             Category::FirstPagePrivate => {
                 let first = *uc_page_ogs
                     .first()
-                    .ok_or_else(|| LinDataError::Internal("no pages".to_owned()))?;
+                    .ok_or_else(|| LinDataError::Internal("no pages".to_owned()))?; // cov:ignore: a first-page category needs a page to have reached the object
                 if og == first {
                     parts.part6.push(first);
                 } else {
@@ -648,12 +651,14 @@ pub(crate) fn calculate<R: Read + Seek>(
         ))
     };
 
+    // cov:ignore-start: the root is the only object that gets the root category, and an indirect trailer /Root always has one
     if parts.part4.len() != 1 {
         return Err(stop(
             pdf,
             "found other than one root while calculating linearization data".to_owned(),
         ));
     }
+    // cov:ignore-end
     parts.part4.append(&mut part4a_open_document);
 
     if parts.part6.len() != 1 {
@@ -697,6 +702,7 @@ pub(crate) fn calculate<R: Read + Seek>(
         + parts.part8.len()
         + parts.part9.len();
     let num_wanted = categories.obj_categories.len();
+    // cov:ignore-start: every categorized object lands in exactly one part above
     if num_placed != num_wanted {
         return Err(stop(
             pdf,
@@ -707,6 +713,7 @@ pub(crate) fn calculate<R: Read + Seek>(
             ),
         ));
     }
+    // cov:ignore-end
 
     // The shared object hint table is part 6 followed by part 8; each page
     // after the first lists the shared objects it references.
@@ -738,11 +745,13 @@ pub(crate) enum LinDataError {
     Internal(String),
 }
 
+// cov:ignore-start: prepare has already resolved every object calculate reads, so these lookups do not fail
 impl From<crate::Error> for LinDataError {
     fn from(error: crate::Error) -> Self {
         Self::Core(error)
     }
 }
+// cov:ignore-end
 
 /// Append qpdf's `dumpPart` lines for one part.
 pub(crate) fn dump_part(out: &mut String, label: &str, part: &[ObjGen]) {

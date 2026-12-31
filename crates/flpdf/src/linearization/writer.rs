@@ -4745,7 +4745,7 @@ fn write_linearized_impl<R: Read + Seek>(
         .and_then(|optimization| optimization.lin_outline_data())
     {
         Some(outline_data) => outline_data_hint_info(outline_data, renumber, &objstm_layout),
-        None => compute_outline_hint_info(&outlines, pdf, renumber, &objstm_layout)?,
+        None => compute_outline_hint_info(&outlines, pdf, renumber, &objstm_layout)?, // cov:ignore: the linearization plan always records the outline data
     };
     // qpdf routes the primary hint stream through its global stream-compression
     // setting as well: Preserve and Uncompress emit the raw bit-packed table
