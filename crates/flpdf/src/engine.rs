@@ -861,6 +861,42 @@ mod inspection_mode_tests {
     }
 
     #[test]
+    fn suppressed_recovery_does_not_stop_startxref_failures_from_being_inspected() {
+        crate::global::options::set_inspection_mode(true);
+        let pages: &[&[u8]] = &[
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] >>",
+        ];
+        let without_startxref = {
+            let mut bytes = bad_startxref(pages);
+            let at = bytes
+                .windows(b"startxref".len())
+                .position(|window| window == b"startxref")
+                .expect("startxref");
+            bytes.truncate(at);
+            bytes
+        };
+        let negative_startxref = {
+            let bytes = bad_startxref(pages);
+            let text = String::from_utf8(bytes).expect("ascii");
+            text.replace("startxref\n9999", "startxref\n-5")
+                .into_bytes()
+        };
+        let inspect = include_bytes!("../../../tests/fixtures/qpdf12-driver/inspect.pdf").to_vec();
+        for bytes in [inspect, without_startxref, negative_startxref] {
+            let (mut recovered, recovered_warnings) = open(bytes.clone(), true);
+            let (mut suppressed, suppressed_warnings) = open(bytes, false);
+            assert!(!suppressed_warnings.is_empty());
+            assert_eq!(suppressed_warnings, recovered_warnings);
+            assert_eq!(
+                suppressed.get_all_objects().expect("objects").len(),
+                recovered.get_all_objects().expect("objects").len()
+            );
+        }
+    }
+
+    #[test]
     fn a_recovered_file_without_pages_is_a_warning() {
         crate::global::options::set_inspection_mode(true);
         let (_, warnings) = open(
