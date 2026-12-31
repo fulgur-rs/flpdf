@@ -39,6 +39,7 @@
 
 use super::plan::LinearizationPlan;
 use super::renumber::RenumberMap;
+use crate::qpdf_obj_gen::ObjGen;
 use crate::ObjectRef;
 
 // ---------------------------------------------------------------------------
@@ -323,6 +324,42 @@ pub(crate) fn non_page_owned_containers(
     let mut container_pages: BTreeMap<u32, BTreeSet<usize>> = BTreeMap::new();
     let mut has_nonpage_member: BTreeSet<u32> = BTreeSet::new();
     let mut all_containers: BTreeSet<u32> = BTreeSet::new();
+    // qpdf 12.4.2+ counts a container in page i's part 7 entry exactly when
+    // its folded category is other-page-private for page i
+    // (`QPDF_linearization.cc:1525-1534, 1630-1640`).
+    if let Some(optimization) = plan.optimization.as_ref() {
+        let mut categorized = false;
+        for (member, &(cnum, _)) in member_to_container {
+            let Some(category) = ObjGen::try_from_object_ref(*member)
+                .ok()
+                .and_then(|object_gen| optimization.lin_unit_category(object_gen))
+            else {
+                continue;
+            };
+            categorized = true;
+            all_containers.insert(cnum);
+            match category {
+                Some(category)
+                    if category.category()
+                        == crate::linearization::lin_data::Category::OtherPagePrivate =>
+                {
+                    container_pages
+                        .entry(cnum)
+                        .or_default()
+                        .insert(category.pageno() as usize);
+                }
+                _ => {
+                    has_nonpage_member.insert(cnum);
+                }
+            }
+        }
+        if categorized {
+            return all_containers
+                .into_iter()
+                .filter(|c| !container_pages.contains_key(c) || has_nonpage_member.contains(c))
+                .collect();
+        }
+    }
     for (member, &(cnum, _)) in member_to_container {
         all_containers.insert(cnum);
         match page_private_owner(*member) {

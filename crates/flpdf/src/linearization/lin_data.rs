@@ -220,15 +220,31 @@ pub(crate) fn prepare<R: Read + Seek>(
     object_stream_data: &BTreeMap<u32, u32>,
     allow_changes: bool,
 ) -> crate::Result<LinCategories> {
+    // `/Outlines` repair and `pushInheritedAttributesToPage`.
+    let prepared = crate::optimization::Optimization::prepare_pdf(pdf, allow_changes)?;
+    let pages = prepared.map(|prepared| prepared.pages).unwrap_or_default();
+    prepare_pages(pdf, pages, object_stream_data, None)
+}
+
+/// The per-stream answer of qpdf's `skip_stream_parameters` callback: `1`
+/// skips `/Length`, `2` also skips `/Filter` and `/DecodeParms`.
+pub(crate) type SkipStreamParameters<'a> = &'a mut dyn FnMut(&ObjectHandle) -> crate::Result<i32>;
+
+/// The traversal half of `Lin::prepare`, for pages that the caller already
+/// prepared (`/Outlines` repair and `pushInheritedAttributesToPage` done).
+/// The writer passes its object-stream assignment and its
+/// `skip_stream_parameters` callback (`QPDFWriter.cc:2778-2792`).
+pub(crate) fn prepare_pages<R: Read + Seek>(
+    pdf: &mut Pdf<R>,
+    pages: Vec<ObjectHandle>,
+    object_stream_data: &BTreeMap<u32, u32>,
+    mut skip_stream_parameters: Option<SkipStreamParameters<'_>>,
+) -> crate::Result<LinCategories> {
     // Extra room for objects that are not in the xref table, such as xref
     // streams, linearization dictionaries and hint streams.
     let max_obj = usize::try_from(pdf.get_object_count()?)
         .unwrap_or(usize::MAX)
         .saturating_add(10);
-
-    // `/Outlines` repair and `pushInheritedAttributesToPage`.
-    let prepared = crate::optimization::Optimization::prepare_pdf(pdf, allow_changes)?;
-    let pages = prepared.map(|prepared| prepared.pages).unwrap_or_default();
 
     let mut state = LinCategories {
         page_objs: vec![Vec::new(); pages.len()],
@@ -243,6 +259,7 @@ pub(crate) fn prepare<R: Read + Seek>(
             ObjUser::page(pageno),
             page.clone(),
             object_stream_data,
+            &mut skip_stream_parameters,
         )?;
     }
 
@@ -256,6 +273,7 @@ pub(crate) fn prepare<R: Read + Seek>(
                 ObjUser::trailer_key(&key),
                 value,
                 object_stream_data,
+                &mut skip_stream_parameters,
             )?;
         }
     }
@@ -270,6 +288,7 @@ pub(crate) fn prepare<R: Read + Seek>(
                 ObjUser::root_key(&key),
                 value,
                 object_stream_data,
+                &mut skip_stream_parameters,
             )?;
         }
     }
@@ -296,6 +315,7 @@ fn update_object_maps(
     first_ou: ObjUser,
     first_oh: ObjectHandle,
     object_stream_data: &BTreeMap<u32, u32>,
+    skip_stream_parameters: &mut Option<SkipStreamParameters<'_>>,
 ) -> crate::Result<()> {
     visited.clear();
     visited.resize(max_obj, false);
@@ -308,11 +328,14 @@ fn update_object_maps(
     while let Some(cur) = pending.pop() {
         let mut is_page_node = false;
         let mut is_stream = false;
+        let mut ssp = 0;
 
         if cur.oh.is_indirect() {
             let mut og = cur.oh.get_obj_gen();
             let id = og.get_obj();
-            let index = usize::try_from(id).ok().filter(|&id| id > 0 && id < visited.len());
+            let index = usize::try_from(id)
+                .ok()
+                .filter(|&id| id > 0 && id < visited.len());
             let Some(index) = index else {
                 if !cur.oh.try_is_null()? {
                     state.warnings.push(format!(
@@ -330,13 +353,19 @@ fn update_object_maps(
 
             if cur.oh.try_is_stream()? {
                 is_stream = true;
+                if let Some(skip) = skip_stream_parameters.as_mut() {
+                    ssp = skip(&cur.oh)?;
+                }
             } else {
                 // `oh["/Type"]` is qpdf's silent lookup: a non-dictionary
                 // has no type and raises no warning.
-                let type_name = cur
-                    .oh
-                    .try_as_dictionary()?
-                    .and_then(|dict| dict.get(b"/Type".as_slice()).cloned());
+                cur.oh.try_dereference()?;
+                let type_name = cur.oh.with_value(|value| match value {
+                    Some(crate::object_handle::ObjectValue::Dictionary(entries)) => {
+                        entries.get(b"/Type".as_slice()).cloned()
+                    }
+                    _ => None,
+                });
                 let type_is = |name: &[u8]| -> crate::Result<bool> {
                     match &type_name {
                         Some(type_name) => type_name.try_is_name_and_equals(name),
@@ -378,21 +407,37 @@ fn update_object_maps(
         } else {
             cur.oh.clone()
         };
-        let Some(entries) = dict.try_as_dictionary()? else {
+        dict.try_dereference()?;
+        // Classify the keys under the borrow; only the child handles leave it,
+        // so no dictionary snapshot is taken per object.
+        let Some(entries) = dict.with_value(|value| match value {
+            Some(crate::object_handle::ObjectValue::Dictionary(entries)) => Some(
+                entries
+                    .iter()
+                    .map(|(key, child)| (ChildKey::of(key), child.clone()))
+                    .collect::<Vec<_>>(),
+            ),
+            _ => None,
+        }) else {
             continue;
         };
         for (key, value) in entries {
             if value.try_is_null()? {
                 continue;
             }
-            if is_page_node && key == b"/Thumb" {
+            if is_page_node && key == ChildKey::Thumb {
                 pending.push(Frame {
                     ou: ObjUser::thumb(cur.ou.pageno),
                     oh: value,
                     top: false,
                 });
-            } else if is_page_node && key == b"/Parent" {
+            } else if is_page_node && key == ChildKey::Parent {
                 // Don't traverse back up the page tree.
+            } else if ssp >= 1
+                && (key == ChildKey::Length
+                    || (ssp >= 2 && matches!(key, ChildKey::Filter | ChildKey::DecodeParms)))
+            {
+                // Don't traverse into stream parameters that will not be written.
             } else {
                 pending.push(Frame {
                     ou: cur.ou,
@@ -403,6 +448,30 @@ fn update_object_maps(
         }
     }
     Ok(())
+}
+
+/// The dictionary keys `Lin::prepare` tests while it walks a dictionary.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChildKey {
+    Thumb,
+    Parent,
+    Length,
+    Filter,
+    DecodeParms,
+    Other,
+}
+
+impl ChildKey {
+    fn of(key: &[u8]) -> Self {
+        match key {
+            b"/Thumb" => Self::Thumb,
+            b"/Parent" => Self::Parent,
+            b"/Length" => Self::Length,
+            b"/Filter" => Self::Filter,
+            b"/DecodeParms" => Self::DecodeParms,
+            _ => Self::Other,
+        }
+    }
 }
 
 /// The object numbers `calculateLinearizationData` assigns to each part.
@@ -491,8 +560,8 @@ pub(crate) fn calculate<R: Read + Seek>(
 
     let root = pdf.root_handle()?;
     let pagemode = root.try_get_key(b"/PageMode")?;
-    let outlines_in_first_page = pagemode.try_is_name_and_equals(b"UseOutlines")?
-        && root.try_has_key(b"/Outlines")?;
+    let outlines_in_first_page =
+        pagemode.try_is_name_and_equals(b"UseOutlines")? && root.try_has_key(b"/Outlines")?;
 
     let page_index = |pageno: i32| -> std::result::Result<usize, LinDataError> {
         usize::try_from(pageno)
