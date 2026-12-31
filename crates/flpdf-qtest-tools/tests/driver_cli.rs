@@ -568,6 +568,50 @@ fn test_99_reads_adjacent_compressed_objects() {
         .stderr("");
 }
 
+fn qpdf12_driver_fixture(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/qpdf12-driver")
+        .join(name)
+}
+
+#[test]
+fn test_100_keeps_only_root_metadata_in_the_clear() {
+    // qpdf 12.4.3's `test_driver 100 compressed-metadata.pdf`
+    // (`qpdf/qtest/cleartext-metadata.test`).
+    let directory = tempfile::tempdir().expect("temporary directory");
+    driver()
+        .arg("100")
+        .arg(qpdf12_driver_fixture("compressed-metadata.pdf"))
+        .current_dir(directory.path())
+        .assert()
+        .code(0)
+        .stdout("test 100 done\n")
+        .stderr("");
+}
+
+#[test]
+fn test_102_runs_a_job_after_its_original_handle_is_gone() {
+    // qpdf 12.4.3's `test_driver 102 -` writes `a.pdf`, which
+    // `qpdf/qtest/qpdfjob.test` compares with `test102.pdf`.
+    let directory = tempfile::tempdir().expect("temporary directory");
+    fs::copy(
+        qpdf12_driver_fixture("minimal.pdf"),
+        directory.path().join("minimal.pdf"),
+    )
+    .expect("copy minimal.pdf");
+    driver()
+        .args(["102", "-"])
+        .current_dir(directory.path())
+        .assert()
+        .code(0)
+        .stdout("test 102 done\n")
+        .stderr("");
+    assert_eq!(
+        fs::read(directory.path().join("a.pdf")).expect("a.pdf"),
+        fs::read(qpdf12_driver_fixture("test102.pdf")).expect("test102.pdf")
+    );
+}
+
 #[test]
 fn fourth_argument_is_accepted_but_not_used_by_id_one_family() {
     driver()
