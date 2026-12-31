@@ -459,6 +459,12 @@ impl<'a> Parser<'a> {
                     ))?);
                 Ok(())
             }
+            b"jpeg-quality" => {
+                let value = required_value(name, value, "level")?;
+                self.job.configuration.image_options.jpeg_quality =
+                    argv_callback_value(parse_job_jpeg_quality(value))?;
+                Ok(())
+            }
             b"copy-encryption" => {
                 let value = required_value(name, value, "file")?;
                 if self.job.configuration.writer.deterministic_id() {

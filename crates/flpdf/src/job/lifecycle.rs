@@ -573,6 +573,7 @@ fn job_json_schema() -> crate::json::Json {
         "suppressRecovery",
         "coalesceContents",
         "compressionLevel",
+        "jpegQuality",
         "externalizeInlineImages",
         "iiMinBytes",
         "oiMinArea",
@@ -1261,6 +1262,11 @@ fn preserve_unreferenced_for_page_merge(configuration: &JobConfiguration) -> boo
 
 fn parse_job_compression_level(value: &[u8]) -> Result<i32> {
     config_to_int("compression-level", value, 9, 1)
+}
+
+/// `QPDFJob::Config::jpegQuality` (`libqpdf/QPDFJob_config.cc:187-192`).
+fn parse_job_jpeg_quality(value: &[u8]) -> Result<i32> {
+    config_to_int("jpeg-quality", value, 100, 0)
 }
 
 /// qpdf's `to_int` (`QPDFJob_config.cc:22-36`): `std::stoi` must consume the
@@ -2614,6 +2620,9 @@ impl Job {
             configuration
                 .writer
                 .set_compression_level(parse_job_compression_level(&value)?);
+        }
+        if let Some(value) = job_json_string(&members, b"jpegQuality")? {
+            configuration.image_options.jpeg_quality = parse_job_jpeg_quality(&value)?;
         }
         if let Some(value) = job_json_choice(
             &members,
@@ -5694,6 +5703,18 @@ impl Config<'_> {
         Ok(self)
     }
 
+    /// Set qpdf's `jpegQuality` (`0..=100`) for images recompressed by
+    /// `optimizeImages`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a usage error unless `value` is a whole number from 0 to 100.
+    #[doc(alias = "jpegQuality")]
+    pub fn jpeg_quality(&mut self, value: impl AsRef<[u8]>) -> Result<&mut Self> {
+        self.job.configuration.image_options.jpeg_quality = parse_job_jpeg_quality(value.as_ref())?;
+        Ok(self)
+    }
+
     /// Set qpdf's unsigned `oiMinWidth` threshold at the configuration boundary.
     pub fn oi_min_width(&mut self, value: impl AsRef<[u8]>) -> Result<&mut Self> {
         self.job.configuration.image_options.min_width =
@@ -6160,6 +6181,7 @@ mod tests {
             config.oi_min_width("43").expect("qpdf width threshold");
             config.oi_min_height("44").expect("qpdf height threshold");
             config.oi_min_area("45").expect("qpdf area threshold");
+            config.jpeg_quality(" +0").expect("qpdf jpeg quality");
         }
 
         assert!(job.configuration.image_options.keep_inline_images);
@@ -6167,8 +6189,14 @@ mod tests {
         assert_eq!(job.configuration.image_options.min_width, 43);
         assert_eq!(job.configuration.image_options.min_height, 44);
         assert_eq!(job.configuration.image_options.min_area, 45);
+        assert_eq!(job.configuration.image_options.jpeg_quality, 0);
 
         let mut invalid = Job::new();
+        assert!(matches!(
+            invalid.config().jpeg_quality("101"),
+            Err(error) if error.to_string()
+                == "invalid jpeg-quality: must be a number between 0 and 100"
+        ));
         assert!(matches!(
             invalid.config().ii_min_bytes("-1"),
             Err(Error::System(message)) if message.contains("underflow")
@@ -7679,6 +7707,19 @@ mod tests {
             assert_eq!(
                 parse_job_compression_level(value).unwrap_err().to_string(),
                 "invalid compression-level: must be a number between 1 and 9",
+                "{value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn job_json_jpeg_quality_uses_qpdf_to_int() {
+        assert_eq!(parse_job_jpeg_quality(b"0").unwrap(), 0);
+        assert_eq!(parse_job_jpeg_quality(b" 100").unwrap(), 100);
+        for value in [&b"101"[..], b"-1", b"x", b""] {
+            assert_eq!(
+                parse_job_jpeg_quality(value).unwrap_err().to_string(),
+                "invalid jpeg-quality: must be a number between 0 and 100",
                 "{value:?}"
             );
         }

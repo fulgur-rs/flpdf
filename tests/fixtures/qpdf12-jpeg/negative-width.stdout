@@ -1,0 +1,2 @@
+qpdf: image /Im1 on page 1: not optimizing because image is smaller than requested minimum dimensions
+qpdf: wrote file out.pdf

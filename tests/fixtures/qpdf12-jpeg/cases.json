@@ -1,0 +1,163 @@
+{
+ "rgb-q100": {
+  "args": [
+   "--static-id",
+   "--optimize-images",
+   "--verbose",
+   "--jpeg-quality=100",
+   "rgb.pdf",
+   "out.pdf"
+  ],
+  "outputs": [
+   "out.pdf"
+  ]
+ },
+ "rgb-q50": {
+  "args": [
+   "--static-id",
+   "--optimize-images",
+   "--verbose",
+   "--jpeg-quality=50",
+   "rgb.pdf",
+   "out.pdf"
+  ],
+  "outputs": [
+   "out.pdf"
+  ]
+ },
+ "rgb-q0": {
+  "args": [
+   "--static-id",
+   "--optimize-images",
+   "--verbose",
+   "--jpeg-quality=0",
+   "rgb.pdf",
+   "out.pdf"
+  ],
+  "outputs": [
+   "out.pdf"
+  ]
+ },
+ "gray-q10": {
+  "args": [
+   "--static-id",
+   "--optimize-images",
+   "--verbose",
+   "--jpeg-quality=10",
+   "gray.pdf",
+   "out.pdf"
+  ],
+  "outputs": [
+   "out.pdf"
+  ]
+ },
+ "cmyk-q30": {
+  "args": [
+   "--static-id",
+   "--optimize-images",
+   "--verbose",
+   "--jpeg-quality=30",
+   "cmyk.pdf",
+   "out.pdf"
+  ],
+  "outputs": [
+   "out.pdf"
+  ]
+ },
+ "real-height": {
+  "args": [
+   "--static-id",
+   "--optimize-images",
+   "--verbose",
+   "--jpeg-quality=75",
+   "real-height.pdf",
+   "out.pdf"
+  ],
+  "outputs": [
+   "out.pdf"
+  ]
+ },
+ "from-dct": {
+  "args": [
+   "--static-id",
+   "--optimize-images",
+   "--verbose",
+   "--jpeg-quality=20",
+   "rgb-dct.pdf",
+   "out.pdf"
+  ],
+  "outputs": [
+   "out.pdf"
+  ]
+ },
+ "dct-default": {
+  "args": [
+   "--static-id",
+   "--optimize-images",
+   "--verbose",
+   "rgb-dct.pdf",
+   "out.pdf"
+  ],
+  "outputs": [
+   "out.pdf"
+  ]
+ },
+ "job-json": {
+  "args": [
+   "--job-json-file=job.json"
+  ],
+  "outputs": [
+   "out.pdf"
+  ]
+ },
+ "job-json-bad": {
+  "args": [
+   "--job-json-file=job-bad.json"
+  ],
+  "outputs": []
+ },
+ "real-width": {
+  "args": [
+   "--static-id",
+   "--optimize-images",
+   "--verbose",
+   "real-width.pdf",
+   "out.pdf"
+  ],
+  "outputs": []
+ },
+ "negative-width": {
+  "args": [
+   "--static-id",
+   "--optimize-images",
+   "--verbose",
+   "negative-width.pdf",
+   "out.pdf"
+  ],
+  "outputs": []
+ },
+ "quality-101": {
+  "args": [
+   "--jpeg-quality=101",
+   "rgb.pdf",
+   "out.pdf"
+  ],
+  "outputs": []
+ },
+ "quality-negative": {
+  "args": [
+   "--jpeg-quality=-1",
+   "rgb.pdf",
+   "out.pdf"
+  ],
+  "outputs": []
+ },
+ "quality-missing": {
+  "args": [
+   "--jpeg-quality",
+   "rgb.pdf",
+   "out.pdf"
+  ],
+  "outputs": []
+ }
+}

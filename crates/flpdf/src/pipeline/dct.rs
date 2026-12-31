@@ -61,6 +61,7 @@ enum DctMode {
         width: usize,
         height: usize,
         pixel_format: libjpeg_turbo_rs::PixelFormat,
+        quality: Option<u8>,
     },
 }
 
@@ -82,12 +83,19 @@ impl<'a> Dct<'a> {
     /// codec expresses the same three qpdf-supported PDF color spaces through
     /// [`libjpeg_turbo_rs::PixelFormat`], retains the whole decoded image until
     /// `finish`, and emits the resulting JPEG to the downstream pipeline.
+    ///
+    /// `quality` stands in for the `Pl_DCT::CompressConfig` callback that
+    /// qpdf's image optimizer installs for `--jpeg-quality`
+    /// (`libqpdf/QPDFJob.cc:102-107`), which runs
+    /// `jpeg_set_quality(cinfo, quality, FALSE)` after `jpeg_set_defaults`
+    /// (`libqpdf/Pl_DCT.cc:347-350`). `None` keeps libjpeg's defaults.
     pub(crate) fn new_compressor(
         identifier: impl Into<String>,
         next: impl Into<PipelineRef<'a>>,
         width: usize,
         height: usize,
         pixel_format: libjpeg_turbo_rs::PixelFormat,
+        quality: Option<u8>,
     ) -> Self {
         Self {
             identifier: identifier.into(),
@@ -97,6 +105,7 @@ impl<'a> Dct<'a> {
                 width,
                 height,
                 pixel_format,
+                quality,
             },
         }
     }
@@ -432,6 +441,7 @@ impl Pipeline for Dct<'_> {
             width,
             height,
             pixel_format,
+            quality,
         } = self.mode
         {
             let subsampling = if pixel_format == libjpeg_turbo_rs::PixelFormat::Cmyk {
@@ -442,9 +452,54 @@ impl Pipeline for Dct<'_> {
             } else {
                 libjpeg_turbo_rs::Subsampling::S420
             };
-            let jpeg =
-                libjpeg_turbo_rs::compress(&data, width, height, pixel_format, 75, subsampling)
-                    .map_err(|error| PipelineError::runtime(error.to_string()))?;
+            let jpeg = match quality {
+                None => {
+                    libjpeg_turbo_rs::compress(&data, width, height, pixel_format, 75, subsampling)
+                }
+                Some(quality) => {
+                    // `jpeg_set_quality(cinfo, quality, FALSE)` scales the
+                    // Annex K tables without the baseline clamp, so very low
+                    // qualities produce 16-bit tables, as in libjpeg.
+                    use libjpeg_turbo_rs::encode::tables;
+                    let quant_tables = [
+                        Some(tables::quality_scale_quant_table_ext(
+                            &tables::STD_LUMINANCE_QUANT_TABLE,
+                            quality,
+                            false,
+                        )),
+                        Some(tables::quality_scale_quant_table_ext(
+                            &tables::STD_CHROMINANCE_QUANT_TABLE,
+                            quality,
+                            false,
+                        )),
+                        None,
+                        None,
+                    ];
+                    // Every component uses the luminance table, whose entries
+                    // are the larger ones, so it alone decides whether libjpeg
+                    // traces JTRC_16BIT_TABLES through its default
+                    // `emit_message`, which qpdf leaves installed for
+                    // compression (`libqpdf/Pl_DCT.cc:184-190`).
+                    if quant_tables[0].is_some_and(|table| table.iter().any(|&value| value > 255)) {
+                        use std::io::Write as _;
+                        let _ = std::io::stderr().write_all(
+                            b"Caution: quantization tables are too coarse for baseline JPEG\n",
+                        );
+                    }
+                    libjpeg_turbo_rs::encode::pipeline::compress_with_params(
+                        &libjpeg_turbo_rs::encode::pipeline::CompressParams::new(
+                            &data,
+                            width,
+                            height,
+                            pixel_format,
+                            quality,
+                            subsampling,
+                        )
+                        .custom_quant(&quant_tables),
+                    )
+                }
+            }
+            .map_err(|error| PipelineError::runtime(error.to_string()))?;
             self.next.write(&jpeg)?;
             return self.next.finish();
         }
@@ -720,6 +775,7 @@ mod tests {
             8,
             8,
             libjpeg_turbo_rs::PixelFormat::Grayscale,
+            None,
         );
         stage
             .write(&[128; 64])
@@ -744,6 +800,7 @@ mod tests {
             8,
             8,
             libjpeg_turbo_rs::PixelFormat::Grayscale,
+            None,
         );
         stage.finish().expect("empty compressor input is valid");
 
@@ -761,6 +818,7 @@ mod tests {
             8,
             8,
             libjpeg_turbo_rs::PixelFormat::Grayscale,
+            None,
         );
         stage.write(&[128]).unwrap();
 
@@ -778,6 +836,7 @@ mod tests {
             8,
             8,
             libjpeg_turbo_rs::PixelFormat::Grayscale,
+            None,
         );
         write_stage.write(&[128; 64]).unwrap();
         assert_eq!(
@@ -793,6 +852,7 @@ mod tests {
             8,
             8,
             libjpeg_turbo_rs::PixelFormat::Grayscale,
+            None,
         );
         finish_stage.write(&[128; 64]).unwrap();
         assert_eq!(
@@ -1238,6 +1298,7 @@ mod tests {
                 8,
                 8,
                 libjpeg_turbo_rs::PixelFormat::Grayscale,
+                None,
             );
             stage.write(&[128; 64]).unwrap();
             stage.finish().unwrap();

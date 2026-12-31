@@ -1,0 +1,2 @@
+WARNING: negative-width.pdf, object 5 0 at offset 374: unsigned integer value request for negative number; returning 0
+qpdf: operation succeeded with warnings; resulting file may have some problems
