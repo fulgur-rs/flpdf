@@ -1854,7 +1854,9 @@ impl LinearizationPlan {
                 }
             }
             // The writer numbers an object stream by its members, so a
-            // container unit is carried by its lowest member.
+            // container unit is carried by its lowest member, under that
+            // member's live generation.
+            let live_object_refs = pdf.canonical_object_refs();
             let representative = |unit: ObjGen| -> ObjGen {
                 u32::try_from(unit.get_obj())
                     .ok()
@@ -1862,7 +1864,15 @@ impl LinearizationPlan {
                         object_stream_data
                             .iter()
                             .find(|&(_, &owner)| owner == container)
-                            .map(|(&member, _)| ObjGen::new(member as i32, 0))
+                            .map(|(&member, _)| {
+                                let at = live_object_refs
+                                    .partition_point(|object_ref| object_ref.number < member);
+                                let generation = live_object_refs
+                                    .get(at)
+                                    .filter(|object_ref| object_ref.number == member)
+                                    .map_or(0, |object_ref| object_ref.generation);
+                                ObjGen::new(member as i32, generation as i32)
+                            })
                     })
                     .unwrap_or(unit)
             };
@@ -2055,7 +2065,7 @@ impl LinearizationPlan {
             open_document_objects.extend(optimization.objects_for_root_key(key));
         }
         let all_outline_refs: BTreeSet<ObjectRef> = if let Some(categories) = &lin_categories {
-            categories
+            let mut outline_refs: BTreeSet<ObjectRef> = categories
                 .iter()
                 .filter(|(_, category)| {
                     matches!(
@@ -2065,7 +2075,29 @@ impl LinearizationPlan {
                     )
                 })
                 .filter_map(|(object_gen, _)| object_gen.to_object_ref())
-                .collect()
+                .collect();
+            // A compressed object takes the folded category of the object
+            // stream that carries it, so an outline container brings its
+            // members along.
+            let outline_containers: BTreeSet<u32> = outline_refs
+                .iter()
+                .map(|object_ref| object_ref.number)
+                .collect();
+            // A generated stream's member keeps its live generation;
+            // `all_refs` is sorted, so look it up by object number.
+            for (&member, container) in object_stream_data {
+                if outline_containers.contains(container) {
+                    let at = all_refs.partition_point(|object_ref| object_ref.number < member);
+                    outline_refs.insert(
+                        all_refs
+                            .get(at)
+                            .filter(|object_ref| object_ref.number == member)
+                            .copied()
+                            .unwrap_or(ObjectRef::new(member, 0)),
+                    );
+                }
+            }
+            outline_refs
         } else {
             optimization.objects_for_root_key(b"Outlines").collect() // cov:ignore: the linearization plan records a Lin category for every unit it reaches
         };
