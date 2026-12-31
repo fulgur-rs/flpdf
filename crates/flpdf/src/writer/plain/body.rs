@@ -2809,15 +2809,17 @@ fn canonical_stream_filter_request(
     )))
 }
 
+/// qpdf 12.4.3 takes `Filter.size() == 1 ? Filter[0] : null`, so a
+/// one-element array counts like a bare name (`QPDFWriter.cc:1559-1567`).
 fn canonical_is_lone_flate(dict: &ObjectHandle) -> crate::Result<bool> {
-    let filter = dict.try_get_key(b"/Filter")?;
-    if filter.try_is_null()? {
-        return Ok(false);
+    let mut filter = dict.try_get_key(b"/Filter")?;
+    if filter.try_is_array()? {
+        if filter.try_get_array_n_items()? != 1 {
+            return Ok(false);
+        }
+        filter = filter.try_get_array_item(0)?;
     }
-    if filter.try_is_name_and_equals(b"FlateDecode")? || filter.try_is_name_and_equals(b"Fl")? {
-        return Ok(true);
-    }
-    Ok(false)
+    Ok(filter.try_is_name_and_equals(b"FlateDecode")? || filter.try_is_name_and_equals(b"Fl")?)
 }
 
 #[cfg(test)]

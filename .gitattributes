@@ -66,3 +66,6 @@ tests/fixtures/qpdf12-annot/*.stderr -text
 tests/fixtures/qpdf12-jpeg/*.pdf -text -diff
 tests/fixtures/qpdf12-jpeg/*.stdout -text
 tests/fixtures/qpdf12-jpeg/*.stderr -text
+tests/fixtures/qpdf12-flate-array/*.pdf -text -diff
+tests/fixtures/qpdf12-flate-array/*.stdout -text
+tests/fixtures/qpdf12-flate-array/*.stderr -text

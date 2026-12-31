@@ -1,0 +1,38 @@
+{
+ "default": [
+  "--static-id",
+  "in.pdf",
+  "out.pdf"
+ ],
+ "level-9": [
+  "--static-id",
+  "--compression-level=9",
+  "in.pdf",
+  "out.pdf"
+ ],
+ "recompress": [
+  "--static-id",
+  "--recompress-flate",
+  "--compression-level=9",
+  "in.pdf",
+  "out.pdf"
+ ],
+ "object-streams": [
+  "--static-id",
+  "--object-streams=generate",
+  "in.pdf",
+  "out.pdf"
+ ],
+ "qdf": [
+  "--static-id",
+  "--qdf",
+  "in.pdf",
+  "out.pdf"
+ ],
+ "linearize": [
+  "--static-id",
+  "--linearize",
+  "in.pdf",
+  "out.pdf"
+ ]
+}
