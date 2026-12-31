@@ -58,6 +58,10 @@ name = "pdf_from_scratch"
 path = "src/bin/pdf_from_scratch.rs"
 
 [[bin]]
+name = "test_completion"
+path = "src/bin/test_completion.rs"
+
+[[bin]]
 name = "test_many_nulls"
 path = "src/bin/test_many_nulls.rs"
 

@@ -4626,6 +4626,15 @@ previously helper-blocked rows (`from-scratch` 1-2 and `many-nulls` 1-3) to
 `passing`; unchanged allowlist regressions remain separately classified by
 the survey.
 
+The `test_completion` binary ports qpdf 12.4.3's `qpdf/test_completion.cc`, the
+pty harness that `completion.test` uses to type at bash or zsh and check the
+completions `qpdf --completion-bash`/`--completion-zsh` produce. It keeps the
+shell init lines, the test-file format and validation, the 100/1000 ms
+timeouts retried with factors 1, 2 and 5, the failure report on stdout, the
+`whoami: ERROR:` line on stderr, exit status 2 on failure, and exit status 3
+on Windows (which `completion.test` reads as "not supported"). Its output
+matches qpdf 12.4.3's own build for passing, failing and malformed test files.
+
 qpdf の `QPDFPageObjectHelper::coalesceContentStreams`（`QPDFPageObjectHelper.cc:474-476`）から
 `QPDFObjectHandle::coalesceContentStreams`（`QPDFObjectHandle.cc:1550-1572`）へ委譲される
 coalesce は、`QPDF.cc:1912-1917` の `newStream()` と
