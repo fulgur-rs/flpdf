@@ -375,10 +375,11 @@ fn calculate_linearization_data<R: Read + Seek>(
     match lin_data::calculate(pdf, &categories, &object_stream_data, parts) {
         Ok(hint) => Ok(hint),
         Err(LinDataError::Exc(error)) => Err(LinearizationCheckError::Exc(error)),
+        // cov:ignore-start: calculate reads objects prepare already resolved and page numbers prepare assigned (see lin_data)
         Err(LinDataError::Core(error)) => Err(error.into()),
         Err(LinDataError::Internal(message)) => {
             Err(LinearizationCheckError::InvalidParam { message })
-        }
+        } // cov:ignore-end
     }
 }
 
@@ -386,7 +387,7 @@ fn calculate_linearization_data<R: Read + Seek>(
 fn compute_hint_data<R: Read + Seek>(pdf: &mut Pdf<R>) -> Result<ComputedHintData> {
     let mut parts = LinParts::default();
     let hint = calculate_linearization_data(pdf, &mut parts, None)
-        .map_err(|error| crate::Error::Unsupported(error.to_string()))?;
+        .map_err(|error| crate::Error::Unsupported(error.to_string()))?; // cov:ignore: test helper; llvm maps the closure cleanup here
     Ok(ComputedHintData::new(&parts, hint))
 }
 
@@ -1332,6 +1333,7 @@ fn check_linearization_inner<R: Read + Seek>(
     }
     // qpdf measures part 6's cached source extents (`QPDF_linearization.cc:
     // 886-897`), starting both values at -1.
+    // cov:ignore-start: calculate_linearization_data stops unless part 6 holds exactly the first page
     if parts.part6.is_empty() {
         return Err(LinearizationCheckError::Exc(crate::Exc::new(
             crate::ErrorCode::DamagedPdf,
@@ -1341,6 +1343,7 @@ fn check_linearization_inner<R: Read + Seek>(
             b"linearization part 6 unexpectedly empty",
         )));
     }
+    // cov:ignore-end
     let mut min_e = -1_i64;
     let mut max_e = -1_i64;
     for object_gen in &parts.part6 {
@@ -1869,6 +1872,243 @@ mod tests {
             collect_soft_warnings: true,
             warnings,
         }
+    }
+
+    struct Lin3Inputs {
+        file_bytes: Vec<u8>,
+        pdf: Pdf<Cursor<Vec<u8>>>,
+        pages: Vec<ObjGen>,
+        page_hints: HPageOffset,
+        shared_hints: HSharedObject,
+        outline_hints: crate::linearization::show::HGeneric,
+    }
+
+    // qpdf's lin3.pdf: linearized with an outline hint table (`/H [ 1142 210 ]`).
+    fn lin3_inputs() -> Lin3Inputs {
+        let file_bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/qpdf12-linearization/lin3.pdf"
+        ))
+        .to_vec();
+        let mut pdf = Pdf::open(Cursor::new(file_bytes.clone())).expect("fixture should open");
+        let (hint_dict, hint_bytes) =
+            super::load_hint_stream(&mut pdf, &file_bytes, 1142, 210).expect("hint stream loads");
+        let (shared_offset, outline_offset) =
+            crate::linearization::show::read_hint_offsets(&hint_dict).expect("hint offsets decode");
+        let outline_offset = outline_offset.expect("lin3 has an outline hint table");
+        let pages: Vec<ObjGen> = {
+            let mut helper = PageDocumentHelper::new(&mut pdf);
+            helper
+                .get_all_pages()
+                .expect("enumerate pages")
+                .iter()
+                .map(ObjectHandle::get_obj_gen)
+                .collect()
+        };
+        let page_hints = crate::linearization::show::read_h_page_offset(
+            &hint_bytes[..shared_offset],
+            u32::try_from(pages.len()).expect("page count"),
+            usize::MAX,
+        )
+        .expect("page hints decode");
+        let shared_hints = crate::linearization::show::read_h_shared_object(
+            &hint_bytes[shared_offset..outline_offset],
+            usize::MAX,
+        )
+        .expect("shared hints decode");
+        let outline_hints =
+            crate::linearization::show::read_h_generic(&hint_bytes[outline_offset..])
+                .expect("outline hints decode");
+        Lin3Inputs {
+            file_bytes,
+            pdf,
+            pages,
+            page_hints,
+            shared_hints,
+            outline_hints,
+        }
+    }
+
+    fn lin3_check(
+        inputs: &mut Lin3Inputs,
+        outline_hints: &crate::linearization::show::HGeneric,
+        mutate: impl FnOnce(&mut Pdf<Cursor<Vec<u8>>>),
+        warnings: &mut Vec<String>,
+    ) -> std::result::Result<(), LinearizationCheckError> {
+        let computed = compute_hint_data(&mut inputs.pdf).expect("compute hint data");
+        mutate(&mut inputs.pdf);
+        let input = HintTableCheckInput {
+            page_hints: &inputs.page_hints,
+            shared_hints: &inputs.shared_hints,
+            outline_hints: Some(outline_hints),
+            h_offset: 1142,
+            h_length: 210,
+            file_len: inputs.file_bytes.len() as u64,
+            collect_soft_warnings: true,
+            warnings,
+        };
+        check_hint_tables(&mut inputs.pdf, &inputs.pages, computed, input)
+    }
+
+    fn outline_warnings(warnings: &[String]) -> Vec<&str> {
+        warnings
+            .iter()
+            .map(String::as_str)
+            .filter(|warning| warning.to_ascii_lowercase().contains("outline"))
+            .collect()
+    }
+
+    #[test]
+    fn outline_hint_table_reports_qpdf_offset_and_length_mismatches() {
+        let mut inputs = lin3_inputs();
+        let hints = inputs.outline_hints.clone();
+        let mut warnings = Vec::new();
+        lin3_check(&mut inputs, &hints, |_| {}, &mut warnings).expect("check runs");
+        // qpdf 12.4.3 lin3-check.out lines 64-65.
+        assert_eq!(
+            outline_warnings(&warnings),
+            [
+                "incorrect offset in outlines table: hint table = 1627; computed = 1547",
+                "incorrect length in outlines table: hint table = 1988; computed = 1936",
+            ]
+        );
+    }
+
+    #[test]
+    fn outline_hint_table_with_a_direct_outlines_root_warns_and_stops_checking() {
+        let mut inputs = lin3_inputs();
+        let hints = inputs.outline_hints.clone();
+        let mut warnings = Vec::new();
+        lin3_check(
+            &mut inputs,
+            &hints,
+            |pdf| {
+                let root = pdf.root_handle().expect("root");
+                root.replace_key(b"/Outlines", ObjectHandle::dictionary(Vec::new()))
+                    .expect("replace /Outlines");
+            },
+            &mut warnings,
+        )
+        .expect("check runs");
+        assert_eq!(
+            outline_warnings(&warnings),
+            ["/Outlines key of root dictionary is not indirect"]
+        );
+    }
+
+    #[test]
+    fn outline_hint_table_with_an_unknown_outlines_object_stops() {
+        let mut inputs = lin3_inputs();
+        let hints = inputs.outline_hints.clone();
+        let mut warnings = Vec::new();
+        let error = lin3_check(
+            &mut inputs,
+            &hints,
+            |pdf| {
+                let missing = pdf.get_object_handle(crate::ObjectRef::new(9999, 0));
+                let root = pdf.root_handle().expect("root");
+                root.replace_key(b"/Outlines", missing)
+                    .expect("replace /Outlines");
+            },
+            &mut warnings,
+        )
+        .expect_err("an outlines object outside the xref table stops the check");
+        assert!(matches!(
+            &error,
+            LinearizationCheckError::Exc(exc)
+                if exc.get_message_detail() == b"unknown object in outlines hint table"
+        ));
+    }
+
+    #[test]
+    fn outline_hint_table_with_a_wrong_first_object_warns() {
+        let mut inputs = lin3_inputs();
+        let mut hints = inputs.outline_hints.clone();
+        hints.first_object += 1;
+        let mut warnings = Vec::new();
+        lin3_check(&mut inputs, &hints, |_| {}, &mut warnings).expect("check runs");
+        assert_eq!(
+            outline_warnings(&warnings),
+            ["incorrect first object number in outline hints table."]
+        );
+    }
+
+    #[test]
+    fn outline_hint_table_with_a_wrong_object_count_warns() {
+        let mut inputs = lin3_inputs();
+        let mut hints = inputs.outline_hints.clone();
+        hints.nobjects += 1;
+        let mut warnings = Vec::new();
+        lin3_check(&mut inputs, &hints, |_| {}, &mut warnings).expect("check runs");
+        assert_eq!(
+            outline_warnings(&warnings),
+            ["incorrect object count in outline hint table"]
+        );
+    }
+
+    #[test]
+    fn compute_hint_data_stops_on_a_first_page_inside_an_object_stream() {
+        // Pages 3 and 6 live in object stream 1; page 3 also points back at
+        // the /Pages node from /PieceInfo and has a content stream with an
+        // indirect /DecodeParms.
+        let file_bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/compat/lin-data-objstm-pages.pdf"
+        ))
+        .to_vec();
+        let mut pdf = Pdf::open(Cursor::new(file_bytes)).expect("fixture should open");
+        // The first page maps to its container, which qpdf's
+        // calculateLinearizationData does not count as the page dictionary.
+        let error = compute_hint_data(&mut pdf)
+            .err()
+            .expect("a compressed first page cannot be linearized");
+        assert_eq!(
+            error.to_string(),
+            "unsupported PDF feature: offset 369: part 6 has other than exactly one object (first page dictionary)"
+        );
+    }
+
+    fn compute_hint_data_error(fixture: &str) -> String {
+        let path = format!(
+            "{}/../../tests/fixtures/compat/{fixture}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let mut pdf = Pdf::open(Cursor::new(std::fs::read(path).expect("read fixture")))
+            .expect("fixture should open");
+        compute_hint_data(&mut pdf)
+            .err()
+            .expect("the layout cannot be linearized")
+            .to_string()
+    }
+
+    #[test]
+    // Pages 2 and 3 share object stream 6, so the container is shared between
+    // them and page 2 has no private page object of its own.
+    fn compute_hint_data_stops_when_later_pages_share_an_object_stream() {
+        assert_eq!(
+            compute_hint_data_error("lin-data-later-pages-share-objstm.pdf"),
+            "unsupported PDF feature: offset 259: unable to linearize page 1"
+        );
+    }
+
+    #[test]
+    fn compute_hint_data_takes_the_first_outline_object_when_outlines_are_direct() {
+        let mut inputs = lin3_inputs();
+        let root = inputs.pdf.root_handle().expect("root");
+        let outlines = root.try_get_key(b"/Outlines").expect("/Outlines");
+        let first = outlines.try_get_key(b"/First").expect("/First");
+        root.replace_key(
+            b"/Outlines",
+            ObjectHandle::dictionary(vec![(b"/First".to_vec(), first.clone())]),
+        )
+        .expect("replace /Outlines");
+        let computed = compute_hint_data(&mut inputs.pdf).expect("compute hint data");
+        // With no indirect /Outlines object, the hint starts at the first
+        // object placed in the outline part (112 in lin3) and counts only the
+        // outline items.
+        assert_ne!(first.get_obj_gen().get_obj(), 0);
+        assert_eq!(computed.outline_first_object, 112);
+        assert!(computed.outline_nobjects > 0);
     }
 
     #[test]

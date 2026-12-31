@@ -1,0 +1,4 @@
+WARNING: input.pdf: file is damaged
+WARNING: input.pdf (trailer, offset 413): trailer dictionary lacks /Size key
+WARNING: input.pdf: Attempting to reconstruct cross-reference table
+qpdf: operation succeeded with warnings; resulting file may have some problems
