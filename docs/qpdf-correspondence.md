@@ -1266,6 +1266,16 @@ stream単位のwarningへ変換して `QPDFWriter` (`QPDFWriter.cc:1287-1314`) �
 unfiltered retryへ渡す。flpdfも同じlazy failure/retry境界を使い、範囲外levelで
 write全体を使用法エラーにしない。
 
+qpdf 12.4.3 の zopfli 対応（`Pl_Flate.cc:336-381`）は、zopfli なしでビルドした
+qpdf と同じ形で写す: `Flate::zopfli_supported`/`zopfli_enabled` は常に `false`、
+`Flate::zopfli_check_env` は `QPDF_ZOPFLI` が `force` なら `Error::System`、
+未設定・`disabled`・`silent` 以外なら 2 行の warning を出して `false` を返す。
+`QPDFJob::writeQPDF` 冒頭の検査（`QPDFJob.cc:476-480`）、`--zopfli`
+（`QPDFJob_argv.cc:109-129`、終了 status 2）、zlib-flate の `--_zopfli` と
+検査（`zlib-flate.cc:51-65`）も同じ。`--completion-bash`/`--completion-zsh` は
+12.4.3 の固定スクリプト（`QPDFArgParser.cc:160-174`、
+`completions/bash/qpdf`・`completions/zsh/_qpdf`）をそのまま出力する。
+
 ⚪✔ `dev:deflate-backend` **DEFLATE/INFLATE バックエンドの選択**（CLAUDE.md 逸脱分類 (A) と、その
 inflate 側の内部的な対応物）。`pipeline/flate.rs` は 2 つの codec を feature で
 切り替える。

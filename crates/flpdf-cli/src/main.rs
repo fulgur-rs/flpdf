@@ -845,7 +845,9 @@ fn run_qpdf_job(raw_args: Vec<OsString>) -> ! {
     let mut job = Job::new();
     let result = job.initialize_from_raw_argv(&argv).and_then(|()| job.run());
     match result {
-        Ok(_) => std::process::exit(job.get_exit_code().as_i32()),
+        // `run` returns `getExitCode()`, or the status of an argument handler
+        // that qpdf ends with `std::exit` (such as `--zopfli`).
+        Ok(code) => std::process::exit(code.as_i32()),
         Err(flpdf::Error::Usage(error)) => {
             // qpdf.cc `usageExit`.
             let who = String::from_utf8_lossy(&whoami).into_owned();
@@ -1562,6 +1564,16 @@ fn run_zlib_flate(args: &[OsString], whoami: &str, usage_name: &str) -> CliResul
     let (action, compression_level) = match mode {
         "-uncompress" => (FlateAction::Inflate, None),
         "-compress" => (FlateAction::Deflate, None),
+        "--_zopfli" => {
+            // qpdf 12.4.3 zlib-flate's undocumented test-suite query
+            // (`zlib-flate.cc:51-56`).
+            emit_logger_info(format!(
+                "{}{}\n",
+                u8::from(Flate::zopfli_supported()),
+                u8::from(Flate::zopfli_enabled())
+            ));
+            return Ok(());
+        }
         value => match value.strip_prefix("-compress=") {
             Some(level) => {
                 let level = match qpdf_selector_integer(level) {
@@ -1574,6 +1586,9 @@ fn run_zlib_flate(args: &[OsString], whoami: &str, usage_name: &str) -> CliResul
         },
     };
 
+    if let Err(error) = Flate::zopfli_check_env(None) {
+        return zlib_flate_failure(whoami, error);
+    }
     let input = std::io::stdin();
     let mut input = input.lock();
     let output = std::io::stdout();

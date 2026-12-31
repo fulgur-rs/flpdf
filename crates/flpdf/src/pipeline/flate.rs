@@ -751,6 +751,71 @@ impl<'a> Flate<'a> {
         FlateStage::set_compression_level(level)
     }
 
+    /// Return whether zopfli compression is compiled in.
+    ///
+    /// Always `false`: this crate has no zopfli encoder, so it behaves like
+    /// qpdf built without zopfli (`Pl_Flate.cc:336-344`).
+    #[must_use]
+    pub fn zopfli_supported() -> bool {
+        false
+    }
+
+    /// Return whether zopfli compression is in use.
+    ///
+    /// Always `false`, because [`Self::zopfli_supported`] is `false`
+    /// (`Pl_Flate.cc:346-356`).
+    #[must_use]
+    pub fn zopfli_enabled() -> bool {
+        Self::zopfli_supported()
+    }
+
+    /// Check the `QPDF_ZOPFLI` environment variable against the missing
+    /// zopfli support.
+    ///
+    /// Returns `true` when the variable is unset, `disabled` or `silent`.
+    /// Any other value except `force` writes two warning lines to `logger`
+    /// (the default logger when `None`) and returns `false`.
+    ///
+    /// # Errors
+    /// Returns [`crate::Error::System`] when `QPDF_ZOPFLI` is `force`, and
+    /// any error from writing the warning.
+    pub fn zopfli_check_env(logger: Option<&crate::Logger>) -> crate::Result<bool> {
+        Self::zopfli_check_value(std::env::var_os("QPDF_ZOPFLI").as_deref(), logger)
+    }
+
+    fn zopfli_check_value(
+        value: Option<&std::ffi::OsStr>,
+        logger: Option<&crate::Logger>,
+    ) -> crate::Result<bool> {
+        if Self::zopfli_supported() {
+            return Ok(true); // cov:ignore: this crate is built without zopfli
+        }
+        let Some(value) = value else {
+            return Ok(true);
+        };
+        if value == "disabled" || value == "silent" {
+            return Ok(true);
+        }
+        if value == "force" {
+            return Err(crate::Error::System(
+                "QPDF_ZOPFLI=force, and zopfli support is not enabled".to_owned(),
+            ));
+        }
+        let default_logger;
+        let logger = match logger {
+            Some(logger) => logger,
+            None => {
+                default_logger = crate::Logger::default_logger();
+                &default_logger
+            }
+        };
+        logger.warn("QPDF_ZOPFLI is set, but libqpdf was not built with zopfli support\n")?;
+        logger.warn(
+            "Set QPDF_ZOPFLI=silent to suppress this warning and use zopfli when available.\n",
+        )?;
+        Ok(false)
+    }
+
     /// Install qpdf's warning callback for inflate `Z_BUF_ERROR` conditions.
     pub fn set_warn_callback(
         &mut self,
@@ -776,6 +841,25 @@ impl Pipeline for Flate<'_> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn zopfli_is_never_supported_and_the_environment_is_checked_like_qpdf() {
+        assert!(!Flate::zopfli_supported());
+        assert!(!Flate::zopfli_enabled());
+        for value in [None, Some("disabled"), Some("silent")] {
+            assert!(
+                Flate::zopfli_check_value(value.map(std::ffi::OsStr::new), None).unwrap(),
+                "{value:?}"
+            );
+        }
+        let error =
+            Flate::zopfli_check_value(Some(std::ffi::OsStr::new("force")), None).unwrap_err();
+        assert!(
+            matches!(&error, crate::Error::System(message)
+                if message == "QPDF_ZOPFLI=force, and zopfli support is not enabled"),
+            "{error:?}"
+        );
+    }
+
     use super::{
         lock_compression_level_for_tests, Flate, FlateAction, FlateStage, BUF_ERROR_WARNING,
         Z_BUF_ERROR,
