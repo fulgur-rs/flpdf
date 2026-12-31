@@ -440,10 +440,18 @@ impl<'a, R: Read + Seek> FormFieldObjectHelper<'a, R> {
             return Ok(Vec::new());
         };
 
+        // qpdf 12.4.3 also takes the display string (the second element)
+        // of an `[export display]` pair (`QPDFFormFieldObjectHelper.cc:398-407`).
         let mut choices = Vec::new();
         for item in items {
-            if let Some(value) = self.resolve_string_handle(Some(item))? {
+            let item = self.dereferenced(item)?;
+            if let Some(value) = self.resolve_string_handle(Some(item.clone()))? {
                 choices.push(value);
+            } else if item.try_is_array()? && item.try_get_array_n_items()? == 2 {
+                let display = item.try_get_array_item(1)?;
+                if let Some(value) = self.resolve_string_handle(Some(display))? {
+                    choices.push(value);
+                }
             }
         }
         Ok(choices)

@@ -380,11 +380,12 @@ fn handle_single_source_page_specs<R: Read + Seek>(
     crate::PageDocumentHelper::new(source).push_inherited_attributes_to_pages()?;
     let selected_refs: Vec<_> = selected.iter().map(|page| page.page_ref).collect();
     let mut copy_duplicate_annotations =
-        |pdf: &mut Pdf<R>, source_page_ref: ObjectRef, new_page: ObjectRef| -> Result<()> {
-            let source_page = pdf.get_object_handle(source_page_ref);
+        |pdf: &mut Pdf<R>, _source_page_ref: ObjectRef, new_page: ObjectRef| -> Result<()> {
+            // qpdf passes the shallow copy it just added as both pages
+            // (`QPDFJob.cc:2615-2641`), so `/Annots` cleanup hits the copy.
             let new_page = pdf.get_object_handle(new_page);
-            PageObjectHelper::from_object_handle(new_page, pdf)
-                .fix_copied_annotations_with_field_tree_only(source_page, &BTreeSet::new())
+            PageObjectHelper::from_object_handle(new_page.clone(), pdf)
+                .fix_copied_annotations_with_field_tree_only(new_page, &BTreeSet::new())
         };
     let result = crate::pages::tree_rebuild::rebuild_page_tree_with_duplicate_hook(
         source,
@@ -596,10 +597,11 @@ fn handle_multi_source_page_specs_in_place<R: Read + Seek + 'static>(
         // occurrence and every repeated primary page. The first primary
         // occurrence keeps its original annotation graph.
         if source_index == 0 && !first_copy {
-            let source_page = sources[0].get_object_handle(source_page_ref);
+            // A repeated primary page is a shallow copy that qpdf passes as
+            // both pages (`QPDFJob.cc:2615-2641`).
             let page = sources[0].get_object_handle(page_ref);
-            PageObjectHelper::from_object_handle(page, &mut sources[0])
-                .fix_copied_annotations_with_field_tree_only(source_page, &primary_field_names)?;
+            PageObjectHelper::from_object_handle(page.clone(), &mut sources[0])
+                .fix_copied_annotations_with_field_tree_only(page, &primary_field_names)?;
         } else if source_index != 0 {
             let (primary, secondary) = sources.split_at_mut(1);
             let source_page = secondary[source_index - 1].get_object_handle(source_page_ref);

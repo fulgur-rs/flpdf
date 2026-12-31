@@ -60,3 +60,6 @@ tests/fixtures/qpdf12-sde/*.txt -text
 tests/fixtures/qdf-fix/qpdf12/* -text -diff
 tests/fixtures/qpdf12-remove/*.pdf -text -diff
 tests/fixtures/qpdf12-remove/*.json -text
+tests/fixtures/qpdf12-annot/*.pdf -text -diff
+tests/fixtures/qpdf12-annot/*.stdout -text
+tests/fixtures/qpdf12-annot/*.stderr -text

@@ -1,0 +1,183 @@
+{
+ "pages-dup": {
+  "args": [
+   "--qdf",
+   "--static-id",
+   "--no-original-object-ids",
+   "acro-p.pdf",
+   "--pages",
+   ".",
+   "1,1",
+   "--",
+   "out.pdf"
+  ],
+  "outputs": [
+   "out.pdf"
+  ]
+ },
+ "pages-foreign": {
+  "args": [
+   "--qdf",
+   "--static-id",
+   "--no-original-object-ids",
+   "--empty",
+   "--pages",
+   "acro-p.pdf",
+   "1",
+   "annots-variants.pdf",
+   "1-3",
+   "--",
+   "out.pdf"
+  ],
+  "outputs": [
+   "out.pdf"
+  ]
+ },
+ "pages-variants": {
+  "args": [
+   "--qdf",
+   "--static-id",
+   "--no-original-object-ids",
+   "annots-variants.pdf",
+   "--pages",
+   ".",
+   "1-3,1-3",
+   "--",
+   "out.pdf"
+  ],
+  "outputs": [
+   "out.pdf"
+  ]
+ },
+ "split": {
+  "args": [
+   "--qdf",
+   "--static-id",
+   "--no-original-object-ids",
+   "--split-pages",
+   "acro-p.pdf",
+   "out.pdf"
+  ],
+  "outputs": [
+   "out-1.pdf"
+  ]
+ },
+ "split-variants": {
+  "args": [
+   "--qdf",
+   "--static-id",
+   "--no-original-object-ids",
+   "--split-pages",
+   "annots-variants.pdf",
+   "out.pdf"
+  ],
+  "outputs": [
+   "out-1.pdf",
+   "out-2.pdf",
+   "out-3.pdf"
+  ]
+ },
+ "overlay-rotate": {
+  "args": [
+   "--qdf",
+   "--static-id",
+   "--no-original-object-ids",
+   "rotate.pdf",
+   "--overlay",
+   "overlay.pdf",
+   "--repeat=1",
+   "--",
+   "out.pdf"
+  ],
+  "outputs": [
+   "out.pdf"
+  ]
+ },
+ "underlay-rotate": {
+  "args": [
+   "--qdf",
+   "--static-id",
+   "--no-original-object-ids",
+   "overlay.pdf",
+   "--underlay",
+   "rotate.pdf",
+   "--",
+   "out.pdf"
+  ],
+  "outputs": [
+   "out.pdf"
+  ]
+ },
+ "flatten-rotation": {
+  "args": [
+   "--qdf",
+   "--static-id",
+   "--no-original-object-ids",
+   "--flatten-rotation",
+   "rotate.pdf",
+   "out.pdf"
+  ],
+  "outputs": [
+   "out.pdf"
+  ]
+ },
+ "choice-appearance": {
+  "args": [
+   "--qdf",
+   "--static-id",
+   "--no-original-object-ids",
+   "--generate-appearances",
+   "choice.pdf",
+   "out.pdf"
+  ],
+  "outputs": [
+   "out.pdf"
+  ]
+ },
+ "choice-json": {
+  "args": [
+   "--json",
+   "--json-key=acroform",
+   "choice.pdf"
+  ],
+  "outputs": []
+ },
+ "orphan-widget-repeat": {
+  "args": [
+   "--static-id",
+   "orphan-widget.pdf",
+   "--pages",
+   ".",
+   "1",
+   ".",
+   "1",
+   "--",
+   "out.pdf"
+  ],
+  "outputs": [
+   "out.pdf"
+  ]
+ },
+ "empty-indirect-annots-repeat": {
+  "args": [
+   "--static-id",
+   "empty-indirect-annots.pdf",
+   "--pages",
+   ".",
+   "1,1",
+   "--",
+   "out.pdf"
+  ],
+  "outputs": [
+   "out.pdf"
+  ]
+ },
+ "no-acroform-json": {
+  "args": [
+   "--json",
+   "--json-key=acroform",
+   "no-acroform.pdf"
+  ],
+  "outputs": []
+ }
+}

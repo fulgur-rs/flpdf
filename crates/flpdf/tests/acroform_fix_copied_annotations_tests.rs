@@ -226,12 +226,17 @@ fn foreign_fix_copied_annotations_returns_for_missing_non_array_and_empty_annots
         helper
             .fix_copied_annotations_from_with_new_fields(
                 destination_page.clone(),
-                source_page,
+                source_page.clone(),
                 &mut source,
                 &mut added_fields,
             )
             .expect("empty or malformed source /Annots returns without mutation");
         drop(helper);
+
+        // qpdf 12.4.3 drops an empty source /Annots
+        // (`QPDFAcroFormDocumentHelper.cc:1197-1200`); page repair already
+        // removed the non-array one when the pages were read.
+        assert!(!source_page.try_has_key(b"/Annots").unwrap());
 
         assert_eq!(added_fields, BTreeSet::from([sentinel]));
         let destination_annots = destination_page
@@ -248,6 +253,83 @@ fn foreign_fix_copied_annotations_returns_for_missing_non_array_and_empty_annots
         assert_eq!(
             destination_items[0].object_ref(),
             Some(flpdf::ObjectRef::new(6, 0))
+        );
+    }
+}
+
+/// qpdf 12.4.3 drops a non-array source `/Annots` with a warning on the
+/// source page (`QPDFAcroFormDocumentHelper.cc:1192-1196`). Page repair
+/// removes one present when the pages are read, so it is set afterwards.
+#[test]
+fn fix_copied_annotations_removes_a_non_array_source_annots_with_a_warning() {
+    for foreign in [false, true] {
+        let mut source = Pdf::open_mem_owned(two_page_pdf_with_source_annots(None))
+            .expect("open source fixture");
+        let mut destination = Pdf::open_mem_owned(two_page_pdf_with_source_annots(None))
+            .expect("open target fixture");
+        let source_page = pages(&mut source)[0].clone();
+        source_page
+            .replace_key(b"/Annots", ObjectHandle::integer(42))
+            .unwrap();
+        let destination_page = pages(&mut destination)[1].clone();
+
+        if foreign {
+            let mut helper =
+                AcroFormDocumentHelper::new(&mut destination).expect("analyze target form");
+            helper
+                .fix_copied_annotations_from(
+                    destination_page.clone(),
+                    source_page.clone(),
+                    &mut source,
+                )
+                .expect("non-array source /Annots returns");
+        } else {
+            let source_in_destination = pages(&mut destination)[0].clone();
+            source_in_destination
+                .replace_key(b"/Annots", ObjectHandle::integer(42))
+                .unwrap();
+            let mut helper =
+                AcroFormDocumentHelper::new(&mut destination).expect("analyze target form");
+            helper
+                .fix_copied_annotations(destination_page.clone(), source_in_destination.clone())
+                .expect("non-array source /Annots returns");
+            drop(helper);
+            assert!(!source_in_destination.try_has_key(b"/Annots").unwrap());
+            let warning = destination
+                .get_warnings()
+                .entries()
+                .iter()
+                .map(|warning| String::from_utf8_lossy(warning.what_bytes()).into_owned())
+                .find(|warning| warning.contains("non-array"))
+                .expect("warning on the source page");
+            assert!(
+                warning.contains("object 3 0 at offset")
+                    && warning.ends_with(": removing non-array /Annots"),
+                "{warning}"
+            );
+            continue;
+        }
+
+        assert!(!source_page.try_has_key(b"/Annots").unwrap());
+        let warning = source
+            .get_warnings()
+            .entries()
+            .iter()
+            .map(|warning| String::from_utf8_lossy(warning.what_bytes()).into_owned())
+            .find(|warning| warning.contains("non-array"))
+            .expect("warning on the source page");
+        assert!(
+            warning.contains("object 3 0 at offset")
+                && warning.ends_with(": removing non-array /Annots"),
+            "{warning}"
+        );
+        assert_eq!(
+            destination_page
+                .try_get_key(b"/Annots")
+                .unwrap()
+                .object_ref(),
+            Some(flpdf::ObjectRef::new(5, 0)),
+            "the destination keeps its /Annots"
         );
     }
 }

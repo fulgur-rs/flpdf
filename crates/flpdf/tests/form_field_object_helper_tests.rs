@@ -623,17 +623,26 @@ fn classifies_qpdf_field_types_from_inherited_type_and_flags() {
 }
 
 #[test]
-fn choices_returns_only_string_options_from_an_indirect_inherited_array() {
-    // qpdf's getChoices() (`QPDFFormFieldObjectHelper.cc:268-285`) accepts
-    // only string array items. A two-string export/display pair is ignored.
+fn choices_returns_string_options_and_pair_display_strings_from_an_indirect_inherited_array() {
+    // qpdf 12.4.3's getChoices() (`QPDFFormFieldObjectHelper.cc:392-409`)
+    // takes string items and the display string of a two-element
+    // [export display] pair; other items, a one-element array and a pair
+    // whose display is not a string are skipped.
     let bytes = doc(vec![
         (10, "<< /FT /Ch /Parent 11 0 R >>".into()),
         (11, "<< /Opt 12 0 R >>".into()),
-        (12, "[(one) [(export) (display)] 42 (two)]".into()),
+        (
+            12,
+            "[(one) [(export) (display)] 42 [(x)] [(y) 7] [(a) (b) (c)] (two) [(e) 13 0 R]]".into(),
+        ),
+        (13, "(indirect display)".into()),
     ]);
     let mut pdf = open(bytes);
     let mut field = FormFieldObjectHelper::new(ObjectRef::new(10, 0), &mut pdf);
-    assert_eq!(field.get_choices().unwrap(), vec!["one", "two"]);
+    assert_eq!(
+        field.get_choices().unwrap(),
+        vec!["one", "display", "two", "indirect display"]
+    );
 
     let bytes = doc(vec![
         (10, "<< /FT /Ch /Opt [12 0 R (direct)] >>".into()),

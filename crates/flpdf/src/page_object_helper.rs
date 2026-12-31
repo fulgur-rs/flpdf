@@ -653,14 +653,21 @@ impl<'a, R: Read + Seek> PageObjectHelper<'a, R> {
 
         let scale = scale_obj.try_as_integer()?.map(|value| value as f64);
         let mut scale = scale.or_else(|| scale_obj.as_real()).unwrap_or(1.0);
-        let mut rotate = rotate_obj.try_as_integer()?.unwrap_or(0) as i32;
+        let mut rotate = if rotate_obj.try_is_integer()? {
+            rotate_obj.try_get_int_value_as_int()?
+        } else {
+            0
+        };
         if invert {
             if scale == 0.0 {
                 return Ok(Matrix::default());
             }
             scale = 1.0 / scale;
-            rotate = 360 - rotate;
+            rotate = 360_i32.wrapping_sub(rotate);
         }
+        // qpdf 12.4.3 reduces the angle modulo 360 before matching it
+        // (`QPDFPageObjectHelper.cc:685-689`).
+        let rotate = rotate.rem_euclid(360);
         let width = rect.urx - rect.llx;
         let height = rect.ury - rect.lly;
         Ok(match rotate {
@@ -929,7 +936,14 @@ impl<'a, R: Read + Seek> PageObjectHelper<'a, R> {
         }
         let page = self.resolved_page_handle()?;
 
-        let rotate = page.try_get_key(b"/Rotate")?.try_as_integer()?.unwrap_or(0);
+        // qpdf 12.4.3 reduces the angle modulo 360 before checking it
+        // (`QPDFPageObjectHelper.cc:867-878`).
+        let rotate_oh = page.try_get_key(b"/Rotate")?;
+        let rotate = if rotate_oh.try_is_integer()? {
+            i64::from(rotate_oh.try_get_int_value_as_int()?.rem_euclid(360))
+        } else {
+            0
+        };
         if !matches!(rotate, 90 | 180 | 270) {
             return Ok(());
         }

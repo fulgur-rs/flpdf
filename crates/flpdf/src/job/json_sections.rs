@@ -290,6 +290,11 @@ pub(crate) fn build_acroform_section_with_version<R: Read + Seek>(
 
     let fields = Json::make_array();
     for (pageposfrom1, field, annotation) in widgets {
+        // qpdf 12.4.3 skips a widget whose field is not a dictionary, such as
+        // a widget in a file without /AcroForm (`QPDFJob.cc:1177-1180`).
+        if !field.try_is_dictionary()? {
+            continue;
+        }
         let parent = pdf_object_to_json_with_version(&field.try_get_key(b"/Parent")?, version)?;
 
         let (

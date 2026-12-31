@@ -381,11 +381,13 @@ fn remove_inheritable_keys_from_page_tree<R: Read + Seek>(
                 if !inheritable_keys.contains(&key.as_slice())
                     && !structural_keys.contains(&key.as_slice())
                 {
+                    // qpdf 12.4.3 reports the node's parsed offset
+                    // (`QPDF_pages.cc:391-397`, `cur_pages.offset()`).
                     pdf.push_qpdf_warning(crate::Exc::new(
                         crate::ErrorCode::DamagedPdf,
                         pdf.input_description(),
                         pages_object.as_bytes(),
-                        0,
+                        node.try_get_parsed_offset()?,
                         format!(
                             "Unknown key {} in /Pages object is being discarded as a result of flattening the /Pages tree",
                             String::from_utf8_lossy(&key)
@@ -1387,7 +1389,8 @@ mod tests {
             .collect();
         assert_eq!(
             warnings,
-            ["Pages object: object 3 0: Unknown key /UserUnit in /Pages object is being discarded as a result of flattening the /Pages tree"],
+            // qpdf 12.4.3 reports the node's parsed offset.
+            ["Pages object: object 3 0, offset 123: Unknown key /UserUnit in /Pages object is being discarded as a result of flattening the /Pages tree"],
             "only the flattened intermediate /Pages node should warn"
         );
 
