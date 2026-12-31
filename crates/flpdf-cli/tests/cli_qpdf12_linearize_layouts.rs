@@ -73,3 +73,8 @@ fn trailer_without_size_leaves_size_out_of_the_first_page_xref_stream() {
 fn outlines_in_a_preserved_object_stream_join_the_first_page_under_useoutlines() {
     assert_matches_qpdf12("linearize-useoutlines-objstm", "preserve");
 }
+
+#[test]
+fn a_generated_outline_object_stream_joins_the_first_page_under_useoutlines() {
+    assert_matches_qpdf12("linearize-many-outlines-objstm", "generate");
+}
