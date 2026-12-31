@@ -6944,10 +6944,10 @@ impl ObjectHandle {
         let Some(resolver) = resolver.and_then(|resolver| resolver.upgrade()) else {
             return Ok(false);
         };
-        Ok(resolver
-            .get_root()?
-            .try_get_key(b"/Metadata")?
-            .is_same_object_as(self))
+        // qpdf's `operator[]` is a silent lookup that yields null for a
+        // non-dictionary receiver, so a missing catalog never warns here.
+        let root = resolver.get_root()?;
+        Ok(root.try_is_dictionary()? && root.try_get_key(b"/Metadata")?.is_same_object_as(self))
     }
 
     /// Return the live dictionary owned by a stream after lazily resolving the
