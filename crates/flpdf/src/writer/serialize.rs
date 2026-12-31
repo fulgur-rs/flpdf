@@ -469,6 +469,11 @@ pub(crate) mod xref_stream {
         pub root_value: Option<&'a [u8]>,
         /// `/Size` — the highest object number plus one.
         pub size: u32,
+        /// Whether `/Size` (and with it `/Prev`) is written. qpdf's
+        /// `writeTrailer` substitutes the count only for a trailer key that is
+        /// literally `/Size`; only the main linearization stream writes it
+        /// unconditionally.
+        pub size_key: bool,
         /// `/Prev` byte offset of the previous xref stream (left-justified in a
         /// [`PREV_FIELD_WIDTH`] field); `None` on the chain's final (main) stream.
         pub prev: Option<u64>,
@@ -610,7 +615,9 @@ pub(crate) mod xref_stream {
         } else if let Some(root) = dict.root_value {
             entries.push((b"/Root".to_vec(), root.to_vec()));
         }
-        entries.push((b"/Size".to_vec(), dict.size.to_string().into_bytes()));
+        if dict.size_key {
+            entries.push((b"/Size".to_vec(), dict.size.to_string().into_bytes()));
+        }
         entries.sort_by(|left, right| left.0.cmp(&right.0));
         for (key, value) in entries {
             write_xref_dictionary_entry_prefix(out, qdf, &key)?;
@@ -1099,6 +1106,7 @@ pub(crate) mod xref_stream {
                 root: None,
                 root_value: None,
                 size: 2,
+                size_key: true,
                 prev: None,
                 canonical_entries: None,
                 id: None,

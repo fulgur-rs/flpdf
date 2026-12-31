@@ -1,5 +1,7 @@
 //! Differential coverage for qpdf's top-level linearization inspection routes.
 
+mod common;
+
 use assert_cmd::Command;
 use std::path::{Path, PathBuf};
 use std::process::{Command as ProcessCommand, Output};
@@ -93,7 +95,10 @@ fn top_level_linearize_direct_root_errors_match_qpdf() {
 
 fn assert_output_matches(actual: &Output, expected: &Output) {
     assert_eq!(actual.status.code(), expected.status.code());
-    assert_eq!(actual.stdout, expected.stdout);
+    assert_eq!(
+        common::without_qpdf12_part_assignments(&actual.stdout, &expected.stdout),
+        expected.stdout
+    );
     assert_eq!(actual.stderr, expected.stderr);
 }
 

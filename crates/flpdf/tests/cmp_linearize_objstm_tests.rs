@@ -1165,7 +1165,12 @@ fn direct_outlines_linearized_objstm_is_byte_identical_to_qpdf() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/json-diff/direct-outlines.pdf");
     let actual = flpdf_linearized_objstm_at(&path);
-    let expected = qpdf_linearized_objstm_at(&path);
+    // qpdf 12.4.3 output (its linearization parts differ from qpdf 11.9.0).
+    let expected = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/golden/qpdf12/direct-outlines-linearize-objstm.pdf"),
+    )
+    .expect("qpdf 12.4.3 golden");
     if let Some(offset) = first_diff(&actual, &expected) {
         panic!(
             "direct-outlines.pdf: linearized Generate output differs from qpdf \

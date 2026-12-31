@@ -30,11 +30,11 @@
 //!   damaged-PDF exception while checking the hint data
 //! - `Err(LinearizationCheckError::Io(…))` — I/O failure reading the file
 
+use super::lin_data::{self, LinDataError, LinHintData, LinParts};
 use super::show::{
     read_h_generic, read_h_page_offset, read_h_shared_object, read_hint_offsets, HGeneric,
     HPageOffset, HSharedObject, HintTableError, ShowLinearizationError,
 };
-use crate::optimization::{ObjectUser, Optimization};
 use crate::qpdf_obj_gen::ObjGen;
 use crate::{DecodeLevel, ObjectHandle, ObjectRef, PageDocumentHelper, Pdf, Result, XrefEntry};
 use std::collections::{BTreeMap, BTreeSet};
@@ -319,300 +319,76 @@ fn is_pdf_whitespace(b: u8) -> bool {
     matches!(b, b'\0' | b'\t' | b'\n' | b'\x0c' | b'\r' | b' ')
 }
 
-/// The root keys `calculateLinearizationData` routes to part 4 (open
-/// document), not part 6, even when also reachable from the first page
-/// (`QPDF_linearization.cc:1046-1050,1089-1097`). `/Encrypt` is a trailer
-/// key, checked separately in [`is_open_document_user`].
-const OPEN_DOCUMENT_ROOT_KEYS: [&[u8]; 5] = [
-    b"ViewerPreferences",
-    b"PageMode",
-    b"Threads",
-    b"OpenAction",
-    b"AcroForm",
-];
+/// The computed data qpdf's hint-table checks compare against: the part 8
+/// objects and the object-number side of `calculateLinearizationData`'s hint
+/// data (`QPDF_linearization.cc:1383-1730`).
+struct ComputedHintData {
+    page_object_counts: Vec<u32>,
+    page_shared_objects: Vec<Vec<i32>>,
+    part8_objects: Vec<ObjGen>,
+    outline_first_object: i32,
+    outline_nobjects: i32,
+    outlines_max_end: i64,
+}
 
-/// `QPDF_linearization.cc:1077-1097`'s `in_open_document` predicate.
-fn is_open_document_user(user: &ObjectUser) -> bool {
-    match user {
-        ObjectUser::TrailerKey(key) => key == b"Encrypt",
-        ObjectUser::RootKey(key) => OPEN_DOCUMENT_ROOT_KEYS.contains(&key.as_slice()),
-        _ => false,
+impl ComputedHintData {
+    fn new(parts: &LinParts, hint: LinHintData) -> Self {
+        Self {
+            page_object_counts: hint
+                .page_nobjects
+                .iter()
+                .map(|&count| u32::try_from(count).unwrap_or(0))
+                .collect(),
+            page_shared_objects: hint.page_shared_objects,
+            part8_objects: parts.part8.clone(),
+            outline_first_object: hint.outline_first_object,
+            outline_nobjects: hint.outline_nobjects,
+            outlines_max_end: hint.outlines_max_end,
+        }
     }
 }
 
-/// Return qpdf's source-extent envelope for the objects assigned to part 6.
-///
-/// qpdf's `checkLinearizationInternal` does not walk the first page's
-/// reachability graph directly: it runs the *same* `optimize(object_stream_data,
-/// false)` and `calculateLinearizationData()` machinery the writer uses
-/// (`QPDF_linearization.cc:483-497`), then measures `m->part6`'s objects'
-/// `end_before_space`/`end_after_space` (`:507-521`). Part 6 membership is an
-/// object-user classification, not plain reachability: an object reachable
-/// from the first page is still routed elsewhere when it is also reachable
-/// through `/Outlines` (part 6 only under `/PageMode /UseOutlines`, otherwise
-/// part 9 — `in_outlines` outranks `in_first_page`,
-/// `QPDF_linearization.cc:1120,1124-1127`) or through one of the open-document
-/// root/trailer keys (always part 4, `:1089-1097,1122-1123`).
-///
-/// This reuses [`crate::optimization::Optimization`], the ported
-/// `QPDF_optimization.cc` object-user primitive that already drives the
-/// linearization writer (`linearization/plan.rs`), instead of re-deriving a
-/// bespoke reachability walk here — the consumer and producer share qpdf's
-/// exact classification rules.
-fn first_page_source_extent<R: Read + Seek>(pdf: &mut Pdf<R>) -> Result<(i64, i64)> {
+fn xref_object_stream_data<R: Read + Seek>(pdf: &mut Pdf<R>) -> BTreeMap<u32, u32> {
     let mut object_stream_data = BTreeMap::new();
     for (object_ref, entry) in pdf.get_xref_table() {
         if let XrefEntry::Compressed { stream, .. } = entry {
             object_stream_data.insert(object_ref.number, stream);
         }
     }
-    // qpdf's checkLinearizationInternal calls `optimize(object_stream_data,
-    // false)` with no `skip_stream_parameters` override, i.e. it always
-    // preserves every stream dictionary key while traversing.
-    let optimization =
-        Optimization::optimize(pdf, &object_stream_data, false, |_, _stream| Ok(0u8))?;
-
-    let outlines_in_first_page = {
-        let mut use_outlines_with_outlines = false;
-        let root = pdf.root_handle()?;
-        root.try_dereference()?;
-        if let Some(root_dict) = root.try_as_dictionary()? {
-            let page_mode = root_dict.get(b"/PageMode" as &[u8]).cloned();
-            let use_outlines = if let Some(page_mode) = page_mode {
-                page_mode.try_as_name()?.as_deref() == Some(b"UseOutlines")
-            } else {
-                false
-            };
-            if use_outlines {
-                use_outlines_with_outlines = root_dict.contains_key(b"/Outlines" as &[u8]);
-            }
-        } // cov:ignore: llvm maps the root-dictionary cleanup to this brace
-        use_outlines_with_outlines
-    };
-
-    let mut max_end_before_space = -1_i64;
-    let mut max_end_after_space = -1_i64;
-
-    for (object_ref, users) in optimization.object_users() {
-        let is_root = users.contains(&ObjectUser::Root);
-        let in_outlines = users
-            .iter()
-            .any(|user| matches!(user, ObjectUser::RootKey(key) if key == b"Outlines"));
-        let in_open_document = users.iter().any(is_open_document_user);
-        let in_first_page = users.contains(&ObjectUser::Page(0));
-
-        // `QPDF_linearization.cc:1118-1127`'s priority-ordered classification:
-        // is_root > in_outlines > in_open_document > in_first_page. Both
-        // `lc_first_page_private` and `lc_first_page_shared` land in part 6,
-        // so a plain `in_first_page` boolean captures membership here.
-        let in_part6 = if is_root {
-            false
-        } else if in_outlines {
-            outlines_in_first_page
-        } else if in_open_document {
-            false
-        } else {
-            in_first_page
-        };
-        if !in_part6 {
-            continue;
-        }
-
-        let object = pdf.get_object_handle(object_ref);
-        object.try_dereference()?;
-        let (end_before_space, end_after_space) = object.end_offsets();
-        if end_before_space < 0 || end_after_space < 0 {
-            // qpdf's `checkLinearizationInternal` initializes both `/E`
-            // envelope values to -1 and applies `std::max` to every part-6
-            // object (`QPDF_linearization.cc:507-521`). A programmatic
-            // `QPDF::replaceObject` therefore contributes no source extent;
-            // it does not make the whole check fail. Keep the same sentinel
-            // semantics after canonical replacement clears its cache extent.
-            continue;
-        }
-        max_end_before_space = max_end_before_space.max(end_before_space);
-        max_end_after_space = max_end_after_space.max(end_after_space);
-    }
-
-    Ok((max_end_before_space, max_end_after_space))
+    object_stream_data
 }
 
-/// The portions of `calculateLinearizationData` needed by qpdf's hint-table
-/// checks.  The object-user map is the authority here: linearization hint
-/// tables describe qpdf's classified object order, not an arbitrary graph walk
-/// from each page (`QPDF_linearization.cc:1020-1150`).
-struct ComputedHintData {
-    optimization: Optimization,
-    page_object_counts: Vec<u32>,
-    page_shared_objects: Vec<Vec<ObjGen>>,
-    part8_objects: Vec<ObjGen>,
-    outline_root: Option<ObjGen>,
-    outline_objects: BTreeSet<ObjGen>,
-}
-
-fn uncompressed_object_gen(
-    object_gen: ObjGen,
-    xref: &BTreeMap<ObjGen, XrefEntry>,
-) -> Result<ObjGen> {
-    match xref.get(&object_gen) {
-        Some(XrefEntry::Compressed { stream, .. }) => {
-            ObjGen::try_from_object_ref(ObjectRef::new(*stream, 0))
-        }
-        _ => Ok(object_gen),
-    }
-}
-
-fn root_outlines_gen<R: Read + Seek>(pdf: &mut Pdf<R>) -> Result<Option<ObjGen>> {
-    let root = pdf.root_handle()?;
-    let outlines = root.try_get_key(b"/Outlines")?;
-    let object_gen = outlines.get_obj_gen();
-    Ok(object_gen.is_indirect().then_some(object_gen))
-}
-
-fn outlines_in_first_page<R: Read + Seek>(pdf: &mut Pdf<R>) -> Result<bool> {
-    let root = pdf.root_handle()?;
-    let page_mode = root.try_get_key(b"/PageMode")?;
-    page_mode.try_dereference()?;
-    let outlines = root.try_get_key(b"/Outlines")?;
-    outlines.try_dereference()?;
-    let has_outlines = !outlines.try_is_null()?;
-    Ok(page_mode.try_as_name()?.as_deref() == Some(b"UseOutlines") && has_outlines)
-}
-
-/// Reproduce the ordering and page/shared membership inputs that qpdf creates
-/// before `checkHPageOffset`, `checkHSharedObject`, and `checkHOutlines`.
-fn compute_hint_data<R: Read + Seek>(
+/// Run qpdf 12.4.3's `prepare(object_stream_data, false)` and
+/// `calculateLinearizationData`, as `checkLinearizationInternal` does before
+/// checking `/E` (`QPDF_linearization.cc:860-876`).
+fn calculate_linearization_data<R: Read + Seek>(
     pdf: &mut Pdf<R>,
-    pages: &[ObjGen],
-) -> Result<ComputedHintData> {
-    let valid_xref = pdf.get_xref_table();
-    let raw_xref = pdf.get_raw_xref_table();
-    let mut object_stream_data = BTreeMap::new();
-    for (object_ref, entry) in &valid_xref {
-        if let XrefEntry::Compressed { stream, .. } = entry {
-            object_stream_data.insert(object_ref.number, *stream);
-        }
+    parts: &mut LinParts,
+    warnings: Option<&mut Vec<String>>,
+) -> std::result::Result<LinHintData, LinearizationCheckError> {
+    let object_stream_data = xref_object_stream_data(pdf);
+    let categories = lin_data::prepare(pdf, &object_stream_data, false)
+        .map_err(LinearizationCheckError::from)?;
+    if let Some(warnings) = warnings {
+        warnings.extend(categories.warnings.iter().cloned());
     }
-    let optimization = Optimization::optimize(pdf, &object_stream_data, false, |_, _| Ok(0u8))?;
-
-    let mut first_page_private = BTreeSet::new();
-    let mut first_page_shared = BTreeSet::new();
-    let mut other_page_private = BTreeSet::new();
-    let mut other_page_shared = BTreeSet::new();
-    let mut outline_objects = BTreeSet::new();
-
-    for (object_gen, users) in optimization.raw_object_users() {
-        let mut in_first_page = false;
-        let mut other_pages = 0_u32;
-        let mut thumbs = 0_u32;
-        let mut others = 0_u32;
-        let mut in_open_document = false;
-        let mut in_outlines = false;
-        let mut is_root = false;
-
-        for user in users {
-            match user {
-                ObjectUser::Page(page) if *page == 0 => in_first_page = true,
-                ObjectUser::Page(_) => other_pages += 1,
-                ObjectUser::Thumbnail(_) => thumbs += 1,
-                ObjectUser::TrailerKey(key) if key == b"Encrypt" => in_open_document = true,
-                ObjectUser::TrailerKey(_) => others += 1,
-                ObjectUser::RootKey(key) if key == b"Outlines" => in_outlines = true,
-                ObjectUser::RootKey(key) if OPEN_DOCUMENT_ROOT_KEYS.contains(&key.as_slice()) => {
-                    in_open_document = true
-                }
-                ObjectUser::RootKey(_) => others += 1,
-                ObjectUser::Root => is_root = true,
-            }
-        }
-
-        if is_root {
-            continue;
-        }
-        if in_outlines {
-            outline_objects.insert(object_gen);
-        } else if in_open_document {
-            continue;
-        } else if in_first_page && others == 0 && other_pages == 0 && thumbs == 0 {
-            first_page_private.insert(object_gen);
-        } else if in_first_page {
-            first_page_shared.insert(object_gen);
-        } else if other_pages == 1 && others == 0 && thumbs == 0 {
-            other_page_private.insert(object_gen);
-        } else if other_pages > 1 {
-            other_page_shared.insert(object_gen);
-        }
+    match lin_data::calculate(pdf, &categories, &object_stream_data, parts) {
+        Ok(hint) => Ok(hint),
+        Err(LinDataError::Exc(error)) => Err(LinearizationCheckError::Exc(error)),
+        // cov:ignore-start: calculate reads objects prepare already resolved and page numbers prepare assigned (see lin_data)
+        Err(LinDataError::Core(error)) => Err(error.into()),
+        Err(LinDataError::Internal(message)) => {
+            Err(LinearizationCheckError::InvalidParam { message })
+        } // cov:ignore-end
     }
+}
 
-    let first_page = pages.first().copied().ok_or_else(|| {
-        crate::Error::Unsupported("no pages found while calculating hint data".to_owned())
-    })?;
-    let first_page = uncompressed_object_gen(first_page, &raw_xref)?;
-    first_page_private.remove(&first_page);
-
-    let outline_root = root_outlines_gen(pdf)?
-        .map(|object_gen| uncompressed_object_gen(object_gen, &raw_xref))
-        .transpose()?;
-    let mut ordered_outlines = Vec::with_capacity(outline_objects.len());
-    if let Some(outline_root) = outline_root {
-        if outline_objects.remove(&outline_root) {
-            ordered_outlines.push(outline_root);
-        }
-    }
-    ordered_outlines.extend(outline_objects.iter().copied());
-
-    let mut part6_objects = Vec::new();
-    part6_objects.push(first_page);
-    part6_objects.extend(first_page_private.iter().copied());
-    part6_objects.extend(first_page_shared.iter().copied());
-    if outlines_in_first_page(pdf)? {
-        part6_objects.extend(ordered_outlines.iter().copied());
-    }
-
-    let mut page_object_counts = Vec::with_capacity(pages.len());
-    page_object_counts.push(part6_objects.len() as u32);
-    for (page_number, page_gen) in pages.iter().enumerate().skip(1) {
-        let page_object = uncompressed_object_gen(*page_gen, &raw_xref)?;
-        let private_count = optimization
-            .raw_objects_for(&ObjectUser::Page(page_number as u32))
-            .iter()
-            .filter(|object_gen| {
-                **object_gen != page_object && other_page_private.contains(object_gen)
-            })
-            .count();
-        page_object_counts.push((private_count + 1) as u32);
-    }
-
-    let part8_objects: Vec<ObjGen> = other_page_shared.into_iter().collect();
-
-    let shared_object_numbers: BTreeSet<i32> = part6_objects
-        .iter()
-        .chain(&part8_objects)
-        .map(|object_gen| object_gen.get_obj())
-        .collect();
-    let mut page_shared_objects = Vec::with_capacity(pages.len());
-    page_shared_objects.push(Vec::new());
-    for page_number in 1..pages.len() {
-        let shared = optimization
-            .raw_objects_for(&ObjectUser::Page(page_number as u32))
-            .iter()
-            .filter(|object_gen| {
-                optimization.raw_users_for(**object_gen).len() > 1
-                    && shared_object_numbers.contains(&object_gen.get_obj())
-            })
-            .copied()
-            .collect();
-        page_shared_objects.push(shared);
-    }
-
-    Ok(ComputedHintData {
-        optimization,
-        page_object_counts,
-        page_shared_objects,
-        part8_objects,
-        outline_root,
-        outline_objects: ordered_outlines.into_iter().collect(),
-    })
+#[cfg(test)]
+fn compute_hint_data<R: Read + Seek>(pdf: &mut Pdf<R>) -> Result<ComputedHintData> {
+    let mut parts = LinParts::default();
+    let hint = calculate_linearization_data(pdf, &mut parts, None)
+        .map_err(|error| crate::Error::Unsupported(error.to_string()))?; // cov:ignore: test helper; llvm maps the closure cleanup here
+    Ok(ComputedHintData::new(&parts, hint))
 }
 
 fn hint_warning(
@@ -651,33 +427,47 @@ fn qpdf_shared_object_count(nobjects_minus_one: u64) -> i32 {
     qpdf_hint_i32(nobjects_minus_one).wrapping_add(1)
 }
 
-fn linearization_offset(
+/// Port of `Lin::getLinearizationOffset` (`QPDF_linearization.cc:921-937`):
+/// a compressed object's offset is that of its object stream, which must
+/// itself be an uncompressed object.
+fn linearization_offset<R: Read + Seek>(
+    pdf: &Pdf<R>,
     xref: &BTreeMap<ObjGen, XrefEntry>,
     object_gen: ObjGen,
-    seen: &mut BTreeSet<ObjGen>,
 ) -> std::result::Result<u64, LinearizationCheckError> {
-    if !seen.insert(object_gen) {
-        return Err(LinearizationCheckError::InvalidParam {
-            message: format!(
-                "xref object-stream chain cycles at {} {}",
-                object_gen.get_obj(),
-                object_gen.get_gen()
-            ),
-        });
-    }
-    let result = match xref.get(&object_gen).copied() {
+    linearization_offset_inner(pdf, xref, object_gen, false)
+}
+
+fn linearization_offset_inner<R: Read + Seek>(
+    pdf: &Pdf<R>,
+    xref: &BTreeMap<ObjGen, XrefEntry>,
+    object_gen: ObjGen,
+    require_type_1: bool,
+) -> std::result::Result<u64, LinearizationCheckError> {
+    let stop = |message: &str| {
+        LinearizationCheckError::Exc(crate::Exc::new(
+            crate::ErrorCode::DamagedPdf,
+            pdf.input_description(),
+            b"",
+            i64::try_from(pdf.source_last_offset()).unwrap_or(i64::MAX),
+            message,
+        ))
+    };
+    match xref.get(&object_gen).copied() {
         Some(XrefEntry::Uncompressed { offset }) => Ok(offset),
         Some(XrefEntry::Compressed { stream, .. }) => {
-            let stream_gen = ObjGen::try_from_object_ref(ObjectRef::new(stream, 0))
-                .map_err(LinearizationCheckError::from)?;
-            linearization_offset(xref, stream_gen, seen)
+            if require_type_1 {
+                return Err(stop(
+                    "the object stream containing an object is itself contained in an object stream",
+                ));
+            }
+            let stream_gen = ObjGen::new(i32::try_from(stream).unwrap_or(i32::MAX), 0);
+            linearization_offset_inner(pdf, xref, stream_gen, true)
         }
-        Some(XrefEntry::Free { .. }) | None => Err(LinearizationCheckError::InvalidParam {
-            message: "getLinearizationOffset called for xref entry not of type 1 or 2".to_owned(),
-        }),
-    };
-    seen.remove(&object_gen);
-    result
+        Some(XrefEntry::Free { .. }) | None => Err(stop(
+            "getLinearizationOffset called for xref entry not of type 1 or 2",
+        )),
+    }
 }
 
 fn length_next_n<R: Read + Seek>(
@@ -733,8 +523,7 @@ fn length_next_n<R: Read + Seek>(
             )?; // cov:ignore: llvm maps the warning closure cleanup to this continue
             continue;
         }
-        let mut seen = BTreeSet::new();
-        let offset = linearization_offset(xref, object_gen, &mut seen)?;
+        let offset = linearization_offset(pdf, xref, object_gen)?;
         let object = pdf.get_object_handle_by_raw_identity(object_number, 0);
         object
             .try_dereference()
@@ -760,15 +549,6 @@ struct HintTableCheckInput<'a> {
 }
 
 fn check_hint_tables<R: Read + Seek>(
-    pdf: &mut Pdf<R>,
-    pages: &[ObjGen],
-    input: HintTableCheckInput<'_>,
-) -> std::result::Result<(), LinearizationCheckError> {
-    let computed = compute_hint_data(pdf, pages).map_err(LinearizationCheckError::from)?;
-    check_hint_tables_with_computed_data(pdf, pages, computed, input)
-}
-
-fn check_hint_tables_with_computed_data<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     pages: &[ObjGen],
     computed: ComputedHintData,
@@ -832,25 +612,26 @@ fn check_hint_tables_with_computed_data<R: Read + Seek>(
                 }
                 current_object = first_shared_obj;
                 let object_gen = ObjGen::new(current_object, 0);
-                let mut seen = BTreeSet::new();
-                if !computed.part8_objects.is_empty() {
-                    if !xref.contains_key(&object_gen) {
-                        return Err(LinearizationCheckError::InvalidParam {
-                            message: "unknown object in shared object hint table".to_owned(),
-                        });
-                    }
-                    let computed_offset = linearization_offset(&xref, object_gen, &mut seen)?;
-                    let hint_offset =
-                        adjusted_hint_offset(shared_hints.first_shared_offset, h_offset, h_length);
-                    if computed_offset != hint_offset {
-                        hint_warning(
-                            collect_soft_warnings,
-                            warnings,
-                            format!(
-                                "first shared object offset mismatch: hint table = {hint_offset}; computed = {computed_offset}"
-                            ),
-                        )?; // cov:ignore: llvm maps this warning closure cleanup to the shared-entry loop
-                    }
+                if !xref.contains_key(&object_gen) {
+                    return Err(LinearizationCheckError::Exc(crate::Exc::new(
+                        crate::ErrorCode::DamagedPdf,
+                        pdf.input_description(),
+                        b"",
+                        i64::try_from(pdf.source_last_offset()).unwrap_or(i64::MAX),
+                        b"unknown object in shared object hint table",
+                    )));
+                }
+                let computed_offset = linearization_offset(pdf, &xref, object_gen)?;
+                let hint_offset =
+                    adjusted_hint_offset(shared_hints.first_shared_offset, h_offset, h_length);
+                if computed_offset != hint_offset {
+                    hint_warning(
+                        collect_soft_warnings,
+                        warnings,
+                        format!(
+                            "first shared object offset mismatch: hint table = {hint_offset}; computed = {computed_offset}"
+                        ),
+                    )?;
                 }
             }
 
@@ -884,19 +665,20 @@ fn check_hint_tables_with_computed_data<R: Read + Seek>(
                 )?;
             }
             shared_idx_to_obj.insert(index as u64, current_object);
+            // cov:ignore-start: the sequence starts at an object with an xref row and each group is bounded by the file length, so it cannot reach i32::MAX
             current_object = current_object.checked_add(nobjects).ok_or_else(|| {
                 LinearizationCheckError::InvalidParam {
                     message: format!("shared object {index} sequence overflows qpdf int"),
                 }
             })?;
+            // cov:ignore-end
         }
     }
 
     // qpdf checks this before entering the per-page loop, but only after
     // `checkHSharedObject` has populated the shared-index map
     // (`QPDF_linearization.cc:624-632`). Preserve that diagnostic order.
-    let mut seen = BTreeSet::new();
-    let computed_first_page_offset = linearization_offset(&xref, first_page, &mut seen)?;
+    let computed_first_page_offset = linearization_offset(pdf, &xref, first_page)?;
     let hint_first_page_offset =
         adjusted_hint_offset(page_hints.first_page_offset, h_offset, h_length);
     if hint_first_page_offset != computed_first_page_offset {
@@ -946,8 +728,7 @@ fn check_hint_tables_with_computed_data<R: Read + Seek>(
         let hint_length =
             i128::from(page_hints.min_page_length) + i128::from(entry.delta_page_length);
         if computed_length != hint_length {
-            let mut seen = BTreeSet::new();
-            let offset = linearization_offset(&xref, pages[page_number], &mut seen)?;
+            let offset = linearization_offset(pdf, &xref, pages[page_number])?;
             hint_warning(
                 collect_soft_warnings,
                 warnings,
@@ -957,29 +738,35 @@ fn check_hint_tables_with_computed_data<R: Read + Seek>(
             )?; // cov:ignore: llvm maps this warning closure cleanup to the page shared-set loop
         }
 
-        let mut hint_shared = BTreeSet::new();
-        for identifier in &entry.shared_identifiers {
-            let Some(object_number) = shared_idx_to_obj.get(identifier) else {
-                return Err(LinearizationCheckError::InvalidParam {
-                    message: format!(
-                        "unable to get object for item {identifier} in shared objects hint table"
-                    ),
-                });
-            };
-            hint_shared.insert(*object_number);
-        }
-        let computed_shared: BTreeSet<i32> = computed.page_shared_objects[page_number]
-            .iter()
-            .map(|object_gen| object_gen.get_obj())
-            .collect();
-
         if page_number == 0 && entry.nshared_objects > 0 {
             hint_warning(
                 collect_soft_warnings,
                 warnings,
                 "page 0 has shared identifier entries",
-            )?; // cov:ignore: llvm maps this warning closure cleanup to the computed shared-set loop
+            )?;
         }
+        let mut hint_shared = BTreeSet::new();
+        for identifier in &entry.shared_identifiers {
+            let Some(object_number) = shared_idx_to_obj.get(identifier) else {
+                // qpdf's `no_ci_stop_if(..., "", false)`: a damaged-PDF
+                // exception without an offset.
+                return Err(LinearizationCheckError::Exc(crate::Exc::new(
+                    crate::ErrorCode::DamagedPdf,
+                    pdf.input_description(),
+                    b"",
+                    0,
+                    format!(
+                        "unable to get object {identifier} for item in shared objects hint table"
+                    ),
+                )));
+            };
+            hint_shared.insert(*object_number);
+        }
+        let computed_shared: BTreeSet<i32> = computed.page_shared_objects[page_number]
+            .iter()
+            .copied()
+            .collect();
+
         for object_number in hint_shared.difference(&computed_shared) {
             hint_warning(
                 collect_soft_warnings,
@@ -1000,84 +787,79 @@ fn check_hint_tables_with_computed_data<R: Read + Seek>(
         }
     }
 
-    let computed_outline_count = computed.outline_objects.len() as u32;
+    // `checkHOutlines` (`QPDF_linearization.cc:1164-1210`).
     let outline_hint = outline_hints.cloned().unwrap_or(HGeneric {
         first_object: 0,
         first_object_offset: 0,
         nobjects: 0,
         group_length: 0,
     });
-    if computed_outline_count == outline_hint.nobjects {
-        if computed_outline_count != 0 {
-            // cov:ignore-start: qpdf's object-user map cannot contain an outline descendant without its root /Outlines object
-            let Some(computed_outline_root) = computed.outline_root else {
-                return Err(LinearizationCheckError::InvalidParam {
-                    message:
-                        "outline objects are present but the root /Outlines reference is missing"
-                            .to_owned(),
-                });
-            };
-            // cov:ignore-end
-            if u64::try_from(computed_outline_root.get_obj()).ok()
-                == Some(outline_hint.first_object)
-            {
-                let mut seen = BTreeSet::new();
-                let computed_offset =
-                    linearization_offset(&xref, computed_outline_root, &mut seen)?;
-                let mut max_end = 0_i64;
-                for object_gen in computed.optimization.raw_objects_for_root_key(b"Outlines") {
-                    let object = pdf.get_object_handle_by_raw_identity(
-                        object_gen.get_obj(),
-                        object_gen.get_gen(),
-                    );
-                    object
-                        .try_dereference()
-                        .map_err(LinearizationCheckError::from)?;
-                    max_end = max_end.max(object.end_offsets().1);
-                }
-                // cov:ignore-start: every object in the canonical source xref has a parsed end extent
-                if max_end < 0 {
-                    return Err(LinearizationCheckError::InvalidParam {
-                        message: "outline objects have no source extent".to_owned(),
-                    });
-                }
-                // cov:ignore-end
-                let hint_offset =
-                    adjusted_hint_offset(outline_hint.first_object_offset, h_offset, h_length);
-                if computed_offset != hint_offset {
-                    hint_warning(
-                        collect_soft_warnings,
-                        warnings,
-                        format!(
-                            "incorrect offset in outlines table: hint table = {hint_offset}; computed = {computed_offset}"
-                        ),
-                    )?; // cov:ignore: llvm maps this outline warning closure cleanup to the enclosing branch
-                }
-                let computed_length = i128::from(max_end) - i128::from(computed_offset);
-                if computed_length != i128::from(outline_hint.group_length) {
-                    hint_warning(
-                        collect_soft_warnings,
-                        warnings,
-                        format!(
-                            "incorrect length in outlines table: hint table = {}; computed = {computed_length}",
-                            outline_hint.group_length
-                        ),
-                    )?; // cov:ignore: llvm maps this outline warning closure cleanup to the enclosing branch
-                }
-            } else {
+    if i64::from(computed.outline_nobjects) == i64::from(outline_hint.nobjects) {
+        if computed.outline_nobjects == 0 {
+            return Ok(());
+        }
+        if i64::from(computed.outline_first_object)
+            == i64::try_from(outline_hint.first_object).unwrap_or(-1)
+        {
+            let outlines = pdf
+                .root_handle()
+                .and_then(|root| root.try_get_key(b"/Outlines"))
+                .map_err(LinearizationCheckError::from)?;
+            if !outlines.is_indirect() {
                 hint_warning(
                     collect_soft_warnings,
                     warnings,
-                    "incorrect first object number in outline hints table.",
-                )?; // cov:ignore: llvm maps this outline warning closure cleanup to the enclosing branch
+                    "/Outlines key of root dictionary is not indirect",
+                )?;
+                return Ok(());
             }
+            let object_gen = outlines.get_obj_gen();
+            if !xref.contains_key(&object_gen) {
+                return Err(LinearizationCheckError::Exc(crate::Exc::new(
+                    crate::ErrorCode::DamagedPdf,
+                    pdf.input_description(),
+                    b"",
+                    i64::try_from(pdf.source_last_offset()).unwrap_or(i64::MAX),
+                    b"unknown object in outlines hint table",
+                )));
+            }
+            let computed_offset = linearization_offset(pdf, &xref, object_gen)?;
+            let computed_length =
+                i128::from(computed.outlines_max_end) - i128::from(computed_offset);
+            let hint_offset =
+                adjusted_hint_offset(outline_hint.first_object_offset, h_offset, h_length);
+            if computed_offset != hint_offset {
+                hint_warning(
+                    collect_soft_warnings,
+                    warnings,
+                    format!(
+                        "incorrect offset in outlines table: hint table = {hint_offset}; computed = {computed_offset}"
+                    ),
+                )?;
+            }
+            if computed_length != i128::from(outline_hint.group_length) {
+                hint_warning(
+                    collect_soft_warnings,
+                    warnings,
+                    format!(
+                        "incorrect length in outlines table: hint table = {}; computed = {computed_length}",
+                        outline_hint.group_length
+                    ),
+                )?;
+            }
+        } else {
+            hint_warning(
+                collect_soft_warnings,
+                warnings,
+                "incorrect first object number in outline hints table.",
+            )?;
         }
     } else {
         hint_warning(
             collect_soft_warnings,
             warnings,
             "incorrect object count in outline hint table",
-        )?; // cov:ignore: llvm maps this outline warning closure cleanup to the enclosing branch
+        )?;
     }
 
     Ok(())
@@ -1126,7 +908,15 @@ fn check_hint_tables_with_computed_data<R: Read + Seek>(
 /// this way is not guaranteed to produce identical bytes to an unchecked
 /// `pdf` on a subsequent write, matching qpdf's own behavior.
 pub fn check_linearization<R: Read + Seek>(pdf: &mut Pdf<R>, file_bytes: &[u8]) -> CheckResult {
-    check_linearization_inner(pdf, file_bytes, false, false, None).map(|_| ())
+    check_linearization_inner(
+        pdf,
+        file_bytes,
+        false,
+        false,
+        None,
+        &mut LinParts::default(),
+        &mut Vec::new(),
+    )
 }
 
 /// Run the linearization checks while retaining qpdf's soft warning messages.
@@ -1138,8 +928,34 @@ pub(crate) fn check_linearization_warnings<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     file_bytes: &[u8],
     skip_first_page_warning: bool,
-) -> std::result::Result<Vec<String>, LinearizationCheckError> {
-    check_linearization_inner(pdf, file_bytes, true, skip_first_page_warning, None)
+) -> CheckWarnings {
+    let mut warnings = Vec::new();
+    let result = check_linearization_inner(
+        pdf,
+        file_bytes,
+        true,
+        skip_first_page_warning,
+        None,
+        &mut LinParts::default(),
+        &mut warnings,
+    );
+    CheckWarnings { warnings, result }
+}
+
+/// The soft warnings a check issued, in order, and the error that stopped it,
+/// if any. qpdf reports each warning as it finds it, so the warnings issued
+/// before a stop still reach the user.
+pub(crate) struct CheckWarnings {
+    pub(crate) warnings: Vec<String>,
+    pub(crate) result: std::result::Result<(), LinearizationCheckError>,
+}
+
+#[cfg(test)]
+impl CheckWarnings {
+    /// The warnings when the check completed, or the error that stopped it.
+    fn into_result(self) -> std::result::Result<Vec<String>, LinearizationCheckError> {
+        self.result.map(|()| self.warnings)
+    }
 }
 
 /// Run warning-producing checks while reusing hint data already loaded by
@@ -1151,14 +967,19 @@ pub(crate) fn check_linearization_warnings_with_hint_data<R: Read + Seek>(
     skip_first_page_warning: bool,
     hint_dict: &ObjectHandle,
     hint_bytes: &[u8],
-) -> std::result::Result<Vec<String>, LinearizationCheckError> {
-    check_linearization_inner(
+    parts: &mut LinParts,
+) -> CheckWarnings {
+    let mut warnings = Vec::new();
+    let result = check_linearization_inner(
         pdf,
         file_bytes,
         true,
         skip_first_page_warning,
         Some((hint_dict, hint_bytes)),
-    )
+        parts,
+        &mut warnings,
+    );
+    CheckWarnings { warnings, result }
 }
 
 fn check_linearization_inner<R: Read + Seek>(
@@ -1167,9 +988,10 @@ fn check_linearization_inner<R: Read + Seek>(
     collect_soft_warnings: bool,
     skip_first_page_warning: bool,
     preloaded_hint: Option<(&ObjectHandle, &[u8])>,
-) -> std::result::Result<Vec<String>, LinearizationCheckError> {
+    parts: &mut LinParts,
+    warnings: &mut Vec<String>,
+) -> std::result::Result<(), LinearizationCheckError> {
     let file_len = file_bytes.len() as u64;
-    let mut warnings = Vec::new();
 
     // -----------------------------------------------------------------------
     // 1. Reuse qpdf's isLinearized candidate boundary. It scans only the
@@ -1456,6 +1278,9 @@ fn check_linearization_inner<R: Read + Seek>(
         }
         file_cursor = cursor as u64;
     }
+    // Each one-byte `InputSource::read` in qpdf's whitespace loop records its
+    // start as the source's last offset (`FileInputSource.cc:110-125`).
+    pdf.set_source_last_offset(file_cursor);
     let computed = pdf.first_xref_item_offset();
     if file_cursor != computed {
         let message = format!(
@@ -1487,6 +1312,15 @@ fn check_linearization_inner<R: Read + Seek>(
         }
     }
     // -----------------------------------------------------------------------
+    // 5c. qpdf 12.4.3 classifies every object and assigns the linearization
+    // parts here, before checking /E (`QPDF_linearization.cc:860-876`). A
+    // stop inside the part assignment ends the check; the parts assigned so
+    // far stay visible to `--show-linearization`'s dump.
+    // -----------------------------------------------------------------------
+    let lin_hint =
+        calculate_linearization_data(pdf, parts, collect_soft_warnings.then_some(&mut *warnings))?;
+
+    // -----------------------------------------------------------------------
     // 6. /E must match the source extent envelope of qpdf's part 6, not merely
     //    be smaller than EOF.
     // -----------------------------------------------------------------------
@@ -1497,7 +1331,31 @@ fn check_linearization_inner<R: Read + Seek>(
     if e_val >= file_len {
         fail!("/E ({e_val}) must be less than file length ({file_len})");
     }
-    let (min_e, max_e) = first_page_source_extent(pdf).map_err(LinearizationCheckError::from)?;
+    // qpdf measures part 6's cached source extents (`QPDF_linearization.cc:
+    // 886-897`), starting both values at -1.
+    // cov:ignore-start: calculate_linearization_data stops unless part 6 holds exactly the first page
+    if parts.part6.is_empty() {
+        return Err(LinearizationCheckError::Exc(crate::Exc::new(
+            crate::ErrorCode::DamagedPdf,
+            pdf.input_description(),
+            b"",
+            i64::try_from(pdf.source_last_offset()).unwrap_or(i64::MAX),
+            b"linearization part 6 unexpectedly empty",
+        )));
+    }
+    // cov:ignore-end
+    let mut min_e = -1_i64;
+    let mut max_e = -1_i64;
+    for object_gen in &parts.part6 {
+        let object =
+            pdf.get_object_handle_by_raw_identity(object_gen.get_obj(), object_gen.get_gen());
+        object
+            .try_dereference()
+            .map_err(LinearizationCheckError::from)?;
+        let (end_before_space, end_after_space) = object.end_offsets();
+        min_e = min_e.max(end_before_space);
+        max_e = max_e.max(end_after_space);
+    }
     // qpdf leaves the envelope at (-1, -1) when part-6 objects have no source
     // extents (`QPDF_linearization.cc:507-521`). In that case its `/E` check
     // emits a warning rather than turning the missing metadata into a fatal
@@ -1531,6 +1389,7 @@ fn check_linearization_inner<R: Read + Seek>(
     check_hint_tables(
         pdf,
         &page_objgens,
+        ComputedHintData::new(parts, lin_hint),
         HintTableCheckInput {
             page_hints: &page_hints,
             shared_hints: &shared_hints,
@@ -1539,11 +1398,11 @@ fn check_linearization_inner<R: Read + Seek>(
             h_length,
             file_len,
             collect_soft_warnings,
-            warnings: &mut warnings,
+            warnings: &mut *warnings,
         },
     )?;
 
-    Ok(warnings)
+    Ok(())
 }
 
 /// A qpdf `damagedPDF` raised while loading a linearization hint stream.
@@ -1930,15 +1789,23 @@ pub fn check_linearization_path(
 #[cfg(test)]
 mod tests {
     use super::{
-        check_hint_tables, check_hint_tables_with_computed_data, check_linearization_warnings,
-        compute_hint_data, length_next_n, load_hint_stream_with_damage, HintTableCheckInput,
-        LinearizationCheckError,
+        check_hint_tables, check_linearization_warnings, compute_hint_data, length_next_n,
+        load_hint_stream_with_damage, HintTableCheckInput, LinearizationCheckError,
     };
     use crate::linearization::show::{HPageOffset, HSharedObject};
     use crate::object_handle::ObjectValue;
     use crate::{ObjGen, ObjectHandle, PageDocumentHelper, PageInput, Pdf, XrefEntry};
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeMap;
     use std::io::Cursor;
+
+    fn check_hint_tables_computing(
+        pdf: &mut Pdf<Cursor<Vec<u8>>>,
+        pages: &[ObjGen],
+        input: HintTableCheckInput<'_>,
+    ) -> std::result::Result<(), LinearizationCheckError> {
+        let computed = compute_hint_data(pdf).expect("compute hint data");
+        check_hint_tables(pdf, pages, computed, input)
+    }
 
     struct LinearizedTwoPageInputs {
         file_bytes: Vec<u8>,
@@ -2007,6 +1874,243 @@ mod tests {
         }
     }
 
+    struct Lin3Inputs {
+        file_bytes: Vec<u8>,
+        pdf: Pdf<Cursor<Vec<u8>>>,
+        pages: Vec<ObjGen>,
+        page_hints: HPageOffset,
+        shared_hints: HSharedObject,
+        outline_hints: crate::linearization::show::HGeneric,
+    }
+
+    // qpdf's lin3.pdf: linearized with an outline hint table (`/H [ 1142 210 ]`).
+    fn lin3_inputs() -> Lin3Inputs {
+        let file_bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/qpdf12-linearization/lin3.pdf"
+        ))
+        .to_vec();
+        let mut pdf = Pdf::open(Cursor::new(file_bytes.clone())).expect("fixture should open");
+        let (hint_dict, hint_bytes) =
+            super::load_hint_stream(&mut pdf, &file_bytes, 1142, 210).expect("hint stream loads");
+        let (shared_offset, outline_offset) =
+            crate::linearization::show::read_hint_offsets(&hint_dict).expect("hint offsets decode");
+        let outline_offset = outline_offset.expect("lin3 has an outline hint table");
+        let pages: Vec<ObjGen> = {
+            let mut helper = PageDocumentHelper::new(&mut pdf);
+            helper
+                .get_all_pages()
+                .expect("enumerate pages")
+                .iter()
+                .map(ObjectHandle::get_obj_gen)
+                .collect()
+        };
+        let page_hints = crate::linearization::show::read_h_page_offset(
+            &hint_bytes[..shared_offset],
+            u32::try_from(pages.len()).expect("page count"),
+            usize::MAX,
+        )
+        .expect("page hints decode");
+        let shared_hints = crate::linearization::show::read_h_shared_object(
+            &hint_bytes[shared_offset..outline_offset],
+            usize::MAX,
+        )
+        .expect("shared hints decode");
+        let outline_hints =
+            crate::linearization::show::read_h_generic(&hint_bytes[outline_offset..])
+                .expect("outline hints decode");
+        Lin3Inputs {
+            file_bytes,
+            pdf,
+            pages,
+            page_hints,
+            shared_hints,
+            outline_hints,
+        }
+    }
+
+    fn lin3_check(
+        inputs: &mut Lin3Inputs,
+        outline_hints: &crate::linearization::show::HGeneric,
+        mutate: impl FnOnce(&mut Pdf<Cursor<Vec<u8>>>),
+        warnings: &mut Vec<String>,
+    ) -> std::result::Result<(), LinearizationCheckError> {
+        let computed = compute_hint_data(&mut inputs.pdf).expect("compute hint data");
+        mutate(&mut inputs.pdf);
+        let input = HintTableCheckInput {
+            page_hints: &inputs.page_hints,
+            shared_hints: &inputs.shared_hints,
+            outline_hints: Some(outline_hints),
+            h_offset: 1142,
+            h_length: 210,
+            file_len: inputs.file_bytes.len() as u64,
+            collect_soft_warnings: true,
+            warnings,
+        };
+        check_hint_tables(&mut inputs.pdf, &inputs.pages, computed, input)
+    }
+
+    fn outline_warnings(warnings: &[String]) -> Vec<&str> {
+        warnings
+            .iter()
+            .map(String::as_str)
+            .filter(|warning| warning.to_ascii_lowercase().contains("outline"))
+            .collect()
+    }
+
+    #[test]
+    fn outline_hint_table_reports_qpdf_offset_and_length_mismatches() {
+        let mut inputs = lin3_inputs();
+        let hints = inputs.outline_hints.clone();
+        let mut warnings = Vec::new();
+        lin3_check(&mut inputs, &hints, |_| {}, &mut warnings).expect("check runs");
+        // qpdf 12.4.3 lin3-check.out lines 64-65.
+        assert_eq!(
+            outline_warnings(&warnings),
+            [
+                "incorrect offset in outlines table: hint table = 1627; computed = 1547",
+                "incorrect length in outlines table: hint table = 1988; computed = 1936",
+            ]
+        );
+    }
+
+    #[test]
+    fn outline_hint_table_with_a_direct_outlines_root_warns_and_stops_checking() {
+        let mut inputs = lin3_inputs();
+        let hints = inputs.outline_hints.clone();
+        let mut warnings = Vec::new();
+        lin3_check(
+            &mut inputs,
+            &hints,
+            |pdf| {
+                let root = pdf.root_handle().expect("root");
+                root.replace_key(b"/Outlines", ObjectHandle::dictionary(Vec::new()))
+                    .expect("replace /Outlines");
+            },
+            &mut warnings,
+        )
+        .expect("check runs");
+        assert_eq!(
+            outline_warnings(&warnings),
+            ["/Outlines key of root dictionary is not indirect"]
+        );
+    }
+
+    #[test]
+    fn outline_hint_table_with_an_unknown_outlines_object_stops() {
+        let mut inputs = lin3_inputs();
+        let hints = inputs.outline_hints.clone();
+        let mut warnings = Vec::new();
+        let error = lin3_check(
+            &mut inputs,
+            &hints,
+            |pdf| {
+                let missing = pdf.get_object_handle(crate::ObjectRef::new(9999, 0));
+                let root = pdf.root_handle().expect("root");
+                root.replace_key(b"/Outlines", missing)
+                    .expect("replace /Outlines");
+            },
+            &mut warnings,
+        )
+        .expect_err("an outlines object outside the xref table stops the check");
+        assert!(matches!(
+            &error,
+            LinearizationCheckError::Exc(exc)
+                if exc.get_message_detail() == b"unknown object in outlines hint table"
+        ));
+    }
+
+    #[test]
+    fn outline_hint_table_with_a_wrong_first_object_warns() {
+        let mut inputs = lin3_inputs();
+        let mut hints = inputs.outline_hints.clone();
+        hints.first_object += 1;
+        let mut warnings = Vec::new();
+        lin3_check(&mut inputs, &hints, |_| {}, &mut warnings).expect("check runs");
+        assert_eq!(
+            outline_warnings(&warnings),
+            ["incorrect first object number in outline hints table."]
+        );
+    }
+
+    #[test]
+    fn outline_hint_table_with_a_wrong_object_count_warns() {
+        let mut inputs = lin3_inputs();
+        let mut hints = inputs.outline_hints.clone();
+        hints.nobjects += 1;
+        let mut warnings = Vec::new();
+        lin3_check(&mut inputs, &hints, |_| {}, &mut warnings).expect("check runs");
+        assert_eq!(
+            outline_warnings(&warnings),
+            ["incorrect object count in outline hint table"]
+        );
+    }
+
+    #[test]
+    fn compute_hint_data_stops_on_a_first_page_inside_an_object_stream() {
+        // Pages 3 and 5 live in object stream 7; page 3 also points back at
+        // the /Pages node from /PieceInfo and has a content stream with an
+        // indirect /DecodeParms.
+        let file_bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/compat/lin-data-objstm-pages.pdf"
+        ))
+        .to_vec();
+        let mut pdf = Pdf::open(Cursor::new(file_bytes)).expect("fixture should open");
+        // The first page maps to its container, which qpdf's
+        // calculateLinearizationData does not count as the page dictionary.
+        let error = compute_hint_data(&mut pdf)
+            .err()
+            .expect("a compressed first page cannot be linearized");
+        assert_eq!(
+            error.to_string(),
+            "unsupported PDF feature: offset 196: part 6 has other than exactly one object (first page dictionary)"
+        );
+    }
+
+    fn compute_hint_data_error(fixture: &str) -> String {
+        let path = format!(
+            "{}/../../tests/fixtures/compat/{fixture}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let mut pdf = Pdf::open(Cursor::new(std::fs::read(path).expect("read fixture")))
+            .expect("fixture should open");
+        compute_hint_data(&mut pdf)
+            .err()
+            .expect("the layout cannot be linearized")
+            .to_string()
+    }
+
+    #[test]
+    // Pages 2 and 3 share object stream 6, so the container is shared between
+    // them and page 2 has no private page object of its own.
+    fn compute_hint_data_stops_when_later_pages_share_an_object_stream() {
+        assert_eq!(
+            compute_hint_data_error("lin-data-later-pages-share-objstm.pdf"),
+            "unsupported PDF feature: offset 259: unable to linearize page 1"
+        );
+    }
+
+    #[test]
+    fn compute_hint_data_counts_a_direct_outlines_dictionary_as_the_outlines_object() {
+        let mut inputs = lin3_inputs();
+        let root = inputs.pdf.root_handle().expect("root");
+        let outlines = root.try_get_key(b"/Outlines").expect("/Outlines");
+        let first = outlines.try_get_key(b"/First").expect("/First");
+        root.replace_key(
+            b"/Outlines",
+            ObjectHandle::dictionary(vec![(b"/First".to_vec(), first.clone())]),
+        )
+        .expect("replace /Outlines");
+        let computed = compute_hint_data(&mut inputs.pdf).expect("compute hint data");
+        // Like qpdf's optimize, the direct /Outlines dictionary is made
+        // indirect first (lin3 has 111 objects, so it becomes object 112) and
+        // starts the outline hint table.
+        assert_ne!(first.get_obj_gen().get_obj(), 0);
+        assert_eq!(computed.outline_first_object, 112);
+        assert!(computed.outline_nobjects > 0);
+    }
+
     #[test]
     fn qpdf_exception_conversion_preserves_structured_display() {
         let check_error = LinearizationCheckError::from(crate::Error::Exc(crate::Exc::new(
@@ -2069,7 +2173,7 @@ mod tests {
     }
 
     #[test]
-    fn linearization_offset_follows_raw_object_streams_and_detects_cycles() {
+    fn linearization_offset_follows_one_object_stream_level() {
         let object = ObjGen::new(1, 0);
         let stream = ObjGen::new(2, 0);
         let xref = BTreeMap::from([
@@ -2082,13 +2186,14 @@ mod tests {
             ),
             (stream, XrefEntry::Uncompressed { offset: 42 }),
         ]);
+        let pdf = Pdf::empty().expect("empty PDF");
         assert_eq!(
-            super::linearization_offset(&xref, object, &mut BTreeSet::new())
+            super::linearization_offset(&pdf, &xref, object)
                 .expect("follow the compressed entry to its object stream"),
             42
         );
 
-        let cycle = BTreeMap::from([
+        let nested = BTreeMap::from([
             (
                 object,
                 XrefEntry::Compressed {
@@ -2104,12 +2209,19 @@ mod tests {
                 },
             ),
         ]);
-        let error = super::linearization_offset(&cycle, object, &mut BTreeSet::new())
-            .expect_err("a cyclic object-stream chain must terminate");
+        let error = super::linearization_offset(&pdf, &nested, object)
+            .expect_err("an object stream inside an object stream is rejected");
         assert!(matches!(
             error,
-            LinearizationCheckError::InvalidParam { message }
-                if message == "xref object-stream chain cycles at 1 0"
+            LinearizationCheckError::Exc(error) if error.get_message_detail()
+                == b"the object stream containing an object is itself contained in an object stream".as_slice()
+        ));
+        let error = super::linearization_offset(&pdf, &BTreeMap::new(), object)
+            .expect_err("a missing entry is neither type 1 nor type 2");
+        assert!(matches!(
+            error,
+            LinearizationCheckError::Exc(error) if error.get_message_detail()
+                == b"getLinearizationOffset called for xref entry not of type 1 or 2".as_slice()
         ));
     }
 
@@ -2134,6 +2246,7 @@ mod tests {
         ));
         let mut pdf = Pdf::open(Cursor::new(file_bytes.to_vec())).expect("fixture should open");
         let warnings = check_linearization_warnings(&mut pdf, file_bytes, false)
+            .into_result()
             .expect("the two-page fixture should pass all hint checks");
         assert!(warnings.is_empty(), "unexpected warnings: {warnings:?}");
     }
@@ -2155,7 +2268,7 @@ mod tests {
         }
 
         let mut warnings = Vec::new();
-        check_hint_tables(
+        check_hint_tables_computing(
             &mut pdf,
             &pages,
             fixture_hint_input(&file_bytes, &page_hints, &shared_hints, &mut warnings),
@@ -2176,7 +2289,7 @@ mod tests {
             mut page_hints,
             mut shared_hints,
         } = linearized_two_page_inputs();
-        let mut computed = compute_hint_data(&mut pdf, &pages).expect("compute page users");
+        let mut computed = compute_hint_data(&mut pdf).expect("compute page users");
         // Exercise the Part-8 verifier boundary with an object that has a real
         // raw xref row; the production classifier is covered separately.
         computed.part8_objects = vec![pages[1]];
@@ -2191,7 +2304,7 @@ mod tests {
         shared_hints.entries.truncate(1);
 
         let mut warnings = Vec::new();
-        check_hint_tables_with_computed_data(
+        check_hint_tables(
             &mut pdf,
             &pages,
             computed,
@@ -2212,7 +2325,7 @@ mod tests {
             mut page_hints,
             mut shared_hints,
         } = linearized_two_page_inputs();
-        let mut computed = compute_hint_data(&mut pdf, &pages).expect("compute page users");
+        let mut computed = compute_hint_data(&mut pdf).expect("compute page users");
         computed.part8_objects = vec![pages[1]];
         for entry in &mut page_hints.entries {
             entry.nshared_objects = 0;
@@ -2225,7 +2338,7 @@ mod tests {
         shared_hints.entries.truncate(1);
 
         let mut warnings = Vec::new();
-        let error = check_hint_tables_with_computed_data(
+        let error = check_hint_tables(
             &mut pdf,
             &pages,
             computed,
@@ -2234,8 +2347,8 @@ mod tests {
         .expect_err("qpdf treats an unknown first shared object as a hard error");
         assert!(matches!(
             error,
-            LinearizationCheckError::InvalidParam { message }
-                if message == "unknown object in shared object hint table"
+            LinearizationCheckError::Exc(error)
+                if error.get_message_detail() == b"unknown object in shared object hint table".as_slice()
         ));
         assert!(warnings.iter().any(|warning| {
             warning == "first shared object number mismatch: hint table = -1; computed = 1"
@@ -2262,7 +2375,7 @@ mod tests {
         shared_hints.entries[0].nobjects_minus_one = 0x8000_0000;
 
         let mut warnings = Vec::new();
-        check_hint_tables(
+        check_hint_tables_computing(
             &mut pdf,
             &pages,
             fixture_hint_input(&file_bytes, &page_hints, &shared_hints, &mut warnings),
@@ -2274,36 +2387,6 @@ mod tests {
             }),
             "{warnings:?}"
         );
-    }
-
-    #[test]
-    fn check_hint_tables_rejects_shared_object_sequence_integer_overflow() {
-        let LinearizedTwoPageInputs {
-            file_bytes,
-            mut pdf,
-            pages,
-            page_hints,
-            mut shared_hints,
-        } = linearized_two_page_inputs();
-        let mut computed = compute_hint_data(&mut pdf, &pages).expect("compute page users");
-        computed.part8_objects.clear();
-        shared_hints.nshared_total = shared_hints.nshared_first_page + 1;
-        shared_hints.first_shared_obj = i32::MAX as u32 as u64;
-        shared_hints.entries.push(Default::default());
-
-        let mut warnings = Vec::new();
-        let error = check_hint_tables_with_computed_data(
-            &mut pdf,
-            &pages,
-            computed,
-            fixture_hint_input(&file_bytes, &page_hints, &shared_hints, &mut warnings),
-        )
-        .expect_err("the last object number cannot wrap the signed qpdf identity");
-        assert!(matches!(
-            error,
-            LinearizationCheckError::InvalidParam { message }
-                if message == "shared object 4 sequence overflows qpdf int"
-        ));
     }
 
     #[test]
@@ -2320,17 +2403,22 @@ mod tests {
         shared_hints.entries.clear();
 
         let mut warnings = Vec::new();
-        let error = check_hint_tables(
+        let error = check_hint_tables_computing(
             &mut pdf,
             &pages,
             fixture_hint_input(&file_bytes, &page_hints, &shared_hints, &mut warnings),
         )
         .expect_err("page hint identifiers must resolve through the shared table");
-        assert!(matches!(
-            error,
-            LinearizationCheckError::InvalidParam { message }
-                if message == "unable to get object for item 2 in shared objects hint table"
-        ));
+        assert!(
+            matches!(
+                &error,
+                LinearizationCheckError::Exc(error)
+                    if error.get_message_detail()
+                        == b"unable to get object 2 for item in shared objects hint table".as_slice()
+                        && error.get_file_position() == 0
+            ),
+            "{error:?}"
+        );
     }
 
     #[test]
@@ -2345,7 +2433,7 @@ mod tests {
         page_hints.min_nobjects += 1;
 
         let mut warnings = Vec::new();
-        check_hint_tables(
+        check_hint_tables_computing(
             &mut pdf,
             &pages,
             fixture_hint_input(&file_bytes, &page_hints, &shared_hints, &mut warnings),
@@ -2405,6 +2493,7 @@ mod tests {
         ));
         let mut pdf = Pdf::open(Cursor::new(file_bytes.to_vec())).expect("fixture should open");
         let warnings = check_linearization_warnings(&mut pdf, file_bytes, false)
+            .into_result()
             .expect("the fixture is linearized enough to reach every soft-warning check");
         assert!(
             warnings.iter().any(|warning| warning
@@ -2502,12 +2591,14 @@ mod tests {
             .expect("replace the first page with its raw-generation identity");
 
         let error = check_linearization_warnings(&mut pdf, file_bytes, false)
+            .into_result()
             .expect_err("qpdf's missing raw xref row is a linearization warning");
         assert!(
             matches!(
                 &error,
-                LinearizationCheckError::InvalidParam { message }
-                    if message == "getLinearizationOffset called for xref entry not of type 1 or 2"
+                LinearizationCheckError::Exc(error)
+                    if error.get_message_detail()
+                        == b"getLinearizationOffset called for xref entry not of type 1 or 2".as_slice()
             ),
             "expected qpdf's raw xref failure boundary; got {error:?}"
         );
@@ -2541,6 +2632,7 @@ mod tests {
         .expect("replace the page as qpdf replaceObject does");
 
         let warnings = check_linearization_warnings(&mut pdf, file_bytes, false)
+            .into_result()
             .expect("qpdf warns about hint lengths for an in-memory replaced page");
         assert_eq!(
             warnings,
@@ -2573,7 +2665,7 @@ mod tests {
         let shared_resources = pdf
             .make_indirect_from_object_handle(ObjectHandle::dictionary(vec![]))
             .expect("install shared resources");
-        let pages = {
+        let _pages = {
             let mut helper = PageDocumentHelper::new(&mut pdf);
             helper
                 .add_page(
@@ -2596,7 +2688,7 @@ mod tests {
         };
 
         let computed =
-            super::compute_hint_data(&mut pdf, &pages).expect("classify objects by raw page users");
+            super::compute_hint_data(&mut pdf).expect("classify objects by raw page users");
 
         assert!(computed
             .part8_objects

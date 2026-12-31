@@ -92,6 +92,7 @@ impl CompactObjectUserSet {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn contains(&self, user: &ObjectUser) -> bool {
         match self {
             Self::Small(values) => values.binary_search(user).is_ok(),
@@ -99,6 +100,7 @@ impl CompactObjectUserSet {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         match self {
             Self::Small(values) => values.len(),
@@ -125,6 +127,25 @@ pub(crate) struct Optimization {
     /// Object identities present before optimization. Newly minted first-half
     /// plain objects are emitted after qpdf's ObjStm containers.
     pre_optimization_object_refs: Option<BTreeSet<ObjectRef>>,
+    /// qpdf 12.4.2+ linearization categories over the writer's object
+    /// table, when the writer computed them. Boxed so an optimization that
+    /// never linearizes carries one pointer.
+    lin: Option<Box<LinState>>,
+}
+
+/// qpdf 12.4.2+ `Lin` state the linearization writer derives from the
+/// optimization (`Lin::prepare` over the writer's object table).
+#[derive(Debug, Default, Clone)]
+struct LinState {
+    /// `c_outline_data_` object side (`first_object`, `nobjects`); `Some(None)`
+    /// means the categories place no outline object.
+    outline_data: Option<Option<(ObjGen, u32)>>,
+    /// `obj_categories_`.
+    categories: Option<BTreeMap<ObjGen, crate::linearization::lin_data::ObjCategory>>,
+    /// The member -> object stream map those categories were computed over.
+    object_stream_data: BTreeMap<u32, u32>,
+    /// `page_objs_` inverted: the pages after the first that visit each unit.
+    page_units: BTreeMap<u32, BTreeSet<u32>>,
 }
 
 impl Optimization {
@@ -280,6 +301,92 @@ impl Optimization {
         self.pre_optimization_object_refs = Some(refs);
     }
 
+    fn lin_mut(&mut self) -> &mut LinState {
+        self.lin.get_or_insert_with(Box::default)
+    }
+
+    pub(crate) fn set_lin_outline_data(&mut self, data: Option<(ObjGen, u32)>) {
+        self.lin_mut().outline_data = Some(data);
+    }
+
+    pub(crate) fn set_lin_categories(
+        &mut self,
+        categories: BTreeMap<ObjGen, crate::linearization::lin_data::ObjCategory>,
+        object_stream_data: BTreeMap<u32, u32>,
+    ) {
+        let lin = self.lin_mut();
+        lin.categories = Some(categories);
+        lin.object_stream_data = object_stream_data;
+    }
+
+    pub(crate) fn set_lin_page_objs(&mut self, page_objs: &[Vec<i32>]) {
+        let lin = self.lin_mut();
+        lin.page_units.clear();
+        for (page, objects) in page_objs.iter().enumerate().skip(1) {
+            for &object in objects {
+                if let Ok(object) = u32::try_from(object) {
+                    lin.page_units
+                        .entry(object)
+                        .or_default()
+                        .insert(page as u32);
+                } // cov:ignore: page object numbers are positive
+            }
+        }
+    }
+
+    /// The pages after the first whose qpdf 12.4.2+ `page_objs_` list the
+    /// writer unit that carries `object_number`, when the categories exist.
+    pub(crate) fn lin_unit_later_pages(&self, object_number: u32) -> Option<Vec<u32>> {
+        let lin = self.lin.as_deref()?;
+        lin.categories.as_ref()?;
+        let unit = lin
+            .object_stream_data
+            .get(&object_number)
+            .copied()
+            .unwrap_or(object_number);
+        Some(
+            lin.page_units
+                .get(&unit)
+                .map(|pages| pages.iter().copied().collect())
+                .unwrap_or_default(),
+        )
+    }
+
+    /// The category of the writer unit that carries `object_gen`: its object
+    /// stream when it is compressed, else the object itself.
+    pub(crate) fn lin_unit_category(
+        &self,
+        object_gen: ObjGen,
+    ) -> Option<Option<crate::linearization::lin_data::ObjCategory>> {
+        let lin = self.lin.as_deref()?;
+        let unit = u32::try_from(object_gen.get_obj())
+            .ok()
+            .and_then(|number| lin.object_stream_data.get(&number))
+            .map_or(object_gen, |&container| ObjGen::new(container as i32, 0));
+        self.lin_category(unit)
+    }
+
+    pub(crate) fn lin_category(
+        &self,
+        object_gen: ObjGen,
+    ) -> Option<Option<crate::linearization::lin_data::ObjCategory>> {
+        self.lin
+            .as_deref()
+            .and_then(|lin| lin.categories.as_ref())
+            .map(|categories| categories.get(&object_gen).copied())
+    }
+
+    /// qpdf 12.4.2+ `obj_categories_`, when the writer computed them.
+    pub(crate) fn lin_categories_map(
+        &self,
+    ) -> Option<&BTreeMap<ObjGen, crate::linearization::lin_data::ObjCategory>> {
+        self.lin.as_deref().and_then(|lin| lin.categories.as_ref())
+    }
+
+    pub(crate) fn lin_outline_data(&self) -> Option<Option<(ObjGen, u32)>> {
+        self.lin.as_deref().and_then(|lin| lin.outline_data)
+    }
+
     pub(crate) fn pre_optimization_object_refs(&self) -> Option<&BTreeSet<ObjectRef>> {
         self.pre_optimization_object_refs.as_ref()
     }
@@ -331,7 +438,7 @@ impl Optimization {
         Ok(maps)
     }
 
-    fn prepare_pdf<R: Read + Seek>(
+    pub(crate) fn prepare_pdf<R: Read + Seek>(
         pdf: &mut Pdf<R>,
         allow_changes: bool,
     ) -> crate::Result<Option<crate::pages::repair::PreparedPages>> {

@@ -41,6 +41,7 @@ use super::check::{
     load_hint_stream_with_damage, HintStreamLoadError, LinearizationCheckError,
     LinearizationParameterCheck,
 };
+use super::lin_data::{self, LinParts};
 use crate::bit_stream::{BitStream, BitStreamError};
 #[cfg(test)]
 use crate::ObjectRef;
@@ -844,6 +845,9 @@ fn show_with_pdf<R: Read + Seek>(
     // check (`QPDF_linearization.cc:837-846`). The canonical warning route
     // preserves that order; the CLI owns logger emission and exit-3 completion.
     let mut warnings = Vec::new();
+    // qpdf's computed part assignments (`Lin::part4_` .. `part9_`); they stay
+    // empty unless the check gets as far as assigning them.
+    let mut parts = LinParts::default();
 
     // qpdf's showLinearizationData wraps readLinearizationData,
     // checkLinearizationInternal, and dumpLinearizationDataInternal in a single try/catch
@@ -970,14 +974,17 @@ fn show_with_pdf<R: Read + Seek>(
             // 837-846`). Keeping this after both hint streams have loaded is
             // also important for the qpdf damage offset: a failed first load
             // must not be retried after its object has entered the cache.
-            match check_linearization_warnings_with_hint_data(
+            let outcome = check_linearization_warnings_with_hint_data(
                 pdf,
                 file_bytes,
                 true,
                 &hint_dict,
                 &decompressed,
-            ) {
-                Ok(messages) => warnings.extend(messages.into_iter().map(String::into_bytes)),
+                &mut parts,
+            );
+            warnings.extend(outcome.warnings.into_iter().map(String::into_bytes));
+            match outcome.result {
+                Ok(()) => {}
                 // cov:ignore-start: a Cursor<Vec<u8>> cannot produce a source I/O error;
                 // retain the defensive mapping for the generic checker contract.
                 Err(LinearizationCheckError::Io(error)) => {
@@ -1030,6 +1037,7 @@ fn show_with_pdf<R: Read + Seek>(
                 &page_offset,
                 &shared_object,
                 outline.as_ref(),
+                &parts,
             ),
             warnings,
         }),
@@ -1063,6 +1071,7 @@ fn format_dump(
     page_offset: &HPageOffset,
     shared_object: &HSharedObject,
     outline: Option<&HGeneric>,
+    parts: &LinParts,
 ) -> Vec<u8> {
     use std::fmt::Write;
     let mut out = display_name.to_vec();
@@ -1099,6 +1108,7 @@ fn format_dump(
             dump_generic(&mut body, p, g);
         }
     }
+    lin_data::dump_parts(&mut body, parts);
 
     out.extend_from_slice(body.as_bytes());
     out
@@ -1586,7 +1596,14 @@ mod tests {
             nobjects: 0,
             group_length: 0,
         };
-        let dump_no_outline = format_dump(b"f.pdf", &p, &po, &so, Some(&empty_outline));
+        let dump_no_outline = format_dump(
+            b"f.pdf",
+            &p,
+            &po,
+            &so,
+            Some(&empty_outline),
+            &LinParts::default(),
+        );
         assert!(!dump_no_outline
             .windows(b"Outlines Hint Table".len())
             .any(|window| { window == b"Outlines Hint Table" }));
@@ -1598,7 +1615,8 @@ mod tests {
             nobjects: 2,
             group_length: 99,
         };
-        let dump_outline = format_dump(b"f.pdf", &p, &po, &so, Some(&outline));
+        let dump_outline =
+            format_dump(b"f.pdf", &p, &po, &so, Some(&outline), &LinParts::default());
         assert!(dump_outline
             .windows(b"\nOutlines Hint Table\n\n".len())
             .any(|window| window == b"\nOutlines Hint Table\n\n"));

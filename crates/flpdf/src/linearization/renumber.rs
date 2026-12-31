@@ -108,6 +108,9 @@ pub struct RenumberMap {
     /// private, 1 for Part 3 shared, and 2 for UseOutlines objects. Preserve
     /// containers use this to interleave with the correct plain category.
     first_half_category: BTreeMap<ObjGen, u8>,
+    /// The first-page dictionary (`part2[0]`): qpdf pushes it before every
+    /// other `lc_first_page_private` unit (`QPDF_linearization.cc:1514-1517`).
+    first_page_raw: Option<ObjGen>,
 }
 
 /// Sentinel value stored at slots 0 and 1 in `by_new_number`.
@@ -605,6 +608,8 @@ impl RenumberMap {
             first_half_category.insert(*object, 2);
         }
 
+        let first_page_raw = raw_part2.first().copied();
+
         Self {
             by_new_number,
             by_new_raw,
@@ -613,6 +618,7 @@ impl RenumberMap {
             param_dict_slot,
             hint_stream_slot,
             first_half_category,
+            first_page_raw,
         }
     }
 
@@ -1203,13 +1209,22 @@ impl RenumberMap {
             // then observes a different source identity and changes hints.
             if i as u32 >= hint_index_in_first_half {
                 if let Ok(plain_source_number) = u32::try_from(original.get_obj()) {
-                    if let Some(plain_category) = self.first_half_category.get(&original).copied() {
+                    if let Some(plain_category) = self
+                        .first_half_category
+                        .get(&original)
+                        .copied()
+                        .filter(|_| Some(original) != self.first_page_raw)
+                    {
                         for (batch_index, batch) in first_half_batches
                             .iter()
                             .enumerate()
                             .take(first_half_outline_batch_start)
                         {
-                            let Some(source_container_number) = batch.source_container_number
+                            // A generated container keeps the object number
+                            // of its setup placeholder (`newIndirectNull`).
+                            let Some(source_container_number) = batch
+                                .source_container_number
+                                .or_else(|| batch.generated_source.map(|source| source.number))
                             else {
                                 continue;
                             };
@@ -1230,8 +1245,8 @@ impl RenumberMap {
                                     // cov:ignore-end
                                 }
                             };
-                            if batch_category == plain_category
-                                && source_container_number < plain_source_number
+                            if (batch_category, source_container_number)
+                                < (plain_category, plain_source_number)
                             {
                                 emit_first_half_batch_range(
                                     batch_index,

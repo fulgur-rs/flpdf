@@ -1,0 +1,4 @@
+WARNING: lin1.pdf: end of first page section (/E) mismatch: /E = 1827; computed = 3889..3891
+WARNING: lin1.pdf: page 0 has shared identifier entries
+WARNING: lin1.pdf: page 0: shared object 62: in hint table but not computed list
+qpdf: operation succeeded with warnings

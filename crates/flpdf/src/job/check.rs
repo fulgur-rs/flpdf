@@ -881,14 +881,13 @@ fn emit_linearization_check_warnings<R: Read + Seek + 'static>(
     skip_first_page_warning: bool,
 ) -> Result<bool> {
     let diagnostics_seen = diagnostic_count(pdf);
-    match check_linearization_warnings(pdf, source_bytes, skip_first_page_warning) {
-        Ok(messages) => {
-            let has_warnings = !messages.is_empty();
-            for message in messages {
-                push_qpdf_warning(pdf, input_name, message.as_bytes())?;
-            }
-            Ok(has_warnings)
-        }
+    let outcome = check_linearization_warnings(pdf, source_bytes, skip_first_page_warning);
+    let has_warnings = !outcome.warnings.is_empty();
+    for message in outcome.warnings {
+        push_qpdf_warning(pdf, input_name, message.as_bytes())?;
+    }
+    match outcome.result {
+        Ok(()) => Ok(has_warnings),
         Err(LinearizationCheckError::NotLinearized) => Ok(false), // cov:ignore: check_document accepts only a linearized candidate before this helper
         Err(LinearizationCheckError::Exc(error)) => {
             let mut detail = b"error encountered while checking linearization data: ".to_vec();

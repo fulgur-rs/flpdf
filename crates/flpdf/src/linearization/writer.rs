@@ -1521,6 +1521,9 @@ struct FirstPageXrefPatch {
     info_new_ref: Option<ObjectRef>,
     /// `/Size` value (highest object number + 1).
     size: u32,
+    /// Whether the source trailer has a `/Size` key (see
+    /// [`xref_stream::XrefStreamDict::size_key`]).
+    size_key: bool,
     /// Trailer `/ID` placeholder bytes `(id0, id1)`, written into the rebuilt
     /// dict so the deterministic-`/ID` back-patch finds them afterwards.
     id: Option<(Vec<u8>, Vec<u8>)>,
@@ -1754,6 +1757,7 @@ fn write_first_page_xref_stream(
     final_layout: Option<FinalFirstPageXref<'_>>,
 ) -> Result<FirstPageXrefPatch> {
     let final_size = total_count;
+    let size_key = source_trailer.try_has_key(b"/Size")?;
     let first_xref_num = relocation.first_xref_slot;
     // First-half range: objects `[second_half_count, /Size)`.
     let index_start = relocation.second_half_count;
@@ -1793,6 +1797,7 @@ fn write_first_page_xref_stream(
             root: Some(catalog_new_ref),
             root_value: None,
             size: final_size,
+            size_key,
             prev: Some(0),
             canonical_entries: Some(canonical_entries),
             id: id.as_ref().map(|(a, b)| (a.as_slice(), b.as_slice())),
@@ -1817,6 +1822,7 @@ fn write_first_page_xref_stream(
         catalog_new_ref,
         info_new_ref,
         size: final_size,
+        size_key,
         id,
         canonical_entries: canonical_entries.to_vec(),
         encrypt,
@@ -1957,6 +1963,7 @@ fn build_first_page_xref_region(
         root: Some(patch.catalog_new_ref),
         root_value: None,
         size: patch.size,
+        size_key: patch.size_key,
         prev: Some(prev),
         canonical_entries: Some(&patch.canonical_entries),
         id: patch.id.as_ref().map(|(a, b)| (a.as_slice(), b.as_slice())),
@@ -2086,6 +2093,7 @@ fn write_main_xref_stream_and_trailer(
         root: None,
         root_value: None,
         size: main_count,
+        size_key: true,
         prev: None,
         canonical_entries: None,
         id: id.as_ref().map(|(a, b)| (a.as_slice(), b.as_slice())),
@@ -2107,6 +2115,7 @@ fn write_main_xref_stream_and_trailer(
             root: None,
             root_value: None,
             size: main_count,
+            size_key: true,
             prev: None,
             canonical_entries: None,
             id: id.as_ref().map(|(a, b)| (a.as_slice(), b.as_slice())),
@@ -2362,6 +2371,26 @@ fn compute_outline_hint_info<R: Read + Seek>(
         first_object,
         nobjects: units.len() as u32,
     }))
+}
+
+/// qpdf 12.4.2+ `calculateHOutline` inputs from `c_outline_data_`: the
+/// first outline unit's new number and the unit count as the categories
+/// computed them.
+fn outline_data_hint_info(
+    outline_data: Option<(ObjGen, u32)>,
+    renumber: &RenumberMap,
+    objstm_layout: &ObjStmLayout,
+) -> Option<OutlineHintInfo> {
+    let (first, nobjects) = outline_data?;
+    let first_object = first
+        .to_object_ref()
+        .and_then(|object_ref| objstm_layout.member_to_container.get(&object_ref))
+        .map(|&(container_num, _)| container_num)
+        .or_else(|| renumber.new_for_raw(first).map(|new_ref| new_ref.number))?;
+    Some(OutlineHintInfo {
+        first_object,
+        nobjects,
+    })
 }
 
 /// Build the Outlines Hint Table from qpdf's pass-1 measurements
@@ -3414,6 +3443,18 @@ fn part7_owner_for_plan(
     // consumed by linearization; do not reconstruct the complete relation from
     // the filtered plan for each Part-7 member.
     if let Some(optimization) = plan.optimization.as_ref() {
+        // qpdf 12.4.2+: the unit's folded category names its page.
+        if let Some(category) = ObjGen::try_from_object_ref(member)
+            .ok()
+            .and_then(|object_gen| optimization.lin_unit_category(object_gen))
+        {
+            return category
+                .filter(|category| {
+                    category.category()
+                        == crate::linearization::lin_data::Category::OtherPagePrivate
+                })
+                .map(|category| category.pageno() as usize);
+        }
         let owner = source_container_by_member
             .get(&member.number)
             .copied()
@@ -3667,6 +3708,13 @@ fn second_half_container_anchors(
             }
         }
     }
+
+    // The catalog keeps its first-half slot even when the plan lists it with
+    // the remaining objects; it never anchors a second-half container.
+    let catalog = plan
+        .root_ref
+        .and_then(|object_ref| ObjGen::try_from_object_ref(object_ref).ok());
+    plain_ranked.retain(|(object_gen, _)| Some(*object_gen) != catalog);
 
     let member_is_in_route = |member: ObjectRef, route: ContainerPart| -> bool {
         let object_gen =
@@ -3982,6 +4030,7 @@ pub(crate) fn write_linearized_for_pdf_writer<R: Read + Seek>(
             Some(&setup.source_object_stream_data),
             setup.generated_compressible.as_ref(),
             special_streams.map(crate::writer::SpecialStreams::normalized_streams_raw),
+            &setup.generated_object_stream_sources,
         )?;
         // qpdf allocates generated ObjStm placeholders before it removes page
         // and Catalog members from the mapping (QPDFWriter.cc:1970-2005,
@@ -4690,7 +4739,14 @@ fn write_linearized_impl<R: Read + Seek>(
         .as_ref()
         .map(|optimization| optimization.raw_objects_for_root_key(b"Outlines"))
         .unwrap_or_default();
-    let outline_info = compute_outline_hint_info(&outlines, pdf, renumber, &objstm_layout)?;
+    let outline_info = match plan
+        .optimization
+        .as_ref()
+        .and_then(|optimization| optimization.lin_outline_data())
+    {
+        Some(outline_data) => outline_data_hint_info(outline_data, renumber, &objstm_layout),
+        None => compute_outline_hint_info(&outlines, pdf, renumber, &objstm_layout)?, // cov:ignore: the linearization plan always records the outline data
+    };
     // qpdf routes the primary hint stream through its global stream-compression
     // setting as well: Preserve and Uncompress emit the raw bit-packed table
     // without `/Filter`; Compress emits `/FlateDecode`.
@@ -5800,6 +5856,7 @@ mod tests {
             Some(&setup.source_object_stream_data),
             None,
             None,
+            &[],
         )
         .expect("build Preserve linearization plan");
 

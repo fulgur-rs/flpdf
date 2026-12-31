@@ -69,3 +69,6 @@ tests/fixtures/qpdf12-jpeg/*.stderr -text
 tests/fixtures/qpdf12-flate-array/*.pdf -text -diff
 tests/fixtures/qpdf12-flate-array/*.stdout -text
 tests/fixtures/qpdf12-flate-array/*.stderr -text
+tests/fixtures/qpdf12-linearization/*.pdf -text -diff
+tests/fixtures/qpdf12-linearization/*.stdout -text
+tests/fixtures/qpdf12-linearization/*.stderr -text

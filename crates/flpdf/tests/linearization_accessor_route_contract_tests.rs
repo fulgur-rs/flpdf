@@ -178,18 +178,18 @@ fn linearization_plan_page_preflight_uses_raw_page_handles() {
         .expect("raw page preflight end");
     let preflight = &after_preflight[..preflight_end];
     let reads_raw_pages = preflight.contains("PageDocumentHelper::new(pdf).get_all_pages()?");
-    let classifies_raw_page = preflight.contains("first_page_gen");
+    let classifies_raw_page = preflight.contains("first_page.get_obj_gen()");
     let walks_page_handles = preflight.contains("page_handles") && preflight.contains(".iter()");
-    let uses_raw_users = preflight.contains("raw_users_for");
+    let uses_raw_categories = preflight.contains("prepare_pages(");
     assert!(
-        reads_raw_pages && classifies_raw_page && walks_page_handles && uses_raw_users,
-        "linearization plan page checks must retain qpdf raw page identities: get_all_pages={reads_raw_pages}, raw_page={classifies_raw_page}, handles={walks_page_handles}, raw_users={uses_raw_users}"
+        reads_raw_pages && classifies_raw_page && walks_page_handles && uses_raw_categories,
+        "linearization plan page checks must retain qpdf raw page identities: get_all_pages={reads_raw_pages}, raw_page={classifies_raw_page}, handles={walks_page_handles}, raw_categories={uses_raw_categories}"
     );
     assert!(
         !preflight.contains("pages::page_refs"),
         "linearization plan page preflight must not project qpdf pages to ObjectRef"
     );
-    assert!(source.contains("first_page_gen: ObjGen"));
+    assert!(source.contains(".get(&first_page.get_obj_gen())"));
 }
 
 #[test]

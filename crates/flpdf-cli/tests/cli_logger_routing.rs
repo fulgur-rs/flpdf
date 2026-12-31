@@ -103,12 +103,6 @@ fn run_merged_check(program: impl AsRef<std::ffi::OsStr>, args: &[&str], input: 
         .output()
         .unwrap()
 }
-fn split_at_marker<'a>(bytes: &'a [u8], marker: &[u8]) -> Option<(&'a [u8], &'a [u8])> {
-    let index = bytes
-        .windows(marker.len())
-        .position(|window| window == marker)?;
-    Some((&bytes[..index], &bytes[index + marker.len()..]))
-}
 
 fn assert_observables_equal(label: &str, qpdf: &Output, flpdf: &Output, text_output: bool) {
     assert_eq!(flpdf.status.code(), qpdf.status.code(), "{label}: status");
@@ -265,72 +259,43 @@ fn linearize_pass1_artifact_matches_qpdf_12_without_object_streams() {
     );
 }
 
+/// The object-stream sibling of
+/// `linearize_pass1_artifact_matches_qpdf_12_without_object_streams`: qpdf
+/// 12.4.3's `--linearize --static-id --compress-streams=n
+/// --object-streams=generate --linearize-pass1=...` on the 80-page outlines
+/// fixture (see `tests/golden/qpdf12/README.md`).
 #[test]
-fn qpdf_differential_matches_linearize_pass1_artifact() {
-    if !qpdf_available() {
-        return;
-    }
-
+fn linearize_pass1_artifact_matches_qpdf_12_with_object_streams() {
     let directory = tempfile::tempdir().unwrap();
-    // The classic case decodes the content stream with qpdf 12.4.3's
-    // generalized default; it is compared with committed 12.4.3 output in
-    // `linearize_pass1_artifact_matches_qpdf_12_without_object_streams`.
-    {
-        let (name, input, object_streams) = ("objstm", LARGE_LINEARIZED, true);
-        let qpdf_final = directory.path().join(format!("qpdf-{name}-final.pdf"));
-        let qpdf_pass1 = directory.path().join(format!("qpdf-{name}-pass1.pdf"));
-        let flpdf_final = directory.path().join(format!("flpdf-{name}-final.pdf"));
-        let flpdf_pass1 = directory.path().join(format!("flpdf-{name}-pass1.pdf"));
-        let qpdf_pass1_arg = format!("--linearize-pass1={}", qpdf_pass1.display());
-        let flpdf_pass1_arg = format!("--linearize-pass1={}", flpdf_pass1.display());
-
-        let mut qpdf_args = vec!["--linearize", "--static-id", "--compress-streams=n"];
-        if object_streams {
-            qpdf_args.push("--object-streams=generate");
-        }
-        qpdf_args.push(qpdf_pass1_arg.as_str());
-        qpdf_args.push(input);
-        let qpdf = ProcessCommand::new("qpdf")
-            .args(&qpdf_args)
-            .arg(&qpdf_final)
-            .output()
-            .unwrap();
-
-        let mut flpdf_args = vec!["--linearize", "--static-id", "--compress-streams=n"];
-        if object_streams {
-            flpdf_args.push("--object-streams=generate");
-        }
-        flpdf_args.push(flpdf_pass1_arg.as_str());
-        flpdf_args.push(input);
-        let flpdf = ProcessCommand::new(assert_cmd::cargo::cargo_bin!("flpdf"))
-            .args(&flpdf_args)
-            .arg(&flpdf_final)
-            .output()
-            .unwrap();
-
-        assert!(qpdf.status.success(), "{name}: qpdf failed: {qpdf:?}");
-        assert!(flpdf.status.success(), "{name}: flpdf failed: {flpdf:?}");
-        assert_eq!(
-            std::fs::read(&qpdf_final).unwrap(),
-            std::fs::read(&flpdf_final).unwrap(),
-            "{name}: final linearized bytes must remain qpdf-identical"
-        );
-
-        let qpdf_pass1_bytes = std::fs::read(&qpdf_pass1).unwrap();
-        let flpdf_pass1_bytes = std::fs::read(&flpdf_pass1).unwrap();
-        let (qpdf_body, qpdf_comments) = split_at_marker(&qpdf_pass1_bytes, b"% hint_offset=")
-            .expect("qpdf pass-1 debug comments are present");
-        let (flpdf_body, flpdf_comments) = split_at_marker(&flpdf_pass1_bytes, b"% hint_offset=")
-            .expect("flpdf pass-1 debug comments are present");
-        assert_eq!(
-            flpdf_body, qpdf_body,
-            "{name}: pass-1 body must be qpdf-identical"
-        );
-        assert_eq!(
-            flpdf_comments, qpdf_comments,
-            "{name}: pass-1 debug comments must retain qpdf values"
-        );
-    }
+    let final_path = directory.path().join("final.pdf");
+    let pass1_path = directory.path().join("pass1.pdf");
+    let output = ProcessCommand::new(assert_cmd::cargo::cargo_bin!("flpdf"))
+        .args([
+            "--linearize",
+            "--static-id",
+            "--compress-streams=n",
+            "--object-streams=generate",
+        ])
+        .arg(format!("--linearize-pass1={}", pass1_path.display()))
+        .arg(LARGE_LINEARIZED)
+        .arg(&final_path)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "flpdf failed: {output:?}");
+    assert!(
+        std::fs::read(&final_path).unwrap()
+            == include_bytes!(
+                "../../../tests/golden/qpdf12/outlines-80-200-linearize-objstm-compress-n.pdf"
+            ),
+        "final linearized bytes must match qpdf 12.4.3"
+    );
+    assert!(
+        std::fs::read(&pass1_path).unwrap()
+            == include_bytes!(
+                "../../../tests/golden/qpdf12/outlines-80-200-linearize-objstm-compress-n-pass1.pdf"
+            ),
+        "pass-1 bytes, debug comments included, must match qpdf 12.4.3"
+    );
 }
 
 #[test]

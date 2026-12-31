@@ -96,3 +96,43 @@ pub fn first_widget_ref<R: std::io::Read + std::io::Seek>(pdf: &mut Pdf<R>) -> O
         .object_ref()
         .expect("fixture Widget annotation must be indirect")
 }
+
+/// Drop qpdf 12.4.3's "Computed Linearization Part Assignments" sections from
+/// flpdf's `--show-linearization` stdout when the live qpdf that produced
+/// `qpdf_stdout` (qpdf 11.9) does not print them, so the rest of the output can
+/// still be compared byte for byte.
+pub fn without_qpdf12_part_assignments(flpdf_stdout: &[u8], qpdf_stdout: &[u8]) -> Vec<u8> {
+    // Windows console output may end lines with CRLF, so accept both forms.
+    const HEADERS: [&[u8]; 2] = [
+        b"\nComputed Linearization Part Assignments\n\n",
+        b"\r\nComputed Linearization Part Assignments\r\n\r\n",
+    ];
+    let find = |haystack: &[u8]| {
+        HEADERS.iter().find_map(|header| {
+            haystack
+                .windows(header.len())
+                .position(|window| window == *header)
+                .map(|start| (start, header.len()))
+        })
+    };
+    if find(qpdf_stdout).is_some() {
+        return flpdf_stdout.to_vec();
+    }
+    let mut out = Vec::with_capacity(flpdf_stdout.len());
+    let mut rest = flpdf_stdout;
+    while let Some((start, header_len)) = find(rest) {
+        out.extend_from_slice(&rest[..start]);
+        let mut after = &rest[start + header_len..];
+        // The section is "part ..." lines and their " <ids>" continuations.
+        while after.starts_with(b"part ") || after.starts_with(b" ") {
+            let end = after
+                .iter()
+                .position(|&byte| byte == b'\n')
+                .map_or(after.len(), |newline| newline + 1);
+            after = &after[end..];
+        }
+        rest = after;
+    }
+    out.extend_from_slice(rest);
+    out
+}

@@ -378,6 +378,11 @@ impl<R: Read + Seek> Pdf<R> {
         self.resolver.last_offset()
     }
 
+    /// Record a read at `offset` as qpdf's `InputSource::read` does.
+    pub(crate) fn set_source_last_offset(&self, offset: u64) {
+        self.resolver.set_last_offset(offset);
+    }
+
     /// Configure this document as a qpdf source whose lazy stream data must
     /// be materialized when it is copied into another document. This is
     /// qpdf's `QPDF::setImmediateCopyFrom` (`include/qpdf/QPDF.hh:242-257`):

@@ -8,8 +8,7 @@ use std::io::Cursor;
 use std::path::Path;
 
 /// A three-page document where object 6 is an ordinary object of page 1 and
-/// page 2's `/Thumb`. qpdf gives object 6 both `ou_page(1)` and `ou_thumb(2)`,
-/// so its non-zero thumbnail count demotes it from Part 7 to Part 9.
+/// page 2's `/Thumb`.
 fn other_page_object_also_thumbnail_pdf() -> Vec<u8> {
     let mut pdf = Vec::new();
     pdf.extend_from_slice(b"%PDF-1.4\n");
@@ -73,21 +72,24 @@ fn pdf_from_object_bodies(bodies: &[String]) -> Vec<u8> {
     pdf
 }
 
+/// qpdf 12.4.3 gives each object the category of the first traversal that
+/// reaches it (`Lin::prepare`): page 1's `/Resources` reach the font before
+/// page 2's `/Thumb`, so the font stays private to page 1 (part 7).
 #[test]
-fn thumbnail_user_demotes_other_page_private_object_to_part9() {
+fn page_reached_object_with_a_later_thumbnail_user_stays_part7() {
     let mut pdf = Pdf::open(Cursor::new(other_page_object_also_thumbnail_pdf())).unwrap();
     let plan = LinearizationPlan::from_pdf(&mut pdf, false).unwrap();
     let font = ObjectRef::new(6, 0);
 
     assert!(
-        plan.part4_rest.contains(&font),
-        "other-page object with a thumbnail user must be Part 9; part4_rest={:?}",
-        plan.part4_rest
+        plan.part4_other_pages_private.contains(&font),
+        "the font must be private to page 1; part4_other_pages_private={:?}",
+        plan.part4_other_pages_private
     );
     assert!(
-        !plan.part4_other_pages_private.contains(&font),
-        "thumbnail user must exclude the object from Part 7; part4_other_pages_private={:?}",
-        plan.part4_other_pages_private
+        !plan.part4_rest.contains(&font),
+        "the thumbnail user must not move the font to part 9; part4_rest={:?}",
+        plan.part4_rest
     );
 }
 
