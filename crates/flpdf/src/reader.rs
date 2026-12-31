@@ -1115,7 +1115,6 @@ impl<R: Read + Seek> Pdf<R> {
     /// Whether cross-reference table reconstruction has occurred for this document.
     ///
     /// qpdf `m->reconstructed_xref` (`include/qpdf/QPDF.hh:1480`).
-    #[cfg(test)]
     pub(crate) fn reconstructed_xref(&self) -> bool {
         self.resolver.reconstructed_xref()
     }

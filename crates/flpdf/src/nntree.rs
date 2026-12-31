@@ -413,10 +413,23 @@ impl<K: TreeKey> Clone for NNTreeCursor<K> {
     }
 }
 
+/// qpdf 12.4.3 `NNTreeImpl::value_valid`: the per-tree predicate that
+/// decides whether a leaf value is usable (`libqpdf/qpdf/NNTree.hh:200`).
+pub(crate) type ValueValidator = Arc<dyn Fn(&ObjectHandle) -> Result<bool> + Send + Sync>;
+
+/// qpdf 12.4.3's default validator accepts any initialized value
+/// (`libqpdf/NNTree.cc` `QPDFNameTreeObjectHelper` constructor). Every slot
+/// that flpdf reads from an items array is initialized.
+fn accept_any_value() -> ValueValidator {
+    Arc::new(|_| Ok(true))
+}
+
 pub(crate) struct NNTree<K: TreeKey> {
     root: ObjectHandle,
     root_pdf_id: Option<u64>,
     auto_repair: bool,
+    value_valid: ValueValidator,
+    error_count: usize,
     split_threshold: usize,
     max_depth: Option<usize>,
     marker: PhantomData<K>,
@@ -452,6 +465,36 @@ impl NameTree {
             inner: NNTree::new(root, auto_repair),
             cursor_owner: Arc::new(()),
         }
+    }
+
+    /// Wrap an existing name-tree root handle with a value validator.
+    ///
+    /// Traversal skips, with a warning, any value for which `value_validator`
+    /// returns `false`, and [`validate`](Self::validate) and repair treat such
+    /// values as invalid.
+    #[doc(alias = "QPDFNameTreeObjectHelper")]
+    pub fn new_with_validator(
+        root: ObjectHandle,
+        value_validator: impl Fn(&ObjectHandle) -> Result<bool> + Send + Sync + 'static,
+        auto_repair: bool,
+    ) -> Self {
+        Self {
+            inner: NNTree::with_validator(root, Arc::new(value_validator), auto_repair),
+            cursor_owner: Arc::new(()),
+        }
+    }
+
+    /// Check every entry's key type, value and key order.
+    ///
+    /// Returns `true` when the tree is valid. Otherwise warns and, when
+    /// `repair` is `true`, rebuilds the tree from its valid entries before
+    /// returning `false`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the tree cannot be resolved or rebuilt.
+    pub fn validate<R: Read + Seek>(&mut self, pdf: &mut Pdf<R>, repair: bool) -> Result<bool> {
+        self.inner.validate(pdf, repair)
     }
 
     /// Create an empty name tree with an indirect root.
@@ -802,6 +845,36 @@ impl NumberTree {
             inner: NNTree::new(root, auto_repair),
             cursor_owner: Arc::new(()),
         }
+    }
+
+    /// Wrap an existing number-tree root handle with a value validator.
+    ///
+    /// Traversal skips, with a warning, any value for which `value_validator`
+    /// returns `false`, and [`validate`](Self::validate) and repair treat such
+    /// values as invalid.
+    #[doc(alias = "QPDFNumberTreeObjectHelper")]
+    pub fn new_with_validator(
+        root: ObjectHandle,
+        value_validator: impl Fn(&ObjectHandle) -> Result<bool> + Send + Sync + 'static,
+        auto_repair: bool,
+    ) -> Self {
+        Self {
+            inner: NNTree::with_validator(root, Arc::new(value_validator), auto_repair),
+            cursor_owner: Arc::new(()),
+        }
+    }
+
+    /// Check every entry's key type, value and key order.
+    ///
+    /// Returns `true` when the tree is valid. Otherwise warns and, when
+    /// `repair` is `true`, rebuilds the tree from its valid entries before
+    /// returning `false`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the tree cannot be resolved or rebuilt.
+    pub fn validate<R: Read + Seek>(&mut self, pdf: &mut Pdf<R>, repair: bool) -> Result<bool> {
+        self.inner.validate(pdf, repair)
     }
 
     /// Create an empty number tree with an indirect root.
@@ -1166,10 +1239,16 @@ impl NumberTreeCursor {
 
 impl<K: TreeKey> NNTree<K> {
     fn new(root: ObjectHandle, auto_repair: bool) -> Self {
+        Self::with_validator(root, accept_any_value(), auto_repair)
+    }
+
+    fn with_validator(root: ObjectHandle, value_valid: ValueValidator, auto_repair: bool) -> Self {
         Self {
             root,
             root_pdf_id: None,
             auto_repair,
+            value_valid,
+            error_count: 0,
             split_threshold: DEFAULT_SPLIT_THRESHOLD,
             max_depth: None,
             marker: PhantomData,
@@ -1361,6 +1440,14 @@ impl<K: TreeKey> NNTree<K> {
             ));
             // cov:ignore-end
         }
+        // qpdf 12.4.3 NNTreeIterator::insertAfter (`libqpdf/NNTree.cc:353-355`).
+        if !(self.value_valid)(&value)? {
+            return Err(structural_error(
+                &pdf.input_description(),
+                leaf.diagnostic_ref(),
+                "insert: value is invalid",
+            ));
+        }
         self.ensure_split_allocations_available(pdf, allocator, cursor, items.values.len() + 2)?;
         items.values.insert(item_number + 2, raw_key);
         items.values.insert(item_number + 3, value);
@@ -1498,6 +1585,14 @@ impl<K: TreeKey> NNTree<K> {
             ));
             // cov:ignore-end
         };
+        // qpdf 12.4.3 NNTreeImpl::insertFirst (`libqpdf/NNTree.cc:744-746`).
+        if !(self.value_valid)(&value)? {
+            return Err(structural_error(
+                &pdf.input_description(),
+                self.root_node(pdf)?.diagnostic_ref(),
+                "attempting to insert an invalid value",
+            ));
+        }
         self.ensure_split_allocations_available(pdf, allocator, &cursor, items.values.len() + 2)?;
         items.values.insert(0, raw_key);
         items.values.insert(1, value);
@@ -1517,12 +1612,16 @@ impl<K: TreeKey> NNTree<K> {
             canonical_dictionary_key(K::ITEMS_KEY.as_bytes()),
             ObjectHandle::array(Vec::new()),
         )]);
-        let mut replacement = NNTree::<K>::new(replacement_root, false);
+        let mut replacement =
+            NNTree::<K>::with_validator(replacement_root, self.value_valid.clone(), false);
         replacement.root_pdf_id = Some(pdf.unique_id());
 
-        let mut allocator = ObjectAllocator::default();
-        // Repair iterates raw QPDFObjectHandle pairs, matching qpdf's range
-        // loop in NNTreeImpl::repair rather than the typed helper iterator.
+        // qpdf 12.4.3 NNTreeImpl::repair keeps only pairs whose key and value
+        // are valid, ordered and deduplicated by key in a std::map, where a
+        // later value replaces an earlier one but the first key object stays
+        // (`libqpdf/NNTree.cc:655-670`). The range loop walks raw
+        // QPDFObjectHandle pairs, matching the untyped iterator.
+        let mut items: BTreeMap<K::Key, (ObjectHandle, ObjectHandle)> = BTreeMap::new();
         let mut cursor = self.begin_position(pdf, false)?;
         while cursor.positioned() {
             let leaf = cursor
@@ -1530,19 +1629,105 @@ impl<K: TreeKey> NNTree<K> {
                 .clone()
                 .expect("a positioned NNTree cursor retains a leaf");
             let dictionary = self.load_node(pdf, &leaf)?;
-            let items = resolved_array(dictionary.get(K::ITEMS_KEY)?.as_ref())?
+            let values = resolved_array(dictionary.get(K::ITEMS_KEY)?.as_ref())?
                 .expect("a positioned NNTree cursor retains an items array");
             let item_number = cursor
                 .item_number
                 .expect("a positioned NNTree cursor retains an item number");
-            let key = items.values[item_number].clone();
-            let value = items.values[item_number + 1].clone();
-            replacement.insert_pair_with_allocator(pdf, &mut allocator, key, value)?;
+            let key = values.values[item_number].clone();
+            let value = values.values[item_number + 1].clone();
+            if K::is_valid_key(&key)? && (self.value_valid)(&value)? {
+                let typed = K::value_from_handle(&key)?;
+                match items.entry(typed) {
+                    std::collections::btree_map::Entry::Vacant(entry) => {
+                        entry.insert((key, value));
+                    }
+                    std::collections::btree_map::Entry::Occupied(mut entry) => {
+                        entry.get_mut().1 = value;
+                    }
+                }
+            }
             self.increment(pdf, &mut cursor, false, false)?;
+        }
+
+        let mut allocator = ObjectAllocator::default();
+        for (key, value) in items.into_values() {
+            replacement.insert_pair_with_allocator(pdf, &mut allocator, key, value)?;
         }
 
         let replacement = replacement.ensure_root(pdf)?;
         self.replace_root_contents(pdf, replacement)
+    }
+
+    /// qpdf 12.4.3 `NNTreeImpl::validate`: walk every pair, checking key
+    /// type, value validity and strict key order; on the first problem warn
+    /// and, when asked, rebuild the tree (`libqpdf/NNTree.cc:799-826`).
+    pub(crate) fn validate<R: Read + Seek>(
+        &mut self,
+        pdf: &mut Pdf<R>,
+        repair: bool,
+    ) -> Result<bool> {
+        match self.validate_items(pdf) {
+            Ok(()) => Ok(true),
+            Err(Error::Exc(error)) => {
+                if repair {
+                    let root = self.root_node(pdf)?;
+                    let mut detail = b"attempting to repair after error: ".to_vec();
+                    detail.extend_from_slice(error.what_bytes());
+                    self.warn_bytes(pdf, &root, &detail)?;
+                    self.repair(pdf)?;
+                }
+                Ok(false)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn validate_items<R: Read + Seek>(&mut self, pdf: &mut Pdf<R>) -> Result<()> {
+        let mut last_key: Option<K::Key> = None;
+        let mut cursor = self.begin_position(pdf, false)?;
+        while cursor.positioned() {
+            let leaf = cursor
+                .leaf
+                .clone()
+                .expect("a positioned NNTree cursor retains a leaf");
+            let dictionary = self.load_node(pdf, &leaf)?;
+            let values = resolved_array(dictionary.get(K::ITEMS_KEY)?.as_ref())?
+                .expect("a positioned NNTree cursor retains an items array");
+            let item_number = cursor
+                .item_number
+                .expect("a positioned NNTree cursor retains an item number");
+            let root = self.root_node(pdf)?.diagnostic_ref();
+            let key = values.values[item_number].clone();
+            let value = values.values[item_number + 1].clone();
+            if !K::is_valid_key(&key)? {
+                return Err(structural_error(
+                    &pdf.input_description(),
+                    root,
+                    "invalid key in validate",
+                ));
+            }
+            if !(self.value_valid)(&value)? {
+                return Err(structural_error(
+                    &pdf.input_description(),
+                    root,
+                    "invalid value in validate",
+                ));
+            }
+            let key = K::value_from_handle(&key)?;
+            if let Some(last) = &last_key {
+                if K::compare(last, &key) != Ordering::Less {
+                    return Err(structural_error(
+                        &pdf.input_description(),
+                        root,
+                        "keys are not sorted in validate",
+                    ));
+                }
+            }
+            last_key = Some(key);
+            self.increment(pdf, &mut cursor, false, false)?;
+        }
+        Ok(())
     }
 
     fn ensure_split_allocations_available<R: Read + Seek>(
@@ -1954,13 +2139,25 @@ impl<K: TreeKey> NNTree<K> {
             .values
             .get(item_number)
             .expect("a positioned cursor retains its key slot");
-        if let Some(first_key) = resolved_key::<K>(raw_key)? {
-            if K::compare(key, &first_key) == Ordering::Less {
-                return Ok(self.end());
-            }
+        // qpdf 12.4.3 NNTreeImpl::findInternal rejects an invalid first key
+        // or value before comparing (`libqpdf/NNTree.cc:690-702`).
+        let Some(first_key) = resolved_key::<K>(raw_key)? else {
+            return Err(structural_error(
+                &pdf.input_description(),
+                root.diagnostic_ref(),
+                "encountered invalid key in find",
+            ));
+        };
+        if !(self.value_valid)(&items.values[item_number + 1])? {
+            return Err(structural_error(
+                &pdf.input_description(),
+                root.diagnostic_ref(),
+                "encountered invalid value in find",
+            ));
         }
-        // qpdf 11.9.0 initializes its `last_item` check with end(), not
-        // last(), so after-maximum keys intentionally use the general search.
+        if K::compare(key, &first_key) == Ordering::Less {
+            return Ok(self.end());
+        }
 
         let root_diagnostic_ref = root.diagnostic_ref();
         let mut node = root;
@@ -2006,7 +2203,7 @@ impl<K: TreeKey> NNTree<K> {
             let kids_source = dictionary.get("Kids")?;
             let kids = resolved_array(kids_source.as_ref())?;
 
-            if let Some(items) = items.as_ref().filter(|items| !items.values.is_empty()) {
+            if let Some(items) = items.as_ref().filter(|items| items.values.len() > 1) {
                 let index = binary_search(
                     items.values.len() / 2,
                     return_previous_if_missing,
@@ -2032,6 +2229,13 @@ impl<K: TreeKey> NNTree<K> {
                     },
                 )?;
                 if let Some(index) = index {
+                    if !(self.value_valid)(&items.values[2 * index + 1])? {
+                        return Err(structural_error(
+                            &pdf.input_description(),
+                            root_diagnostic_ref,
+                            "encountered invalid value in find",
+                        ));
+                    }
                     cursor.leaf = Some(node);
                     cursor.item_number = Some(2 * index);
                     self.update_current(pdf, &mut cursor, false)?;
@@ -2215,25 +2419,19 @@ impl<K: TreeKey> NNTree<K> {
             let kids_source = dictionary.get("Kids")?;
             let kids = resolved_array(kids_source.as_ref())?;
 
-            if let Some(items) = items.as_ref().filter(|items| !items.values.is_empty()) {
+            // qpdf 12.4.3 NNTreeIterator::deepen takes a leaf only when it
+            // holds at least one key/value pair (`libqpdf/NNTree.cc:500-505`).
+            if let Some(items) = items.as_ref().filter(|items| items.values.len() > 1) {
                 let item_number = if first {
                     0
                 } else {
-                    // qpdf 11.9.0 NNTreeIterator::deepen uses nitems - 2
-                    // verbatim, including value-slot selection in odd arrays.
-                    items.values.len().saturating_sub(2)
+                    // qpdf uses nitems - 2 verbatim, including value-slot
+                    // selection in odd arrays.
+                    items.values.len() - 2
                 };
                 cursor.leaf = Some(node);
                 cursor.item_number = Some(item_number);
                 cursor.current = None;
-                if item_number + 1 >= items.values.len() {
-                    let leaf = cursor.leaf.as_ref().expect("positioned leaf is present");
-                    return Err(structural_error(
-                        &pdf.input_description(),
-                        leaf.diagnostic_ref(),
-                        "update ivalue: items array is too short",
-                    ));
-                }
                 if materialize_current {
                     self.update_current(pdf, cursor, true)?;
                 }
@@ -2247,6 +2445,12 @@ impl<K: TreeKey> NNTree<K> {
                     node: node.clone(),
                     kid_number,
                 });
+                // qpdf 12.4.3 rejects a kid that is not a dictionary before
+                // descending into it (`libqpdf/NNTree.cc:521-525`).
+                if !kid_object.try_is_dictionary()? {
+                    self.warn(pdf, &node, format!("kid number {kid_number} is invalid"))?;
+                    break;
+                }
                 node = self.prepare_kid(pdf, &node, kid_number, kid_object)?;
                 continue;
             }
@@ -2324,6 +2528,13 @@ impl<K: TreeKey> NNTree<K> {
                     cursor.current = None;
                     continue;
                 }
+                // qpdf 12.4.3 also skips a value its validator rejects
+                // (`libqpdf/NNTree.cc:113-123`).
+                if !(self.value_valid)(&items.values[candidate + 1])? {
+                    self.warn(pdf, &leaf, format!("item {} is invalid", candidate + 1))?;
+                    cursor.current = None;
+                    continue;
+                }
                 if materialize_current {
                     self.update_current(pdf, cursor, true)?;
                 } else {
@@ -2369,7 +2580,13 @@ impl<K: TreeKey> NNTree<K> {
                         continue;
                     }
                     cursor.path[last_index].kid_number = kid_number;
-                    let kid = self.prepare_kid(pdf, &parent, kid_number, kid_object)?;
+                    // qpdf's getNextKid hands the sibling straight to deepen,
+                    // which neither warns about nor converts a direct kid it
+                    // starts from (`libqpdf/NNTree.cc:77-90,104-108`).
+                    let kid = match kid_object.object_ref() {
+                        Some(object_ref) => NodeHandle::indirect(object_ref, kid_object),
+                        None => parent.direct_kid(kid_number, kid_object),
+                    };
                     if self.descend(pdf, cursor, kid, !backward, false, false)? {
                         let item_number = cursor
                             .item_number
@@ -2382,8 +2599,16 @@ impl<K: TreeKey> NNTree<K> {
                             .values
                             .get(item_number)
                             .expect("descend selected an in-range key slot");
+                        let raw_value = items.values[item_number + 1].clone();
+                        let leaf = leaf.clone();
                         if !K::is_valid_key(raw_key)? {
-                            self.warn(pdf, leaf, format!("item {item_number} has the wrong type"))?;
+                            self.warn(
+                                pdf,
+                                &leaf,
+                                format!("item {item_number} has the wrong type"),
+                            )?;
+                        } else if !(self.value_valid)(&raw_value)? {
+                            self.warn(pdf, &leaf, format!("item {} is invalid", item_number + 1))?;
                         } else {
                             found_valid_position = true;
                             if materialize_current {
@@ -2550,7 +2775,7 @@ impl<K: TreeKey> NNTree<K> {
     }
 
     fn warn<R: Read + Seek>(
-        &self,
+        &mut self,
         pdf: &mut Pdf<R>,
         node: &NodeHandle,
         message: impl AsRef<str>,
@@ -2559,7 +2784,7 @@ impl<K: TreeKey> NNTree<K> {
     }
 
     fn warn_bytes<R: Read + Seek>(
-        &self,
+        &mut self,
         pdf: &mut Pdf<R>,
         node: &NodeHandle,
         message: &[u8],
@@ -2574,7 +2799,18 @@ impl<K: TreeKey> NNTree<K> {
             object,
             0,
             message,
-        ))
+        ))?;
+        // qpdf 12.4.3 NNTreeImpl::warn gives up once a reconstructed file has
+        // produced more than five tree warnings (`libqpdf/NNTree.cc:31-37`).
+        self.error_count += 1;
+        if self.error_count > 5 && pdf.reconstructed_xref() {
+            return Err(structural_error(
+                &pdf.input_description(),
+                node.diagnostic_ref(),
+                "too many errors - giving up",
+            ));
+        }
+        Ok(())
     }
 
     fn load_node<R: Read + Seek>(

@@ -242,26 +242,57 @@ impl<'a, R: Read + Seek> PageLabelDocumentHelper<'a, R> {
         Self { pdf }
     }
 
-    /// Return the live catalog `/PageLabels` value from the canonical handle
-    /// graph. Values that resolve to null are absent, matching qpdf's
-    /// `QPDF_Dictionary::hasKey` visibility rule.
+    /// Return the catalog `/PageLabels` dictionary, the number tree qpdf
+    /// 12.4.3 keeps when it is a dictionary
+    /// (`QPDFPageLabelDocumentHelper.cc:33-42`). The first use per document
+    /// validates the tree, as qpdf's cached document helper does when it is
+    /// created.
     fn pagelabels_root_handle(&mut self) -> Result<Option<ObjectHandle>> {
+        if !self.pdf.page_labels_validated {
+            self.pdf.page_labels_validated = true;
+            self.validate(true)?;
+        }
+        self.catalog_page_labels()
+    }
+
+    fn catalog_page_labels(&mut self) -> Result<Option<ObjectHandle>> {
         let catalog = self.pdf.root_handle()?;
-        // qpdf's QPDF_Dictionary::hasKey hides values that are null, including
-        // an indirect reference that resolves to null (QPDF_Dictionary.cc:98-101).
-        if !catalog.try_has_key(b"/PageLabels")? {
+        let labels = catalog.try_get_key(b"/PageLabels")?;
+        if !labels.try_is_dictionary()? {
             return Ok(None);
         }
-        Ok(Some(catalog.try_get_key(b"/PageLabels")?))
+        Ok(Some(labels))
+    }
+
+    fn number_tree(root: ObjectHandle) -> crate::nntree::NumberTree {
+        // qpdf 12.4.3 accepts only dictionary page-label values.
+        let mut tree = crate::nntree::NumberTree::new_with_validator(
+            root,
+            |value| value.try_is_dictionary(),
+            true,
+        );
+        tree.set_max_depth(DEFAULT_MAX_TREE_DEPTH);
+        tree
     }
 
     fn pagelabels_tree(&mut self) -> Result<Option<crate::nntree::NumberTree>> {
-        let Some(root) = self.pagelabels_root_handle()? else {
-            return Ok(None);
-        };
-        let mut tree = crate::nntree::NumberTree::new(root);
-        tree.set_max_depth(DEFAULT_MAX_TREE_DEPTH);
-        Ok(Some(tree))
+        Ok(self.pagelabels_root_handle()?.map(Self::number_tree))
+    }
+
+    /// Check the `/PageLabels` number tree and, when `repair` is `true`,
+    /// rebuild it from its valid entries if it is damaged.
+    ///
+    /// Opening the helper's first query on a document already does this once
+    /// with `repair` set.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the tree cannot be resolved or rebuilt.
+    pub fn validate(&mut self, repair: bool) -> Result<()> {
+        if let Some(root) = self.catalog_page_labels()? {
+            Self::number_tree(root).validate(self.pdf, repair)?;
+        }
+        Ok(())
     }
 
     /// Whether the document carries a `/PageLabels` tree with at least the root.
@@ -1369,20 +1400,17 @@ mod tests {
     }
 
     #[test]
-    fn get_label_for_page_reports_qpdf_short_number_tree_error() {
+    fn get_label_for_page_ignores_a_short_number_tree_pair() {
+        // qpdf 12.4.3 validates the tree first; a lone key without a value
+        // is skipped without a warning and the page has no label.
         let mut pdf = pdf_with_pagelabels(vec![ObjectHandle::integer(0)]);
-        let error = pdf
+        let label = pdf
             .page_labels()
             .get_label_for_page(0)
-            .expect_err("qpdf rejects a short /Nums pair during find");
-        assert!(error.to_string().contains("items array is too short"));
-        assert!(pdf
-            .repair_diagnostics()
-            .entries()
-            .iter()
-            .any(|warning| warning
-                .message_string()
-                .contains("update ivalue: items array is too short")));
+            .expect("a short /Nums pair is skipped");
+        assert!(label.is_none());
+        assert!(pdf.repair_diagnostics().entries().is_empty());
+        assert!(!pdf.any_warnings());
     }
 
     #[test]

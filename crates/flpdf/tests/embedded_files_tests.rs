@@ -1459,7 +1459,7 @@ fn helper_lookup_returns_none_for_missing_key_in_existing_tree() {
 }
 
 #[test]
-fn helper_listing_preserves_qpdf_type_warning_for_a_direct_non_string_name_key() {
+fn helper_listing_repairs_a_tree_with_a_direct_non_string_name_key() {
     let mut pdf = open(build_no_names_pdf());
     let filespec = make_filespec(&mut pdf, b"valid.txt");
     filespec.try_is_scalar().expect("resolve filespec");
@@ -1475,12 +1475,18 @@ fn helper_listing_preserves_qpdf_type_warning_for_a_direct_non_string_name_key()
     let names = handle_dictionary(vec![(b"/EmbeddedFiles", tree)]);
     replace_catalog_key(&mut pdf, b"/Names", names);
 
-    assert!(matches!(
-        pdf.embedded_files().get_embedded_files(),
-        Err(Error::Exc(error))
-            if error.get_message_detail()
-                == b"operation for string attempted on object of type name: returning empty string"
-    ));
+    // qpdf 12.4.3 validates the tree when the helper is created; the wrong
+    // key fails validation, so the tree is repaired without that pair.
+    let entries = pdf
+        .embedded_files()
+        .get_embedded_files()
+        .expect("the repaired tree lists the valid entry");
+    assert_eq!(entries.keys().cloned().collect::<Vec<_>>(), [b"valid"]);
+    assert!(pdf.repair_diagnostics().entries().iter().any(|entry| {
+        let detail = String::from_utf8_lossy(entry.get_message_detail());
+        detail.starts_with("attempting to repair after error: ")
+            && detail.ends_with("invalid key in validate")
+    }));
 }
 
 #[test]

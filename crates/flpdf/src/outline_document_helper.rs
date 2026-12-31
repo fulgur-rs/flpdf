@@ -510,7 +510,19 @@ impl<'a, R: Read + Seek> OutlineDocumentHelper<'a, R> {
             if !root.try_is_dictionary()? {
                 return Ok(None);
             }
-            self.names_dest = Some(NameTree::new(root));
+            // qpdf 12.4.3 accepts an array or a dictionary with /D as a named
+            // destination and validates the tree once it has created it
+            // (`QPDFOutlineDocumentHelper.cc:115-126`).
+            let mut tree = NameTree::new_with_validator(
+                root,
+                |value| {
+                    Ok(value.try_is_array()?
+                        || (value.try_is_dictionary()? && value.try_has_key(b"/D")?))
+                },
+                true,
+            );
+            tree.validate(&mut *self.pdf, true)?;
+            self.names_dest = Some(tree);
         }
         let tree = self
             .names_dest
@@ -541,7 +553,15 @@ impl<'a, R: Read + Seek> OutlineDocumentHelper<'a, R> {
         } else {
             None
         };
-        Ok(found.unwrap_or_else(ObjectHandle::null))
+        let Some(found) = found else {
+            return Ok(ObjectHandle::null());
+        };
+        // qpdf 12.4.3 returns a dictionary destination's /D entry
+        // (`QPDFOutlineDocumentHelper.cc:134-137`).
+        if found.try_is_dictionary()? {
+            return found.try_get_key(b"/D");
+        }
+        Ok(found)
     }
 
     fn catalog_value_handle(&mut self, key: &[u8]) -> Result<Option<ObjectHandle>> {

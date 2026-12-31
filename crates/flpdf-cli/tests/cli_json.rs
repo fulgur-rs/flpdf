@@ -325,12 +325,12 @@ fn duplicate_page_inherited_pdf() -> Vec<u8> {
     )
 }
 
-fn short_name_tree_pair_pdf() -> Vec<u8> {
-    build_pdf(
+fn too_many_named_dest_errors_pdf() -> Vec<u8> {
+    let pdf = build_pdf(
         &[
             (
                 1,
-                "<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R /Names << /Dests << /Kids [<< /Names [(m)] >>] >> >> >>",
+                "<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R /Names << /Dests << /Names [(a) 0 (b) 1 (c) 2 (d) 3 (e) 4 (f) 5 (g) 6 (h) 7] >> >> >>",
             ),
             (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
             (
@@ -338,10 +338,17 @@ fn short_name_tree_pair_pdf() -> Vec<u8> {
                 "<< /Resources << >> /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
             ),
             (4, "<< /Type /Outlines /First 5 0 R /Last 5 0 R /Count 1 >>"),
-            (5, "<< /Title (One) /Parent 4 0 R /Dest (m) >>"),
+            (5, "<< /Title (One) /Parent 4 0 R /Dest (a) >>"),
         ],
         1,
-    )
+    );
+    // Point startxref past the table so the xref is reconstructed: qpdf
+    // 12.4.3 then gives up on a name tree after more than five errors, and
+    // the integer destinations are invalid values.
+    let text = String::from_utf8(pdf).unwrap();
+    let (head, tail) = text.rsplit_once("startxref\n").unwrap();
+    let offset: usize = tail.trim_end_matches("\n%%EOF\n").parse().unwrap();
+    format!("{head}startxref\n{}\n%%EOF\n", offset + 3).into_bytes()
 }
 
 fn lazy_malformed_orphan_pdf() -> Vec<u8> {
@@ -645,7 +652,7 @@ fn json_output_dev_full_matches_qpdf_success() {
 
 #[test]
 fn json_fatal_preserves_partial_stdout() {
-    let input = write_temp_pdf(&short_name_tree_pair_pdf());
+    let input = write_temp_pdf(&too_many_named_dest_errors_pdf());
     let output = Command::cargo_bin("flpdf")
         .unwrap()
         .args([
@@ -656,7 +663,9 @@ fn json_fatal_preserves_partial_stdout() {
         .output()
         .unwrap();
 
-    assert!(!output.status.success());
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains("(Name/Number tree node): too many errors - giving up"));
     assert!(output.stdout.starts_with(b"{\n  \"version\": 2,"));
     assert!(!output.stdout.ends_with(b"}\n"));
     assert!(serde_json::from_slice::<serde_json::Value>(&output.stdout).is_err());
@@ -664,7 +673,7 @@ fn json_fatal_preserves_partial_stdout() {
 
 #[test]
 fn json_fatal_preserves_partial_output_file() {
-    let input = write_temp_pdf(&short_name_tree_pair_pdf());
+    let input = write_temp_pdf(&too_many_named_dest_errors_pdf());
     let temp = tempfile::tempdir().unwrap();
     let output_path = temp.path().join("out.json");
     std::fs::write(&output_path, b"pre-existing content").unwrap();

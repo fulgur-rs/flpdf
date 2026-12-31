@@ -843,11 +843,11 @@ fn kids_item_0_is_indirect(root: &ObjectHandle) -> flpdf::Result<bool> {
 
 pub(crate) fn run_test_47<R: Read + Seek>(
     pdf: &mut Pdf<R>,
-    _filename: &[u8],
+    filename: &[u8],
     _arg2: Option<&OsStr>,
     stdout: &mut dyn Write,
-    _stderr: &mut dyn Write,
-    _diagnostics_written: &mut usize,
+    stderr: &mut dyn Write,
+    diagnostics_written: &mut usize,
 ) -> flpdf::Result<()> {
     // qpdf 11.9.0 qpdf/test_driver.cc:1784-1796.
     let root_handle = pdf.root_handle()?;
@@ -860,6 +860,9 @@ pub(crate) fn run_test_47<R: Read + Seek>(
     // (`end < start`) an `npages == 0` document would already produce there.
     let end_idx = npages.checked_sub(1).unwrap_or(-1);
     PageLabelDocumentHelper::new(pdf).get_labels_for_page_range(0, end_idx, 1, &mut labels)?;
+    // qpdf 12.4.3 validates (and repairs) the tree when the helper is first
+    // created, warning on stderr before any label is printed.
+    emit_new_diagnostics(pdf, diagnostics_written, filename, stdout, stderr)?;
     // qpdf's `labels` is a flat `[idx0, dict0, idx1, dict1, ...]` vector
     // (hence its `labels.size() % 2 == 0` assertion); flpdf's
     // `get_labels_for_page_range` returns the same content already paired
@@ -1081,11 +1084,11 @@ pub(crate) fn run_test_48<R: Read + Seek>(
 
 pub(crate) fn run_test_49<R: Read + Seek>(
     pdf: &mut Pdf<R>,
-    _filename: &[u8],
+    filename: &[u8],
     _arg2: Option<&OsStr>,
     stdout: &mut dyn Write,
-    _stderr: &mut dyn Write,
-    _diagnostics_written: &mut usize,
+    stderr: &mut dyn Write,
+    diagnostics_written: &mut usize,
 ) -> flpdf::Result<()> {
     // qpdf 11.9.0 qpdf/test_driver.cc:1923-1937.
     //
@@ -1111,7 +1114,12 @@ pub(crate) fn run_test_49<R: Read + Seek>(
         let mut tree_helper = OutlineDocumentHelper::new(pdf);
         tree_helper.get_tree()?
     };
+    // qpdf 12.4.3 warns about outline loops while constructing the helper.
+    emit_new_diagnostics(pdf, diagnostics_written, filename, stdout, stderr)?;
     let pages = flpdf::PageDocumentHelper::new(pdf).get_all_pages()?;
+    // qpdf's piped stdout is block-buffered while its warnings go straight to
+    // stderr, so every warning precedes the listing. Build the listing first.
+    let mut listing = Vec::new();
     let mut helper = OutlineDocumentHelper::new(pdf);
     for (pageno, page) in pages.into_iter().enumerate() {
         let mut lines: Vec<(String, Vec<u8>)> = Vec::new();
@@ -1121,11 +1129,14 @@ pub(crate) fn run_test_49<R: Read + Seek>(
             lines.push((title, dest));
         }
         for (title, dest) in lines {
-            write!(stdout, "page {pageno}: {title} -> ")?;
-            write_bytes(stdout, &dest)?;
-            writeln!(stdout)?;
+            write!(listing, "page {pageno}: {title} -> ")?;
+            listing.extend_from_slice(&dest);
+            writeln!(listing)?;
         }
     }
+    drop(helper);
+    emit_new_diagnostics(pdf, diagnostics_written, filename, stdout, stderr)?;
+    write_bytes(stdout, &listing)?;
     Ok(())
 }
 

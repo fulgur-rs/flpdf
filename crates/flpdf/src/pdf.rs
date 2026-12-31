@@ -205,6 +205,14 @@ pub struct Pdf<R: Read + Seek + 'static> {
     /// validation, which warns about loops only once per document
     /// (`QPDF::Doc::outlines`, `QPDFOutlineDocumentHelper.cc:28-63`).
     pub(crate) outlines_validated: bool,
+    /// Whether qpdf 12.4.3's per-document page-label helper has validated,
+    /// and if needed repaired, the `/PageLabels` number tree
+    /// (`QPDF::Doc::page_labels`, `QPDFPageLabelDocumentHelper.cc:19-42`).
+    pub(crate) page_labels_validated: bool,
+    /// Whether qpdf 12.4.3's per-document embedded-file helper has validated
+    /// the `/EmbeddedFiles` name tree (`QPDF::Doc::embedded_files`,
+    /// `QPDFEmbeddedFileDocumentHelper.cc:50-77`).
+    pub(crate) embedded_files_validated: bool,
     /// Optional replacement used by the JSON importer while it is building a
     /// new document trailer. Ordinary parsed documents use `trailer` directly.
     pub(crate) trailer_handle_memo: Option<ObjectHandle>,

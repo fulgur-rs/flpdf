@@ -168,9 +168,41 @@ fn json_attachments_preserve_distinct_invalid_explicit_utf8_keys() {
     );
 }
 
+/// Assert the qpdf 12.4.3 outcome for an embedded-files tree whose only
+/// value is not a dictionary. qpdf 12.4.3 validates the tree when the
+/// helper is created and its repair drops the entry, so the attachments
+/// section is empty; qpdf 11.9.0 listed the entry with warnings instead.
+fn assert_invalid_value_tree_is_repaired(name: &str, pdf: Vec<u8>) {
+    let temp = tempfile::tempdir().unwrap();
+    let input = temp.path().join(format!("{name}.pdf"));
+    std::fs::write(&input, pdf).unwrap();
+
+    let flpdf = Command::cargo_bin("flpdf")
+        .unwrap()
+        .args(["--json=2", "--json-key=attachments"])
+        .arg(&input)
+        .output()
+        .unwrap();
+
+    assert_eq!(flpdf.status.code(), Some(3), "status mismatch for {name}");
+    let json: serde_json::Value = serde_json::from_slice(&flpdf.stdout).unwrap();
+    assert_eq!(json["attachments"], serde_json::json!({}), "{name}");
+    let file = input.display();
+    let expected = format!(
+        "WARNING: {file} (Name/Number tree node (object 5)): attempting to repair after error: \
+         {file} (Name/Number tree node (object 5)): invalid value in validate\n\
+         flpdf: operation succeeded with warnings\n"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&flpdf.stderr).replace('\r', ""),
+        expected,
+        "stderr mismatch for {name}"
+    );
+}
+
 #[test]
 fn json_attachments_malformed_outcomes_match_qpdf() {
-    run_json_outcome_probe(
+    assert_invalid_value_tree_is_repaired(
         "scalar-filespec",
         build_pdf(&[
             b"<< /Type /Catalog /Pages 2 0 R /Names 3 0 R >>",
@@ -194,7 +226,7 @@ fn json_attachments_malformed_outcomes_match_qpdf() {
             b"1",
         ]),
     );
-    run_json_outcome_probe(
+    assert_invalid_value_tree_is_repaired(
         "non-dictionary-filespec",
         build_pdf(&[
             b"<< /Type /Catalog /Pages 2 0 R /Names 3 0 R >>",
