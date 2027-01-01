@@ -703,6 +703,51 @@ fn test_104_oscillates_through_a_valid_tree() {
 }
 
 #[test]
+fn test_103_names_a_field_below_a_long_parent_chain() {
+    // qpdf 12.4.4's `test_driver 103 issue-5fxp.pdf 114`
+    // (`qpdf/qtest/interactive-form.test`).
+    driver_output_matches(
+        &qpdf12_driver_fixture(""),
+        &["103", "issue-5fxp.pdf", "114"],
+        "issue-5fxp.out",
+    );
+}
+
+#[test]
+fn test_103_removes_the_invalid_parent_of_top_level_fields() {
+    // qpdf 12.4.4's `test_driver 103 issue-1846.pdf`.
+    driver_output_matches(
+        &qpdf12_driver_fixture(""),
+        &["103", "issue-1846.pdf"],
+        "issue-1846.out",
+    );
+}
+
+#[test]
+fn test_105_truncates_long_fully_qualified_names() {
+    // qpdf 12.4.4's `test_driver 105 minimal.pdf`.
+    driver_output_matches(
+        &qpdf12_driver_fixture(""),
+        &["105", "minimal.pdf"],
+        "issue-5fxpa.out",
+    );
+}
+
+#[test]
+fn test_106_reports_the_write_error_of_a_deterministic_id_write() {
+    // qpdf 12.4.4 runs `test_driver 106` on a larger file
+    // (`qpdf/qtest/deterministic-id.test`); any file of more than 1000
+    // bytes makes the failing pipeline throw, with the same output.
+    driver()
+        .current_dir(qpdf12_driver_fixture(""))
+        .args(["106", "name-tree.pdf"])
+        .assert()
+        .code(0)
+        .stdout("caught: write failed: disk full\ntest 106 done\n")
+        .stderr("");
+}
+
+#[test]
 fn fourth_argument_is_accepted_but_not_used_by_id_one_family() {
     driver()
         .args(["107", minimal_pdf(), "unused"])
