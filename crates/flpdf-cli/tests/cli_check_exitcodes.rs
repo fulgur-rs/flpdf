@@ -780,7 +780,7 @@ fn check_linearized_o_and_t_mismatch_keep_qpdf_warning_order() {
         format!(
             "WARNING: {path}: first page object (/O) mismatch{EOL}\
              WARNING: {path}: space before first xref item (/T) mismatch \
-             (computed = 1524; file = 1525{EOL}\
+             (computed = 1524; file = 1525){EOL}\
              flpdf: operation succeeded with warnings{EOL}"
         )
     );
