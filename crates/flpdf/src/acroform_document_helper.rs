@@ -289,7 +289,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Internal`](crate::Error::Internal) when inspection
+    /// Returns [`Error::Internal`] when inspection
     /// mode is on (see [`crate::global::options::set_inspection_mode`]), or
     /// when [`Self::new`] fails.
     pub fn get(pdf: &'a mut Pdf<R>) -> Result<Self> {

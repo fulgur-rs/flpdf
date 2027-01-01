@@ -4,7 +4,7 @@
 //!
 //! The comments, test-file format, timeouts, output and exit statuses follow
 //! the C++ program. Error text from failing system calls follows
-//! `QUtil::throw_system_error` ("<description>: <strerror>").
+//! `QUtil::throw_system_error` (`"<description>: <strerror>"`).
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
