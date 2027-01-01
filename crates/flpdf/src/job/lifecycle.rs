@@ -5993,7 +5993,10 @@ mod tests {
     #[test]
     fn replace_input_path_needs_an_input_file() {
         let job = Job::new();
-        assert_eq!(job.replace_input_path().expect("no randomness needed"), None);
+        assert_eq!(
+            job.replace_input_path().expect("no randomness needed"),
+            None
+        );
     }
 
     #[test]
