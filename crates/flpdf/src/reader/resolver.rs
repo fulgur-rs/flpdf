@@ -8323,7 +8323,12 @@ mod tests {
                 false,
             )
             .expect_err("decryptStream stage-construction errors propagate");
-        assert!(error.to_string().contains("invalid key/IV length"));
+        // qpdf 12.4.4's RC4 constructor rejects an empty key
+        // (`libqpdf/RC4.cc`).
+        assert!(
+            matches!(&error, Error::System(message) if message == "RC4: unsupported key length"),
+            "{error:?}"
+        );
         assert!(trace.borrow().calls.is_empty(), "the sink is untouched");
         assert!(resolver.repair_diagnostics().entries().is_empty());
     }
@@ -15844,25 +15849,13 @@ mod tests {
         );
     }
 
-    /// Two nested [`super::ResolverHandle::read_stream`] frames each keep their
-    /// own saved offset — a single shared save/restore slot would give the
-    /// outer stream the inner one's position.
-    ///
-    /// **The nesting is only reachable on an error path, and that is a fact
-    /// about the format rather than about this fixture.** Entering
-    /// `read_stream` twice requires the `/Length` reference to resolve to a
-    /// stream, and a stream is not an integer — so qpdf's own
-    /// `length_obj.isInteger()` test (`libqpdf/QPDF.cc:1370`) rejects the outer
-    /// stream whenever the inner frame was entered at all. The inner
-    /// resolution still completes first, which is what makes it observable:
-    /// object 3's payload is asserted directly, and it can only be right if
-    /// its own `stream_offset` was saved and restored while object 2's was
-    /// also live.
-    ///
-    /// The two payloads differ in length and content so a mix-up cannot
-    /// coincide.
+    /// A stream named as another stream's `/Length` is not read: qpdf
+    /// 12.4.4 fails that read (`Objects::readObject`,
+    /// `libqpdf/QPDF_objects.cc`), which leaves the length object null, so
+    /// the outer stream lacks a usable `/Length` and the inner one is null
+    /// from then on.
     #[test]
-    fn nested_stream_length_resolutions_each_restore_their_own_offset() {
+    fn a_stream_used_as_a_length_is_not_read() {
         let outer: &[u8] = b"OUTER-PAYLOAD";
         let inner: &[u8] = b"IN";
 
@@ -15896,14 +15889,19 @@ mod tests {
             .expect("qpdf catches the unusable outer /Length");
         assert!(handle.peek_is_null());
 
+        assert!(pdf.get_object_handle(ObjectRef::new(3, 0)).peek_is_null());
+        let messages: Vec<String> = pdf
+            .repair_diagnostics()
+            .entries()
+            .iter()
+            .map(|diagnostic| diagnostic.message_string())
+            .collect();
         assert_eq!(
-            pdf.get_object_handle(ObjectRef::new(3, 0))
-                .get_raw_stream_data()
-                .expect("read inner raw stream data")
-                .as_slice(),
-            inner,
-            "the inner stream, resolved while the outer frame was live, must \
-             have read from its own saved offset"
+            messages,
+            [
+                "object is a stream but is used as another stream's /Length",
+                "stream dictionary lacks /Length key",
+            ]
         );
         assert!(
             pdf.resolver.core.borrow().resolving.is_empty(),
@@ -16111,12 +16109,12 @@ mod tests {
     /// larger initial stack because stacker's fiber backend has larger debug
     /// frames before it can switch to a grown fiber.
     ///
-    /// The expected outcome is a *diagnosis*: link 1's `/Length` resolves to
-    /// link 2, which is a stream rather than an integer. qpdf reaches the same
-    /// judgement (`/Length key in stream dictionary is not an integer`,
-    /// `libqpdf/QPDF.cc:1379`) and then recovers the length. This test uses
-    /// explicit `repair = false`, so it pins the resolver's warning/null
-    /// fallback rather than the recovery arm.
+    /// The expected outcome is a *diagnosis*: link 1's `/Length` names link
+    /// 2, a stream, which qpdf 12.4.4 refuses to read as a length
+    /// (`libqpdf/QPDF_objects.cc`, `Objects::readObject`); the unreadable
+    /// length then leaves link 1 without one. This test uses explicit
+    /// `repair = false`, so it pins the resolver's warning/null fallback
+    /// rather than the recovery arm.
     #[test]
     fn a_long_chain_of_indirect_lengths_grows_the_stack_instead_of_aborting() {
         // Built inside the closure rather than moved in: `Pdf` and
@@ -16151,13 +16149,19 @@ mod tests {
                     .try_is_scalar()
                     .expect("qpdf catches the unusable chained /Length");
                 assert!(handle.peek_is_null());
-                assert!(pdf
+                let messages: Vec<String> = pdf
                     .repair_diagnostics()
                     .entries()
                     .iter()
-                    .any(|diagnostic| diagnostic
-                        .message_string()
-                        .contains("/Length key in stream dictionary is not an integer")));
+                    .map(|diagnostic| diagnostic.message_string())
+                    .collect();
+                assert_eq!(
+                    messages,
+                    [
+                        "object is a stream but is used as another stream's /Length",
+                        "stream dictionary lacks /Length key",
+                    ]
+                );
             })
             .expect("spawn")
             .join()

@@ -623,13 +623,12 @@ fn resolve_resolves_a_dangling_reference_to_null() {
 
 /// A stream whose `/Length` is an indirect reference forming a cycle
 /// (object 1's `/Length` points at object 2, object 2's `/Length` points
-/// back at object 1 — the same mutual-cycle fixture the legacy engine's own
-/// `qpdf_reader_bounds_unusable_indirect_length_recovery` test exercises)
-/// resolves without hanging or erroring through the canonical resolver when
-/// qpdf-style repair is enabled. The loop guard breaks the cycle and leaves the
-/// slot it fired on null, which is what qpdf reports for it.
+/// back at object 1) resolves without hanging or erroring through the
+/// canonical resolver when qpdf-style repair is enabled. qpdf 12.4.4 does not
+/// read object 2, a stream, as a length, so object 2 is null and object 1's
+/// length is recovered.
 #[test]
-fn resolve_preserves_a_loop_null_in_a_mutual_indirect_stream_length_cycle() {
+fn resolve_recovers_the_length_in_a_mutual_indirect_stream_length_cycle() {
     let bytes = classic_pdf_with_bodies(
         &[
             b"1 0 obj\n<< /Length 2 0 R >>\nstream\nabc\nendstream\nendobj\n",
@@ -652,19 +651,10 @@ fn resolve_preserves_a_loop_null_in_a_mutual_indirect_stream_length_cycle() {
         .try_is_scalar()
         .expect("a cyclic indirect /Length must not error");
 
-    // The slot the loop guard fired on stays null: qpdf caches null there
-    // (`QPDF.cc:1705-1712`) and its outer parse only caches
-    // `if (isUnresolved(og))` (`QPDF.cc:1641-1693`), so the recovery's success
-    // never reaches the cache. Verified against qpdf 11.9.0 on this fixture
-    // shape: `--show-object=1` prints `null` and `--json=2` reports
-    // `"obj:1 0 R": {"value": null}` while object 2 still resolves to a stream.
-    //
-    // An earlier revision asserted `b"abc\n"` here — flpdf's own behavior, not
-    // qpdf's.
-    assert!(
-        handle.is_null(),
-        "the loop guard's null must survive the successful recovery"
-    );
+    // Verified against qpdf 12.4.4 on this fixture shape: object 1 is a
+    // stream with its recovered length and object 2 is null.
+    assert!(handle.try_is_stream().expect("resolved"));
+    assert!(pdf.get_object_handle(ObjectRef::new(2, 0)).is_null());
 }
 
 /// A compressed (ObjStm) member resolves correctly through
