@@ -141,7 +141,7 @@ jobs:
           rustup target add wasm32-wasip1
 
       - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
+        uses: Swatinem/rust-cache@40880b8e0c0c94957362ab1608d2c2b424e2f026
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -202,7 +202,7 @@ jobs:
         run: rustup toolchain install
 
       - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
+        uses: Swatinem/rust-cache@40880b8e0c0c94957362ab1608d2c2b424e2f026
         with:
           shared-key: ${{ matrix.cache-key }}
 
@@ -524,7 +524,7 @@ jobs:
         run: rustup toolchain install
 
       - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
+        uses: Swatinem/rust-cache@40880b8e0c0c94957362ab1608d2c2b424e2f026
         with:
           shared-key: ubuntu-24.04-flpdf-release-ci
 
@@ -577,12 +577,12 @@ jobs:
         run: rustup toolchain install
 
       - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
+        uses: Swatinem/rust-cache@40880b8e0c0c94957362ab1608d2c2b424e2f026
         with:
           shared-key: ubuntu-24.04-flpdf-cov
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@v2.87.28
+        uses: taiki-e/install-action@v2.91.8
         with:
           tool: cargo-llvm-cov
 
@@ -633,14 +633,14 @@ jobs:
         run: scripts/patch-coverage.sh --base "origin/${{ github.base_ref || 'main' }}" --lcov target/patch-cov.lcov
 
       - name: Upload coverage artifact
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: lcov
           path: target/patch-cov.lcov
           if-no-files-found: error
 
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v7.1.1
+        uses: codecov/codecov-action@v7.2.0
         with:
           files: target/patch-cov.lcov
           use_oidc: true
@@ -667,13 +667,13 @@ jobs:
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rust-src
 
       - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
+        uses: Swatinem/rust-cache@40880b8e0c0c94957362ab1608d2c2b424e2f026
         with:
           shared-key: ubuntu-latest-flpdf-fuzz
           workspaces: fuzz
 
       - name: Install cargo-fuzz
-        uses: taiki-e/install-action@v2.87.28
+        uses: taiki-e/install-action@v2.91.8
         with:
           tool: cargo-fuzz
 
@@ -800,7 +800,7 @@ jobs:
       # The survey builds --release with qpdf-zlib-compat, which no other cell
       # here does, so it gets its own key rather than evicting theirs.
       - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
+        uses: Swatinem/rust-cache@40880b8e0c0c94957362ab1608d2c2b424e2f026
         with:
           shared-key: ubuntu-latest-flpdf-qtest
 
@@ -841,13 +841,13 @@ jobs:
 
       # Same build as the qtest job above, so it shares that job's cache.
       - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
+        uses: Swatinem/rust-cache@40880b8e0c0c94957362ab1608d2c2b424e2f026
         with:
           shared-key: ubuntu-latest-flpdf-qtest
           save-if: false
 
       - name: Run the qtest survey on the qpdf 12.4.3 corpus
-        uses: fulgur-rs/flpdf-qtest@09fcc3916de1aef776aa2f81d708b9de7456d4e5 # fix-qdf shim (#188)
+        uses: fulgur-rs/flpdf-qtest@69328a2faee3ea661ac18d13d2cbfd325553103b # fix-qdf shim (#188)
         with:
           upstream: v12.4.3
           # bound-checks 5/6 make flpdf reserve about 6 GiB on this corpus;
