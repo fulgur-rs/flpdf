@@ -147,7 +147,7 @@ impl<'a, R: Read + Seek> EmbeddedFileDocumentHelper<'a, R> {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Internal`](crate::Error::Internal) when inspection
+    /// Returns [`Error::Internal`] when inspection
     /// mode is on (see [`crate::global::options::set_inspection_mode`]).
     pub fn get(pdf: &'a mut Pdf<R>) -> Result<Self> {
         crate::global::Options::no_inspection()?;
