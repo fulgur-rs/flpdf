@@ -4122,17 +4122,9 @@ fn validate_per_page_private_objects(plan: &LinearizationPlan) -> Result<()> {
 fn check_indirect_stream_length_parts<R: Read + Seek>(
     pdf: &mut Pdf<R>,
     plan: &LinearizationPlan,
-    objstm_layout: &ObjStmLayout,
 ) -> Result<()> {
     let mut holds_stream = |objects: &mut dyn Iterator<Item = ObjectRef>| -> Result<bool> {
         for object in objects {
-            if objstm_layout.member_to_container.contains_key(&object)
-                || objstm_layout
-                    .source_container_numbers
-                    .contains(&object.number)
-            {
-                continue;
-            }
             if pdf.get_object_handle(object).try_is_stream()? {
                 return Ok(true);
             }
@@ -4677,7 +4669,7 @@ fn write_linearized_impl<R: Read + Seek>(
     let objstm_layout =
         ObjStmLayout::build_from_batches(&resolved_batch_plan, &container_numbers, renumber)?;
     if indirect_stream_lengths {
-        check_indirect_stream_length_parts(pdf, plan, &objstm_layout)?;
+        check_indirect_stream_length_parts(pdf, plan)?;
     }
 
     // Map each ObjStm container's new object number to the key qpdf uses when
