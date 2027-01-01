@@ -1,0 +1,74 @@
+{
+  "issue-3v42a": [
+    "issue-3v42a.pdf",
+    "a.pdf"
+  ],
+  "issue-3v42b": [
+    "issue-3v42b.pdf",
+    "a.pdf"
+  ],
+  "issue-3v42c": [
+    "issue-3v42c.pdf",
+    "a.pdf"
+  ],
+  "issue-3v42d": [
+    "issue-3v42d.pdf",
+    "a.pdf"
+  ],
+  "issue-3v42e": [
+    "issue-3v42e.pdf",
+    "a.pdf"
+  ],
+  "issue-3pf6": [
+    "--password-is-hex-key",
+    "--password=",
+    "issue-3pf6.pdf",
+    "a.pdf"
+  ],
+  "nontrivial-crypt-filter-json": [
+    "--json=2",
+    "--json-key=encrypt",
+    "nontrivial-crypt-filter.pdf",
+    "--password=asdfqwer"
+  ],
+  "issue-qm2v-check": [
+    "--check",
+    "issue-qm2v.pdf"
+  ],
+  "linearization-page-nshared-objects": [
+    "--check",
+    "linearization-page-nshared-objects.pdf"
+  ],
+  "issue-xp7qa": [
+    "--check",
+    "issue-xp7qa.pdf"
+  ],
+  "issue-xp7qb": [
+    "--check",
+    "issue-xp7qb.pdf"
+  ],
+  "issue-xp7qc": [
+    "--check",
+    "issue-xp7qc.pdf"
+  ],
+  "issue-47qh": [
+    "--check",
+    "issue-47qh.pdf"
+  ],
+  "issue-rqp2": [
+    "--check",
+    "issue-rqp2.pdf"
+  ],
+  "linearized-no-pages": [
+    "--check-linearization",
+    "linearized-no-pages.pdf"
+  ],
+  "empty-pages-dot": [
+    "--empty",
+    "--pages",
+    ".",
+    "1",
+    "--",
+    "a.pdf"
+  ]
+}

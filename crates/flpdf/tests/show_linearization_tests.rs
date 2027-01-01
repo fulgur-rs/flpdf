@@ -147,7 +147,7 @@ fn soft_linearization_warnings_are_returned_without_dropping_the_dump() {
         result.warnings,
         [
             b"first page object (/O) mismatch".to_vec(),
-            b"space before first xref item (/T) mismatch (computed = 1524; file = 1522".to_vec(),
+            b"space before first xref item (/T) mismatch (computed = 1524; file = 1522)".to_vec(),
         ]
     );
 }

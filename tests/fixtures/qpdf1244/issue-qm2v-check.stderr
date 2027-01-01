@@ -1,0 +1,3 @@
+WARNING: issue-qm2v.pdf (Name/Number tree node (object 4)): attempting to repair after error: issue-qm2v.pdf (Name/Number tree node (object 4)): keys are not sorted in validate
+WARNING: issue-qm2v.pdf (Name/Number tree node (object 10)): name/number tree node reachable more than once; stopping iteration over the tree
+qpdf: operation succeeded with warnings

@@ -1,10 +1,10 @@
-//! qpdf 12.4.3 parity for `--show-linearization` and `--check-linearization`.
+//! qpdf 12.4.4 parity for `--show-linearization` and `--check-linearization`.
 //!
 //! qpdf 12.4.2 reworked how objects are assigned to linearization parts; the
 //! checker compares the hint tables with that assignment and the dump ends
 //! with a "Computed Linearization Part Assignments" section. Each case in
 //! `tests/fixtures/qpdf12-linearization/cases.json` runs in the fixture
-//! directory; its exit status, stdout and stderr are qpdf 12.4.3's (see the
+//! directory; its exit status, stdout and stderr are qpdf 12.4.4's (see the
 //! fixture's `generate.py`).
 
 use assert_cmd::Command;
@@ -21,7 +21,7 @@ fn read_text(path: &Path) -> String {
 }
 
 #[test]
-fn linearization_check_and_dump_match_qpdf_12_4_3() {
+fn linearization_check_and_dump_match_qpdf_12_4_4() {
     let cases: serde_json::Map<String, serde_json::Value> =
         serde_json::from_str(&read_text(&fixture_dir().join("cases.json"))).unwrap();
     assert!(!cases.is_empty());
