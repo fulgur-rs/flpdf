@@ -1,0 +1,51 @@
+%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles 4 0 R >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [ 3 0 R ] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 612 792 ] /Resources << >> >>
+endobj
+4 0 obj
+<< /Kids [ 5 0 R 8 0 R 9 0 R ] >>
+endobj
+5 0 obj
+<< /Names [ (a) 6 0 R ] /Limits [ (a) (a) ] >>
+endobj
+6 0 obj
+<< /Type /Filespec /F (a.txt) /UF (a.txt) /EF << /F 7 0 R >> >>
+endobj
+7 0 obj
+<< /Type /EmbeddedFile /Length 2 >>
+stream
+hi
+endstream
+endobj
+8 0 obj
+<< /Names [ ] >>
+endobj
+9 0 obj
+<< /Names [ (b) 10 0 R ] /Limits [ (b) (b) ] >>
+endobj
+10 0 obj
+<< /Type /Filespec /F (b.txt) /UF (b.txt) /EF << /F 7 0 R >> >>
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000009 00000 n 
+0000000092 00000 n 
+0000000151 00000 n 
+0000000241 00000 n 
+0000000290 00000 n 
+0000000352 00000 n 
+0000000431 00000 n 
+0000000502 00000 n 
+0000000534 00000 n 
+0000000597 00000 n 
+trailer << /Size 11 /Root 1 0 R >>
+startxref
+677
+%%EOF

@@ -37,6 +37,8 @@ CASES = {
     "issue-qm2v-check": ["--check", "issue-qm2v.pdf"],
     # The revisit stop while moving to a sibling that is left to visit.
     "issue-qm2v-siblings": ["--list-attachments", "issue-qm2v-siblings.pdf"],
+    # A sibling that cannot be descended into is skipped.
+    "name-tree-empty-kid": ["--list-attachments", "name-tree-empty-kid.pdf"],
     # Linearization hint table bounds.
     "linearization-page-nshared-objects": ["--check", "linearization-page-nshared-objects.pdf"],
     "issue-xp7qa": ["--check", "issue-xp7qa.pdf"],

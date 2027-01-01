@@ -39,6 +39,10 @@
     "--list-attachments",
     "issue-qm2v-siblings.pdf"
   ],
+  "name-tree-empty-kid": [
+    "--list-attachments",
+    "name-tree-empty-kid.pdf"
+  ],
   "linearization-page-nshared-objects": [
     "--check",
     "linearization-page-nshared-objects.pdf"
