@@ -6448,6 +6448,22 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_empty_input_file_name_leaves_the_primary_input_unnamed() {
+        let mut job = Job::new();
+        job.set_input_file("")
+            .expect("qpdf accepts an empty input name");
+        assert!(job.configuration.input_file.is_none());
+        assert!(job.input_name_bytes().is_empty());
+        assert!(
+            !job.configuration.empty_input,
+            "an empty name is not --empty"
+        );
+        job.set_input_file("input.pdf")
+            .expect("an input file can still be given after the empty name");
+        assert_eq!(job.input_name_bytes(), b"input.pdf");
+    }
+
     fn trailer_root_pdf(root: &str) -> Vec<u8> {
         let mut bytes = b"%PDF-1.4\n".to_vec();
         let xref_start = bytes.len();

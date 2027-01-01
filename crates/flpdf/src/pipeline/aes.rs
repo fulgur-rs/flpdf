@@ -847,7 +847,7 @@ mod tests {
                 } else {
                     PlAesPdf::new_decrypt("AES stream decryption", &mut sink, &key).err()
                 }
-                .unwrap_or_else(|| panic!("{key_bytes}-byte key must be rejected"));
+                .expect("a key that is not 16 or 32 bytes must be rejected");
                 assert_eq!(error.to_string(), "unsupported key length");
             }
         }

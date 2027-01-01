@@ -842,6 +842,152 @@ fn linearize_then_qdf_fails_after_part_6_like_qpdf() {
     );
 }
 
+fn pdf_from_objects(objects: &[&[u8]]) -> tempfile::NamedTempFile {
+    let mut bytes = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::with_capacity(objects.len());
+    for object in objects {
+        offsets.push(bytes.len());
+        bytes.extend_from_slice(object);
+    }
+    let start_xref = bytes.len();
+    bytes.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
+    for offset in offsets {
+        bytes.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    bytes.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{start_xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    let mut fixture = tempfile::NamedTempFile::new().unwrap();
+    fixture.write_all(&bytes).unwrap();
+    fixture
+}
+
+const EMPTY_PAGE_CATALOG: &[u8] = b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
+const ONE_PAGE_TREE: &[u8] = b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n";
+const PAGE_WITHOUT_CONTENTS: &[u8] =
+    b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Resources << >> >>\nendobj\n";
+
+/// `/OpenAction` points at a stream: part 4 holds it, so qpdf stops there.
+fn open_action_stream_fixture() -> tempfile::NamedTempFile {
+    pdf_from_objects(&[
+        b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /OpenAction 4 0 R >>\nendobj\n",
+        ONE_PAGE_TREE,
+        PAGE_WITHOUT_CONTENTS,
+        b"4 0 obj\n<< /Length 4 >>\nstream\nq Q\nendstream\nendobj\n",
+    ])
+}
+
+/// Only the second page has contents: the first stream is in part 9.
+fn later_page_stream_fixture() -> tempfile::NamedTempFile {
+    pdf_from_objects(&[
+        EMPTY_PAGE_CATALOG,
+        b"2 0 obj\n<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>\nendobj\n",
+        PAGE_WITHOUT_CONTENTS,
+        b"4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Resources << >> /Contents 5 0 R >>\nendobj\n",
+        b"5 0 obj\n<< /Length 4 >>\nstream\nq Q\nendstream\nendobj\n",
+    ])
+}
+
+fn run_linearize_then_qdf(extra: &[&str], input: &std::path::Path) -> (Output, Output) {
+    let temp = tempfile::tempdir().unwrap();
+    let output = temp.path().join("out.pdf");
+    let mut args = vec!["--static-id"];
+    args.extend_from_slice(extra);
+    args.extend([
+        "--linearize",
+        "--qdf",
+        input.to_str().unwrap(),
+        output.to_str().unwrap(),
+    ]);
+    let qpdf = ShellCommand::new("qpdf")
+        .args(&args)
+        .output()
+        .expect("failed to spawn qpdf");
+    let flpdf = Command::cargo_bin("flpdf")
+        .unwrap()
+        .env("FLPDF_PROGNAME", "qpdf")
+        .args(&args)
+        .output()
+        .unwrap();
+    (qpdf, flpdf)
+}
+
+fn assert_linearize_then_qdf_fails_after(part: u32, extra: &[&str], input: &std::path::Path) {
+    let (qpdf, flpdf) = run_linearize_then_qdf(extra, input);
+    assert_eq!(qpdf.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8_lossy(&qpdf.stderr).replace("\r\n", "\n"),
+        format!("qpdf: error encountered after writing part {part} of linearized data\n")
+    );
+    assert_eq!(flpdf.status.code(), qpdf.status.code());
+    assert_eq!(flpdf.stdout, qpdf.stdout);
+    assert_eq!(
+        String::from_utf8_lossy(&flpdf.stderr),
+        String::from_utf8_lossy(&qpdf.stderr)
+    );
+}
+
+#[test]
+fn linearize_then_qdf_fails_after_part_4_for_an_open_action_stream_like_qpdf() {
+    if skip_if_qpdf_missing() {
+        return;
+    }
+    let input = open_action_stream_fixture();
+    assert_linearize_then_qdf_fails_after(4, &[], input.path());
+}
+
+#[test]
+fn linearize_then_qdf_fails_after_part_9_for_a_later_page_stream_like_qpdf() {
+    if skip_if_qpdf_missing() {
+        return;
+    }
+    let input = later_page_stream_fixture();
+    assert_linearize_then_qdf_fails_after(9, &[], input.path());
+}
+
+/// Objects inside object streams and the source containers themselves are not
+/// written as separate streams, so they do not end a part early.
+#[test]
+fn linearize_then_qdf_skips_object_stream_members_like_qpdf() {
+    if skip_if_qpdf_missing() {
+        return;
+    }
+    let plain = later_page_stream_fixture();
+    let temp = tempfile::tempdir().unwrap();
+    let objstm = temp.path().join("objstm.pdf");
+    let generated = ShellCommand::new("qpdf")
+        .args(["--object-streams=generate"])
+        .arg(plain.path())
+        .arg(&objstm)
+        .output()
+        .expect("failed to spawn qpdf");
+    assert!(generated.status.success(), "{generated:?}");
+    for mode in ["--object-streams=preserve", "--object-streams=generate"] {
+        assert_linearize_then_qdf_fails_after(9, &[mode], &objstm);
+    }
+}
+
+/// With no stream anywhere, qpdf writes a linearized file in QDF form. flpdf
+/// writes its ordinary linearized output there (a recorded deviation), so
+/// only the outcome is compared.
+#[test]
+fn linearize_then_qdf_without_streams_succeeds_like_qpdf() {
+    if skip_if_qpdf_missing() {
+        return;
+    }
+    let input = pdf_from_objects(&[EMPTY_PAGE_CATALOG, ONE_PAGE_TREE, PAGE_WITHOUT_CONTENTS]);
+    let (qpdf, flpdf) = run_linearize_then_qdf(&[], input.path());
+    assert_eq!(qpdf.status.code(), Some(0), "{qpdf:?}");
+    assert_eq!(flpdf.status.code(), Some(0), "{flpdf:?}");
+    assert!(flpdf.stderr.is_empty(), "{flpdf:?}");
+}
+
 /// qpdf applies QDF at the final writer even when a page operation is present.
 /// The top-level alias must therefore preserve the QDF contract after page
 /// selection instead of rejecting or silently dropping it.

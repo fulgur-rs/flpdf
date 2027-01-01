@@ -3764,6 +3764,24 @@ pub(crate) fn collect_content_stream_qpdf_obj_gens(page: &ObjectHandle) -> Resul
 #[cfg(test)]
 mod final_handle_writer_tests {
     use super::*;
+
+    #[test]
+    fn original_id1_reads_a_malformed_id_as_absent_without_warnings() {
+        let string = |bytes: &[u8]| ObjectHandle::string(bytes.to_vec());
+        assert_eq!(
+            original_id1_handle(&ObjectHandle::array(vec![string(b"abc"), string(b"def")]))
+                .unwrap(),
+            Some(b"abc".to_vec())
+        );
+        for malformed in [
+            ObjectHandle::array(Vec::new()),
+            ObjectHandle::array(vec![ObjectHandle::integer(1)]),
+            ObjectHandle::array(vec![string(b"")]),
+            string(b"abc"),
+        ] {
+            assert_eq!(original_id1_handle(&malformed).unwrap(), None);
+        }
+    }
     use crate::encryption::standard::ObjectKeyAlg;
     use crate::encryption::CopyEncryptionSource;
     use crate::pipeline::{PipelineError, PipelineResult};
