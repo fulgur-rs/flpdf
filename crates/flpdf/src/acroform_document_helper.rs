@@ -2271,12 +2271,12 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
             // debug build's frames can still exhaust a small (Windows, 1 MiB)
             // stack before that, so grow the stack here as the other deep
             // walks do. Output is unaffected.
-            let keep = stacker::maybe_grow(
+            let traversed = stacker::maybe_grow(
                 TRAVERSE_FIELD_STACK_RED_ZONE,
                 TRAVERSE_FIELD_STACK_GROWTH_SIZE,
                 || self.traverse_field_handles(kid, Some(&field), depth + 1, cache),
-            )?;
-            if !keep {
+            );
+            if !traversed? {
                 cache.bad_fields.insert(kid_object_gen);
             }
         }
