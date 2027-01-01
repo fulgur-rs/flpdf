@@ -7,7 +7,7 @@ use std::process::Command as ProcessCommand;
 mod text_newlines;
 use text_newlines::normalize_text_newlines;
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn qpdf_available() -> bool {
     let available = ProcessCommand::new("qpdf")
@@ -84,7 +84,7 @@ fn contains(bytes: &[u8], needle: &[u8]) -> bool {
 #[test]
 fn misspelled_trailer_size_key_is_preserved_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("skipping qpdf differential: qpdf 11.9.0 is not available");
+        eprintln!("skipping qpdf differential: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -132,7 +132,7 @@ fn misspelled_trailer_size_key_is_preserved_like_qpdf() {
 #[test]
 fn misspelled_trailer_size_key_is_not_added_to_generated_xref_stream() {
     if !qpdf_available() {
-        eprintln!("skipping qpdf differential: qpdf 11.9.0 is not available");
+        eprintln!("skipping qpdf differential: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -182,7 +182,7 @@ fn misspelled_trailer_size_key_is_not_added_to_generated_xref_stream() {
 #[test]
 fn null_trailer_size_value_is_invisible_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("skipping qpdf differential: qpdf 11.9.0 is not available");
+        eprintln!("skipping qpdf differential: qpdf 12.4.4 is not available");
         return;
     }
 

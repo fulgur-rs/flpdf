@@ -4,7 +4,7 @@ use assert_cmd::Command;
 use std::io::Write;
 use std::process::Command as ProcessCommand;
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn qpdf_available() -> bool {
     ProcessCommand::new("qpdf")
@@ -25,9 +25,9 @@ fn skip_if_qpdf_missing() -> bool {
         return false;
     }
     if std::env::var_os("CI").is_some() {
-        panic!("qpdf version 11.9.0 is required for this differential test");
+        panic!("qpdf version 12.4.4 is required for this differential test");
     }
-    eprintln!("skipping: qpdf version 11.9.0 is not available");
+    eprintln!("skipping: qpdf version 12.4.4 is not available");
     true
 }
 
@@ -179,10 +179,9 @@ fn linearize_keeps_an_other_page_reached_from_the_trailer_private_like_qpdf() {
 }
 
 /// Embed /Pages as a direct dictionary value instead of an indirect
-/// reference. qpdf's object-user walk records `ou_root_key("/Pages")` only
-/// for the indirect object a root key resolves to, so a direct /Pages value
-/// leaves that user set empty and QPDF_linearization.cc:1279-1283 stops the
-/// write.
+/// reference. qpdf 12 assigns parts from each written object's category
+/// (`Lin::prepare`), so the direct tree simply travels with the Catalog and
+/// the file linearizes.
 fn direct_pages_tree_pdf() -> Vec<u8> {
     let mut pdf = b"%PDF-1.3\n".to_vec();
     let catalog = pdf.len();
@@ -204,8 +203,45 @@ fn direct_pages_tree_pdf() -> Vec<u8> {
 }
 
 #[test]
-fn linearize_rejects_a_direct_pages_tree_like_qpdf() {
-    assert_linearize_rejected_like_qpdf(&direct_pages_tree_pdf(), "direct-pages-tree");
+fn linearize_accepts_a_direct_pages_tree_like_qpdf() {
+    if skip_if_qpdf_missing() {
+        return;
+    }
+    let tempdir = tempfile::tempdir().unwrap();
+    let input = tempdir.path().join("direct-pages-tree.pdf");
+    let qpdf_output = tempdir.path().join("qpdf-output.pdf");
+    let flpdf_output = tempdir.path().join("flpdf-output.pdf");
+    std::fs::write(&input, direct_pages_tree_pdf()).unwrap();
+    let qpdf = ProcessCommand::new("qpdf")
+        .args(["--deterministic-id", "--linearize"])
+        .arg(&input)
+        .arg(&qpdf_output)
+        .output()
+        .unwrap();
+    let flpdf = Command::cargo_bin("flpdf")
+        .unwrap()
+        .env("FLPDF_PROGNAME", "qpdf")
+        .args(["--deterministic-id", "--linearize"])
+        .arg(&input)
+        .arg(&flpdf_output)
+        .output()
+        .unwrap();
+    assert_eq!(
+        qpdf.status.code(),
+        Some(0),
+        "qpdf stderr: {:?}",
+        qpdf.stderr
+    );
+    assert_eq!(flpdf.status.code(), qpdf.status.code());
+    assert_eq!(flpdf.stderr, qpdf.stderr);
+    // The hint stream is DEFLATE-compressed, so the bytes match qpdf only
+    // with the zlib backend.
+    if cfg!(feature = "qpdf-zlib-compat") {
+        assert_eq!(
+            std::fs::read(&flpdf_output).unwrap(),
+            std::fs::read(&qpdf_output).unwrap()
+        );
+    }
 }
 
 /// An empty `/Pages` tree (`/Kids []`, `/Count 0`). qpdf's page-refs walk
@@ -298,7 +334,7 @@ fn linearize_no_pages_found_reports_the_offset_qpdf_12_4_3_last_read() {
     assert_eq!(
         String::from_utf8_lossy(&output.stderr).replace("\r\n", "\n"),
         format!(
-            "qpdf: {} (offset 245): no pages found while calculating linearization data\n",
+            "qpdf: {} (offset 245): part 6 has other than exactly one object (first page dictionary)\n",
             input.display()
         )
     );

@@ -115,7 +115,7 @@ fn overlay_underlay_transport_matches_qpdf_with_and_without_job_json() {
             .lines()
             .next()
             .map(str::trim),
-        Some("qpdf version 11.9.0")
+        Some("qpdf version 12.4.4")
     );
 
     let directory = tempfile::tempdir().unwrap();
@@ -1702,7 +1702,7 @@ fn job_json_file_copy_encryption_reaches_the_writer() {
         .output()
         .unwrap();
     assert!(
-        qpdf.status.success(),
+        qpdf_check_passes(&qpdf),
         "qpdf must authenticate copied encryption: {qpdf:?}"
     );
 }
@@ -1753,7 +1753,10 @@ fn job_json_plaintext_copy_encryption_is_a_noop_and_disables_primary_preservatio
         .arg(&output)
         .output()
         .unwrap();
-    assert!(check.status.success(), "qpdf must check output: {check:?}");
+    assert!(
+        qpdf_check_passes(&check),
+        "qpdf must check output: {check:?}"
+    );
 }
 
 #[test]
@@ -1793,7 +1796,7 @@ fn job_json_file_password_mode_reaches_encryption_writer() {
         .output()
         .unwrap();
     assert!(
-        qpdf.status.success(),
+        qpdf_check_passes(&qpdf),
         "passwordMode=hex-bytes must decode encryption passwords: {qpdf:?}"
     );
 }
@@ -3401,7 +3404,7 @@ fn job_json_file_flatten_annotations_modes_follow_qpdf_flag_masks() {
                 .count();
             assert_eq!(
                 qpdf_drawn, expected_drawn,
-                "qpdf 11.9.0 must draw the expected annotations for flattenAnnotations={mode}"
+                "qpdf 12.4.4 must draw the expected annotations for flattenAnnotations={mode}"
             );
             assert_eq!(
                 qpdf_drawn, drawn,
@@ -4550,4 +4553,14 @@ fn password_file_is_directory_matches_qpdf_via_job_json_member() {
     assert_eq!(flpdf.status.code(), qpdf.status.code());
     assert_eq!(flpdf.stdout, qpdf.stdout);
     assert_eq!(flpdf.stderr, qpdf.stderr);
+}
+
+/// Whether `qpdf --check` accepted a file, counting a file without pages as
+/// accepted: qpdf 12 reports an empty page tree as a check error
+/// (`QPDFJob.cc:768-770`) even when everything else is intact.
+fn qpdf_check_passes(output: &std::process::Output) -> bool {
+    output.status.success()
+        || (output.status.code() == Some(2)
+            && String::from_utf8_lossy(&output.stderr).replace("\r\n", "\n")
+                == "ERROR: file does not contain any pages\nqpdf: errors detected\n")
 }

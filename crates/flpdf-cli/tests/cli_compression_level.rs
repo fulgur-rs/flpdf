@@ -203,7 +203,7 @@ fn qpdf_11_9_available() -> bool {
                 && String::from_utf8_lossy(&output.stdout)
                     .lines()
                     .next()
-                    .is_some_and(|line| line.trim() == "qpdf version 11.9.0")
+                    .is_some_and(|line| line.trim() == "qpdf version 12.4.4")
         })
         .unwrap_or(false)
 }
@@ -212,7 +212,7 @@ fn qpdf_11_9_available() -> bool {
 #[test]
 fn top_level_compression_levels_match_qpdf_11_9_byte_for_byte() {
     if !qpdf_11_9_available() {
-        eprintln!("qpdf 11.9.0 not available; skipping byte differential");
+        eprintln!("qpdf 12.4.4 not available; skipping byte differential");
         return;
     }
 
@@ -231,10 +231,10 @@ fn top_level_compression_levels_match_qpdf_11_9_byte_for_byte() {
             .arg(&input)
             .arg(&qpdf_output)
             .status()
-            .expect("qpdf 11.9.0 must spawn")
+            .expect("qpdf 12.4.4 must spawn")
             .success()
             .then_some(())
-            .expect("qpdf 11.9.0 rewrite must succeed");
+            .expect("qpdf 12.4.4 rewrite must succeed");
         Command::cargo_bin("flpdf")
             .unwrap()
             .args([
@@ -251,7 +251,7 @@ fn top_level_compression_levels_match_qpdf_11_9_byte_for_byte() {
         assert_eq!(
             std::fs::read(&flpdf_output).unwrap(),
             std::fs::read(&qpdf_output).unwrap(),
-            "top-level compression level {level} must match qpdf 11.9.0"
+            "top-level compression level {level} must match qpdf 12.4.4"
         );
     }
 }

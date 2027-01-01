@@ -751,8 +751,11 @@ fn qdf_object_streams_disable_matches_qpdf() {
         .any(|w| w == b"/Type /XRef"));
 }
 
+/// qpdf 12.4.4 ignores `--linearize` once `--qdf` is set
+/// (`Writer::Config::linearize`, `QPDFWriter.cc:807-816`), so the output is a
+/// plain QDF file.
 #[test]
-fn qdf_linearize_matches_qpdf_rewrite() {
+fn qdf_then_linearize_writes_qdf_like_qpdf() {
     if skip_if_qpdf_missing() {
         return;
     }
@@ -767,7 +770,7 @@ fn qdf_linearize_matches_qpdf_rewrite() {
         .arg(&qpdf_output)
         .output()
         .expect("failed to spawn qpdf");
-    assert!(qpdf.status.success(), "qpdf QDF linearization failed");
+    assert!(qpdf.status.success(), "qpdf --qdf --linearize failed");
 
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
@@ -782,84 +785,60 @@ fn qdf_linearize_matches_qpdf_rewrite() {
         .unwrap();
     assert!(
         flpdf.status.success(),
-        "flpdf QDF linearization failed: {}",
+        "flpdf --qdf --linearize failed: {}",
         String::from_utf8_lossy(&flpdf.stderr)
     );
     assert_eq!(flpdf.stdout, qpdf.stdout);
     assert_eq!(flpdf.stderr, qpdf.stderr);
-
-    let check = qpdf_check(&flpdf_output);
-    assert!(
-        check.success(),
-        "flpdf QDF linearized output must pass qpdf --check"
-    );
     let rendered = std::fs::read(&flpdf_output).unwrap();
-    assert!(!rendered.starts_with(b"%QDF-"));
+    assert!(rendered.starts_with(b"%PDF-"));
+    assert!(rendered
+        .windows(b"%QDF-1.0".len())
+        .any(|window| window == b"%QDF-1.0"));
     assert!(!rendered
-        .windows(b"Original object ID".len())
-        .any(|window| { window == b"Original object ID" }));
-
-    #[cfg(feature = "qpdf-zlib-compat")]
-    assert_eq!(
-        rendered,
-        std::fs::read(&qpdf_output).unwrap(),
-        "rewrite --qdf --linearize must match qpdf after QDF is dropped"
-    );
+        .windows(b"/Linearized".len())
+        .any(|window| window == b"/Linearized"));
+    assert_eq!(rendered, std::fs::read(&qpdf_output).unwrap());
 }
 
+/// With `--linearize` first, qpdf 12.4.4 keeps QDF's indirect stream lengths
+/// for the linearized writer, which then stops at its part-6 object count
+/// check (`QPDFWriter.cc:2878-2881`).
 #[test]
-fn qdf_linearize_matches_qpdf_top_level() {
+fn linearize_then_qdf_fails_after_part_6_like_qpdf() {
     if skip_if_qpdf_missing() {
         return;
     }
     let input = fixture_with_stream();
     let temp = tempfile::tempdir().unwrap();
-    let qpdf_output = temp.path().join("qpdf.pdf");
-    let flpdf_output = temp.path().join("flpdf.pdf");
-
+    let output = temp.path().join("out.pdf");
+    let args = [
+        "--static-id",
+        "--linearize",
+        "--qdf",
+        input.path().to_str().unwrap(),
+        output.to_str().unwrap(),
+    ];
     let qpdf = ShellCommand::new("qpdf")
-        .args(["--static-id", "--qdf", "--linearize"])
-        .arg(input.path())
-        .arg(&qpdf_output)
+        .args(args)
         .output()
         .expect("failed to spawn qpdf");
-    assert!(qpdf.status.success(), "qpdf QDF linearization failed");
-
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
-        .args([
-            "--static-id",
-            "--qdf",
-            "--linearize",
-            input.path().to_str().unwrap(),
-            flpdf_output.to_str().unwrap(),
-        ])
+        .env("FLPDF_PROGNAME", "qpdf")
+        .args(args)
         .output()
         .unwrap();
-    assert!(
-        flpdf.status.success(),
-        "flpdf QDF linearization failed: {}",
-        String::from_utf8_lossy(&flpdf.stderr)
-    );
-    assert_eq!(flpdf.stdout, qpdf.stdout);
-    assert_eq!(flpdf.stderr, qpdf.stderr);
-
-    let check = qpdf_check(&flpdf_output);
-    assert!(
-        check.success(),
-        "flpdf QDF linearized output must pass qpdf --check"
-    );
-    let rendered = std::fs::read(&flpdf_output).unwrap();
-    assert!(!rendered.starts_with(b"%QDF-"));
-    assert!(!rendered
-        .windows(b"Original object ID".len())
-        .any(|window| { window == b"Original object ID" }));
-
-    #[cfg(feature = "qpdf-zlib-compat")]
+    assert_eq!(qpdf.status.code(), Some(2));
     assert_eq!(
-        rendered,
-        std::fs::read(&qpdf_output).unwrap(),
-        "top-level --qdf --linearize must match qpdf after QDF is dropped"
+        String::from_utf8_lossy(&qpdf.stderr).replace("\r\n", "\n"),
+        "qpdf: error encountered after writing part 6 of linearized data\n"
+    );
+    assert_eq!(flpdf.status.code(), qpdf.status.code());
+    assert_eq!(flpdf.stdout, qpdf.stdout);
+    assert_eq!(
+        String::from_utf8_lossy(&flpdf.stderr),
+        String::from_utf8_lossy(&qpdf.stderr)
     );
 }
 

@@ -21,7 +21,7 @@ use std::process::Command as Shell;
 const QPDF: &str = "/usr/bin/qpdf";
 
 /// The qpdf release this parity test's expected behaviour was derived from.
-const EXPECTED_QPDF_VERSION: &str = "11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "12.4.4";
 
 fn qpdf_available() -> bool {
     if !Path::new(QPDF).exists() {
@@ -234,7 +234,7 @@ fn flpdf_pagelabels_json(path: &Path) -> Vec<u8> {
 fn cli_pages_preserves_explicit_empty_nonempty_and_absent_prefix() {
     if !qpdf_available() {
         eprintln!(
-            "[SKIP cli_pages_pagelabels_qpdf] {} 11.9.0 not on PATH — set QPDF env or install to run",
+            "[SKIP cli_pages_pagelabels_qpdf] {} 12.4.4 not on PATH — set QPDF env or install to run",
             QPDF
         );
         return;
@@ -358,7 +358,7 @@ fn cli_pages_preserves_explicit_empty_nonempty_and_absent_prefix() {
 fn cli_pages_preserves_non_string_prefix_values_like_qpdf() {
     if !qpdf_available() {
         eprintln!(
-            "[SKIP cli_pages_pagelabels_qpdf] {} 11.9.0 not on PATH — set QPDF env or install to run",
+            "[SKIP cli_pages_pagelabels_qpdf] {} 12.4.4 not on PATH — set QPDF env or install to run",
             QPDF
         );
         return;
@@ -405,7 +405,7 @@ fn cli_pages_preserves_non_string_prefix_values_like_qpdf() {
 #[test]
 fn cli_pages_subset_reconstructs_labels_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_pagelabels_qpdf] {} 11.9.0 not on PATH — set QPDF env or install to run", QPDF);
+        eprintln!("[SKIP cli_pages_pagelabels_qpdf] {} 12.4.4 not on PATH — set QPDF env or install to run", QPDF);
         return;
     }
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -471,7 +471,7 @@ fn cli_pages_subset_reconstructs_labels_like_qpdf() {
 fn cli_pages_preserves_indirect_label_qdf_original_object_ids_like_qpdf() {
     if !qpdf_available() {
         eprintln!(
-            "[SKIP cli_pages_pagelabels_qpdf] {} 11.9.0 not on PATH",
+            "[SKIP cli_pages_pagelabels_qpdf] {} 12.4.4 not on PATH",
             QPDF
         );
         return;
@@ -525,7 +525,7 @@ fn cli_pages_preserves_indirect_label_qdf_original_object_ids_like_qpdf() {
 fn cli_split_pages_rejects_indirect_label_handles_like_qpdf() {
     if !qpdf_available() {
         eprintln!(
-            "[SKIP cli_pages_pagelabels_qpdf] {} 11.9.0 not on PATH",
+            "[SKIP cli_pages_pagelabels_qpdf] {} 12.4.4 not on PATH",
             QPDF
         );
         return;
@@ -566,7 +566,7 @@ fn cli_split_pages_rejects_indirect_label_handles_like_qpdf() {
 fn cli_empty_pages_rejects_destroyed_indirect_label_handles_like_qpdf() {
     if !qpdf_available() {
         eprintln!(
-            "[SKIP cli_pages_pagelabels_qpdf] {} 11.9.0 not on PATH",
+            "[SKIP cli_pages_pagelabels_qpdf] {} 12.4.4 not on PATH",
             QPDF
         );
         return;
@@ -623,7 +623,7 @@ fn cli_empty_pages_rejects_destroyed_indirect_label_handles_like_qpdf() {
 #[test]
 fn cli_pages_without_source_labels_has_none() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_pagelabels_qpdf] {} 11.9.0 not on PATH — set QPDF env or install to run", QPDF);
+        eprintln!("[SKIP cli_pages_pagelabels_qpdf] {} 12.4.4 not on PATH — set QPDF env or install to run", QPDF);
         return;
     }
     let tmp = tempfile::tempdir().expect("tempdir");

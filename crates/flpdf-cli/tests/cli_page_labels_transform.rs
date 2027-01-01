@@ -21,7 +21,7 @@ fn run_qpdf(args: &[&Path]) -> Output {
     ProcessCommand::new("qpdf")
         .args(args)
         .output()
-        .expect("qpdf 11.9.0 is available")
+        .expect("qpdf 12.4.4 is available")
 }
 
 fn show_catalog(path: &Path) -> String {
@@ -29,7 +29,7 @@ fn show_catalog(path: &Path) -> String {
         .arg("--show-object=1")
         .arg(path)
         .output()
-        .expect("show Catalog with qpdf 11.9.0");
+        .expect("show Catalog with qpdf 12.4.4");
     assert!(
         output.status.success(),
         "qpdf --show-object=1 failed: {}",
@@ -41,7 +41,7 @@ fn show_catalog(path: &Path) -> String {
 #[test]
 fn top_level_set_page_labels_matches_qpdf_raw_catalog_shape() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_page_labels_transform] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_page_labels_transform] qpdf 12.4.4 is unavailable");
         return;
     }
     let tempdir = tempfile::tempdir().expect("temporary directory");
@@ -85,7 +85,7 @@ fn top_level_set_page_labels_matches_qpdf_raw_catalog_shape() {
 #[test]
 fn direct_root_set_page_labels_matches_qpdf_bytes() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_page_labels_transform] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_page_labels_transform] qpdf 12.4.4 is unavailable");
         return;
     }
     let input = fixture("compat/direct-root-one-page.pdf");
@@ -138,7 +138,7 @@ fn direct_root_set_page_labels_matches_qpdf_bytes() {
 #[test]
 fn top_level_remove_page_labels_removes_catalog_key() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_page_labels_transform] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_page_labels_transform] qpdf 12.4.4 is unavailable");
         return;
     }
     let tempdir = tempfile::tempdir().expect("temporary directory");
@@ -172,7 +172,7 @@ fn top_level_remove_page_labels_removes_catalog_key() {
 #[test]
 fn pages_remove_page_labels_runs_after_page_selection() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_page_labels_transform] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_page_labels_transform] qpdf 12.4.4 is unavailable");
         return;
     }
     let tempdir = tempfile::tempdir().expect("temporary directory");
@@ -227,7 +227,7 @@ fn pages_remove_page_labels_runs_after_page_selection() {
 #[test]
 fn native_rewrite_uses_the_same_canonical_page_label_consumer() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_page_labels_transform] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_page_labels_transform] qpdf 12.4.4 is unavailable");
         return;
     }
     let tempdir = tempfile::tempdir().expect("temporary directory");
@@ -246,7 +246,7 @@ fn native_rewrite_uses_the_same_canonical_page_label_consumer() {
 #[test]
 fn top_level_set_page_labels_rejects_invalid_spec_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_page_labels_transform] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_page_labels_transform] qpdf 12.4.4 is unavailable");
         return;
     }
     let tempdir = tempfile::tempdir().expect("temporary directory");
@@ -282,7 +282,7 @@ fn top_level_set_page_labels_rejects_invalid_spec_like_qpdf() {
 #[test]
 fn page_label_option_table_diagnostics_match_qpdf() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_page_labels_transform] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_page_labels_transform] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -305,10 +305,10 @@ fn page_label_option_table_diagnostics_match_qpdf() {
     assert_eq!(qpdf_unterminated.status.code(), Some(2));
     assert_eq!(flpdf_unterminated.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&qpdf_unterminated.stderr)
-        .contains("missing -- at end of set page labels options"));
+        .contains("missing -- at end of set-page-labels options"));
     assert!(
         String::from_utf8_lossy(&flpdf_unterminated.stderr)
-            .contains("missing -- at end of set page labels options"),
+            .contains("missing -- at end of set-page-labels options"),
         "flpdf stderr: {}",
         String::from_utf8_lossy(&flpdf_unterminated.stderr)
     );
@@ -355,7 +355,7 @@ fn page_label_option_table_diagnostics_match_qpdf() {
             .output()
             .expect("run flpdf");
         let expected = format!(
-            "unrecognized argument {option} (set page labels options must be terminated with --)"
+            "unrecognized argument {option} (set-page-labels options must be terminated with --)"
         );
         assert_eq!(
             qpdf.status.code(),
@@ -385,7 +385,7 @@ fn page_label_option_table_diagnostics_match_qpdf() {
 #[test]
 fn page_label_spec_validation_precedes_extra_positional_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_page_labels_transform] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_page_labels_transform] qpdf 12.4.4 is unavailable");
         return;
     }
 

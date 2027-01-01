@@ -1,7 +1,7 @@
 //! qpdf parity coverage for `flpdf --linearize` (and the top-level
 //! `flpdf --linearize INPUT OUTPUT` shorthand) on encrypted inputs. The
-//! encrypted fixtures in this file intentionally have no pages; qpdf 11.9.0
-//! reports the same "no pages found while calculating linearization data"
+//! encrypted fixtures in this file intentionally have no pages; qpdf 12.4.4
+//! reports the same "part 6 has other than exactly one object (first page dictionary)"
 //! diagnostic before it can emit an output.
 
 use assert_cmd::Command;
@@ -31,7 +31,7 @@ fn rewrite_linearize_encrypted_no_page_input_matches_qpdf_error() {
         .assert()
         .failure()
         .stderr(predicates::str::contains(
-            "no pages found while calculating linearization data",
+            "part 6 has other than exactly one object (first page dictionary)",
         ));
     assert_eq!(
         std::fs::metadata(&out).unwrap().len(),
@@ -57,7 +57,7 @@ fn rewrite_linearize_encrypted_fixture_errors_match_qpdf() {
             .assert()
             .failure()
             .stderr(predicates::str::contains(
-                "no pages found while calculating linearization data",
+                "part 6 has other than exactly one object (first page dictionary)",
             ));
         assert_eq!(
             std::fs::metadata(&out).unwrap().len(),
@@ -79,7 +79,7 @@ fn top_level_linearize_encrypted_no_page_input_matches_qpdf_error() {
         .arg(fixture("v5-aes-256-r6.pdf"))
         .arg(&out);
     cmd.assert().failure().stderr(predicates::str::contains(
-        "no pages found while calculating linearization data",
+        "part 6 has other than exactly one object (first page dictionary)",
     ));
     assert_eq!(
         std::fs::metadata(&out).unwrap().len(),

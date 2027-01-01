@@ -91,7 +91,7 @@ fn qpdf_11_9_available() -> bool {
         return false;
     };
     let version = String::from_utf8_lossy(&output.stdout);
-    output.status.success() && version.lines().next().map(str::trim) == Some("qpdf version 11.9.0")
+    output.status.success() && version.lines().next().map(str::trim) == Some("qpdf version 12.4.4")
 }
 
 fn normalize_diagnostic_program_name(stderr: &[u8]) -> String {
@@ -232,9 +232,9 @@ fn tiff_predictor_row_geometry_overflow_is_rejected_like_qpdf_12() {
 fn show_object_two_component_dct_matches_qpdf_11_9_output_components() {
     if !qpdf_11_9_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for the two-component DCT oracle test");
+            panic!("qpdf 12.4.4 is required for the two-component DCT oracle test");
         }
-        eprintln!("qpdf 11.9.0 not available; skipping two-component DCT parity test");
+        eprintln!("qpdf 12.4.4 not available; skipping two-component DCT parity test");
         return;
     }
 
@@ -242,7 +242,7 @@ fn show_object_two_component_dct_matches_qpdf_11_9_output_components() {
         .args(["--show-object=3", "--filtered-stream-data"])
         .arg(DCT_TWO_COMPONENT)
         .output()
-        .expect("run qpdf 11.9.0 on the two-component DCT fixture");
+        .expect("run qpdf 12.4.4 on the two-component DCT fixture");
     assert_eq!(qpdf.status.code(), Some(0));
     assert_eq!(qpdf.stdout, [0x80, 0x80]);
     assert!(qpdf.stderr.is_empty(), "{:?}", qpdf.stderr);
@@ -266,9 +266,9 @@ fn show_object_two_component_dct_matches_qpdf_11_9_output_components() {
 fn show_object_two_component_fractional_sampling_error_matches_qpdf_11_9() {
     if !qpdf_11_9_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for the DCT sampling error oracle test");
+            panic!("qpdf 12.4.4 is required for the DCT sampling error oracle test");
         }
-        eprintln!("qpdf 11.9.0 not available; skipping DCT sampling error parity test");
+        eprintln!("qpdf 12.4.4 not available; skipping DCT sampling error parity test");
         return;
     }
 
@@ -282,7 +282,7 @@ fn show_object_two_component_fractional_sampling_error_matches_qpdf_11_9() {
         .args(["--show-object=3", "--filtered-stream-data"])
         .arg(&path)
         .output()
-        .expect("run qpdf 11.9.0 on the fractional sampling fixture");
+        .expect("run qpdf 12.4.4 on the fractional sampling fixture");
     assert_eq!(qpdf.status.code(), Some(3));
     assert!(qpdf.stdout.is_empty());
 
@@ -304,9 +304,9 @@ fn show_object_two_component_fractional_sampling_error_matches_qpdf_11_9() {
 fn show_object_default_dct_reserved_marker_diagnostic_matches_qpdf_11_9() {
     if !qpdf_11_9_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for the DCT marker diagnostic oracle test");
+            panic!("qpdf 12.4.4 is required for the DCT marker diagnostic oracle test");
         }
-        eprintln!("qpdf 11.9.0 not available; skipping DCT marker diagnostic parity test");
+        eprintln!("qpdf 12.4.4 not available; skipping DCT marker diagnostic parity test");
         return;
     }
 
@@ -314,7 +314,7 @@ fn show_object_default_dct_reserved_marker_diagnostic_matches_qpdf_11_9() {
         .args(["--show-object=3", "--filtered-stream-data"])
         .arg(DCT_RESERVED_MARKER)
         .output()
-        .expect("run qpdf 11.9.0 on the reserved-marker DCT fixture");
+        .expect("run qpdf 12.4.4 on the reserved-marker DCT fixture");
     assert_eq!(qpdf.status.code(), Some(3));
     assert!(qpdf.stdout.is_empty());
     assert!(String::from_utf8_lossy(&qpdf.stderr).contains("Unsupported marker type 0x02"));
@@ -388,14 +388,14 @@ fn show_object_unfilterable_stream_reports_qpdf_warning_and_object_error() {
     );
 }
 
-/// `doShowObj` reads `m->normalize`, and only `Config::normalizeContent` sets
-/// it (`QPDFJob_config.cc:412-418`). QDF derives its implicit normalization
-/// during writer setup instead, behind `if (m->normalize_set)`
-/// (`QPDFJob.cc:2861-2863`), so `--qdf` alone must not normalize the shown
-/// stream. Probed with qpdf 11.9.0 on this fixture's object 6: the bytes with
-/// `--qdf` alone match the plain run, and differ from `--normalize-content=y`.
+/// `doShowObj` reads the writer config's normalize flag, and
+/// `Writer::Config::qdf(true)` sets it at call time unless it was set
+/// explicitly (qpdf 12.4.4 `QPDFJob_config.cc:540-544`, `QPDFWriter.cc:655-670`),
+/// so `--qdf` alone normalizes the shown stream. Probed with qpdf 12.4.4 on
+/// this fixture's object 6: the bytes with `--qdf` alone match
+/// `--normalize-content=y`, and differ from the plain run.
 #[test]
-fn show_object_filtered_stream_ignores_qdf_implicit_normalization() {
+fn show_object_filtered_stream_applies_qdf_implicit_normalization() {
     let plain = flpdf(&[
         "--show-object=6",
         "--filtered-stream-data",
@@ -419,8 +419,8 @@ fn show_object_filtered_stream_ignores_qdf_implicit_normalization() {
     assert_eq!(plain.status.code(), Some(3), "stderr: {:?}", plain.stderr);
     assert_eq!(with_qdf.status.code(), plain.status.code());
     assert_eq!(
-        with_qdf.stdout, plain.stdout,
-        "--qdf must not normalize the shown stream"
+        with_qdf.stdout, normalized.stdout,
+        "--qdf must normalize the shown stream"
     );
     assert_ne!(
         normalized.stdout, plain.stdout,

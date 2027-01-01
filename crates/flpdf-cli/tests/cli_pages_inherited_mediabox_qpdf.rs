@@ -19,7 +19,7 @@ fn qpdf_available() -> bool {
                 && String::from_utf8_lossy(&output.stdout)
                     .lines()
                     .next()
-                    .is_some_and(|line| line.trim() == "qpdf version 11.9.0")
+                    .is_some_and(|line| line.trim() == "qpdf version 12.4.4")
         })
 }
 
@@ -54,7 +54,7 @@ fn primary_with_inherited_box() -> Vec<u8> {
 #[test]
 fn multi_source_pages_preserves_primary_inherited_mediabox_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is unavailable; skipping inherited MediaBox differential");
+        eprintln!("qpdf 12.4.4 is unavailable; skipping inherited MediaBox differential");
         return;
     }
 

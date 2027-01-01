@@ -466,7 +466,7 @@ fn pdfa_part_fixtures_round_trip_like_qpdf() {
 #[test]
 fn direct_root_survives_a_preserve_cross_reference_stream() {
     let Some(oracle) = pinned_qpdf() else {
-        eprintln!("[SKIP cmp_diff_zero_tests] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cmp_diff_zero_tests] qpdf 12.4.4 is unavailable");
         return;
     };
     let directory = tempfile::tempdir().expect("tempdir");
@@ -499,7 +499,7 @@ fn direct_root_survives_a_preserve_cross_reference_stream() {
     let expected = std::fs::read(&expected_path).expect("qpdf output");
     if let Some(off) = first_diff(&actual, &expected) {
         panic!(
-            "direct-root Preserve output diverged from qpdf 11.9.0 \
+            "direct-root Preserve output diverged from qpdf 12.4.4 \
              (flpdf={} bytes, qpdf={} bytes, first diff at byte {off})",
             actual.len(),
             expected.len(),
@@ -604,7 +604,7 @@ fn qpdf12_expected(fixture: &str, name: &str) -> Option<Vec<u8>> {
 #[test]
 fn preserve_unreferenced_with_source_object_streams_matches_qpdf_11_9() {
     let Some(oracle) = pinned_qpdf() else {
-        eprintln!("[SKIP cmp_diff_zero_tests] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cmp_diff_zero_tests] qpdf 12.4.4 is unavailable");
         return;
     };
     let directory = tempfile::tempdir().expect("tempdir");
@@ -643,7 +643,7 @@ fn preserve_unreferenced_with_source_object_streams_matches_qpdf_11_9() {
             .unwrap_or_else(|| std::fs::read(&expected_path).expect("qpdf output"));
         if let Some(off) = first_diff(&actual, &expected) {
             panic!(
-                "{fixture}: --preserve-unreferenced output diverged from qpdf 11.9.0 \
+                "{fixture}: --preserve-unreferenced output diverged from qpdf 12.4.4 \
                  (flpdf={} bytes, qpdf={} bytes, first diff at byte {off})",
                 actual.len(),
                 expected.len(),
@@ -663,7 +663,7 @@ fn preserve_unreferenced_with_source_object_streams_matches_qpdf_11_9() {
 #[test]
 fn qdf_preserve_unreferenced_signature_objstm_matches_qpdf_11_9() {
     let Some(oracle) = pinned_qpdf() else {
-        eprintln!("[SKIP cmp_diff_zero_tests] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cmp_diff_zero_tests] qpdf 12.4.4 is unavailable");
         return;
     };
     let directory = tempfile::tempdir().expect("tempdir");
@@ -703,7 +703,7 @@ fn qdf_preserve_unreferenced_signature_objstm_matches_qpdf_11_9() {
             .unwrap_or_else(|| std::fs::read(&expected_path).expect("qpdf output"));
         if let Some(off) = first_diff(&actual, &expected) {
             panic!(
-                "{fixture}: --qdf --preserve-unreferenced output diverged from qpdf 11.9.0 \
+                "{fixture}: --qdf --preserve-unreferenced output diverged from qpdf 12.4.4 \
                  (flpdf={} bytes, qpdf={} bytes, first diff at byte {off})",
                 actual.len(),
                 expected.len(),
@@ -721,7 +721,7 @@ fn qdf_preserve_unreferenced_signature_objstm_matches_qpdf_11_9() {
 #[test]
 fn preserve_external_file_stream_matches_qpdf_11_9() {
     let Some(oracle) = pinned_qpdf() else {
-        eprintln!("[SKIP cmp_diff_zero_tests] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cmp_diff_zero_tests] qpdf 12.4.4 is unavailable");
         return;
     };
     let input = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -745,7 +745,7 @@ fn preserve_external_file_stream_matches_qpdf_11_9() {
     if let Some(off) = first_diff(&actual, &expected) {
         let lo = off.saturating_sub(16);
         panic!(
-            "external-file stream preserve output diverged from qpdf 11.9.0 \
+            "external-file stream preserve output diverged from qpdf 12.4.4 \
              (flpdf={} bytes, qpdf={} bytes, first diff at byte {off})\n\
              flpdf : {:?}\nqpdf  : {:?}",
             actual.len(),
@@ -763,7 +763,7 @@ fn preserve_external_file_stream_matches_qpdf_11_9() {
 #[test]
 fn trailer_external_file_keys_match_qpdf_11_9() {
     let Some(oracle) = pinned_qpdf() else {
-        eprintln!("[SKIP cmp_diff_zero_tests] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cmp_diff_zero_tests] qpdf 12.4.4 is unavailable");
         return;
     };
     let fixture = "trailer-external-file-keys.pdf";
@@ -810,7 +810,7 @@ fn trailer_external_file_keys_match_qpdf_11_9() {
 #[test]
 fn trailer_external_file_keys_generate_match_qpdf_11_9() {
     let Some(oracle) = pinned_qpdf() else {
-        eprintln!("[SKIP cmp_diff_zero_tests] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cmp_diff_zero_tests] qpdf 12.4.4 is unavailable");
         return;
     };
     let fixture = "trailer-external-file-keys.pdf";
@@ -843,7 +843,7 @@ fn pinned_qpdf() -> Option<&'static str> {
         String::from_utf8_lossy(&output.stdout)
             .lines()
             .next()
-            .is_some_and(|line| line == "qpdf version 11.9.0")
+            .is_some_and(|line| line == "qpdf version 12.4.4")
             .then_some("qpdf")
     })
 }
@@ -998,7 +998,7 @@ fn preserve_no_source_objstm_xref_stream_matches_qpdf_11_9() {
     );
 
     let Some(oracle) = pinned_qpdf() else {
-        eprintln!("[SKIP cmp_diff_zero_tests] qpdf 11.9.0 is unavailable for the byte comparison");
+        eprintln!("[SKIP cmp_diff_zero_tests] qpdf 12.4.4 is unavailable for the byte comparison");
         return;
     };
     let directory = tempfile::tempdir().expect("tempdir");
@@ -1011,7 +1011,7 @@ fn preserve_no_source_objstm_xref_stream_matches_qpdf_11_9() {
         .expect("qpdf runs");
     assert_eq!(status.code(), Some(0), "qpdf preserve rewrite must succeed");
     let expected = std::fs::read(&expected_path).expect("qpdf output");
-    assert_eq!(preserve, expected, "Preserve output must match qpdf 11.9.0");
+    assert_eq!(preserve, expected, "Preserve output must match qpdf 12.4.4");
 }
 
 #[test]

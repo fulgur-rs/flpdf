@@ -112,7 +112,7 @@ fn assert_encrypted_pdf_is_readable(output: &Path, file_name: &str, password: &s
         .output()
         .unwrap();
     assert!(
-        check.status.success(),
+        qpdf_check_passes(&check),
         "{file_name}: qpdf could not authenticate/check preserved output: {}",
         String::from_utf8_lossy(&check.stderr)
     );
@@ -206,7 +206,7 @@ fn remove_restrictions_preserves_encryption_without_diagnostic() {
         .output()
         .unwrap();
     assert!(
-        check.status.success(),
+        qpdf_check_passes(&check),
         "preserved output must remain qpdf-readable: {}",
         String::from_utf8_lossy(&check.stderr)
     );
@@ -792,4 +792,14 @@ fn ensure_qpdf_or_skip() -> bool {
         on_ci
     );
     false
+}
+
+/// Whether `qpdf --check` accepted a file, counting a file without pages as
+/// accepted: qpdf 12 reports an empty page tree as a check error
+/// (`QPDFJob.cc:768-770`) even when everything else is intact.
+fn qpdf_check_passes(output: &std::process::Output) -> bool {
+    output.status.success()
+        || (output.status.code() == Some(2)
+            && String::from_utf8_lossy(&output.stderr).replace("\r\n", "\n")
+                == "ERROR: file does not contain any pages\nqpdf: errors detected\n")
 }

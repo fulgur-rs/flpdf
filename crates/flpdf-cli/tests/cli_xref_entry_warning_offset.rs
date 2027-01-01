@@ -20,7 +20,7 @@
 use assert_cmd::Command;
 use std::process::Command as ProcessCommand;
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn qpdf_available() -> bool {
     ProcessCommand::new("qpdf")
@@ -41,9 +41,9 @@ fn skip_if_qpdf_missing() -> bool {
         return false;
     }
     if std::env::var_os("CI").is_some() {
-        panic!("qpdf version 11.9.0 is required for this differential test");
+        panic!("qpdf version 12.4.4 is required for this differential test");
     }
-    eprintln!("skipping: qpdf version 11.9.0 is not available");
+    eprintln!("skipping: qpdf version 12.4.4 is not available");
     true
 }
 

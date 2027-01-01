@@ -78,7 +78,7 @@ fn run_cli_top_level_linearized(stem: &str, extra: &[&str]) -> Vec<u8> {
 /// The pinned qpdf release these byte-parity assertions are derived from. A
 /// different qpdf on `PATH` is treated as unavailable (and as an error on CI)
 /// so its output is never mistaken for the 11.9.0 oracle.
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn qpdf_available() -> bool {
     StdCommand::new("qpdf")
@@ -204,7 +204,7 @@ fn assert_linearize_newline_byte_identical(stem: &str, extra: &[&str]) {
         .unwrap_or(common);
     let lo = off.saturating_sub(24);
     panic!(
-        "{stem} (linearize --newline-before-endstream): CLI output diverged from qpdf 11.9.0 \
+        "{stem} (linearize --newline-before-endstream): CLI output diverged from qpdf 12.4.4 \
          (flpdf={} bytes, qpdf={} bytes, first diff at byte {off})\n\
          flpdf: {:?}\nqpdf: {:?}",
         actual.len(),
@@ -228,7 +228,7 @@ fn assert_linearize_normalize_content_byte_identical(stem: &str) {
         .unwrap_or(common);
     let lo = off.saturating_sub(24);
     panic!(
-        "{stem} (linearize --normalize-content=y): CLI output diverged from qpdf 11.9.0 \
+        "{stem} (linearize --normalize-content=y): CLI output diverged from qpdf 12.4.4 \
          (flpdf={} bytes, qpdf={} bytes, first diff at byte {off})\n\
          flpdf: {:?}\nqpdf: {:?}",
         actual.len(),
@@ -332,7 +332,7 @@ fn linearize_malformed_live_page_contents_matches_qpdf_recovery() {
         if std::env::var_os("CI").is_some() {
             panic!("{EXPECTED_QPDF_VERSION} is required for linearization recovery parity");
         }
-        eprintln!("skipping malformed-object linearization parity: qpdf 11.9.0 is unavailable");
+        eprintln!("skipping malformed-object linearization parity: qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -347,7 +347,7 @@ fn linearize_malformed_live_page_contents_matches_qpdf_recovery() {
         .arg(&input)
         .arg(&qpdf_output)
         .output()
-        .expect("run qpdf 11.9.0 linearization");
+        .expect("run qpdf 12.4.4 linearization");
     let flpdf = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
         .env("FLPDF_PROGNAME", "qpdf")

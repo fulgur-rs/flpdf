@@ -31,14 +31,14 @@ fn skip_if_qpdf_missing() -> bool {
         });
     if version
         .as_deref()
-        .is_some_and(|stdout| stdout.lines().next() == Some("qpdf version 11.9.0"))
+        .is_some_and(|stdout| stdout.lines().next() == Some("qpdf version 12.4.4"))
     {
         return false;
     }
     if std::env::var_os("CI").is_some() {
-        panic!("qpdf 11.9.0 is required for cli_json_input oracle tests on CI: {version:?}");
+        panic!("qpdf 12.4.4 is required for cli_json_input oracle tests on CI: {version:?}");
     }
-    eprintln!("skipping qpdf JSON-input oracle: qpdf 11.9.0 is not available");
+    eprintln!("skipping qpdf JSON-input oracle: qpdf 12.4.4 is not available");
     true
 }
 

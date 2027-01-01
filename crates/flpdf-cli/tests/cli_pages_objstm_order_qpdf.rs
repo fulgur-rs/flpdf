@@ -45,14 +45,14 @@ fn skip_if_qpdf_missing() -> bool {
         });
     if version
         .as_deref()
-        .is_some_and(|stdout| stdout.lines().next() == Some("qpdf version 11.9.0"))
+        .is_some_and(|stdout| stdout.lines().next() == Some("qpdf version 12.4.4"))
     {
         return false;
     }
     if std::env::var_os("CI").is_some() {
-        panic!("qpdf 11.9.0 is required for multi-source ObjStm order parity: {version:?}");
+        panic!("qpdf 12.4.4 is required for multi-source ObjStm order parity: {version:?}");
     }
-    eprintln!("skipping: qpdf 11.9.0 is not available: {version:?}");
+    eprintln!("skipping: qpdf 12.4.4 is not available: {version:?}");
     true
 }
 

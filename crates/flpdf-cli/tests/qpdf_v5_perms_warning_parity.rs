@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command as ShellCommand, Output};
 
-const EXPECTED_QPDF_VERSION: &str = "11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "12.4.4";
 const V5_R5: &str = "../../tests/fixtures/encrypted/v5-aes-256-r5.pdf";
 const V5_R6: &str = "../../tests/fixtures/encrypted/v5-aes-256-r6.pdf";
 

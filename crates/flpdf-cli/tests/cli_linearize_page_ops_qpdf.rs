@@ -599,10 +599,8 @@ fn top_level_split_pages_linearizes_every_chunk_like_qpdf() {
     }
 }
 
-/// `--qdf --linearize --split-pages`: qpdf clears QDF on every linearized
-/// chunk writer (`QPDFWriter.cc:2068-2080`), so `--stream-data=preserve`
-/// keeps the source stream filters. flpdf's internal memory rewrite that
-/// feeds the split must therefore not run in QDF mode either.
+/// `--qdf --linearize --split-pages`: qpdf 12.4.4 ignores `--linearize`
+/// after `--qdf` (`QPDFWriter.cc:807-816`), so every chunk is a QDF file.
 #[test]
 fn top_level_qdf_linearize_split_pages_preserve_matches_qpdf() {
     if skip_if_qpdf_missing() {
@@ -636,15 +634,20 @@ fn top_level_qdf_linearize_split_pages_preserve_matches_qpdf() {
         let qpdf_bytes = std::fs::read(&qpdf_chunk).unwrap();
         assert!(
             qpdf_bytes
-                .windows(b"/FlateDecode".len())
-                .any(|part| part == b"/FlateDecode"),
-            "qpdf chunk {page} keeps the preserved source filter"
+                .windows(b"%QDF-1.0".len())
+                .any(|part| part == b"%QDF-1.0"),
+            "qpdf chunk {page} is a QDF file"
         );
-        assert_linearized(&flpdf_chunk, &format!("flpdf qdf linearized chunk {page}"));
+        assert!(
+            !qpdf_bytes
+                .windows(b"/Linearized".len())
+                .any(|part| part == b"/Linearized"),
+            "qpdf chunk {page} is not linearized"
+        );
         assert_eq!(
             std::fs::read(&flpdf_chunk).unwrap(),
             qpdf_bytes,
-            "qdf+linearize split chunk {page} with --stream-data=preserve must match qpdf"
+            "qdf then linearize split chunk {page} must match qpdf"
         );
     }
 }

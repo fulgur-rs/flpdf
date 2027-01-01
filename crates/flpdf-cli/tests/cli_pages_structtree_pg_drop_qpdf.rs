@@ -31,7 +31,7 @@ const QPDF: &str = "/usr/bin/qpdf";
 /// The qpdf release this parity test's expected behaviour was derived from.
 /// A patched/suffixed build may behave differently, so non-matching builds
 /// skip rather than validate against a different truth source.
-const EXPECTED_QPDF_VERSION: &str = "11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "12.4.4";
 
 fn qpdf_available() -> bool {
     if !Path::new(QPDF).exists() {

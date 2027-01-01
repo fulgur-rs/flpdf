@@ -223,8 +223,8 @@ const GOLDEN_DET_DATA: &str = "5feaaa5fed4452cbf57f9525504e90c4";
 fn deterministic_id_matches_qpdf_golden_id_words() {
     let out = write_deterministic(&one_page_with_info_fixture());
     let (id0, id1) = extract_id_words(&out);
-    assert_eq!(id0, GOLDEN_ID0, "/ID[0] diverged from qpdf 11.9.0 golden");
-    assert_eq!(id1, GOLDEN_ID1, "/ID[1] diverged from qpdf 11.9.0 golden");
+    assert_eq!(id0, GOLDEN_ID0, "/ID[0] diverged from qpdf 12.4.4 golden");
+    assert_eq!(id1, GOLDEN_ID1, "/ID[1] diverged from qpdf 12.4.4 golden");
 }
 
 #[test]
@@ -255,7 +255,7 @@ fn deterministic_id_matches_live_qpdf_when_available() {
     let flpdf_bytes = write_deterministic(&fixture);
     assert_eq!(
         flpdf_bytes, qpdf_bytes,
-        "flpdf --deterministic-id output must be byte-identical to qpdf 11.9.0"
+        "flpdf --deterministic-id output must be byte-identical to qpdf 12.4.4"
     );
 }
 
@@ -273,11 +273,11 @@ fn deterministic_id_nul_info_matches_qpdf_golden() {
     let (id0, id1) = extract_id_words(&out);
     assert_eq!(
         id0, GOLDEN_NUL_ID0,
-        "/ID[0] for NUL-bearing /Info diverged from qpdf 11.9.0 golden"
+        "/ID[0] for NUL-bearing /Info diverged from qpdf 12.4.4 golden"
     );
     assert_eq!(
         id1, GOLDEN_NUL_ID1,
-        "/ID[1] for NUL-bearing /Info diverged from qpdf 11.9.0 golden \
+        "/ID[1] for NUL-bearing /Info diverged from qpdf 12.4.4 golden \
          (seed must be truncated at the first NUL like qpdf's encodeString)"
     );
 }
@@ -295,7 +295,7 @@ fn deterministic_id_nul_info_matches_live_qpdf_when_available() {
     assert_eq!(
         flpdf_bytes, qpdf_bytes,
         "flpdf --deterministic-id output for NUL-bearing /Info must be \
-         byte-identical to qpdf 11.9.0"
+         byte-identical to qpdf 12.4.4"
     );
 }
 // Golden /ID captured from qpdf 11.9.0 (`qpdf --deterministic-id
@@ -318,7 +318,7 @@ fn deterministic_id_non16_id0_matches_qpdf_golden_id_words() {
     );
     assert_eq!(
         id1, GOLDEN_NON16_ID1,
-        "/ID[1] diverged from qpdf 11.9.0 golden"
+        "/ID[1] diverged from qpdf 12.4.4 golden"
     );
 }
 
@@ -332,7 +332,7 @@ fn deterministic_id_non16_id0_matches_live_qpdf_when_available() {
     assert_eq!(
         flpdf_bytes, qpdf_bytes,
         "flpdf --deterministic-id output for a 20-byte /ID[0] must be \
-         byte-identical to qpdf 11.9.0"
+         byte-identical to qpdf 12.4.4"
     );
 }
 

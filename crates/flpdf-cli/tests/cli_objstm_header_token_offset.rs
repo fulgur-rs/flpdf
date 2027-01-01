@@ -1,12 +1,10 @@
 use assert_cmd::Command;
 use std::process::{Command as ProcessCommand, Output};
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
-const QPDF_HEADER_WARNING: &str =
-    "object stream 3 (object 3 0, offset 7): expected integer in object stream header";
-// qpdf 12.4.3 reports the header failure through resolveObjectsInStream's
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
+// qpdf reports the header failure through resolveObjectsInStream's
 // `damaged(0, ...)` helper: the object stream's name with `object 0 0`.
-const FLPDF_HEADER_WARNING: &str =
+const HEADER_WARNING: &str =
     "object stream 3 (object 0 0, offset 7): expected integer in object stream header";
 
 fn qpdf_available() -> bool {
@@ -49,7 +47,7 @@ fn run_flpdf_check(input: &std::path::Path, suppress_recovery: bool) -> Output {
 #[test]
 fn objstm_header_warning_offset_matches_qpdf_with_and_without_recovery() {
     if !qpdf_available() {
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -60,37 +58,30 @@ fn objstm_header_warning_offset_matches_qpdf_with_and_without_recovery() {
     std::fs::write(&input, fixture).expect("write malformed ObjStm fixture");
 
     for suppress_recovery in [false, true] {
-        // The 11.9.0 oracle still opens the file and names the stream.
+        // qpdf resolves the null member while checking /Root /Pages at the
+        // end of parsing and stops there, with and without
+        // --suppress-recovery.
         let qpdf = run_qpdf_check(&input, suppress_recovery);
+        let flpdf = run_flpdf_check(&input, suppress_recovery);
         assert_eq!(
             qpdf.status.code(),
-            Some(3),
+            Some(2),
             "qpdf stderr: {:?}",
             qpdf.stderr
         );
-        assert!(
-            String::from_utf8_lossy(&qpdf.stderr).contains(QPDF_HEADER_WARNING),
-            "qpdf stderr: {}",
-            String::from_utf8_lossy(&qpdf.stderr)
-        );
-
-        // qpdf 12.4.3 resolves the null member while checking /Root /Pages at
-        // the end of parsing and stops there (verified against the qpdf
-        // 12.4.3 binary, with and without --suppress-recovery).
-        let flpdf = run_flpdf_check(&input, suppress_recovery);
-        assert_eq!(
-            flpdf.status.code(),
-            Some(2),
-            "flpdf stderr: {:?}",
-            flpdf.stderr
-        );
+        assert_eq!(flpdf.status.code(), qpdf.status.code());
         let input_name = input.display();
+        let expected = format!(
+            "WARNING: {input_name} {HEADER_WARNING}\n\
+             PROG: {input_name}: unable to find page tree\n"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&qpdf.stderr).replace("\r\n", "\n"),
+            expected.replace("PROG", "qpdf")
+        );
         assert_eq!(
             String::from_utf8_lossy(&flpdf.stderr).replace("\r\n", "\n"),
-            format!(
-                "WARNING: {input_name} {FLPDF_HEADER_WARNING}\n\
-                 flpdf: {input_name}: unable to find page tree\n"
-            )
+            expected.replace("PROG", "flpdf")
         );
     }
 }

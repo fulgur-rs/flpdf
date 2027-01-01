@@ -866,7 +866,7 @@ fn qpdf_11_9_empty_show_npages() -> Option<std::process::Output> {
         || !String::from_utf8_lossy(&version.stdout)
             .lines()
             .next()
-            .is_some_and(|line| line.trim() == "qpdf version 11.9.0")
+            .is_some_and(|line| line.trim() == "qpdf version 12.4.4")
     {
         return None;
     }
@@ -1704,7 +1704,7 @@ fn raw_argv_writer_matches_qpdf_process_contract() {
     let version = Command::new("qpdf").arg("--version").output();
     if !version.as_ref().is_ok_and(|output| {
         output.status.success()
-            && String::from_utf8_lossy(&output.stdout).starts_with("qpdf version 11.9.0")
+            && String::from_utf8_lossy(&output.stdout).starts_with("qpdf version 12.4.4")
     }) {
         return;
     }
@@ -1748,7 +1748,7 @@ fn raw_argv_writer_matches_qpdf_process_contract() {
     assert_eq!(
         std::fs::read(flpdf_output).unwrap(),
         std::fs::read(qpdf_output).unwrap(),
-        "raw QPDFJob argv writer must match qpdf 11.9.0"
+        "raw QPDFJob argv writer must match qpdf 12.4.4"
     );
 }
 
@@ -2451,14 +2451,20 @@ fn raw_argv_initializer_covers_error_and_choice_boundaries() {
         b"--split-pages=999999999999999999999999".to_vec(),
     ]);
 
+    // qpdf 12.3+ no longer treats an empty positional input as --empty
+    // (`QPDFJob_config.cc:75-79`, `QPDFJob.cc:590-592`).
     let mut empty_positional = Job::new();
-    empty_positional
+    let error = empty_positional
         .initialize_from_raw_argv(&[
             b"qpdfjob".to_vec(),
             Vec::new(),
             b"raw-argv-output.pdf".to_vec(),
         ])
-        .expect("an empty positional input with an output path should initialize");
+        .expect_err("an empty positional input is not --empty");
+    assert!(
+        matches!(&error, Error::Usage(usage) if usage.to_string() == "an input file name is required"),
+        "{error:?}"
+    );
     reject(vec![b"qpdfjob".to_vec(), b"---bad".to_vec()]);
     reject(vec![b"qpdfjob".to_vec(), b"--json-help=3".to_vec()]);
     for option in [b"--json-help=1".to_vec(), b"--json-help=2".to_vec()] {
@@ -2716,7 +2722,7 @@ fn argv_page_label_option_table_rejects_an_option_before_its_terminator() {
             Error::Usage(usage)
                 if usage.to_string()
                     == format!(
-                        "unrecognized argument {option} (set page labels options must be terminated with --)"
+                        "unrecognized argument {option} (set-page-labels options must be terminated with --)"
                     )
         ));
     }
@@ -2737,7 +2743,7 @@ fn argv_page_label_option_table_requires_a_terminator() {
     assert!(matches!(
         &error,
         Error::Usage(usage)
-            if usage.to_string() == "missing -- at end of set page labels options"
+            if usage.to_string() == "missing -- at end of set-page-labels options"
     ));
 }
 
@@ -2756,7 +2762,7 @@ fn argv_page_label_invalid_spec_without_terminator_reports_missing_terminator() 
     assert!(matches!(
         &error,
         Error::Usage(usage)
-            if usage.to_string() == "missing -- at end of set page labels options"
+            if usage.to_string() == "missing -- at end of set-page-labels options"
     ));
 }
 
@@ -2906,7 +2912,7 @@ fn full_json_initialization_preserves_preconfigured_writer_and_security_state() 
         .arg(&input)
         .arg(&qpdf_output)
         .output()
-        .expect("qpdf 11.9.0 oracle should run");
+        .expect("qpdf 12.4.4 oracle should run");
     assert!(qpdf.status.success(), "qpdf probe: {qpdf:?}");
     let qpdf_bytes = std::fs::read(&qpdf_output).unwrap();
     assert!(qpdf_bytes
@@ -3177,12 +3183,10 @@ fn json_job_nested_job_json_file_rejects_repeated_pages() {
     ));
 }
 
-/// qpdf's `handleRotations` resolves each `--rotate` range against the real
-/// page count and then filters `0 <= pageno < npages` before touching
-/// `pages`, so a `--collate=0`-produced empty document rotates nothing
-/// without erroring (confirmed live: `--collate=0 --rotate=90` exits 0).
+/// qpdf 12.x keeps the uncollated selections for `--collate=0`
+/// (`QPDFJob.cc:2569-2601`), so `--rotate` applies to both selected pages.
 #[test]
-fn json_job_run_applies_rotate_to_a_collate_zero_empty_page_selection() {
+fn json_job_run_applies_rotate_to_a_collate_zero_page_selection() {
     let fixture =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/compat/one-page.pdf");
     let tempdir = tempfile::tempdir().unwrap();
@@ -3202,7 +3206,7 @@ fn json_job_run_applies_rotate_to_a_collate_zero_empty_page_selection() {
 
     assert_eq!(job.run().unwrap(), JobExitCode::Success);
     let mut pdf = Pdf::open(BufReader::new(File::open(output).unwrap())).unwrap();
-    assert_eq!(common::raw_page_count(&mut pdf).unwrap(), 0);
+    assert_eq!(common::raw_page_count(&mut pdf).unwrap(), 2);
 }
 
 #[test]
@@ -5576,7 +5580,6 @@ fn json_job_parser_accepts_all_covered_qpdf_handler_shapes() {
         r#"{"jsonObject":[1]}"#,
         r#"{"removeAttachment":[1]}"#,
         r#"{"setPageLabels":[1]}"#,
-        r#"{"inputFile":"input.pdf","empty":""}"#,
     ];
     for json in invalid_documents {
         let mut job = Job::new();
@@ -5864,7 +5867,7 @@ fn json_job_run_covers_overlay_attachment_and_copy_stages() {
 #[test]
 fn json_outline_section_reads_a_direct_catalog_root_like_qpdf() {
     if qpdf_11_9_empty_show_npages().is_none() {
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -5877,7 +5880,7 @@ fn json_outline_section_reads_a_direct_catalog_root_like_qpdf() {
         .args(["--json=2", "--json-key=outlines"])
         .arg(&input)
         .output()
-        .expect("qpdf 11.9.0 outline oracle should run");
+        .expect("qpdf 12.4.4 outline oracle should run");
     assert!(qpdf.status.success(), "qpdf oracle failed: {qpdf:?}");
     let qpdf_json: serde_json::Value = serde_json::from_slice(&qpdf.stdout).unwrap();
 
@@ -6485,17 +6488,22 @@ fn config_empty_input_rejects_a_preselected_input() {
 }
 
 #[test]
-fn config_empty_input_rejects_a_duplicate_empty_selector() {
+fn config_empty_input_accepts_a_repeated_empty_selector() {
+    // qpdf 12.3+ only rejects --empty after a named input
+    // (`QPDFJob_config.cc:72-85`).
     let mut job = Job::new();
     job.config()
         .empty_input()
         .expect("the first empty selector should be accepted");
-
+    job.config()
+        .empty_input()
+        .expect("qpdf 12.3+ accepts a repeated empty selector");
+    job.config().input_file("a.pdf").unwrap();
     let error = job
         .config()
         .empty_input()
         .err()
-        .expect("qpdf rejects a duplicate empty selector");
+        .expect("qpdf rejects --empty after a named input");
     assert!(matches!(
         error,
         Error::Usage(usage)
@@ -6504,7 +6512,7 @@ fn config_empty_input_rejects_a_duplicate_empty_selector() {
 }
 
 #[test]
-fn config_collate_zero_selects_no_pages() {
+fn config_collate_zero_keeps_the_uncollated_pages() {
     let input =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/compat/three-page.pdf");
     let tempdir = tempfile::tempdir().unwrap();
@@ -6525,9 +6533,12 @@ fn config_collate_zero_selects_no_pages() {
     assert_eq!(job.run().unwrap(), JobExitCode::Success);
 
     let mut pdf = Pdf::open(BufReader::new(File::open(output).unwrap())).unwrap();
-    assert!(
-        common::raw_page_count(&mut pdf).unwrap() == 0,
-        "qpdf collate=0 must produce an empty selected-page result"
+    // qpdf 12.x falls back to the uncollated selections when collation picks
+    // no page (`QPDFJob.cc:2569-2601`).
+    assert_eq!(
+        common::raw_page_count(&mut pdf).unwrap(),
+        3,
+        "qpdf 12 collate=0 keeps the uncollated page selection"
     );
 }
 
@@ -7048,11 +7059,15 @@ fn argv_initialization_rejects_positional_for_preconfigured_input_slot() {
         init(&mut job, &["p", "x.pdf"]),
     );
 
+    // qpdf 12.3+ `Config::emptyInput` leaves the input name empty, so the
+    // positional fills the input slot and only the output is missing
+    // (`QPDFJob_config.cc:65-85`, `QPDFJob.cc:600-602`).
     let mut job = Job::new();
     job.config().empty_input().unwrap();
-    assert_duplicate_input(
-        "empty input then positional",
-        init(&mut job, &["p", "o.pdf"]),
+    let error = init(&mut job, &["p", "o.pdf"]).expect_err("empty input then positional");
+    assert!(
+        matches!(&error, Error::Usage(usage) if usage.to_string() == "an output file name is required; use - for standard output"),
+        "empty input then positional: {error:?}"
     );
 
     let mut job = Job::new();

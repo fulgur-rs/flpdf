@@ -316,7 +316,7 @@ fn specialized_standard_adbe_root_cutover_matches_qpdf_for_all_object_stream_mod
             .arg(&input)
             .arg(&oracle_path)
             .output()
-            .expect("run qpdf 11.9.0");
+            .expect("run qpdf 12.4.4");
         assert!(oracle.status.success(), "qpdf failed: {:?}", oracle.stderr);
 
         let file = std::fs::File::open(&input).expect("open ADBE orphan fixture");

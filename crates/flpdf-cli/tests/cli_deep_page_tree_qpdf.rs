@@ -7,7 +7,7 @@ use assert_cmd::Command;
 use std::io::Write;
 use std::process::{Command as ShellCommand, Output};
 
-const QPDF_VERSION: &str = "qpdf version 11.9.0";
+const QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn qpdf_available() -> bool {
     ShellCommand::new("qpdf")

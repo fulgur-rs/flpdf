@@ -279,9 +279,9 @@ fn linearized_extension_bytes_match_qpdf_with_and_without_encryption() {
     use std::{fs, path::Path, process::Command};
     let version = Command::new("qpdf").arg("--version").output();
     if !version.is_ok_and(|result| {
-        result.status.success() && result.stdout.starts_with(b"qpdf version 11.9.0\n")
+        result.status.success() && result.stdout.starts_with(b"qpdf version 12.4.4\n")
     }) {
-        eprintln!("qpdf 11.9.0 unavailable; differential not executed");
+        eprintln!("qpdf 12.4.4 unavailable; differential not executed");
         return;
     }
     let temp = tempfile::tempdir().unwrap();

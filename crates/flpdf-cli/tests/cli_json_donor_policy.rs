@@ -16,7 +16,7 @@ use std::process::{Command as ShellCommand, Output};
 mod text_newlines;
 use text_newlines::normalize_text_newlines;
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -46,7 +46,7 @@ fn signatures_module_states_the_full_rewrite_boundary() {
 fn correspondence_matrix_distinguishes_reader_prev_history_from_pdf_append() {
     assert!(
         CORRESPONDENCE.contains(
-            "| PDF incremental append: not applicable | qpdf 11.9.0 has no incremental append writer; `/Prev` is reader-side xref history | flpdf `PdfWriter` always emits a fresh full rewrite; reader-side `/Prev` parsing remains |"
+            "| PDF incremental append: not applicable | qpdf 12.4.4 has no incremental append writer; `/Prev` is reader-side xref history | flpdf `PdfWriter` always emits a fresh full rewrite; reader-side `/Prev` parsing remains |"
         ),
         "compatibility matrix must distinguish reader /Prev history from PDF append output"
     );

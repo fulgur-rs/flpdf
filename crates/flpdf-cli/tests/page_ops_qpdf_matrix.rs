@@ -60,7 +60,7 @@ const QPDF: &str = "/usr/bin/qpdf";
 /// installed qpdf differs, the observable behaviour may differ too, so the
 /// affected cells skip rather than silently validate against a different
 /// truth source.
-const EXPECTED_QPDF_VERSION: &str = "11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "12.4.4";
 
 fn qpdf_available() -> bool {
     if !Path::new(QPDF).exists() {
@@ -1296,7 +1296,7 @@ fn rewrite_pages_cross_document_merge_matches_qpdf() {
 #[test]
 fn pages_malformed_primary_tree_repair_matches_qpdf() {
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is unavailable; skipping malformed page-tree parity");
+        eprintln!("qpdf 12.4.4 is unavailable; skipping malformed page-tree parity");
         return;
     }
 
@@ -2482,7 +2482,7 @@ fn collate_repeated_values_match_the_equivalent_qpdf_comma_list() {
 }
 
 #[test]
-fn collate_zero_matches_qpdf_empty_page_result() {
+fn collate_zero_falls_back_to_the_uncollated_pages_like_qpdf() {
     if !qpdf_available() {
         return;
     }
@@ -2509,13 +2509,15 @@ fn collate_zero_matches_qpdf_empty_page_result() {
     assert!(q_ok, "qpdf accepts zero collate groups");
     flpdf_ok(&f_args);
 
-    assert_eq!(npages_of(&q), 0);
-    assert_eq!(npages_of(&f), 0);
+    // qpdf 12.x uses the uncollated selections when collation picks no page
+    // (`QPDFJob.cc:2569-2601`).
+    assert_eq!(npages_of(&q), 6);
+    assert_eq!(npages_of(&f), 6);
     assert_eq!(media_boxes_of(&f), media_boxes_of(&q));
 }
 
 #[test]
-fn collate_zero_with_rotate_matches_qpdf_no_op() {
+fn collate_zero_with_rotate_matches_qpdf() {
     if !qpdf_available() {
         return;
     }
@@ -2541,18 +2543,15 @@ fn collate_zero_with_rotate_matches_qpdf_no_op() {
     f_args.push(f.to_str().unwrap());
 
     let (q_ok, _) = run_qpdf(&q_args);
-    assert!(
-        q_ok,
-        "qpdf treats a zero-page --collate result as a rotate no-op"
-    );
+    assert!(q_ok, "qpdf rotates the uncollated pages for --collate=0");
     flpdf_ok(&f_args);
 
-    assert_eq!(npages_of(&q), 0);
-    assert_eq!(npages_of(&f), 0);
+    assert_eq!(npages_of(&q), 6);
+    assert_eq!(npages_of(&f), 6);
 }
 
 #[test]
-fn collate_zero_with_split_pages_matches_qpdf_no_op() {
+fn collate_zero_with_split_pages_matches_qpdf() {
     if !qpdf_available() {
         return;
     }
@@ -2578,32 +2577,32 @@ fn collate_zero_with_split_pages_matches_qpdf_no_op() {
     f_args.push(f.to_str().unwrap());
 
     let (q_ok, _) = run_qpdf(&q_args);
-    assert!(
-        q_ok,
-        "qpdf treats a zero-page --collate result as a split-pages no-op"
-    );
+    assert!(q_ok, "qpdf splits the uncollated pages for --collate=0");
     flpdf_ok(&f_args);
 
-    assert!(
-        !tmp.path().join("q-1.pdf").exists(),
-        "qpdf writes no split chunks for an empty page selection"
-    );
-    assert!(
-        !tmp.path().join("f-1.pdf").exists(),
-        "flpdf must match qpdf and write no split chunks"
-    );
+    for chunk in 1..=6 {
+        assert!(
+            tmp.path().join(format!("q-{chunk}.pdf")).exists(),
+            "qpdf writes split chunk {chunk}"
+        );
+        assert!(
+            tmp.path().join(format!("f-{chunk}.pdf")).exists(),
+            "flpdf must match qpdf and write split chunk {chunk}"
+        );
+    }
+    assert!(!tmp.path().join("q-7.pdf").exists());
+    assert!(!tmp.path().join("f-7.pdf").exists());
 }
 
 #[test]
-fn zero_page_pages_source_exits_2_like_qpdf_with_a_documented_stderr_deviation() {
-    // qpdf 11.9.0's `handlePageSpecs` has no empty-selection guard for a
-    // zero-page `--pages` source, so an unguarded vector access leaks
-    // libstdc++'s `std::out_of_range` text -- a toolchain implementation
-    // detail with no qpdf semantic contract, not a diagnostic qpdf itself
-    // composed. flpdf surfaces its own stable diagnostic instead
+fn zero_page_pages_source_is_rejected_where_qpdf_crashes() {
+    // qpdf 12.4.4's `handlePageSpecs` has no empty-selection guard for a
+    // zero-page `--pages` source and crashes with a segmentation fault
+    // (qpdf 11.9.0 leaked libstdc++'s `std::out_of_range` text instead).
+    // flpdf surfaces its own stable diagnostic
     // (`crates/flpdf/src/job/page_plan.rs::PagePlan::build`, `qpdf-deviation`
     // marked; see `docs/qpdf-correspondence.md`'s "`--pages` zero-page source
-    // diagnostic" entry). Both sides still exit 2 and write no output.
+    // diagnostic" entry), exits 2, and writes no output.
     if !qpdf_available() {
         return;
     }
@@ -2621,20 +2620,9 @@ fn zero_page_pages_source_exits_2_like_qpdf_with_a_documented_stderr_deviation()
         .arg(&q_out)
         .output()
         .expect("qpdf should spawn");
-    assert_eq!(q_result.status.code(), Some(2));
-    assert!(!q_out.exists(), "qpdf must write no output for this source");
-    let q_stderr = String::from_utf8_lossy(&q_result.stderr);
-    // The exact text is libstdc++'s, so pin only what identifies it as an
-    // out-of-range leak rather than a diagnostic qpdf composed: a range
-    // check naming an empty container. Another STL would word this
-    // differently, which is the whole reason flpdf does not reproduce it.
     assert!(
-        q_stderr.contains("_M_range_check") || q_stderr.contains("out_of_range"),
-        "qpdf is expected to leak its STL's out-of-range text here: {q_stderr}"
-    );
-    assert!(
-        !q_stderr.contains("document has no pages"),
-        "qpdf composes no diagnostic for this case: {q_stderr}"
+        !q_result.status.success() && !matches!(q_result.status.code(), Some(0..=3)),
+        "qpdf is expected to crash on this source: {q_result:?}"
     );
 
     let f_result = Command::cargo_bin("flpdf")
@@ -2656,13 +2644,6 @@ fn zero_page_pages_source_exits_2_like_qpdf_with_a_documented_stderr_deviation()
     assert!(
         f_stderr.contains("missing required PDF entry: document has no pages"),
         "flpdf's documented diagnostic must still be present: {f_stderr}"
-    );
-    // The deviation this test documents is that the two texts differ. If they
-    // ever converge, the `qpdf-deviation` marker on `PagePlan::build` and the
-    // `docs/qpdf-correspondence.md` entry both need revisiting.
-    assert_ne!(
-        q_stderr, f_stderr,
-        "the documented stderr deviation is gone; revisit the qpdf-deviation marker"
     );
 }
 
@@ -4510,7 +4491,7 @@ fn pages_allow_weak_crypto_permits_rc4_like_qpdf() {
         "--",
         qpdf_output.to_str().unwrap(),
     ]);
-    assert!(ok, "qpdf 11.9.0 accepts RC4 under --allow-weak-crypto");
+    assert!(ok, "qpdf 12.4.4 accepts RC4 under --allow-weak-crypto");
     assert_qpdf_encrypted_output(&qpdf_output, "user");
 
     let flpdf_output = temp.path().join("flpdf.pdf");
@@ -4543,7 +4524,7 @@ fn pages_allow_weak_crypto_permits_rc4_like_qpdf() {
 #[test]
 fn pages_copy_encryption_v2_donor_matches_qpdf() {
     if !qpdf_available() {
-        eprintln!("[SKIP page_ops_qpdf_matrix] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP page_ops_qpdf_matrix] qpdf 12.4.4 is unavailable");
         return;
     }
 

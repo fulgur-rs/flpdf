@@ -35,7 +35,7 @@ const LARGE_LINEARIZED: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../tests/fixtures/compat/objstm-lin-outlines-80-200.pdf"
 );
-const EXPECTED_QPDF_VERSION: &str = "11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "12.4.4";
 
 fn flpdf() -> Command {
     Command::new(assert_cmd::cargo::cargo_bin!("flpdf"))
@@ -138,10 +138,10 @@ fn text_newline_normalization_only_collapses_crlf_pairs() {
 #[test]
 fn qpdf_logger_oracle_version_gate_accepts_only_11_9_0() {
     assert!(qpdf_version_is_expected(
-        b"qpdf version 11.9.0\nRun qpdf --copyright for details\n"
+        b"qpdf version 12.4.4\nRun qpdf --copyright for details\n"
     ));
     assert!(!qpdf_version_is_expected(b"qpdf version 12.0.0\n"));
-    assert!(!qpdf_version_is_expected(b"qpdf version 11.9.0-custom\n"));
+    assert!(!qpdf_version_is_expected(b"qpdf version 12.4.4-custom\n"));
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn text_logger_uses_qpdf_platform_line_endings() {
     assert!(version.status.success());
     assert_eq!(
         version.stdout,
-        format!("flpdf version 11.9.0{EOL}Run flpdf --copyright to see copyright and license information.{EOL}")
+        format!("flpdf version 12.4.4{EOL}Run flpdf --copyright to see copyright and license information.{EOL}")
         .into_bytes()
     );
 

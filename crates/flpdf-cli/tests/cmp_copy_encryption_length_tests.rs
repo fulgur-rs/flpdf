@@ -10,7 +10,7 @@ const PLAIN_FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../tests/fixtures/compat/one-page.pdf"
 );
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn qpdf_available() -> bool {
     let available = Command::new("qpdf")
@@ -25,7 +25,7 @@ fn qpdf_available() -> bool {
         })
         .unwrap_or(false);
     if !available && std::env::var_os("CI").is_some() {
-        panic!("qpdf 11.9.0 is required for malformed copy-encryption parity");
+        panic!("qpdf 12.4.4 is required for malformed copy-encryption parity");
     }
     available
 }
@@ -44,7 +44,7 @@ fn write_malformed_length_fixture(path: &Path) {
         ])
         .arg(path)
         .output()
-        .expect("qpdf 11.9.0 must create a V=2 donor");
+        .expect("qpdf 12.4.4 must create a V=2 donor");
     assert!(
         qpdf.status.success(),
         "qpdf donor creation failed: {}",
@@ -64,7 +64,7 @@ fn write_malformed_length_fixture(path: &Path) {
 #[test]
 fn malformed_copy_encryption_length_warns_and_writes_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("skipping qpdf differential: qpdf 11.9.0 is not available");
+        eprintln!("skipping qpdf differential: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -79,7 +79,7 @@ fn malformed_copy_encryption_length_warns_and_writes_like_qpdf() {
         .arg(&input)
         .arg(&qpdf_output)
         .output()
-        .expect("qpdf 11.9.0 must run");
+        .expect("qpdf 12.4.4 must run");
     assert_eq!(qpdf.status.code(), Some(3), "qpdf warning status");
     assert!(qpdf.stdout.is_empty(), "qpdf warning path has no stdout");
     assert!(

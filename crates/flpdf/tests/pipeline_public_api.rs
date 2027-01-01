@@ -805,7 +805,7 @@ fn checked_qpdf_stdio_records_match_rust() {
 }
 
 #[test]
-#[ignore = "live pinned qpdf 11.9.0 JSON pipeline oracle"]
+#[ignore = "live pinned qpdf 12.4.4 JSON pipeline oracle"]
 fn live_qpdf_core_records_match_rust() {
     let probe = std::env::var("QPDF_JSON_PIPELINE_PROBE").unwrap();
     let output = std::process::Command::new(probe)
@@ -820,7 +820,7 @@ fn live_qpdf_core_records_match_rust() {
 }
 
 #[test]
-#[ignore = "live pinned qpdf 11.9.0 Pl_StdioFile oracle"]
+#[ignore = "live pinned qpdf 12.4.4 Pl_StdioFile oracle"]
 fn live_qpdf_stdio_records_match_rust() {
     let probe = std::env::var("QPDF_JSON_PIPELINE_PROBE").unwrap();
     let output = std::process::Command::new(probe)

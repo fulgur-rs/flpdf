@@ -1,4 +1,4 @@
-//! qpdf 11.9.0 parity for warnings from a present, malformed trailer `/ID` value.
+//! qpdf 12.4.4 parity for a present, malformed trailer `/ID` value.
 
 use assert_cmd::Command;
 use std::process::Command as ProcessCommand;
@@ -7,7 +7,7 @@ use std::process::Command as ProcessCommand;
 mod text_newlines;
 use text_newlines::normalize_text_newlines;
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn qpdf_available() -> bool {
     let available = ProcessCommand::new("qpdf")
@@ -54,9 +54,9 @@ fn malformed_id_trailer_fixture() -> Vec<u8> {
     bytes
 }
 #[test]
-fn malformed_nested_trailer_value_preserves_qpdf_description_and_offset() {
+fn malformed_trailer_id_value_is_read_silently_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("skipping qpdf differential: qpdf 11.9.0 is not available");
+        eprintln!("skipping qpdf differential: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -81,15 +81,12 @@ fn malformed_nested_trailer_value_preserves_qpdf_description_and_offset() {
         .output()
         .expect("flpdf must rewrite trailer fixture");
 
-    assert_eq!(qpdf.status.code(), Some(3), "qpdf warning status");
+    // qpdf 12.x reads the malformed /ID through a typed Array accessor that
+    // treats the integer as an empty array without a warning.
+    assert_eq!(qpdf.status.code(), Some(0), "qpdf status");
     assert_eq!(flpdf.status.code(), qpdf.status.code(), "exit codes differ");
     assert!(
-        String::from_utf8_lossy(&qpdf.stderr).contains("in.pdf, trailer at offset"),
-        "qpdf stderr: {}",
-        String::from_utf8_lossy(&qpdf.stderr)
-    );
-    assert!(
-        String::from_utf8_lossy(&qpdf.stderr).contains("offset 393"),
+        qpdf.stderr.is_empty(),
         "qpdf stderr: {}",
         String::from_utf8_lossy(&qpdf.stderr)
     );

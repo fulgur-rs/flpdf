@@ -28,7 +28,7 @@ fn is_qpdf_available() -> bool {
         .unwrap_or(false)
 }
 
-const EXPECTED_QPDF_ORACLE_VERSION: &str = "11.9.0";
+const EXPECTED_QPDF_ORACLE_VERSION: &str = "12.4.4";
 const QPDF_ORACLE_SKIP_CHILD: &str = "FLPDF_QPDF_ORACLE_SKIP_CHILD";
 
 struct VecSink(Vec<u8>);
@@ -125,7 +125,7 @@ fn skip_unless_qpdf_11_9() -> bool {
 #[test]
 fn qpdf_oracle_guard_accepts_exact_11_9_first_line() {
     assert_eq!(
-        qpdf_oracle_action(Ok(b"qpdf version 11.9.0\nRun qpdf --copyright\n"), false),
+        qpdf_oracle_action(Ok(b"qpdf version 12.4.4\nRun qpdf --copyright\n"), false),
         QpdfOracleAction::Run
     );
 }
@@ -137,13 +137,13 @@ fn qpdf_oracle_guard_reports_mismatch_locally_and_fails_ci() {
     assert_eq!(
         qpdf_oracle_action(Ok(found), false),
         QpdfOracleAction::Skip(
-            "expected qpdf version 11.9.0, found qpdf version 12.0.0".to_string()
+            "expected qpdf version 12.4.4, found qpdf version 12.0.0".to_string()
         )
     );
     assert_eq!(
         qpdf_oracle_action(Ok(found), true),
         QpdfOracleAction::ConfigurationFailure(
-            "expected qpdf version 11.9.0, found qpdf version 12.0.0".to_string()
+            "expected qpdf version 12.4.4, found qpdf version 12.0.0".to_string()
         )
     );
 }
@@ -812,7 +812,7 @@ fn assert_same_json_output_is_rejected_without_modifying_input(
     assert_eq!(
         String::from_utf8_lossy(&expected.stderr).replace("qpdf", "PROG"),
         String::from_utf8_lossy(&output.stderr).replace("flpdf", "PROG"),
-        "the rejection must match qpdf 11.9.0"
+        "the rejection must match qpdf 12.4.4"
     );
 }
 
@@ -890,12 +890,12 @@ fn json_implicit_destination_rejects_an_input_named_dash() {
     assert_eq!(
         expected.status.code(),
         Some(2),
-        "qpdf 11.9.0 must reject the aliased implicit JSON destination too"
+        "qpdf 12.4.4 must reject the aliased implicit JSON destination too"
     );
     assert_eq!(
         String::from_utf8_lossy(&expected.stderr).replace("qpdf", "PROG"),
         stderr.replace("flpdf", "PROG"),
-        "the diagnostics must match qpdf 11.9.0"
+        "the diagnostics must match qpdf 12.4.4"
     );
 }
 
@@ -1035,7 +1035,7 @@ fn json_output_under_a_non_directory_reports_the_qpdf_open_failure() {
     assert_eq!(
         String::from_utf8_lossy(&expected.stderr).replace("qpdf", "PROG"),
         String::from_utf8_lossy(&output.stderr).replace("flpdf", "PROG"),
-        "the open failure must match qpdf 11.9.0"
+        "the open failure must match qpdf 12.4.4"
     );
 }
 
@@ -1128,7 +1128,7 @@ fn json_object_selector_matches_qpdf_parse_object_id_prefix_rules() {
         assert_eq!(flpdf.status.code(), qpdf.status.code(), "{selector}");
         assert!(
             qpdf.status.success(),
-            "qpdf 11.9.0 probe failed for {selector}: {}",
+            "qpdf 12.4.4 probe failed for {selector}: {}",
             String::from_utf8_lossy(&qpdf.stderr)
         );
         let qpdf_json: serde_json::Value = serde_json::from_slice(&qpdf.stdout).unwrap();
@@ -1180,7 +1180,7 @@ fn json_object_integer_overflow_preserves_qpdf_partial_stdout() {
     assert_eq!(flpdf.stderr, qpdf.stderr);
     assert!(
         !qpdf.stdout.is_empty(),
-        "qpdf 11.9.0 must emit the JSON prefix before deferred selector parsing"
+        "qpdf 12.4.4 must emit the JSON prefix before deferred selector parsing"
     );
 }
 
@@ -1296,7 +1296,7 @@ fn json_v2_rejects_v1_only_object_keys_before_input_io() {
 }
 
 #[test]
-#[ignore = "live qpdf 11.9.0 versioned JSON key oracle"]
+#[ignore = "live qpdf 12.4.4 versioned JSON key oracle"]
 fn live_qpdf_json_v2_rejects_v1_only_object_keys_with_same_diagnostic() {
     let input = write_temp_pdf(&one_page_pdf_with_stream());
     let expected = "json keys \"objects\" and \"objectinfo\" are only valid for json version 1";
@@ -1622,7 +1622,7 @@ fn json_output_file_mode_empty_prefix_defaults_stream_prefix() {
 }
 
 #[test]
-#[ignore = "live qpdf 11.9.0 missing JSON stream prefix oracle"]
+#[ignore = "live qpdf 12.4.4 missing JSON stream prefix oracle"]
 fn live_qpdf_json_file_stdout_requires_prefix() {
     if skip_unless_qpdf_11_9() {
         return;
@@ -1659,7 +1659,7 @@ fn live_qpdf_json_file_stdout_requires_prefix() {
 }
 
 #[test]
-#[ignore = "live qpdf 11.9.0 empty JSON stream prefix oracle"]
+#[ignore = "live qpdf 12.4.4 empty JSON stream prefix oracle"]
 fn live_qpdf_json_file_stdout_empty_prefix_requires_prefix() {
     if skip_unless_qpdf_11_9() {
         return;
@@ -2078,7 +2078,7 @@ fn assert_json_transform_stdout_matches_qpdf_mode(mode: &str, transform: &str, f
 
     assert!(
         qpdf.status.success(),
-        "qpdf 11.9.0 failed for {transform}: {}",
+        "qpdf 12.4.4 failed for {transform}: {}",
         String::from_utf8_lossy(&qpdf.stderr)
     );
     assert_eq!(flpdf.status.code(), qpdf.status.code(), "{transform}");
@@ -2132,7 +2132,7 @@ fn assert_json_transform_file_matches_qpdf(transform: &str, fixture_name: &str) 
 
     assert!(
         qpdf.status.success(),
-        "qpdf 11.9.0 failed for {transform}: {}",
+        "qpdf 12.4.4 failed for {transform}: {}",
         String::from_utf8_lossy(&qpdf.stderr)
     );
     assert_eq!(flpdf.status.code(), qpdf.status.code(), "{transform}");
@@ -2217,7 +2217,7 @@ fn assert_stream_json_is_qpdf_exact(pdf: &[u8], stream_mode: &str) {
         .unwrap();
     assert!(
         qpdf.status.success(),
-        "qpdf 11.9.0 failed: {}",
+        "qpdf 12.4.4 failed: {}",
         String::from_utf8_lossy(&qpdf.stderr)
     );
     let qpdf_side_file =
@@ -2359,7 +2359,7 @@ fn raw_dictionary_names_are_ordered_before_json_escaping_like_qpdf() {
         .unwrap();
     assert!(
         qpdf.status.success(),
-        "qpdf 11.9.0 failed: {}",
+        "qpdf 12.4.4 failed: {}",
         String::from_utf8_lossy(&qpdf.stderr)
     );
 

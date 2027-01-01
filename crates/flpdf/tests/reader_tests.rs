@@ -386,16 +386,17 @@ fn assert_qpdf_encryption_error(
     exception.get_file_position()
 }
 
-fn v5_terminal_error_with_missing_cf_warning(error: &Error) -> &Error {
-    let (terminal, diagnostics) = error
-        .open_failure()
-        .expect("qpdf /CF getKeys warning is retained with the open failure");
-    assert_eq!(diagnostics.entries().len(), 1);
-    assert_eq!(
-        diagnostics.entries()[0].get_message_detail(),
-        b"operation for dictionary attempted on object of type null: treating as empty"
-    );
-    terminal
+/// qpdf 12.4.4 reads a missing `/CF` through `as_dictionary()`, which adds
+/// no warning (`QPDF_encryption.cc:868-870`), so the open failure carries no
+/// diagnostics.
+fn v5_terminal_error_without_cf_warning(error: &Error) -> &Error {
+    match error.open_failure() {
+        Some((terminal, diagnostics)) => {
+            assert!(diagnostics.entries().is_empty());
+            terminal
+        }
+        None => error,
+    }
 }
 
 #[test]
@@ -657,7 +658,7 @@ fn fence_c_v5_wellformed_wrong_password_is_bad_password() {
 
     assert!(
         matches!(
-            v5_terminal_error_with_missing_cf_warning(&err),
+            v5_terminal_error_without_cf_warning(&err),
             Error::Encrypted(EncryptedError::BadPassword)
         ),
         "well-formed V=5 + wrong password must stay BadPassword, got {err:?}"
@@ -681,7 +682,7 @@ fn fence_d_non_weak_aes_wrong_password_is_bad_password() {
 
     assert!(
         matches!(
-            v5_terminal_error_with_missing_cf_warning(&err),
+            v5_terminal_error_without_cf_warning(&err),
             Error::Encrypted(EncryptedError::BadPassword)
         ),
         "non-weak AES + wrong password must stay BadPassword, got {err:?}"
@@ -998,7 +999,7 @@ fn v4_explicit_crypt_filter_after_ascii85_decrypts_before_filter() {
 #[test]
 fn v4_explicit_crypt_filter_failure_retries_unfiltered_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
     let fixture = encrypted_v4_ascii85_crypt_filter_fixture_with_order(true, true);
@@ -1038,7 +1039,11 @@ fn v4_explicit_crypt_filter_failure_retries_unfiltered_like_qpdf() {
         .arg(&qpdf_qdf)
         .output()
         .expect("qpdf QDF inspection should spawn");
-    assert!(qpdf_qdf_result.status.success());
+    assert!(
+        qpdf_qdf_result.status.success(),
+        "qpdf QDF inspection failed: {}",
+        String::from_utf8_lossy(&qpdf_qdf_result.stderr)
+    );
     let qpdf_qdf = String::from_utf8_lossy(&std::fs::read(qpdf_qdf).unwrap()).into_owned();
     assert!(qpdf_qdf.contains("/ASCII85Decode"));
     assert!(!qpdf_qdf.contains("/Crypt"));
@@ -1099,7 +1104,7 @@ fn qpdf_retained_raw_stream(pdf_path: &std::path::Path, filter_name: &str) -> Ve
 #[test]
 fn v4_explicit_crypt_filter_flate_failure_retries_unfiltered() {
     if !qpdf_available() {
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
     let fixture = encrypted_v4_explicit_crypt_filter_fixture_with_order(false, true, true, true);
@@ -2547,7 +2552,7 @@ fn encrypted_v4_ascii85_crypt_filter_fixture_with_order(
     let obj1_offset = bytes.len();
     bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Data 4 0 R >>\nendobj\n");
     let obj2_offset = bytes.len();
-    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Count 0 >>\nendobj\n");
+    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n");
 
     let stream_key = aes128_object_key(&per_object_aes_key(&file_key, 4, 0));
     let plaintext = b"explicit crypt stream";
@@ -3037,7 +3042,7 @@ fn resolves_compressed_entry_from_xref_stream() {
 #[test]
 fn malformed_objstm_header_pair_matches_qpdf_token_read_order_and_offset() {
     if !qpdf_available() {
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -3057,10 +3062,10 @@ fn malformed_objstm_header_pair_matches_qpdf_token_read_order_and_offset() {
             .arg(&input)
             .output()
             .expect("run qpdf --check");
-        assert_eq!(output.status.code(), Some(3));
+        assert_eq!(output.status.code(), Some(2));
         assert!(
             String::from_utf8_lossy(&output.stderr).contains(
-                "object stream 3 (object 3 0, offset 7): expected integer in object stream header"
+                "object stream 3 (object 0 0, offset 7): expected integer in object stream header"
             ),
             "qpdf stderr: {}",
             String::from_utf8_lossy(&output.stderr)
@@ -3082,9 +3087,8 @@ fn malformed_objstm_header_pair_matches_qpdf_token_read_order_and_offset() {
         let (source, diagnostics) = error
             .open_failure()
             .expect("the open failure keeps its diagnostics");
-        // qpdf 12.4.3 resolves the malformed compressed member to null while
-        // checking /Root /Pages at the end of parsing (verified against the
-        // qpdf 12.4.3 binary).
+        // qpdf resolves the malformed compressed member to null while checking
+        // /Root /Pages at the end of parsing.
         assert_eq!(source.to_string(), "input.pdf: unable to find page tree");
         let warning = diagnostics
             .entries()
@@ -3094,9 +3098,8 @@ fn malformed_objstm_header_pair_matches_qpdf_token_read_order_and_offset() {
             })
             .expect("ObjStm header warning should be retained");
         assert_eq!(warning.get_error_code(), ErrorCode::DamagedPdf);
-        // qpdf 12.4.3 throws this through resolveObjectsInStream's
-        // `damaged(0, ...)` helper, so the object is `object 0 0` where the
-        // 11.9 oracle above still names the stream.
+        // qpdf throws this through resolveObjectsInStream's `damaged(0, ...)`
+        // helper, so the object is `object 0 0` rather than the stream.
         assert_eq!(warning.get_object(), b"object 0 0");
         assert_eq!(warning.get_file_position(), 7);
     }
@@ -3488,7 +3491,7 @@ fn qpdf_available() -> bool {
                 && String::from_utf8_lossy(&output.stdout)
                     .lines()
                     .next()
-                    .is_some_and(|line| line.trim() == "qpdf version 11.9.0")
+                    .is_some_and(|line| line.trim() == "qpdf version 12.4.4")
         })
 }
 
@@ -3507,7 +3510,7 @@ fn qpdf_show_object(fixture: &[u8], object_number: u32) -> Option<String> {
     if version_line
         .lines()
         .next()
-        .is_none_or(|line| line.trim() != "qpdf version 11.9.0")
+        .is_none_or(|line| line.trim() != "qpdf version 12.4.4")
     {
         return None;
     }

@@ -11,11 +11,12 @@ Topics:
   encryption: create encrypted files
   exit-status: meanings of qpdf's exit codes
   general: general options
+  global: options for changing the behaviour of qpdf
   help: information about qpdf
   inspection: inspect PDF files
   json: JSON output for PDF information
   modification: change parts of the PDF
-  overlay-underlay: overlay/underlay pages from other files
+  overlay-underlay: overlay/underlay pages from other PDF files
   page-ranges: page range syntax
   page-selection: select pages from one or more files
   pdf-dates: PDF date format

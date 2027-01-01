@@ -38,7 +38,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command as ShellCommand, Output};
 
 const COMPAT: &str = "../../tests/fixtures/compat";
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 /// User password for every case here; the R6 comparison authenticates with it
 /// to decrypt both sides.
@@ -72,9 +72,9 @@ fn skip_if_qpdf_missing() -> bool {
         return false;
     }
     if std::env::var_os("CI").is_some() {
-        panic!("qpdf 11.9.0 is required for --encrypt + --split-pages parity: {version:?}");
+        panic!("qpdf 12.4.4 is required for --encrypt + --split-pages parity: {version:?}");
     }
-    eprintln!("skipping: qpdf 11.9.0 is not available: {version:?}");
+    eprintln!("skipping: qpdf 12.4.4 is not available: {version:?}");
     true
 }
 
@@ -149,7 +149,7 @@ fn assert_chunks_match(expected: &[Chunk], actual: &[Chunk], label: &str) {
     for ((suffix, expected_bytes), (_, actual_bytes)) in expected.iter().zip(actual) {
         assert_eq!(
             expected_bytes, actual_bytes,
-            "{label}: chunk -{suffix} must be byte-identical to qpdf 11.9.0"
+            "{label}: chunk -{suffix} must be byte-identical to qpdf 12.4.4"
         );
     }
 }
@@ -414,7 +414,7 @@ fn v5_split_matches_qpdf_past_its_own_randomness() {
         );
         assert_ne!(
             first, second,
-            "qpdf 11.9.0 draws the R6 file key and both salts randomly \
+            "qpdf 12.4.4 draws the R6 file key and both salts randomly \
              (QPDF_encryption.cc:1180-1198), so two runs must differ (-{suffix}); \
              if they ever stop differing, the R6 checks below can be tightened \
              into a plain byte comparison"

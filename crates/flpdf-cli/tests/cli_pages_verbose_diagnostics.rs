@@ -17,7 +17,7 @@ use std::process::{Command as ProcessCommand, Output};
 mod text_newlines;
 use text_newlines::normalize_text_newlines;
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -30,9 +30,9 @@ fn qpdf_available() -> bool {
         Ok(output) => output,
         Err(error) => {
             if std::env::var_os("CI").is_some() {
-                panic!("qpdf 11.9.0 is required on CI: {error}");
+                panic!("qpdf 12.4.4 is required on CI: {error}");
             }
-            eprintln!("skipping: qpdf 11.9.0 is unavailable: {error}");
+            eprintln!("skipping: qpdf 12.4.4 is unavailable: {error}");
             return false;
         }
     };
@@ -42,12 +42,12 @@ fn qpdf_available() -> bool {
     }
     if std::env::var_os("CI").is_some() {
         panic!(
-            "qpdf 11.9.0 is required on CI; found {:?}",
+            "qpdf 12.4.4 is required on CI; found {:?}",
             version.lines().next()
         );
     }
     eprintln!(
-        "skipping: qpdf 11.9.0 is required; found {:?}",
+        "skipping: qpdf 12.4.4 is required; found {:?}",
         version.lines().next()
     );
     false

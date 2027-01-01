@@ -230,7 +230,7 @@ fn preserve_unreferenced_signature_dictionary_matches_qpdf() {
             .next()
             .unwrap_or_default()
             .trim(),
-        "qpdf version 11.9.0"
+        "qpdf version 12.4.4"
     );
 
     let directory = tempfile::tempdir().expect("tempdir");

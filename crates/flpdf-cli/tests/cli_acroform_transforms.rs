@@ -39,7 +39,7 @@ mod common;
 use common::PdfCanonicalTestExt;
 use common::{first_widget_ref, page_annotation_handles};
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 /// `true` when the pinned qpdf oracle is runnable, mirroring the optional
 /// oracle gate the other differential suites use. The version is pinned
@@ -438,7 +438,7 @@ fn top_level_generate_appearances_routes_to_canonical_writer() {
         appearance.windows(7).any(|window| window == b"/Tx BMC"),
         "top-level --qdf --generate-appearances --compress-streams=n must \
          regenerate (not leave stale) the appearance content, matching \
-         qpdf 11.9.0's observed behavior: {}",
+         qpdf 12.4.4's observed behavior: {}",
         String::from_utf8_lossy(&appearance)
     );
 }
@@ -510,7 +510,7 @@ fn top_level_generate_appearances_runs_before_show_object_like_qpdf() {
         .args(["--show-object=4", "--generate-appearances"])
         .arg(&input)
         .output()
-        .expect("qpdf 11.9.0 must be available");
+        .expect("qpdf 12.4.4 must be available");
     assert!(qpdf.status.success(), "qpdf show-object failed: {qpdf:?}");
     assert!(
         qpdf.stdout
@@ -565,7 +565,7 @@ fn reversed_bbox_appearance_matches_qpdf_11_9_0_live() {
         ])
         .arg(&input)
         .output()
-        .expect("qpdf 11.9.0 must be available");
+        .expect("qpdf 12.4.4 must be available");
     assert!(qpdf.status.success(), "qpdf show-object failed: {qpdf:?}");
 
     let flpdf = Command::cargo_bin("flpdf")
@@ -582,7 +582,7 @@ fn reversed_bbox_appearance_matches_qpdf_11_9_0_live() {
     assert_eq!(
         flpdf.stdout,
         qpdf.stdout,
-        "reversed /BBox appearance must match qpdf 11.9.0\nqpdf: {}\nflpdf: {}",
+        "reversed /BBox appearance must match qpdf 12.4.4\nqpdf: {}\nflpdf: {}",
         String::from_utf8_lossy(&qpdf.stdout),
         String::from_utf8_lossy(&flpdf.stdout)
     );

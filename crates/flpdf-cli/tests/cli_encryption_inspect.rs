@@ -640,7 +640,7 @@ fn show_encryption_qpdf_lines_match_qpdf_verbatim() {
     let text = String::from_utf8(out).unwrap();
     assert_eq!(
         text, expected_qpdf_block,
-        "qpdf-compatible block diverged from qpdf 11.9.0 output"
+        "qpdf-compatible block diverged from qpdf 12.4.4 output"
     );
 }
 

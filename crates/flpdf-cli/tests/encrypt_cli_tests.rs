@@ -182,7 +182,7 @@ fn assert_unencrypted_output(output: &Path) {
         .output()
         .expect("run qpdf --check");
     assert!(
-        check.status.success(),
+        qpdf_check_passes(&check),
         "qpdf --check failed: stdout={} stderr={}",
         String::from_utf8_lossy(&check.stdout),
         String::from_utf8_lossy(&check.stderr)
@@ -561,7 +561,7 @@ fn encrypted_qdf_document_is_byte_identical_to_qpdf() {
     assert_eq!(
         std::fs::read(&ours).unwrap(),
         std::fs::read(&theirs).unwrap(),
-        "encrypted QDF framing must be byte-identical to qpdf 11.9.0"
+        "encrypted QDF framing must be byte-identical to qpdf 12.4.4"
     );
 }
 
@@ -800,7 +800,7 @@ fn top_level_show_encryption_matches_qpdf_for_user_password() {
 }
 
 #[test]
-fn top_level_show_encryption_missing_v4_v5_cf_type_warning_matches_qpdf() {
+fn top_level_show_encryption_missing_v4_v5_cf_matches_qpdf() {
     if !ensure_qpdf_or_skip() {
         return;
     }
@@ -833,13 +833,18 @@ fn top_level_show_encryption_missing_v4_v5_cf_type_warning_matches_qpdf() {
             .arg(&input)
             .output()
             .expect("run qpdf --show-encryption with missing /CF");
-        assert_eq!(qpdf.status.code(), Some(3), "qpdf warning exit status");
+        // qpdf 12.x reads a missing /CF without a type warning and reports
+        // the crypt filters as unknown.
+        assert_eq!(qpdf.status.code(), Some(0), "qpdf exit status");
         assert!(
-            String::from_utf8_lossy(&qpdf.stderr).contains(
-                "dictionary key /CF: operation for dictionary attempted on object of type null: treating as empty"
-            ),
-            "qpdf must report getKeys' null type warning: {:?}",
+            qpdf.stderr.is_empty(),
+            "{:?}",
             String::from_utf8_lossy(&qpdf.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&qpdf.stdout).contains("stream encryption method: unknown"),
+            "{:?}",
+            String::from_utf8_lossy(&qpdf.stdout)
         );
 
         let flpdf = Command::cargo_bin("flpdf")
@@ -1671,62 +1676,62 @@ fn encrypt_incompatible_subflags_for_key_len_are_rejected() {
     let cases: &[(&[&str], &str)] = &[
         (
             &["u", "o", "40", "--use-aes=y"],
-            "unrecognized argument --use-aes=y (40-bit encryption options must be terminated with --)",
+            "unrecognized argument --use-aes=y (40-bit-encryption options must be terminated with --)",
         ),
         (
             &["u", "o", "40", "--force-V4"],
-            "unrecognized argument --force-V4 (40-bit encryption options must be terminated with --)",
+            "unrecognized argument --force-V4 (40-bit-encryption options must be terminated with --)",
         ),
         (
             &["u", "o", "40", "--allow-insecure"],
-            "unrecognized argument --allow-insecure (40-bit encryption options must be terminated with --)",
+            "unrecognized argument --allow-insecure (40-bit-encryption options must be terminated with --)",
         ),
         (
             &["u", "o", "40", "--cleartext-metadata"],
-            "unrecognized argument --cleartext-metadata (40-bit encryption options must be terminated with --)",
+            "unrecognized argument --cleartext-metadata (40-bit-encryption options must be terminated with --)",
         ),
         (
             &["u", "o", "40", "--form=y"],
-            "unrecognized argument --form=y (40-bit encryption options must be terminated with --)",
+            "unrecognized argument --form=y (40-bit-encryption options must be terminated with --)",
         ),
         (
             &["u", "o", "40", "--assemble=y"],
-            "unrecognized argument --assemble=y (40-bit encryption options must be terminated with --)",
+            "unrecognized argument --assemble=y (40-bit-encryption options must be terminated with --)",
         ),
         (
             &["u", "o", "40", "--accessibility=y"],
-            "unrecognized argument --accessibility=y (40-bit encryption options must be terminated with --)",
+            "unrecognized argument --accessibility=y (40-bit-encryption options must be terminated with --)",
         ),
         (
             &["u", "o", "40", "--modify-other=y"],
-            "unrecognized argument --modify-other=y (40-bit encryption options must be terminated with --)",
+            "unrecognized argument --modify-other=y (40-bit-encryption options must be terminated with --)",
         ),
         (
             &["u", "o", "128", "--force-R5"],
-            "unrecognized argument --force-R5 (128-bit encryption options must be terminated with --)",
+            "unrecognized argument --force-R5 (128-bit-encryption options must be terminated with --)",
         ),
         (
             &["u", "", "128", "--allow-insecure"],
-            "unrecognized argument --allow-insecure (128-bit encryption options must be terminated with --)",
+            "unrecognized argument --allow-insecure (128-bit-encryption options must be terminated with --)",
         ),
         (
             &["u", "o", "256", "--use-aes=y"],
-            "unrecognized argument --use-aes=y (256-bit encryption options must be terminated with --)",
+            "unrecognized argument --use-aes=y (256-bit-encryption options must be terminated with --)",
         ),
         (
             &["u", "o", "256", "--force-V4"],
-            "unrecognized argument --force-V4 (256-bit encryption options must be terminated with --)",
+            "unrecognized argument --force-V4 (256-bit-encryption options must be terminated with --)",
         ),
         (
             &["u", "o", "256", "--potato"],
-            "unrecognized argument --potato (256-bit encryption options must be terminated with --)",
+            "unrecognized argument --potato (256-bit-encryption options must be terminated with --)",
         ),
         // A sub-flag missing its leading `-` must not be silently reinterpreted
         // as the corresponding named flag (qpdf rejects it as an unrecognized
         // positional argument, not as `--force-R5`).
         (
             &["u", "o", "256", "force-R5"],
-            "unrecognized argument force-R5 (256-bit encryption options must be terminated with --)",
+            "unrecognized argument force-R5 (256-bit-encryption options must be terminated with --)",
         ),
         // In the dashed `--user-password=`/`--bits=` form, qpdf stays in its
         // password-argument table (no named options recognized) until `--bits`
@@ -1737,7 +1742,7 @@ fn encrypt_incompatible_subflags_for_key_len_are_rejected() {
         ),
         (
             &["--user-password=u", "--bits=256", "--bits=128"],
-            "unrecognized argument --bits=128 (256-bit encryption options must be terminated with --)",
+            "unrecognized argument --bits=128 (256-bit-encryption options must be terminated with --)",
         ),
     ];
     for (enc_args, needle) in cases {
@@ -2358,10 +2363,10 @@ fn encrypted_document_is_byte_identical_to_qpdf() {
     let golden =
         fixture("../../tests/golden/references/encrypted-document-is-byte-identical-to-qpdf.pdf");
     let expected = std::fs::read(&golden)
-        .unwrap_or_else(|e| panic!("read qpdf 11.9.0 golden {golden:?}: {e}"));
+        .unwrap_or_else(|e| panic!("read qpdf 12.4.4 golden {golden:?}: {e}"));
     assert_eq!(
         mine, expected,
-        "AES-128 (V=4/AESV2): flpdf output must match the committed qpdf 11.9.0 golden"
+        "AES-128 (V=4/AESV2): flpdf output must match the committed qpdf 12.4.4 golden"
     );
 
     // The committed golden above is the oracle, so a CI image without qpdf
@@ -2386,7 +2391,7 @@ fn encrypted_document_is_byte_identical_to_qpdf() {
     let reference = std::fs::read(&theirs).unwrap();
     assert_eq!(
         mine, reference,
-        "AES-128 (V=4/AESV2): flpdf output must be byte-identical to qpdf 11.9.0"
+        "AES-128 (V=4/AESV2): flpdf output must be byte-identical to qpdf 12.4.4"
     );
 }
 
@@ -2440,7 +2445,7 @@ fn encrypted_writer_direct_handler_matrix_matches_qpdf_after_decrypt() {
         assert_eq!(
             std::fs::read(&flpdf_qdf).unwrap(),
             std::fs::read(&qpdf_qdf).unwrap(),
-            "{label}: decrypted semantic/structural QDF must match qpdf 11.9.0"
+            "{label}: decrypted semantic/structural QDF must match qpdf 12.4.4"
         );
     }
 }
@@ -2477,7 +2482,7 @@ fn encrypted_writer_deterministic_direct_handler_matrix_is_byte_identical_to_qpd
         assert_eq!(
             std::fs::read(&flpdf_output).unwrap(),
             std::fs::read(&qpdf_output).unwrap(),
-            "{label}: deterministic direct encryption must be byte-identical to qpdf 11.9.0"
+            "{label}: deterministic direct encryption must be byte-identical to qpdf 12.4.4"
         );
     }
 }
@@ -2545,7 +2550,7 @@ fn encrypted_writer_copy_encryption_tuple_is_byte_identical_to_qpdf() {
     assert_eq!(
         std::fs::read(&flpdf_output).unwrap(),
         std::fs::read(&qpdf_output).unwrap(),
-        "fixed V4 AES-128 copy-encryption tuple must be byte-identical to qpdf 11.9.0"
+        "fixed V4 AES-128 copy-encryption tuple must be byte-identical to qpdf 12.4.4"
     );
 }
 
@@ -2634,7 +2639,7 @@ fn encrypted_generate_objstm_direct_and_copy_are_byte_identical_to_qpdf() {
     assert_eq!(
         std::fs::read(&direct_flpdf).unwrap(),
         std::fs::read(&direct_qpdf).unwrap(),
-        "direct encrypted Generate output must be byte-identical to qpdf 11.9.0"
+        "direct encrypted Generate output must be byte-identical to qpdf 12.4.4"
     );
 
     let donor = tmp.path().join("donor.pdf");
@@ -2696,7 +2701,7 @@ fn encrypted_generate_objstm_direct_and_copy_are_byte_identical_to_qpdf() {
     assert_eq!(
         std::fs::read(&copy_flpdf).unwrap(),
         std::fs::read(&copy_qpdf).unwrap(),
-        "copy-encryption Generate output must be byte-identical to qpdf 11.9.0"
+        "copy-encryption Generate output must be byte-identical to qpdf 12.4.4"
     );
 }
 
@@ -2949,7 +2954,7 @@ fn copy_encryption_v2_r3_donor_is_byte_identical_to_qpdf() {
     assert_eq!(
         std::fs::read(&flpdf_output).expect("read flpdf copy output"),
         std::fs::read(&qpdf_output).expect("read qpdf copy output"),
-        "valid V2/R3 donor copy must be byte-identical to qpdf 11.9.0"
+        "valid V2/R3 donor copy must be byte-identical to qpdf 12.4.4"
     );
 }
 
@@ -4794,7 +4799,7 @@ fn cli_linearize_encrypt_aes128_byte_identical_to_qpdf() {
         assert_eq!(
             top_level_bytes, reference,
             "{case}: top-level `flpdf --linearize --encrypt` (AES-128) must be \
-             byte-identical to qpdf 11.9.0"
+             byte-identical to qpdf 12.4.4"
         );
 
         // Determinism check: a second run of the identical invocation must
@@ -5032,7 +5037,7 @@ fn accessibility_disabled_notice_repeats_once_per_split_pages_chunk() {
     assert_eq!(
         qpdf_notice_count,
         3,
-        "sanity check: real qpdf 11.9.0 must repeat the notice once per \
+        "sanity check: real qpdf 12.4.4 must repeat the notice once per \
          3-page-source, 1-page-chunk split: {}",
         String::from_utf8_lossy(&qpdf_result.stderr)
     );
@@ -5059,4 +5064,14 @@ fn accessibility_disabled_notice_repeats_once_per_split_pages_chunk() {
         "flpdf must repeat the notice once per chunk, matching qpdf: {}",
         String::from_utf8_lossy(&flpdf_result.stderr)
     );
+}
+
+/// Whether `qpdf --check` accepted a file, counting a file without pages as
+/// accepted: qpdf 12 reports an empty page tree as a check error
+/// (`QPDFJob.cc:768-770`) even when everything else is intact.
+fn qpdf_check_passes(output: &std::process::Output) -> bool {
+    output.status.success()
+        || (output.status.code() == Some(2)
+            && String::from_utf8_lossy(&output.stderr).replace("\r\n", "\n")
+                == "ERROR: file does not contain any pages\nqpdf: errors detected\n")
 }

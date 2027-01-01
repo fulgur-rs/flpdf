@@ -63,7 +63,14 @@ check_fixture() {
         return 1
     fi
 
-    qpdf --password="$user" --check "$path" >/dev/null
+    # The fixtures have no pages, which qpdf 12 `--check` reports as its only
+    # error.
+    local check_err
+    if ! check_err=$(qpdf --password="$user" --check "$path" 2>&1 >/dev/null) &&
+        [[ $check_err != $'ERROR: file does not contain any pages\nqpdf: errors detected' ]]; then
+        printf '%s: qpdf --check failed: %s\n' "$file" "$check_err" >&2
+        return 1
+    fi
 
     tmpdir=$(mktemp -d)
     trap 'rm -rf "$tmpdir"' RETURN

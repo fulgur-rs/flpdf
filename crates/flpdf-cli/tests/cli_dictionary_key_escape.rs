@@ -83,7 +83,7 @@ fn non_qdf_dictionary_keys_match_qpdf_name_escaping() {
         .arg(&input)
         .arg(&qpdf_output)
         .status()
-        .expect("run qpdf 11.9.0");
+        .expect("run qpdf 12.4.4");
     assert!(qpdf_status.success(), "qpdf --static-id failed");
 
     let flpdf = std::fs::read(flpdf_output).expect("read flpdf output");

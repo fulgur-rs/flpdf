@@ -2,7 +2,7 @@ use assert_cmd::Command;
 use std::path::Path;
 use std::process::{Command as ProcessCommand, Output};
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 #[derive(Clone, Copy)]
 enum EncryptionOrder {
@@ -107,7 +107,7 @@ fn show_encryption(path: &Path, password: &str) -> Output {
 #[test]
 fn encryption_mode_options_follow_qpdf_last_occurrence_order() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_encryption_precedence] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_encryption_precedence] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -156,7 +156,7 @@ fn encryption_mode_options_follow_qpdf_last_occurrence_order() {
 #[test]
 fn overridden_encrypt_still_validates_its_key_length() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_encryption_precedence] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_encryption_precedence] qpdf 12.4.4 is unavailable");
         return;
     }
 

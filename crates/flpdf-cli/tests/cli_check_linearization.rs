@@ -29,7 +29,7 @@ fn run_qpdf(args: &[&str]) -> Output {
     ProcessCommand::new("/usr/bin/qpdf")
         .args(args)
         .output()
-        .expect("qpdf 11.9.0 should spawn")
+        .expect("qpdf 12.4.4 should spawn")
 }
 
 fn run_flpdf(args: &[&str]) -> Output {
@@ -45,7 +45,7 @@ fn run_qpdf_owned(args: &[String]) -> Output {
     ProcessCommand::new("/usr/bin/qpdf")
         .args(args)
         .output()
-        .expect("qpdf 11.9.0 should spawn")
+        .expect("qpdf 12.4.4 should spawn")
 }
 
 fn run_flpdf_owned(args: &[String]) -> Output {

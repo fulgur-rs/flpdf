@@ -8,7 +8,7 @@ use std::process::{Command, Output};
 
 /// The qpdf release whose behavior these parity assertions cover.
 /// Update this single value when the oracle release moves.
-const EXPECTED_QPDF_VERSION: &str = "11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "12.4.4";
 
 fn minimal_fixture() -> Vec<u8> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/minimal.pdf");
@@ -17,17 +17,17 @@ fn minimal_fixture() -> Vec<u8> {
 
 #[test]
 fn qpdf_version_gate_matches_the_requested_version() {
-    assert!(qpdf_version_matches(b"qpdf version 11.9.0\n", "11.9.0"));
+    assert!(qpdf_version_matches(b"qpdf version 12.4.4\n", "12.4.4"));
     assert!(qpdf_version_matches(
         b"qpdf version 12.0.0\nextra details\n",
         "12.0.0"
     ));
-    assert!(!qpdf_version_matches(b"qpdf version 12.0.0\n", "11.9.0"));
+    assert!(!qpdf_version_matches(b"qpdf version 12.0.0\n", "12.4.4"));
     assert!(!qpdf_version_matches(
-        b"qpdf version 11.9.0-dev\n",
-        "11.9.0"
+        b"qpdf version 12.4.4-dev\n",
+        "12.4.4"
     ));
-    assert!(!qpdf_version_matches(b"", "11.9.0"));
+    assert!(!qpdf_version_matches(b"", "12.4.4"));
 }
 
 fn qpdf_version_matches(stdout: &[u8], expected_version: &str) -> bool {
@@ -348,7 +348,7 @@ fn qpdf_perms_warning_offset(stderr: &[u8]) -> i64 {
 fn assert_qpdf_accepts(path: &Path, password: &[u8]) {
     let output = qpdf_check(path, password);
     assert!(
-        output.status.success(),
+        qpdf_check_passes(&output),
         "qpdf should accept the password (exit {:?}):\nstdout:\n{}\nstderr:\n{}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
@@ -741,4 +741,14 @@ fn reader_password_mode_does_not_validate_raw_password_bytes() {
     if let Err(error) = result {
         panic!("reader-side password-mode must not reject raw password bytes: {error}");
     }
+}
+
+/// Whether `qpdf --check` accepted a file, counting a file without pages as
+/// accepted: qpdf 12 reports an empty page tree as a check error
+/// (`QPDFJob.cc:768-770`) even when everything else is intact.
+fn qpdf_check_passes(output: &std::process::Output) -> bool {
+    output.status.success()
+        || (output.status.code() == Some(2)
+            && String::from_utf8_lossy(&output.stderr).replace("\r\n", "\n")
+                == "ERROR: file does not contain any pages\nqpdf: errors detected\n")
 }

@@ -20,15 +20,15 @@ fn skip_if_qpdf_missing() -> bool {
     let version = ShellCommand::new("qpdf").arg("--version").output().ok();
     let is_expected = version.as_ref().is_some_and(|output| {
         output.status.success()
-            && String::from_utf8_lossy(&output.stdout).lines().next() == Some("qpdf version 11.9.0")
+            && String::from_utf8_lossy(&output.stdout).lines().next() == Some("qpdf version 12.4.4")
     });
     if is_expected {
         return false;
     }
     if std::env::var_os("CI").is_some() {
-        panic!("qpdf 11.9.0 is required for ordinary inspection oracle tests");
+        panic!("qpdf 12.4.4 is required for ordinary inspection oracle tests");
     }
-    eprintln!("skipping ordinary inspection oracle: qpdf 11.9.0 is not available");
+    eprintln!("skipping ordinary inspection oracle: qpdf 12.4.4 is not available");
     true
 }
 fn one_page_with_image_pdf() -> Vec<u8> {

@@ -7,7 +7,7 @@ use std::process::{Command as ProcessCommand, Output};
 mod text_newlines;
 use text_newlines::normalize_text_newlines;
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 const INPUT: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../tests/fixtures/compat/attachment-two-page.pdf"
@@ -31,7 +31,7 @@ fn run_qpdf(args: &[&str]) -> Output {
     ProcessCommand::new("qpdf")
         .args(args)
         .output()
-        .expect("qpdf 11.9.0 should spawn")
+        .expect("qpdf 12.4.4 should spawn")
 }
 
 fn run_flpdf(args: &[&str]) -> Output {

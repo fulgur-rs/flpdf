@@ -33,7 +33,7 @@ fn qpdf_available() -> bool {
             String::from_utf8_lossy(&output.stdout)
                 .lines()
                 .next()
-                .is_some_and(|line| line.trim() == "qpdf version 11.9.0")
+                .is_some_and(|line| line.trim() == "qpdf version 12.4.4")
         })
         .unwrap_or(false)
 }
@@ -94,7 +94,7 @@ fn no_verbose_does_not_print_wrote_file() {
 #[test]
 fn remove_attachment_verbose_diagnostics_match_qpdf() {
     if !qpdf_available() {
-        eprintln!("[skip] qpdf 11.9.0 is not available");
+        eprintln!("[skip] qpdf 12.4.4 is not available");
         return;
     }
 
@@ -126,7 +126,7 @@ fn remove_attachment_verbose_diagnostics_match_qpdf() {
 #[test]
 fn remove_attachment_missing_key_diagnostic_matches_qpdf() {
     if !qpdf_available() {
-        eprintln!("[skip] qpdf 11.9.0 is not available");
+        eprintln!("[skip] qpdf 12.4.4 is not available");
         return;
     }
 
@@ -158,7 +158,7 @@ fn remove_attachment_missing_key_diagnostic_matches_qpdf() {
 #[test]
 fn remove_attachment_repeated_keys_match_qpdf() {
     if !qpdf_available() {
-        eprintln!("[skip] qpdf 11.9.0 is not available");
+        eprintln!("[skip] qpdf 12.4.4 is not available");
         return;
     }
 
@@ -218,7 +218,7 @@ fn remove_attachment_repeated_keys_match_qpdf() {
 #[test]
 fn remove_attachment_duplicate_key_failure_matches_qpdf() {
     if !qpdf_available() {
-        eprintln!("[skip] qpdf 11.9.0 is not available");
+        eprintln!("[skip] qpdf 12.4.4 is not available");
         return;
     }
 
@@ -262,7 +262,7 @@ fn remove_attachment_duplicate_key_failure_matches_qpdf() {
 #[test]
 fn remove_attachment_verbose_to_stdout_matches_qpdf() {
     if !qpdf_available() {
-        eprintln!("[skip] qpdf 11.9.0 is not available");
+        eprintln!("[skip] qpdf 12.4.4 is not available");
         return;
     }
 

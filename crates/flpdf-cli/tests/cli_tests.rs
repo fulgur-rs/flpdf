@@ -17,7 +17,7 @@ use common::{first_widget_ref, page_annotation_handles};
 mod eol;
 use eol::EOL;
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 /// `true` when the pinned qpdf oracle is runnable, mirroring the optional
 /// oracle gate the other differential suites use so a machine without qpdf
@@ -242,7 +242,7 @@ fn qpdf_nonsole_help_table_options_are_usage_errors_after_a_reset() {
         let qpdf = ProcessCommand::new("qpdf")
             .args(["--", token])
             .output()
-            .expect("qpdf 11.9.0 must be available");
+            .expect("qpdf 12.4.4 must be available");
         assert_eq!(qpdf.status.code(), Some(2), "qpdf token {token:?}");
 
         let flpdf = Command::cargo_bin("flpdf")
@@ -304,7 +304,7 @@ fn qpdf_unknown_help_topic_uses_the_usage_boundary() {
     let qpdf = ProcessCommand::new("qpdf")
         .arg("--help=unknown")
         .output()
-        .expect("qpdf 11.9.0 must be available");
+        .expect("qpdf 12.4.4 must be available");
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
         .arg("--help=unknown")
@@ -345,7 +345,7 @@ fn qpdf_help_topics_render_their_source_topics() {
         let qpdf = ProcessCommand::new("qpdf")
             .arg(&argument)
             .output()
-            .expect("qpdf 11.9.0 must be available");
+            .expect("qpdf 12.4.4 must be available");
         let flpdf = Command::cargo_bin("flpdf")
             .unwrap()
             .arg(&argument)
@@ -404,7 +404,7 @@ fn qpdf_help_table_gate_matches_command_position_and_first_error_order() {
         let qpdf = ProcessCommand::new("qpdf")
             .args(&arguments)
             .output()
-            .expect("qpdf 11.9.0 must be available");
+            .expect("qpdf 12.4.4 must be available");
         let flpdf = Command::cargo_bin("flpdf")
             .unwrap()
             .args(&arguments)
@@ -1455,7 +1455,7 @@ fn qpdf_compat_reset_keeps_a_subcommand_named_input_before_later_options() {
         .current_dir(temp.path())
         .args(["--", "qdf", "--static-id", "qpdf-out.pdf"])
         .output()
-        .expect("qpdf 11.9.0 must be available");
+        .expect("qpdf 12.4.4 must be available");
     assert!(
         qpdf.status.success(),
         "qpdf probe failed: {}",
@@ -1612,7 +1612,7 @@ fn preserve_unreferenced_retains_orphan_across_writer_cli_surfaces() {
         .arg(input)
         .arg(&qpdf_output)
         .status()
-        .expect("qpdf 11.9.0 must be available for this differential test");
+        .expect("qpdf 12.4.4 must be available for this differential test");
     assert!(
         qpdf_status.success(),
         "qpdf preserve-unreferenced probe failed"
@@ -1649,7 +1649,7 @@ fn repeated_idempotent_qpdf_bare_flags_match_qpdf() {
         .arg(&input)
         .arg(&qpdf_single_output)
         .output()
-        .expect("qpdf 11.9.0 should run");
+        .expect("qpdf 12.4.4 should run");
     let qpdf_repeated = ProcessCommand::new("qpdf")
         .args([
             "--static-id",
@@ -1662,7 +1662,7 @@ fn repeated_idempotent_qpdf_bare_flags_match_qpdf() {
         .arg(&input)
         .arg(&qpdf_repeated_output)
         .output()
-        .expect("qpdf 11.9.0 should run");
+        .expect("qpdf 12.4.4 should run");
     assert!(qpdf_single.status.success(), "qpdf single flags failed");
     assert!(qpdf_repeated.status.success(), "qpdf repeated flags failed");
     assert_eq!(qpdf_repeated.stdout, qpdf_single.stdout);
@@ -1722,7 +1722,7 @@ fn preserve_pages_retains_qpdf_promoted_deselected_inheritable_object() {
         .args(["--pages", fixture.path().to_str().unwrap(), "2", "--"])
         .arg(&qpdf_output)
         .status()
-        .expect("qpdf 11.9.0 must be available for this differential test");
+        .expect("qpdf 12.4.4 must be available for this differential test");
     assert!(qpdf_status.success(), "qpdf page-selection probe failed");
 
     Command::cargo_bin("flpdf")
@@ -1747,7 +1747,7 @@ fn preserve_pages_retains_qpdf_promoted_deselected_inheritable_object() {
     let qpdf_has_promoted = contains(&qpdf_rendered, promoted_media_box);
     assert!(
         qpdf_has_promoted,
-        "qpdf 11.9.0 probe must retain the promoted orphan inheritable object"
+        "qpdf 12.4.4 probe must retain the promoted orphan inheritable object"
     );
     assert_eq!(
         contains(&std::fs::read(&flpdf_output).unwrap(), promoted_media_box),
@@ -1772,7 +1772,7 @@ fn preserve_unreferenced_remove_attachment_matches_qpdf() {
         .arg(input)
         .arg(&qpdf_output)
         .status()
-        .expect("qpdf 11.9.0 must be available for this differential test");
+        .expect("qpdf 12.4.4 must be available for this differential test");
     assert!(qpdf_status.success(), "qpdf attachment removal failed");
 
     Command::cargo_bin("flpdf")
@@ -1832,7 +1832,7 @@ fn preserve_unreferenced_linearize_matches_qpdf_reachability() {
         .arg(input)
         .arg(&qpdf_output)
         .status()
-        .expect("qpdf 11.9.0 must be available for this differential test");
+        .expect("qpdf 12.4.4 must be available for this differential test");
     assert!(qpdf_status.success(), "qpdf linearize probe failed");
 
     Command::cargo_bin("flpdf")
@@ -2498,7 +2498,7 @@ fn rewrite_force_version_preserves_qpdf_raw_version_header() {
         .args(["--static-id", "--force-version=1.7.", input])
         .arg(&qpdf_output)
         .status()
-        .expect("qpdf 11.9.0 must be available for this differential test");
+        .expect("qpdf 12.4.4 must be available for this differential test");
     assert!(qpdf_status.success(), "qpdf force-version probe failed");
 
     Command::cargo_bin("flpdf")
@@ -2534,7 +2534,7 @@ fn top_level_min_version_preserves_qpdf_raw_version_header() {
         .args(["--static-id", "--min-version=1.7.", input])
         .arg(&qpdf_output)
         .status()
-        .expect("qpdf 11.9.0 must be available for this differential test");
+        .expect("qpdf 12.4.4 must be available for this differential test");
     assert!(qpdf_status.success(), "qpdf min-version probe failed");
 
     Command::cargo_bin("flpdf")
@@ -2662,7 +2662,7 @@ fn empty_force_version_is_a_noop_like_qpdf() {
         .args(["--static-id", "--force-version=", input])
         .arg(&qpdf_output)
         .status()
-        .expect("qpdf 11.9.0 must be available for this differential test");
+        .expect("qpdf 12.4.4 must be available for this differential test");
     assert!(
         qpdf_status.success(),
         "qpdf empty force-version probe failed"
@@ -3199,7 +3199,7 @@ fn json_qpdf_preparation_walks_nested_stream_holder_and_cycle_objects() {
 }
 
 #[test]
-#[ignore = "live qpdf 11.9.0 dangling container JSON oracle"]
+#[ignore = "live qpdf 12.4.4 dangling container JSON oracle"]
 fn live_qpdf_dangling_container_json_matches() {
     let mut fixture = tempfile::NamedTempFile::new().unwrap();
     fixture.write_all(&dangling_container_json_pdf()).unwrap();
@@ -3275,7 +3275,7 @@ fn json_qpdf_preparation_resolves_lazy_objects_and_exact_free_generations() {
 }
 
 #[test]
-#[ignore = "live qpdf 11.9.0 lazy/generation/free JSON oracle"]
+#[ignore = "live qpdf 12.4.4 lazy/generation/free JSON oracle"]
 fn live_qpdf_dangling_generation_free_json_matches() {
     let mut fixture = tempfile::NamedTempFile::new().unwrap();
     fixture
@@ -3372,7 +3372,7 @@ fn json_qpdf_preparation_discovers_trailer_only_dangling_generations() {
 }
 
 #[test]
-#[ignore = "live qpdf 11.9.0 trailer-only dangling JSON oracle"]
+#[ignore = "live qpdf 12.4.4 trailer-only dangling JSON oracle"]
 fn live_qpdf_trailer_only_dangling_json_matches() {
     let mut fixture = tempfile::NamedTempFile::new().unwrap();
     fixture.write_all(&trailer_dangling_json_pdf()).unwrap();
@@ -3573,7 +3573,7 @@ fn json_file_mode_writes_selected_historical_xref_stream_bytes_only() {
 }
 
 #[test]
-#[ignore = "live qpdf 11.9.0 historical xref stream datafile oracle"]
+#[ignore = "live qpdf 12.4.4 historical xref stream datafile oracle"]
 fn live_qpdf_historical_xref_stream_file_payload_matches() {
     for free_generation in [0, 1] {
         let mut fixture = tempfile::NamedTempFile::new().unwrap();
@@ -3751,7 +3751,7 @@ fn json_open_warnings_precede_fatal_output_error_without_success_summary() {
 }
 
 #[test]
-#[ignore = "live qpdf 11.9.0 historical incremental trailer JSON oracle"]
+#[ignore = "live qpdf 12.4.4 historical incremental trailer JSON oracle"]
 fn live_qpdf_historical_incremental_trailer_json_matches() {
     for bytes in [
         historical_xref_stream_json_pdf_with_free_generation(0),
@@ -3788,7 +3788,7 @@ fn live_qpdf_historical_incremental_trailer_json_matches() {
 }
 
 #[test]
-#[ignore = "live qpdf 11.9.0 repeated historical xref stream cache oracle"]
+#[ignore = "live qpdf 12.4.4 repeated historical xref stream cache oracle"]
 fn live_qpdf_repeated_historical_xref_stream_json_matches() {
     let mut fixture = tempfile::NamedTempFile::new().unwrap();
     fixture
@@ -3818,7 +3818,7 @@ fn live_qpdf_repeated_historical_xref_stream_json_matches() {
 }
 
 #[test]
-#[ignore = "live qpdf 11.9.0 historical trailer through /Prev cycle oracle"]
+#[ignore = "live qpdf 12.4.4 historical trailer through /Prev cycle oracle"]
 fn live_qpdf_prev_cycle_historical_trailer_json_matches() {
     let mut fixture = tempfile::NamedTempFile::new().unwrap();
     fixture
@@ -3844,7 +3844,7 @@ fn live_qpdf_prev_cycle_historical_trailer_json_matches() {
 }
 
 #[test]
-#[ignore = "live qpdf 11.9.0 malformed late /Prev repair oracle"]
+#[ignore = "live qpdf 12.4.4 malformed late /Prev repair oracle"]
 fn live_qpdf_malformed_late_prev_json_matches() {
     let mut fixture = tempfile::NamedTempFile::new().unwrap();
     fixture
@@ -3872,7 +3872,7 @@ fn live_qpdf_malformed_late_prev_json_matches() {
 }
 
 #[test]
-#[ignore = "live qpdf 11.9.0 empty-object diagnostic oracle"]
+#[ignore = "live qpdf 12.4.4 empty-object diagnostic oracle"]
 fn live_qpdf_empty_object_json_matches() {
     let mut fixture = tempfile::NamedTempFile::new().unwrap();
     fixture.write_all(&empty_object_json_pdf()).unwrap();
@@ -3968,7 +3968,7 @@ fn json_qpdf_dangling_fixture_selectors_and_all_match_raw_rules() {
 }
 
 #[test]
-#[ignore = "live qpdf 11.9.0 dangling selectors/all oracle"]
+#[ignore = "live qpdf 12.4.4 dangling selectors/all oracle"]
 fn live_qpdf_dangling_fixture_selectors_and_all_match() {
     let input = "../../tests/fixtures/compat/dangling-body-one-page.pdf";
     let cases: [&[&str]; 3] = [
@@ -3997,7 +3997,7 @@ fn live_qpdf_dangling_fixture_selectors_and_all_match() {
 }
 
 #[test]
-#[ignore = "live qpdf 11.9.0 compressed dangling JSON oracle"]
+#[ignore = "live qpdf 12.4.4 compressed dangling JSON oracle"]
 fn live_qpdf_compressed_dangling_json_matches() {
     let temp = tempfile::tempdir().unwrap();
     let input = temp.path().join("input.pdf");
@@ -4036,7 +4036,7 @@ fn live_qpdf_compressed_dangling_json_matches() {
 }
 
 #[test]
-#[ignore = "live qpdf 11.9.0 selected JSON section oracle"]
+#[ignore = "live qpdf 12.4.4 selected JSON section oracle"]
 fn live_qpdf_selected_json_sections_match_construction_side_effects() {
     struct Case {
         label: &'static str,
@@ -4202,7 +4202,7 @@ fn live_qpdf_selected_json_sections_match_construction_side_effects() {
 }
 
 #[test]
-#[ignore = "live qpdf 11.9.0 JSON metadata oracle"]
+#[ignore = "live qpdf 12.4.4 JSON metadata oracle"]
 fn live_qpdf_json_metadata_matches_inherited_resources_and_outline_allocation() {
     let inherited = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/compat/inherited-resources-one-page.pdf");
@@ -5006,7 +5006,7 @@ fn qpdf_11_9_available() -> bool {
                     .lines()
                     .next()
                     .map(str::trim)
-                    == Some("qpdf version 11.9.0")
+                    == Some("qpdf version 12.4.4")
         })
         .unwrap_or(false)
 }
@@ -5944,7 +5944,7 @@ fn rewrite_normalize_content_follows_indirect_contents_array() {
 #[test]
 fn rewrite_normalize_content_indirect_contents_array_matches_qpdf() {
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is unavailable; skipping indirect Contents array differential");
+        eprintln!("qpdf 12.4.4 is unavailable; skipping indirect Contents array differential");
         return;
     }
 
@@ -5987,7 +5987,7 @@ fn rewrite_normalize_content_indirect_contents_array_matches_qpdf() {
     assert_eq!(
         std::fs::read(&flpdf_output).unwrap(),
         std::fs::read(&qpdf_output).unwrap(),
-        "normalized output with an indirect /Contents array must match qpdf 11.9.0"
+        "normalized output with an indirect /Contents array must match qpdf 12.4.4"
     );
 }
 
@@ -6304,7 +6304,7 @@ fn top_level_generate_appearances_accepts_check_like_qpdf() {
     let qpdf = ProcessCommand::new("qpdf")
         .args(["--generate-appearances", "--check", input])
         .output()
-        .expect("qpdf 11.9.0 must be available");
+        .expect("qpdf 12.4.4 must be available");
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
         .args(["--generate-appearances", "--check", input])
@@ -6343,7 +6343,7 @@ fn top_level_generate_appearances_accepts_check_linearization_like_qpdf() {
     let qpdf = ProcessCommand::new("qpdf")
         .args(args)
         .output()
-        .expect("qpdf 11.9.0 must be available");
+        .expect("qpdf 12.4.4 must be available");
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
         .args(args)
@@ -6370,7 +6370,7 @@ fn top_level_generate_appearances_accepts_empty_input_like_qpdf() {
     let qpdf = ProcessCommand::new("qpdf")
         .args(args)
         .output()
-        .expect("qpdf 11.9.0 must be available");
+        .expect("qpdf 12.4.4 must be available");
     let flpdf = Command::cargo_bin("flpdf")
         .unwrap()
         .args(args)
@@ -8032,7 +8032,7 @@ fn add_attachment_equals_form_with_a_positional_is_rejected_like_qpdf() {
 
 #[test]
 #[ignore = "flpdf-3yn9.48.193: this test's own .success() expectation is wrong against \
-live qpdf 11.9.0, which rejects this input (exit 2, \"unrecognized argument --overlay \
+live qpdf 12.4.4, which rejects this input (exit 2, \"unrecognized argument --overlay \
 (attachment options must be terminated with --)\"); the canonical initializer's Attachment \
 table also uses different (also not-yet-qpdf-matching) wording for the same rejection. \
 Un-ignore once both are fixed and the assertion below is corrected to .failure()."]
@@ -9605,10 +9605,12 @@ fn generate_appearances_new_stream_dictionary_matches_qpdf() {
     assert_eq!(flpdf.status.code(), qpdf.status.code());
     assert_eq!(flpdf.stdout, qpdf.stdout);
     assert_eq!(flpdf.stderr, qpdf.stderr);
-    assert!(!qpdf
-        .stdout
-        .windows(b"/Length".len())
-        .any(|window| window == b"/Length"));
+    // qpdf 12.4.4 writes the value eagerly with replaceStreamData, which sets
+    // /Length, and always forces the DA font's /Font dictionary into the new
+    // stream's resources (`QPDFFormFieldObjectHelper.cc:1066-1111`).
+    let stdout = String::from_utf8_lossy(&qpdf.stdout);
+    assert!(stdout.contains("/Length 64"), "{stdout}");
+    assert!(stdout.contains("/Font << >>"), "{stdout}");
 }
 
 /// `--flatten-annotations=all` bakes a widget that already has an `/AP` `/N`

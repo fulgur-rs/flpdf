@@ -855,7 +855,7 @@ fn qdf_preserve_unretained_extends_target_matches_qpdf() {
     let qpdf_version = Command::new("qpdf")
         .arg("--version")
         .output()
-        .expect("qpdf 11.9.0 must be installed for byte parity");
+        .expect("qpdf 12.4.4 must be installed for byte parity");
     assert!(qpdf_version.status.success());
     assert_eq!(
         String::from_utf8_lossy(&qpdf_version.stdout)
@@ -863,7 +863,7 @@ fn qdf_preserve_unretained_extends_target_matches_qpdf() {
             .next()
             .unwrap_or_default()
             .trim(),
-        "qpdf version 11.9.0"
+        "qpdf version 12.4.4"
     );
 
     let temporary = tempfile::tempdir().expect("temporary directory");
@@ -876,7 +876,7 @@ fn qdf_preserve_unretained_extends_target_matches_qpdf() {
         .arg(&input)
         .arg(&qpdf_output)
         .output()
-        .expect("run qpdf 11.9.0");
+        .expect("run qpdf 12.4.4");
     assert!(
         qpdf.status.success(),
         "qpdf QDF Preserve failed: {}",
@@ -897,7 +897,7 @@ fn qdf_preserve_unretained_extends_target_matches_qpdf() {
     assert_eq!(
         output,
         std::fs::read(&qpdf_output).expect("read qpdf QDF Preserve output"),
-        "flpdf QDF Preserve output must match qpdf 11.9.0 byte-for-byte"
+        "flpdf QDF Preserve output must match qpdf 12.4.4 byte-for-byte"
     );
 }
 

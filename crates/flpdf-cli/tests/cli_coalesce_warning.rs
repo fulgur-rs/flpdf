@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::{Command, Output};
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 const NON_STREAM_WARNING: &str =
     "WARNING: page object 3 0: item index 1 (from 0): ignoring non-stream in an array of streams";
 
@@ -72,14 +72,14 @@ fn qpdf_is_available() -> bool {
             let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
             let found = stdout.lines().next().unwrap_or("<empty stdout>");
             if std::env::var_os("CI").is_some() {
-                panic!("qpdf 11.9.0 is required; found {found:?}");
+                panic!("qpdf 12.4.4 is required; found {found:?}");
             }
             eprintln!("skipping qpdf differential: found {found:?}");
             false
         }
         Err(error) => {
             if std::env::var_os("CI").is_some() {
-                panic!("qpdf 11.9.0 is required: {error}");
+                panic!("qpdf 12.4.4 is required: {error}");
             }
             eprintln!("skipping qpdf differential: {error}");
             false

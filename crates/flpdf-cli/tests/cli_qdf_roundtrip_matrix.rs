@@ -84,6 +84,9 @@ fn qpdf_check_code(path: &Path) -> i32 {
         .args(["--check", path.to_str().unwrap()])
         .output()
         .expect("failed to spawn qpdf");
+    if qpdf_check_passes(&out) {
+        return 0;
+    }
     let stderr = String::from_utf8_lossy(&out.stderr);
     // Anchored to a line *starting* `ERROR: vector` (not an unanchored
     // substring) so a real qpdf error that merely mentions the word is not
@@ -797,4 +800,14 @@ fn qdf_fix_rejects_a_nonsequential_object_after_a_post_tail_holder() {
         !output_path.exists(),
         "qdf-fix must not create output after the resumed scan fails"
     );
+}
+
+/// Whether `qpdf --check` accepted a file, counting a file without pages as
+/// accepted: qpdf 12 reports an empty page tree as a check error
+/// (`QPDFJob.cc:768-770`) even when everything else is intact.
+fn qpdf_check_passes(output: &std::process::Output) -> bool {
+    output.status.success()
+        || (output.status.code() == Some(2)
+            && String::from_utf8_lossy(&output.stderr).replace("\r\n", "\n")
+                == "ERROR: file does not contain any pages\nqpdf: errors detected\n")
 }

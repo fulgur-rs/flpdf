@@ -63,7 +63,7 @@ fn zlib_flate_version_and_usage_match_qpdf_shape() {
     assert_eq!(version.status.code(), Some(0));
     assert_eq!(
         version.stdout,
-        format!("zlib-flate from qpdf version 11.9.0{EOL}").into_bytes()
+        format!("zlib-flate from qpdf version 12.4.4{EOL}").into_bytes()
     );
 
     let usage = run("flpdf", &["zlib-flate"], b"");

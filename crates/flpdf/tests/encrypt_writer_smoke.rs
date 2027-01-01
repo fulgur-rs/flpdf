@@ -861,7 +861,7 @@ fn encrypted_qdf_objstm_dictionary_matches_qpdf() {
 
     assert_eq!(
         actual, expected,
-        "encrypted QDF ObjStm output must be byte-identical to qpdf 11.9.0"
+        "encrypted QDF ObjStm output must be byte-identical to qpdf 12.4.4"
     );
 }
 

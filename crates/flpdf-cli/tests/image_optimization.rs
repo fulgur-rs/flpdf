@@ -121,7 +121,7 @@ fn qpdf_11_9_available() -> bool {
         .arg("--version")
         .output();
     output.is_ok_and(|output| {
-        output.status.success() && String::from_utf8_lossy(&output.stdout).contains("11.9.0")
+        output.status.success() && String::from_utf8_lossy(&output.stdout).contains("12.4.4")
     })
 }
 
