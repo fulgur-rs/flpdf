@@ -142,7 +142,7 @@ mod posix {
             ws_ypixel: 0,
         };
         os_wrapper("set TIOCWINSZ", unsafe {
-            libc::ioctl(d.secondary, libc::TIOCSWINSZ, &ws)
+            libc::ioctl(d.secondary, libc::TIOCSWINSZ as _, &ws)
         })?;
         Ok(d)
     }
@@ -698,7 +698,7 @@ mod posix {
         // child process
         unsafe {
             libc::setsid();
-            libc::ioctl(secondary, libc::TIOCSCTTY, 0);
+            libc::ioctl(secondary, libc::TIOCSCTTY as _, 0);
 
             libc::close(primary);
             libc::dup2(secondary, libc::STDIN_FILENO);
