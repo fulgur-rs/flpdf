@@ -4,36 +4,16 @@
 //!
 //!
 //!
-//! Parent-chain cycle detection follows qpdf's `QPDFObjGen::set`: indirect
-//! object identities are keyed by raw `ObjGen` in a `BTreeSet` (O(log n)
-//! per check), while direct handles are not inserted
-//! (`include/qpdf/QPDFObjGen.hh:105-124`). This mirrors qpdf exactly for
-//! indirect cycles, but qpdf's own guard has the same gap flpdf would
-//! otherwise inherit: a direct object's `QPDFObjGen` is always `(0, 0)`, so
-//! `QPDFObjGen::set::add` unconditionally returns `true` for it and never
-//! terminates a `/Parent` chain built entirely from direct dictionaries that
-//! reciprocally reference each other (`include/qpdf/QPDFObjGen.hh:112-120`).
-//! Such a chain cannot come from parsing real PDF bytes -- direct values are
-//! inline text, so two of them cannot mutually contain each other in a
-//! finite file -- but it is reachable in memory through the public
-//! [`ObjectHandle::replace_key`] API, whose own doc already records that
-//! gap. Unlike qpdf's C++ walk, this crate's walk must not hang the hosting
-//! process for that shape.
-//!
-//! The guard for that gap tracks direct handles by live identity
-//! (`ObjectHandle::is_same_object_as`) in a side list, checked only when the
-//! current node is direct. This is a bound on an actual repeat, not on
-//! depth: a direct `/Parent` chain has no upper bound here other than a
-//! genuine cycle, matching qpdf's own unbounded-but-for-cycles walk for
-//! indirect handles. Direct
-//! `/Parent` chains are rare in practice, so the linear scan this implies
-//! (O(n) per direct node, O(n^2) for a long acyclic direct-only chain) is
-//! accepted rather than adding new machinery for a shape indirect objects
-//! already avoid via the `BTreeSet`.
+//! Parent-chain walks follow qpdf 12.4.4's `FormNode`: loop detection
+//! starts only once a walk is ten nodes deep, keyed by raw `ObjGen` like
+//! qpdf's `QPDFObjGen::set`, and every walk stops at
+//! `FormNode::max_depth` ancestors (`libqpdf/QPDFFormFieldObjectHelper.cc:66-119`,
+//! `libqpdf/qpdf/AcroForm.hh:361-362`). The depth bound also ends a cycle of
+//! direct dictionaries, which `QPDFObjGen::set` cannot record.
 
 use crate::object_handle::ObjectHandle;
 use crate::qpdf_obj_gen::ObjGen;
-use crate::{Error, ObjectRef, Pdf, Result};
+use crate::{ObjectRef, Pdf, Result};
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
 
@@ -57,43 +37,57 @@ fn mark_field_node_seen(seen: &mut BTreeSet<ObjGen>, current: &ObjectHandle) -> 
         .unwrap_or(true)
 }
 
-/// Detect an actual repeat among **direct** `/Parent` nodes by live handle
-/// identity. Indirect nodes are ignored here (they are already turned into
-/// termination by the raw `ObjGen` seen set); a direct node not yet seen is
-/// recorded and the walk continues. See the module doc for why direct nodes
-/// need this separate, identity-based guard.
-#[deprecated(
-    note = "no qpdf counterpart; QPDFObjGen::set ignores direct identities and qpdf has no direct-parent cycle guard"
-)]
-fn mark_direct_node_seen(direct_seen: &mut Vec<ObjectHandle>, current: &ObjectHandle) -> bool {
-    if !current.is_direct() {
-        return true;
-    }
-    if direct_seen
-        .iter()
-        .any(|handle: &ObjectHandle| handle.is_same_object_as(current))
-    {
-        return false;
-    }
-    direct_seen.push(current.clone());
-    true
+/// One step of qpdf 12.4.4's `FormNode` walk guard,
+/// `(++depth < 10 || seen.add(node)) && depth <= limit`.
+fn form_node_step(
+    depth: &mut usize,
+    seen: &mut BTreeSet<ObjGen>,
+    node: &ObjectHandle,
+    limit: usize,
+) -> bool {
+    *depth += 1;
+    (*depth < 10 || mark_field_node_seen(seen, node)) && *depth <= limit
 }
 
-/// The bounded error raised when [`mark_direct_node_seen`] detects an actual
-/// repeat. Real PDF bytes cannot produce this shape (see the module doc), so
-/// this is unreachable from a live qpdf parse and exists only to bound the
-/// in-memory `ObjectHandle::replace_key` gap.
-#[deprecated(note = "no qpdf counterpart; qpdf does not report direct-parent cycle errors")]
-fn direct_parent_cycle_error(field_ref: ObjectRef) -> Error {
-    Error::Unsupported(format!(
-        "field tree contains a /Parent cycle of direct dictionaries at {field_ref}"
-    ))
+/// The handle as a qpdf `FormNode`: present only when it resolves to a
+/// dictionary (`BaseDictionary`'s constructor, `libqpdf/qpdf/QPDFObjectHandle_private.hh:237-246`).
+fn form_node(handle: ObjectHandle) -> Result<Option<ObjectHandle>> {
+    handle.try_dereference()?;
+    Ok(handle.try_is_dictionary()?.then_some(handle))
+}
+
+/// `FormNode::Parent` (`libqpdf/qpdf/AcroForm.hh:393-397`).
+fn form_node_parent(node: &ObjectHandle) -> Result<Option<ObjectHandle>> {
+    form_node(node.try_get_key(b"/Parent")?)
+}
+
+/// Return a field's fully qualified name and whether it was truncated.
+///
+/// This is qpdf 12.4.4's `FormNode::fully_qualified_name`
+/// (`libqpdf/QPDFFormFieldObjectHelper.cc:205-280`): the walk takes the
+/// `/T` strings of the field and up to [`FORM_NODE_MAX_DEPTH`] ancestors.
+pub(crate) fn form_node_fully_qualified_name(field: ObjectHandle) -> Result<(String, bool)> {
+    let mut names = Vec::new();
+    let mut node = form_node(field)?;
+    let mut seen = BTreeSet::new();
+    let mut depth = 0;
+    while let Some(current) = node {
+        if !form_node_step(&mut depth, &mut seen, &current, FORM_NODE_MAX_DEPTH + 1) {
+            break;
+        }
+        let partial = current.try_get_key(b"/T")?;
+        partial.try_dereference()?;
+        if let Some(name) = partial.try_as_string()? {
+            names.push(name);
+        }
+        node = form_node_parent(&current)?;
+    }
+    Ok(fully_qualified_name_from_partial_names(&names))
 }
 
 /// Typed access helper for a PDF AcroForm field or widget annotation
 /// dictionary.
 pub struct FormFieldObjectHelper<'a, R: Read + Seek + 'static> {
-    field_ref: Option<ObjectRef>,
     field: ObjectHandle,
     pdf: &'a mut Pdf<R>,
 }
@@ -106,21 +100,13 @@ impl<'a, R: Read + Seek> FormFieldObjectHelper<'a, R> {
     /// `QPDFFormFieldObjectHelper(QPDFObjectHandle)` constructor.
     pub fn new(field_ref: ObjectRef, pdf: &'a mut Pdf<R>) -> Self {
         let field = pdf.get_object_handle(field_ref);
-        Self {
-            field_ref: Some(field_ref),
-            field,
-            pdf,
-        }
+        Self { field, pdf }
     }
 
     /// Construct a helper from a live field handle, preserving direct-object
     /// identity for qpdf's orphan-Widget fallback.
     pub fn from_object_handle(field: ObjectHandle, pdf: &'a mut Pdf<R>) -> Self {
-        Self {
-            field_ref: field.object_ref(),
-            field,
-            pdf,
-        }
+        Self { field, pdf }
     }
 
     /// Return whether the referenced field object is PDF null.
@@ -158,47 +144,25 @@ impl<'a, R: Read + Seek> FormFieldObjectHelper<'a, R> {
     /// (`libqpdf/QPDFFormFieldObjectHelper.cc:35-46`). The returned handle
     /// retains its raw `ObjGen` identity, including generations outside
     /// the valid `ObjectRef` projection.
-    #[allow(deprecated)]
     pub fn get_top_level_field(&mut self) -> Result<(ObjectHandle, bool)> {
-        let mut current = self.field.clone();
+        // qpdf 12.4.4 `FormNode::root_field`
+        // (`libqpdf/QPDFFormFieldObjectHelper.cc:66-84`): a field that is
+        // not a dictionary has no root field, which getTopLevelField returns
+        // as null.
+        let Some(mut root) = form_node(self.field.clone())? else {
+            return Ok((ObjectHandle::null(), false));
+        };
         let mut seen = BTreeSet::new();
-        let mut direct_seen = Vec::new();
+        let mut depth = 0;
         let mut is_different = false;
-
-        loop {
-            if !mark_field_node_seen(&mut seen, &current) {
+        while let Some(parent) = form_node_parent(&root)? {
+            if !form_node_step(&mut depth, &mut seen, &root, FORM_NODE_MAX_DEPTH) {
                 break;
             }
-            if !mark_direct_node_seen(&mut direct_seen, &current) {
-                return Err(direct_parent_cycle_error(
-                    self.field_ref.unwrap_or(ObjectRef::new(0, 0)),
-                ));
-            }
-
-            let node = self.dereferenced(current.clone())?;
-            let parent = if node.try_is_null()? {
-                ObjectHandle::null()
-            } else {
-                match node.try_get_key(b"/Parent") {
-                    Err(Error::Exc(warning)) if !node.try_is_dictionary()? => {
-                        // qpdf's getKeyIfDict invokes getKey for non-null
-                        // scalars, warns, and returns null instead of
-                        // aborting top-level field lookup.
-                        self.pdf.push_qpdf_warning(warning)?;
-                        ObjectHandle::null()
-                    }
-                    result => result?,
-                }
-            };
-            let parent = self.dereferenced(parent)?;
-            if parent.try_is_null()? {
-                break;
-            }
-            current = parent;
+            root = parent;
             is_different = true;
         }
-
-        Ok((current, is_different))
+        Ok((root, is_different))
     }
 
     /// Return an inheritable field value while preserving the selected
@@ -303,35 +267,12 @@ impl<'a, R: Read + Seek> FormFieldObjectHelper<'a, R> {
     }
 
     /// Return the dotted `/T` name formed by this field and its parents.
-    #[allow(deprecated)]
+    ///
+    /// A name longer than 4096 UTF-8 bytes is replaced by its beginning,
+    /// `-qpdf-truncated-`, and its end, and the walk stops 100 ancestors
+    /// above the field.
     pub fn get_fully_qualified_name(&mut self) -> Result<String> {
-        let mut current = self.field.clone();
-        let mut seen = BTreeSet::new();
-        let mut direct_seen = Vec::new();
-        let mut parts = Vec::new();
-
-        while mark_field_node_seen(&mut seen, &current) {
-            if !mark_direct_node_seen(&mut direct_seen, &current) {
-                return Err(direct_parent_cycle_error(
-                    self.field_ref.unwrap_or(ObjectRef::new(0, 0)),
-                ));
-            }
-            let node = self.dereferenced(current.clone())?;
-            if !node.try_is_dictionary()? {
-                break;
-            }
-            if let Some(name) = self.resolve_string_handle(Some(node.try_get_key(b"/T")?))? {
-                parts.push(name);
-            }
-            let parent = self.dereferenced(node.try_get_key(b"/Parent")?)?;
-            if parent.try_is_null()? {
-                break;
-            }
-            current = parent;
-        }
-
-        parts.reverse();
-        Ok(parts.join("."))
+        Ok(form_node_fully_qualified_name(self.field.clone())?.0)
     }
 
     /// Return `/TU`, or the fully qualified name when `/TU` is absent.
@@ -854,45 +795,35 @@ impl<'a, R: Read + Seek> FormFieldObjectHelper<'a, R> {
         self.resolve_inherited_handle_from(self.field.clone(), key)
     }
 
-    /// Walk field nodes by live handle identity.  qpdf's seen set is over
-    /// object identity, not over a materialized reference spelling, so direct
-    /// children and indirect children both continue the walk the same way;
-    /// only their termination guard differs -- see the module doc for why.
-    #[allow(deprecated)]
+    /// qpdf 12.4.4 `FormNode::inheritable_value` and `FormNode::inherited`
+    /// (`libqpdf/qpdf/AcroForm.hh:455-462`,
+    /// `libqpdf/QPDFFormFieldObjectHelper.cc:92-108`).
     fn resolve_inherited_handle_from(
         &mut self,
         field: ObjectHandle,
         key: &[u8],
     ) -> Result<Option<ObjectHandle>> {
         let key = crate::object_handle::canonical_dictionary_key(key);
-        let mut current = field;
+        let Some(mut node) = form_node(field)? else {
+            return Ok(None);
+        };
+        let value = self.dereferenced(node.try_get_key(&key)?)?;
+        if !value.try_is_null()? {
+            return Ok(Some(value));
+        }
         let mut seen = BTreeSet::new();
-        let mut direct_seen = Vec::new();
-        loop {
-            if !mark_field_node_seen(&mut seen, &current) {
-                return Ok(None);
+        let mut depth = 0;
+        while let Some(parent) = form_node_parent(&node)? {
+            if !form_node_step(&mut depth, &mut seen, &node, FORM_NODE_MAX_DEPTH) {
+                break;
             }
-            if !mark_direct_node_seen(&mut direct_seen, &current) {
-                return Err(direct_parent_cycle_error(
-                    self.field_ref.unwrap_or(ObjectRef::new(0, 0)),
-                ));
-            }
-
-            let node = self.dereferenced(current)?;
-            if !node.try_is_dictionary()? {
-                return Ok(None);
-            }
+            node = parent;
             let value = self.dereferenced(node.try_get_key(&key)?)?;
             if !value.try_is_null()? {
                 return Ok(Some(value));
             }
-
-            let parent = self.dereferenced(node.try_get_key(b"/Parent")?)?;
-            if parent.try_is_null()? {
-                return Ok(None);
-            }
-            current = parent;
         }
+        Ok(None)
     }
 
     fn resolve_inherited_integer(
@@ -932,6 +863,156 @@ impl<'a, R: Read + Seek> FormFieldObjectHelper<'a, R> {
     }
 }
 
+/// The greatest depth of a field below its root field that qpdf processes
+/// (qpdf 12.4.4 `FormNode::max_depth`, `libqpdf/qpdf/AcroForm.hh:361-362`).
+pub(crate) const FORM_NODE_MAX_DEPTH: usize = 100;
+
+/// The length in UTF-8 bytes of the longest fully qualified name qpdf reports
+/// (qpdf 12.4.4 `FormNode::max_name_length`, `libqpdf/qpdf/AcroForm.hh:364-367`).
+pub(crate) const FORM_NODE_MAX_NAME_LENGTH: usize = 4096;
+
+/// The length of a text string without its byte order mark, if any.
+fn body_length(text: &[u8]) -> usize {
+    text.len()
+        - if crate::qutil::is_utf16(text) {
+            2
+        } else if crate::qutil::is_explicit_utf8(text) {
+            3
+        } else {
+            0
+        }
+}
+
+/// Convert up to `len` bytes of a text string, starting `pos` bytes after its
+/// byte order mark, if any, to UTF-8, as `utf8_value` converts the whole
+/// string.
+fn text_to_utf8(text: &[u8], pos: usize, len: Option<usize>) -> Vec<u8> {
+    let slice = |body: &[u8]| -> Vec<u8> {
+        let body = &body[pos..];
+        match len {
+            Some(len) if len < body.len() => body[..len].to_vec(),
+            _ => body.to_vec(),
+        }
+    };
+    if crate::qutil::is_utf16(text) {
+        let mut utf16 = text[..2].to_vec();
+        utf16.extend(slice(&text[2..]));
+        crate::qutil::utf16_to_utf8(&utf16)
+    } else if crate::qutil::is_explicit_utf8(text) {
+        slice(&text[3..])
+    } else {
+        crate::qutil::pdf_doc_to_utf8(&slice(text))
+    }
+}
+
+fn is_continuation_byte(byte: u8) -> bool {
+    byte & 0xc0 == 0x80
+}
+
+/// At most the first `n` bytes of `s`, without splitting a UTF-8 character.
+fn utf8_prefix(s: &[u8], mut n: usize) -> &[u8] {
+    if s.len() <= n {
+        return s;
+    }
+    while n > 0 && is_continuation_byte(s[n]) {
+        n -= 1;
+    }
+    &s[..n]
+}
+
+/// At most the last `n` bytes of `s`, without splitting a UTF-8 character.
+fn utf8_suffix(s: &[u8], n: usize) -> &[u8] {
+    if s.len() <= n {
+        return s;
+    }
+    let mut start = s.len() - n;
+    while start < s.len() && is_continuation_byte(s[start]) {
+        start += 1;
+    }
+    &s[start..]
+}
+
+/// Join the partial names of a field and its ancestors into its fully
+/// qualified name, and report whether it had to be truncated.
+///
+/// `names` holds the raw `/T` strings from the field up to its root field.
+/// This is qpdf 12.4.4's `FormNode::fully_qualified_name` after its walk
+/// (`libqpdf/QPDFFormFieldObjectHelper.cc:205-280`): a name longer than
+/// [`FORM_NODE_MAX_NAME_LENGTH`] bytes becomes its beginning, then
+/// `-qpdf-truncated-`, then its end, and names whose raw lengths already
+/// exceed twice that are converted only as far as the ends need.
+pub(crate) fn fully_qualified_name_from_partial_names(names: &[Vec<u8>]) -> (String, bool) {
+    const END_LENGTH: usize = FORM_NODE_MAX_NAME_LENGTH / 3;
+    // Convert this many raw bytes of a long /T for an end of the truncated
+    // form: two per UTF-8 byte covers UTF-16, and the extra bytes keep a
+    // character broken at the cut out of the end.
+    const CUT_LENGTH: usize = 2 * END_LENGTH + 4;
+
+    let mut raw_length: usize = names.iter().map(|name| body_length(name)).sum();
+    if !names.is_empty() {
+        raw_length += names.len() - 1; // the periods
+    }
+
+    let mut first: Vec<u8>;
+    let mut last: Vec<u8>;
+    if raw_length <= 2 * FORM_NODE_MAX_NAME_LENGTH {
+        let mut result: Vec<u8> = Vec::new();
+        for name in names {
+            if !result.is_empty() {
+                result.insert(0, b'.');
+            }
+            let mut joined = crate::pdf_string::utf8_value(name);
+            joined.extend_from_slice(&result);
+            result = joined;
+        }
+        if result.len() <= FORM_NODE_MAX_NAME_LENGTH {
+            return (String::from_utf8_lossy(&result).into_owned(), false);
+        }
+        first = result.clone();
+        last = result;
+    } else {
+        // The name is too long whatever its encoding, so convert only
+        // enough of it for the ends. A /T cut short is the last one an end
+        // uses, since the text next to it is missing.
+        first = Vec::new();
+        for name in names.iter().rev() {
+            if first.len() >= END_LENGTH {
+                break;
+            }
+            if !first.is_empty() {
+                first.push(b'.');
+            }
+            first.extend(text_to_utf8(name, 0, Some(CUT_LENGTH)));
+            if body_length(name) > CUT_LENGTH {
+                break;
+            }
+        }
+        last = Vec::new();
+        for name in names {
+            if last.len() >= END_LENGTH {
+                break;
+            }
+            let length = body_length(name);
+            let mut start = length.saturating_sub(CUT_LENGTH);
+            // Start on an even byte to keep UTF-16 code units whole.
+            start += start % 2;
+            if !last.is_empty() {
+                last.insert(0, b'.');
+            }
+            let mut joined = text_to_utf8(name, start, None);
+            joined.extend_from_slice(&last);
+            last = joined;
+            if start > 0 {
+                break;
+            }
+        }
+    }
+    let mut result = utf8_prefix(&first, END_LENGTH).to_vec();
+    result.extend_from_slice(b"-qpdf-truncated-");
+    result.extend_from_slice(utf8_suffix(&last, END_LENGTH));
+    (String::from_utf8_lossy(&result).into_owned(), true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{mark_field_node_seen, FormFieldObjectHelper};
@@ -962,7 +1043,7 @@ mod tests {
     }
 
     #[test]
-    fn top_level_field_scalar_parent_warns_and_returns_the_scalar_like_qpdf() {
+    fn a_scalar_parent_is_not_a_parent_field() {
         let mut pdf = Pdf::empty().expect("empty PDF should open");
         let field = pdf.get_object_handle(ObjectRef::new(17, 0));
         field.set_resolved(ObjectValue::Dictionary(
@@ -977,17 +1058,14 @@ mod tests {
         let mut helper = FormFieldObjectHelper::from_object_handle(field, &mut pdf);
         let (top_level, is_different) = helper
             .get_top_level_field()
-            .expect("a scalar parent warns and terminates the top-level walk");
+            .expect("a scalar parent ends the top-level walk");
         drop(helper);
 
-        assert_eq!(top_level.as_integer(), Some(42));
-        assert!(is_different);
-        let warnings = pdf.get_warnings();
-        assert_eq!(warnings.len(), 1);
-        assert_eq!(
-            warnings.entries()[0].get_message_detail(),
-            b"operation for dictionary attempted on object of type integer: returning null for attempted key retrieval"
-        );
+        // qpdf 12.4.4's FormNode::Parent is only a dictionary, so the field
+        // is its own root field and nothing warns.
+        assert_eq!(top_level.object_ref(), Some(ObjectRef::new(17, 0)));
+        assert!(!is_different);
+        assert!(pdf.get_warnings().is_empty());
     }
 
     #[test]
@@ -1006,30 +1084,27 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)]
-    fn direct_seen_set_ignores_indirect_handles_and_tracks_direct_identity() {
-        let mut direct_seen = Vec::new();
+    fn form_node_step_checks_for_loops_only_from_depth_ten() {
+        let mut seen = BTreeSet::new();
+        let mut depth = 0;
+        let node = ObjectHandle::new_indirect_unresolved(ObjectRef::new(10, 0), -1);
+        // Repeats below depth ten are not recorded.
+        for _ in 0..9 {
+            assert!(super::form_node_step(&mut depth, &mut seen, &node, 100));
+        }
+        assert!(seen.is_empty());
+        assert!(super::form_node_step(&mut depth, &mut seen, &node, 100));
+        assert!(!super::form_node_step(&mut depth, &mut seen, &node, 100));
 
-        // Indirect handles are ignored -- the `BTreeSet` in
-        // `mark_field_node_seen` already owns their identity.
-        let indirect = ObjectHandle::new_indirect_unresolved(ObjectRef::new(10, 0), -1);
-        assert!(super::mark_direct_node_seen(&mut direct_seen, &indirect));
-        assert!(super::mark_direct_node_seen(&mut direct_seen, &indirect));
-        assert!(direct_seen.is_empty());
-
-        // A direct handle is recorded the first time and rejected on an
-        // actual repeat of the same underlying allocation.
+        // The depth limit stops a walk that never repeats, such as one
+        // through direct dictionaries.
+        let mut seen = BTreeSet::new();
+        let mut depth = 0;
         let direct = ObjectHandle::dictionary(Vec::new());
-        assert!(super::mark_direct_node_seen(&mut direct_seen, &direct));
-        assert!(!super::mark_direct_node_seen(&mut direct_seen, &direct));
-
-        // A different direct handle with equal contents but distinct
-        // identity is not a repeat.
-        let other_direct = ObjectHandle::dictionary(Vec::new());
-        assert!(super::mark_direct_node_seen(
-            &mut direct_seen,
-            &other_direct
-        ));
+        for _ in 0..3 {
+            assert!(super::form_node_step(&mut depth, &mut seen, &direct, 3));
+        }
+        assert!(!super::form_node_step(&mut depth, &mut seen, &direct, 3));
     }
 
     #[test]

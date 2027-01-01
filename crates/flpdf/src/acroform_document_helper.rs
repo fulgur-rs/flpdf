@@ -8,7 +8,9 @@
 //! page-based AcroForm copy responsibilities use the canonical annotation
 //! transform path in this module and its job consumers.
 
-use crate::form_field_object_helper::FormFieldObjectHelper;
+use crate::form_field_object_helper::{
+    FormFieldObjectHelper, FORM_NODE_MAX_DEPTH, FORM_NODE_MAX_NAME_LENGTH,
+};
 use crate::object_handle::{ObjectHandle, ObjectHandleIdentity, ResourceConflicts};
 use crate::page_object_helper::PageObjectHelper;
 use crate::pdf_string::utf8_value;
@@ -92,11 +94,24 @@ fn qpdf_obj_gen_for_removal(handle: &ObjectHandle) -> ObjGen {
     handle.qpdf_obj_gen().unwrap_or(ObjGen::new(0, 0))
 }
 
-fn direct_parent_cycle_error() -> Error {
-    // qpdf-deviation: qpdf's QPDFObjGen set never records direct handles and
-    // therefore loops on an in-memory direct /Parent cycle; return a bounded
-    // error rather than allowing the host process to hang.
-    Error::Unsupported("field tree contains a /Parent cycle of direct dictionaries".to_owned())
+/// The `/Kids` of a field's `/Parent`, empty unless both are present
+/// (qpdf's `Array(field["/Parent"]["/Kids"])`).
+fn parent_kids(field: &ObjectHandle) -> Result<Vec<ObjectHandle>> {
+    let parent = field.try_get_key(b"/Parent")?;
+    parent.try_dereference()?;
+    if !parent.try_is_dictionary()? {
+        return Ok(Vec::new());
+    }
+    let kids = parent.try_get_key(b"/Kids")?;
+    kids.try_dereference()?;
+    Ok(kids.try_as_array()?.unwrap_or_default())
+}
+
+/// Whether a field's `/Parent` lists the field among its `/Kids`.
+fn parent_lists_field(field: &ObjectHandle) -> Result<bool> {
+    Ok(parent_kids(field)?
+        .iter()
+        .any(|kid| kid.is_same_object_as(field)))
 }
 
 fn record_association(cache: &mut AcroFormCache, annotation: ObjectHandle, field: ObjectHandle) {
@@ -217,6 +232,10 @@ pub(crate) struct AcroFormCache {
     direct_orphan_field: Option<ObjectHandle>,
     field_to_name: HashMap<ObjectHandleIdentity, String>,
     name_to_fields: BTreeMap<String, Vec<ObjectHandle>>,
+    /// qpdf's `AcroForm::bad_fields_` (`libqpdf/qpdf/AcroForm.hh:327`).
+    bad_fields: BTreeSet<ObjGen>,
+    /// qpdf's `AcroForm::unnamed_fields_` (`libqpdf/qpdf/AcroForm.hh:328`).
+    unnamed_fields: BTreeSet<ObjGen>,
 }
 
 /// The objects produced by qpdf's
@@ -735,9 +754,8 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
 
         let fields = acroform.try_get_key(b"/Fields")?;
         if let Some(fields) = fields.try_as_array()? {
-            let mut visited = BTreeSet::<ObjGen>::new();
             for field in fields {
-                self.traverse_field_handles(field, None, 0, &mut visited, &mut cache)?;
+                self.traverse_field_handles(field, None, 0, &mut cache)?;
             }
         } else {
             // qpdf replaces a malformed /Fields value with an empty array
@@ -823,7 +841,10 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
                 FormFieldObjectHelper::from_object_handle(field.clone(), self.pdf);
             field_helper.set_field_attribute_string(b"/T", name)?;
         }
-        self.update_cached_field(field)
+        // qpdf 12.4.4 traverses the renamed field with its /Parent as the
+        // parent (`QPDFAcroFormDocumentHelper.cc:216-220`).
+        let parent = field.try_get_key(b"/Parent")?;
+        self.update_cached_field(field, Some(parent))
     }
 
     /// Disable digital signature fields, mirroring
@@ -1871,7 +1892,7 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
             fields_array.append_array_item(field.clone())?;
         }
         for field in fields {
-            self.update_cached_field(field)?;
+            self.update_cached_field(field, None)?;
         }
         Ok(())
     }
@@ -1921,19 +1942,22 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
             fields_array.append_array_item(field.clone())?;
         }
         for field in fields {
-            self.update_cached_field(field)?;
+            self.update_cached_field(field, None)?;
         }
         Ok(())
     }
 
-    fn update_cached_field(&mut self, field: ObjectHandle) -> Result<()> {
+    fn update_cached_field(
+        &mut self,
+        field: ObjectHandle,
+        parent: Option<ObjectHandle>,
+    ) -> Result<()> {
         let Some(mut cache) = self.cache.borrow_mut().take() else {
             return Ok(());
         };
-        let mut visited = BTreeSet::<ObjGen>::new();
-        let result = self.traverse_field_handles(field, None, 0, &mut visited, &mut cache);
+        let result = self.traverse_field_handles(field, parent.as_ref(), 0, &mut cache);
         *self.cache.borrow_mut() = Some(cache);
-        result
+        result.map(|_| ())
     }
 
     pub(crate) fn canonical_get_or_create_acroform(&mut self) -> Result<ObjectHandle> {
@@ -2025,54 +2049,8 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         })
     }
 
-    fn get_key_with_qpdf_type_warning(
-        &mut self,
-        receiver: &ObjectHandle,
-        key: &[u8],
-    ) -> Result<ObjectHandle> {
-        match receiver.try_get_key(key) {
-            Err(Error::Exc(warning)) if !receiver.try_is_dictionary()? => {
-                // qpdf's getKey returns a null handle after issuing
-                // typeWarning. A direct child handle may have no warning
-                // context of its own, so deliver that warning through the
-                // owning Pdf and continue with qpdf's null result.
-                self.pdf.push_qpdf_warning(warning)?;
-                Ok(ObjectHandle::null())
-            }
-            result => result,
-        }
-    }
-
-    #[allow(clippy::mutable_key_type)]
     fn canonical_fully_qualified_name(&mut self, start: ObjectHandle) -> Result<String> {
-        start.try_dereference()?;
-        let mut current = start;
-        let mut seen = HashSet::new();
-        let mut parts = Vec::new();
-        // qpdf getFullyQualifiedName reads /T and /Parent for every non-null
-        // node, including a scalar /Parent, so each such getKey type warning
-        // remains observable (`QPDFFormFieldObjectHelper.cc:116-132`).
-        loop {
-            if !seen.insert(current.identity_key()) {
-                if !is_indirect_handle(&current) {
-                    return Err(direct_parent_cycle_error());
-                }
-                break;
-            }
-            let partial = self.get_key_with_qpdf_type_warning(&current, b"/T")?;
-            partial.try_dereference()?;
-            if let Some(name) = partial.try_as_string()? {
-                parts.push(decode_field_name(&name));
-            }
-            let parent = self.get_key_with_qpdf_type_warning(&current, b"/Parent")?;
-            if parent.try_is_null()? {
-                break;
-            }
-            parent.try_dereference()?;
-            current = parent;
-        }
-        parts.reverse();
-        Ok(parts.join("."))
+        Ok(crate::form_field_object_helper::form_node_fully_qualified_name(start)?.0)
     }
 
     /// Return the live field handle for a widget annotation, mirroring
@@ -2146,71 +2124,152 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
         Ok(acroform.try_is_dictionary()?.then_some(acroform))
     }
 
+    /// qpdf 12.4.4 `AcroForm::traverseField`
+    /// (`libqpdf/QPDFAcroFormDocumentHelper.cc:380-507`). Returns whether the
+    /// object may stay in the field tree; a kid for which this is false joins
+    /// the bad fields, which later traversals skip.
     fn traverse_field_handles(
         &mut self,
         field: ObjectHandle,
-        parent: Option<ObjectHandle>,
+        parent: Option<&ObjectHandle>,
         depth: usize,
-        visited: &mut BTreeSet<ObjGen>,
         cache: &mut AcroFormCache,
-    ) -> Result<()> {
-        if depth > DEFAULT_MAX_ACROFORM_DEPTH {
-            return Ok(());
+    ) -> Result<bool> {
+        if depth > FORM_NODE_MAX_DEPTH {
+            // Arbitrarily cut off recursion at a fixed depth to avoid
+            // specially crafted files that could cause stack overflow.
+            return Ok(false);
         }
 
         field.try_dereference()?;
-        let Some(field_object_gen) = field
+        let Some(object_gen) = field
             .qpdf_obj_gen()
             .filter(|object_gen| object_gen.is_indirect())
         else {
             field.warn_if_possible(
                 "encountered a direct object as a field or annotation while traversing /AcroForm; ignoring field or annotation",
             )?; // cov:ignore: warning continuation is an llvm-cov defensive error-edge artifact
-            return Ok(());
+            return Ok(false);
         };
+        if parent.is_some_and(|parent| parent.is_same_object_as(&field)) {
+            field.warn_if_possible("loop detected while traversing /AcroForm")?;
+            return Ok(false);
+        }
         if !field.try_is_dictionary()? {
             field.warn_if_possible(
                 "encountered a non-dictionary as a field or annotation while traversing /AcroForm; ignoring field or annotation",
             )?; // cov:ignore: warning continuation is an llvm-cov defensive error-edge artifact
-            return Ok(());
+            return Ok(false);
         }
-        if !visited.insert(field_object_gen) {
+        if cache.unnamed_fields.contains(&object_gen) {
+            cache.bad_fields.insert(object_gen);
+        }
+        let identity = field.identity_key();
+        if cache.field_handles.contains_key(&identity)
+            || cache.field_to_name.contains_key(&identity)
+            || cache.annotation_to_field.contains_key(&identity)
+            || cache.bad_fields.contains(&object_gen)
+        {
             field.warn_if_possible("loop detected while traversing /AcroForm")?;
-            return Ok(());
+            return Ok(false);
         }
 
+        // FormNode::field and FormNode::widget
+        // (`libqpdf/qpdf/AcroForm.hh:674-698`).
         let kids = field.try_get_key(b"/Kids")?;
         kids.try_dereference()?;
-        let mut is_field = depth == 0;
-        let is_annotation;
-        if let Some(kids) = kids.try_as_array()? {
-            is_field = true;
-            let parent = Some(field.clone());
-            for kid in kids {
-                self.traverse_field_handles(kid, parent.clone(), depth + 1, visited, cache)?;
-            }
-            is_annotation = false;
-        } else {
-            is_field |= field.try_has_key(b"/Parent")?;
-            is_annotation = field.try_has_key(b"/Subtype")?
+        let kids = kids.try_as_array()?;
+        let partial = field.try_get_key(b"/T")?;
+        partial.try_dereference()?;
+        let has_partial_name = partial.try_is_string()?;
+        // FormNode::FT inherits /FT (`libqpdf/qpdf/AcroForm.hh:478-481`).
+        let has_field_type = FormFieldObjectHelper::from_object_handle(field.clone(), self.pdf)
+            .get_field_type()?
+            .is_some();
+        let is_field = has_partial_name || kids.is_some() || has_field_type;
+        let is_annotation = kids.is_none()
+            && (field.try_has_key(b"/Subtype")?
                 || field.try_has_key(b"/Rect")?
-                || field.try_has_key(b"/AP")?;
+                || field.try_has_key(b"/AP")?);
+
+        if !is_field && !is_annotation {
+            field.warn_if_possible(
+                "encountered an object that is neither field nor annotation while traversing /AcroForm",
+            )?;
+            return Ok(false);
         }
 
         if is_annotation {
             let owning_field = if is_field {
                 field.clone()
             } else {
-                parent.unwrap_or_else(|| field.clone())
+                // qpdf records an annotation in /Fields that is not a field
+                // under its empty parent handle.
+                parent.cloned().unwrap_or_else(ObjectHandle::null)
             };
             record_association(cache, field.clone(), owning_field);
         }
 
-        if is_field && field.try_has_key(b"/T")? {
-            let name = self.canonical_fully_qualified_name(field.clone())?;
-            record_field_name(cache, field, name);
+        if !is_field {
+            return Ok(true);
         }
-        Ok(())
+
+        if depth == 0 && field.try_has_key(b"/Parent")? {
+            // A field in /Fields is a root field and has no parent, but a
+            // file may also list a kid in /Fields; leave the /Parent of such
+            // a kid alone, since its name depends on it.
+            if !parent_lists_field(&field)? {
+                field.warn_if_possible(
+                    "encountered a top-level field with an invalid /Parent entry while traversing /AcroForm; removing /Parent",
+                )?;
+                field.remove_key(b"/Parent")?;
+            }
+        }
+
+        if let Some(parent) = parent.filter(|_| depth != 0) {
+            let current_parent = field.try_get_key(b"/Parent")?;
+            if !current_parent.is_same_object_as(parent) {
+                if parent_lists_field(&field)? {
+                    field.warn_if_possible(
+                        "while traversing /AcroForm found field with two parents",
+                    )?;
+                    return Ok(true);
+                }
+                let parent_kids = parent_kids(&field)?;
+                if parent_kids.iter().any(|kid| kid.is_same_object_as(parent)) {
+                    field.warn_if_possible("loop detected while traversing /AcroForm")?;
+                    return Ok(false);
+                }
+                field.warn_if_possible(
+                    "encountered invalid /Parent entry while traversing /AcroForm; correcting",
+                )?;
+                field.replace_key(b"/Parent", parent.clone())?;
+            }
+        }
+
+        if has_partial_name {
+            let (name, truncated) =
+                crate::form_field_object_helper::form_node_fully_qualified_name(field.clone())?;
+            if truncated {
+                field.warn_if_possible(&format!(
+                    "fully qualified name of form field is longer than {FORM_NODE_MAX_NAME_LENGTH} bytes; using a truncated name"
+                ))?;
+            }
+            record_field_name(cache, field.clone(), name);
+        } else if !is_annotation {
+            cache.unnamed_fields.insert(object_gen);
+        }
+
+        for kid in kids.unwrap_or_default() {
+            let kid_object_gen = qpdf_obj_gen_for_removal(&kid);
+            if cache.bad_fields.contains(&kid_object_gen) {
+                continue;
+            }
+            if !self.traverse_field_handles(kid, Some(&field), depth + 1, cache)? {
+                cache.bad_fields.insert(kid_object_gen);
+            }
+        }
+        Ok(true)
     }
 
     /// Return whether the catalog visibly contains an `/AcroForm` entry.
@@ -2966,7 +3025,7 @@ mod final_handle_tests {
     use super::{AcroFormDocumentHelper, ForeignResourcePlan, InheritedFieldOverrides};
     use crate::object_handle::ObjectValue;
     use crate::pipeline::{Pipeline, PipelineError, PipelineResult};
-    use crate::{Error, Logger, ObjectHandle, ObjectRef, Pdf};
+    use crate::{FormFieldObjectHelper, Logger, ObjectHandle, ObjectRef, Pdf};
     use std::collections::{BTreeSet, HashMap};
     use std::io::Cursor;
     use std::sync::{Arc, Mutex};
@@ -3228,44 +3287,6 @@ mod final_handle_tests {
     }
 
     #[test]
-    fn qpdf_type_warning_from_ownerless_scalar_is_forwarded_to_the_pdf() {
-        let mut pdf = Pdf::empty().expect("empty PDF should open");
-        let mut helper =
-            AcroFormDocumentHelper::new_for_field_tree(&mut pdf).expect("field-tree helper");
-        let value = helper
-            .get_key_with_qpdf_type_warning(&ObjectHandle::integer(42), b"/T")
-            .expect("qpdf type warning should become a PDF warning and null value");
-        drop(helper);
-
-        assert!(value.is_null());
-        let warnings = pdf.get_warnings();
-        assert_eq!(warnings.len(), 1);
-        assert_eq!(
-            warnings.entries()[0].get_message_detail(),
-            b"operation for dictionary attempted on object of type integer: returning null for attempted key retrieval"
-        );
-    }
-
-    #[test]
-    fn ownerless_scalar_type_warning_is_delivered_by_the_helper_pdf() {
-        let mut pdf = Pdf::empty().expect("empty PDF should open");
-        let mut helper =
-            AcroFormDocumentHelper::new_for_field_tree(&mut pdf).expect("field-tree helper");
-        let value = helper
-            .get_key_with_qpdf_type_warning(&ObjectHandle::integer(42), b"/T")
-            .expect("type warning is delivered through the owning PDF");
-        drop(helper);
-
-        assert!(value.is_null());
-        let warnings = pdf.get_warnings();
-        assert_eq!(warnings.len(), 1);
-        assert_eq!(
-            warnings.entries()[0].get_message_detail(),
-            b"operation for dictionary attempted on object of type integer: returning null for attempted key retrieval"
-        );
-    }
-
-    #[test]
     fn generate_appearances_accepts_a_raw_generation_page() {
         let mut pdf = Pdf::empty().expect("empty PDF should open");
         let catalog = pdf.root_handle().expect("empty PDF has a catalog");
@@ -3402,8 +3423,14 @@ mod final_handle_tests {
         assert!(pdf.repair_diagnostics().entries().is_empty());
     }
 
+    fn raw_field_has_parent(pdf: &mut Pdf<std::io::Cursor<Vec<u8>>>) -> bool {
+        pdf.get_object_handle_by_raw_identity(11, 65_535)
+            .try_has_key(b"/Parent")
+            .expect("field dictionary")
+    }
+
     #[test]
-    fn field_tree_rejects_a_reciprocal_direct_parent_cycle() {
+    fn field_tree_ends_a_reciprocal_direct_parent_cycle() {
         let mut pdf = Pdf::empty().expect("empty PDF should open");
         let raw_field = pdf.get_object_handle_by_raw_identity(11, 65_535);
         let direct_a =
@@ -3430,7 +3457,7 @@ mod final_handle_tests {
                         ObjectHandle::integer(10),
                     ]),
                 ),
-                (b"/Parent".to_vec(), direct_a),
+                (b"/Parent".to_vec(), direct_a.clone()),
             ]
             .into_iter()
             .collect(),
@@ -3447,11 +3474,21 @@ mod final_handle_tests {
             .replace_key(b"/AcroForm", acroform)
             .expect("install AcroForm");
 
-        let error = AcroFormDocumentHelper::new_for_field_tree(&mut pdf)
-            .err()
-            .expect("direct parent cycle must return a bounded error");
-        assert!(matches!(error, Error::Unsupported(message)
-            if message.contains("/Parent cycle of direct dictionaries")));
+        // The depth limit ends a name walk through the direct cycle.
+        let name = FormFieldObjectHelper::from_object_handle(direct_a, &mut pdf)
+            .get_fully_qualified_name()
+            .expect("the depth limit ends a direct cycle");
+        assert_eq!(name.split('.').count(), 101);
+        assert!(name.starts_with("a.b.") && name.ends_with(".b.a"));
+
+        // The top-level field's /Parent does not list it, so the traversal
+        // removes it.
+        AcroFormDocumentHelper::new_for_field_tree(&mut pdf)
+            .expect("a direct parent cycle is not an error");
+        assert!(!raw_field_has_parent(&mut pdf));
+        assert!(pdf.get_warnings().entries().iter().any(|warning| warning
+            .get_message_detail()
+            .ends_with(b"invalid /Parent entry while traversing /AcroForm; removing /Parent")));
 
         let mut indirect_pdf = Pdf::empty().expect("empty PDF should open");
         let indirect_cycle = indirect_pdf.get_object_handle_by_raw_identity(12, 0);
@@ -3715,7 +3752,7 @@ mod final_handle_tests {
     }
 
     #[test]
-    fn renaming_warm_fields_updates_both_old_name_buckets() {
+    fn renaming_a_warm_field_keeps_its_cached_name() {
         let mut pdf = fixture("form-fields-and-annotations-with-defaults.pdf");
         for field_ref in [ObjectRef::new(3, 0), ObjectRef::new(4, 0)] {
             let field = pdf.get_object_handle(field_ref);
@@ -3736,35 +3773,35 @@ mod final_handle_tests {
             shared
         );
 
+        // qpdf 12.4.4's setFormFieldName traverses the renamed field again
+        // (`QPDFAcroFormDocumentHelper.cc:216-220`); a field the cache
+        // already holds is reported as a loop, so the cached name stays.
         helper
             .set_form_field_name(ObjectRef::new(3, 0), "renamed")
             .expect("rename one field");
         assert_eq!(
             helper
                 .get_fields_with_qualified_name("same")
-                .expect("remaining old name lookup"),
-            [ObjectRef::new(4, 0)].into_iter().collect()
+                .expect("old name lookup"),
+            shared
         );
-        assert_eq!(
-            helper
-                .get_fields_with_qualified_name("renamed")
-                .expect("new name lookup"),
-            [ObjectRef::new(3, 0)].into_iter().collect()
-        );
-
-        helper
-            .set_form_field_name(ObjectRef::new(4, 0), "final")
-            .expect("rename remaining old field");
         assert!(helper
-            .get_fields_with_qualified_name("same")
-            .expect("empty old name lookup")
+            .get_fields_with_qualified_name("renamed")
+            .expect("new name lookup")
             .is_empty());
+        drop(helper);
+        let field = pdf.get_object_handle(ObjectRef::new(3, 0));
         assert_eq!(
-            helper
-                .get_fields_with_qualified_name("final")
-                .expect("final name lookup"),
-            [ObjectRef::new(4, 0)].into_iter().collect()
+            field
+                .try_get_key(b"/T")
+                .expect("field dictionary")
+                .try_as_string()
+                .expect("string"),
+            Some(b"renamed".to_vec())
         );
+        assert!(pdf.get_warnings().entries().iter().any(|warning| warning
+            .get_message_detail()
+            .ends_with(b"loop detected while traversing /AcroForm")));
     }
 
     #[test]
