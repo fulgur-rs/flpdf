@@ -35,6 +35,8 @@ CASES = {
     ],
     # A name tree whose nodes are reachable more than once.
     "issue-qm2v-check": ["--check", "issue-qm2v.pdf"],
+    # The revisit stop while moving to a sibling that is left to visit.
+    "issue-qm2v-siblings": ["--list-attachments", "issue-qm2v-siblings.pdf"],
     # Linearization hint table bounds.
     "linearization-page-nshared-objects": ["--check", "linearization-page-nshared-objects.pdf"],
     "issue-xp7qa": ["--check", "issue-xp7qa.pdf"],

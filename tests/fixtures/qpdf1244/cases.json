@@ -35,6 +35,10 @@
     "--check",
     "issue-qm2v.pdf"
   ],
+  "issue-qm2v-siblings": [
+    "--list-attachments",
+    "issue-qm2v-siblings.pdf"
+  ],
   "linearization-page-nshared-objects": [
     "--check",
     "linearization-page-nshared-objects.pdf"
