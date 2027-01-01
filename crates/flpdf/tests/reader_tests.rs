@@ -3714,17 +3714,13 @@ fn recovered_xref_rebinds_a_reused_generation_catalog_before_writer_traversal() 
 }
 
 /// A cyclic indirect-/Length holder chain
-/// (obj 1's /Length -> obj 2 -> obj 1) must NOT recurse forever. The loop guard
-/// breaks the cycle and leaves the slot it fired on null, matching qpdf.
+/// (obj 1's /Length -> obj 2 -> obj 1) must NOT recurse forever.
 ///
-/// qpdf 11.9.0 on this exact fixture warns `loop detected resolving object 1 0`
-/// and reports `"obj:1 0 R": {"value": null}` while `obj:2 0 R` still resolves
-/// to a stream: the guard caches null for object 1 (`QPDF.cc:1705-1712`) and the
-/// outer parse only caches `if (isUnresolved(og))` (`QPDF.cc:1641-1693`), so the
-/// endstream-scan recovery never reaches the cache for that slot.
-///
-/// An earlier revision asserted object 1 resolved to a stream — flpdf's own
-/// behavior, not qpdf's.
+/// qpdf 12.4.4 refuses to read object 2, a stream, as object 1's length
+/// ("object is a stream but is used as another stream's /Length"), so object
+/// 2 is null and object 1 is a stream whose length is recovered. On this
+/// exact fixture `qpdf --json=2` reports `"obj:1 0 R"` as a stream and
+/// `"obj:2 0 R": {"value": null}`.
 #[test]
 fn cyclic_indirect_length_holder_terminates() {
     let mut bytes = b"%PDF-1.7\n".to_vec();
@@ -3749,14 +3745,13 @@ fn cyclic_indirect_length_holder_terminates() {
     // Must terminate (no stack overflow / hang).
     let object = resolved_handle(&mut pdf, ObjectRef::new(1, 0));
     assert!(
-        object.is_null(),
-        "the slot the loop guard fired on stays null, as qpdf reports it"
+        object.as_stream_dict().is_some(),
+        "object 1 is a stream whose length is recovered"
     );
-    // The other half of the cycle is not the loop target and still resolves.
     let other = resolved_handle(&mut pdf, ObjectRef::new(2, 0));
     assert!(
-        other.as_stream_dict().is_some(),
-        "object 2 is not the loop target and must still resolve to a stream"
+        other.is_null(),
+        "object 2, a stream used as a length, is not read"
     );
 }
 

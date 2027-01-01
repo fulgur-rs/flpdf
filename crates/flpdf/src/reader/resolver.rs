@@ -696,6 +696,14 @@ pub(crate) struct ResolverCore<R: Read + Seek + 'static> {
     /// qpdf `m->in_read_xref_stream`, set while `read_xrefStream` reads the
     /// xref stream object (`QPDF_objects.cc:893-901`).
     in_read_xref_stream: bool,
+    /// qpdf 12.4.4 `m->in_resolve_object_stream`, set while
+    /// `resolveObjectsInStream` reads an object stream so that resolving
+    /// another compressed object on the way is rejected
+    /// (`QPDF_objects.cc:1727-1735,1780-1794`).
+    in_resolve_object_stream: bool,
+    /// qpdf 12.4.4 `m->stream_length_og`: the indirect `/Length` of the
+    /// stream being read, or `(0, 0)` (`QPDF_objects.cc:1366-1382`).
+    stream_length_og: ObjGen,
     #[cfg(test)]
     reconstruction_guard_at_first_warning: Option<bool>,
     /// Loader table writes made inside an open-time reconstruction are live
@@ -976,6 +984,30 @@ impl<R: Read + Seek> Drop for ResolveMark<'_, R> {
     }
 }
 
+/// qpdf 12.4.4's limit on how many objects resolving one object may require
+/// resolving in turn, such as a stream's `/Length` (`QPDF_objects.cc:30-36`).
+const MAX_RESOLVE_DEPTH: usize = 100;
+
+/// qpdf 12.4.4's `Guard` in `resolveObjectsInStream`: sets
+/// `m->in_resolve_object_stream` and clears it when the object stream has
+/// been read (`QPDF_objects.cc:1780-1794`).
+struct InResolveObjectStream<'a, R: Read + Seek + 'static> {
+    core: &'a RefCell<ResolverCore<R>>,
+}
+
+impl<'a, R: Read + Seek> InResolveObjectStream<'a, R> {
+    fn begin(core: &'a RefCell<ResolverCore<R>>) -> Self {
+        core.borrow_mut().in_resolve_object_stream = true;
+        Self { core }
+    }
+}
+
+impl<R: Read + Seek> Drop for InResolveObjectStream<'_, R> {
+    fn drop(&mut self) {
+        self.core.borrow_mut().in_resolve_object_stream = false;
+    }
+}
+
 /// The `Rc`-shared, interior-mutable owner of [`ResolverCore`], and the
 /// [`DocumentResolver`] a document's handles hold a `Weak` to.
 pub(crate) struct ResolverHandle<R: Read + Seek + 'static> {
@@ -1124,7 +1156,23 @@ impl<R: Read + Seek + 'static> StringDecrypter for ResolverStringDecrypter<'_, R
             .as_mut()
             .ok_or_else(|| Error::Internal("string decrypter lost encryption parameters".into()))?;
         // cov:ignore-end
-        encryption.decrypt_object_string_qpdf_obj_gen(self.object_gen, bytes, use_aes)
+        match encryption.decrypt_object_string_qpdf_obj_gen(self.object_gen, bytes, use_aes) {
+            // qpdf `QPDF::decryptString` turns a cipher's `std::runtime_error`
+            // into `damagedPDF`, which carries the current object description
+            // and the input's last offset (`QPDF_encryption.cc:1021-1026`).
+            Err(Error::System(message)) => {
+                drop(encryption_parameters);
+                Err(Error::parse(
+                    usize::try_from(self.resolver.last_offset()).unwrap_or(usize::MAX),
+                    format!(
+                        "error decrypting string for object {},{}: {message}",
+                        self.object_gen.get_obj(),
+                        self.object_gen.get_gen()
+                    ),
+                ))
+            }
+            result => result,
+        }
     }
 }
 
@@ -1245,6 +1293,8 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 parsed: false,
                 root_checked: false,
                 in_read_xref_stream: false,
+                in_resolve_object_stream: false,
+                stream_length_og: ObjGen::new(0, 0),
                 #[cfg(test)]
                 reconstruction_guard_at_first_warning: None,
                 reconstruction_table_update_depth: 0,
@@ -1296,6 +1346,8 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 parsed: false,
                 root_checked: false,
                 in_read_xref_stream: false,
+                in_resolve_object_stream: false,
+                stream_length_og: ObjGen::new(0, 0),
                 #[cfg(test)]
                 reconstruction_guard_at_first_warning: None,
                 reconstruction_table_update_depth: 0,
@@ -2021,6 +2073,12 @@ impl<R: Read + Seek> ResolverHandle<R> {
     }
 
     /// The largest object *number* any canonical handle occupies.
+    /// The number of entries in qpdf's `m->obj_cache`
+    /// (`QPDF::Doc::object_cache_size`, `QPDF_private.hh:1380-1384`).
+    pub(crate) fn object_cache_size(&self) -> usize {
+        self.core.borrow().object_cache.len()
+    }
+
     pub(crate) fn max_object_number(&self) -> Option<u32> {
         max_object_number_from_ordered_keys(self.core.borrow().object_cache.keys())
     }
@@ -3167,6 +3225,11 @@ impl<R: Read + Seek> ResolverHandle<R> {
         {
             return Ok(());
         }
+
+        // qpdf 12.4.4 flags the read of the object stream, including its
+        // dictionary and filter parameters, so that `resolve` rejects a
+        // compressed object needed on the way (`QPDF_objects.cc:1780-1794`).
+        let _in_object_stream = InResolveObjectStream::begin(&self.core);
 
         // qpdf marks the object stream before forcing its own resolution
         // (`QPDF.cc:1760-1767`), so a failed stream remains accounted for and
@@ -4698,6 +4761,15 @@ impl<R: Read + Seek> ResolverHandle<R> {
         debug_assert_eq!(parsed_offset, parsed.parsed_offset);
         let trailing = trailing.expect("non-empty parse must have a framing token");
         if trailing.is_word_value(b"stream") {
+            if found_raw == self.core.borrow().stream_length_og {
+                // qpdf 12.4.4: reading this stream would mean resolving its
+                // own `/Length` first, so a chain of such streams could
+                // recurse without bound (`QPDF_objects.cc:1340-1345`).
+                return Err(ReadObjectAtOffsetError::Body(Error::parse(
+                    usize::try_from(object_header_offset).unwrap_or(usize::MAX),
+                    "object is a stream but is used as another stream's /Length",
+                )));
+            }
             let stream_description = self.stream_description_qpdf_obj_gen(found_raw);
             let (value, parsed_offset) = self
                 .read_stream(
@@ -4829,11 +4901,28 @@ impl<R: Read + Seek> ResolverHandle<R> {
         // above. Check the stack immediately before it, after this method's
         // locals are live, so object-attributed recovery diagnostics cannot
         // make a small caller stack overflow before the resolver hub grows it.
-        let mut length = match stacker::maybe_grow(
+        //
+        // qpdf 12.4.4 records the indirect `/Length` as `m->stream_length_og`
+        // only while resolving it, so `readObject` can reject a stream read
+        // as that length, and restores the previous value afterwards
+        // (`QPDF_objects.cc:1366-1382`).
+        let length_og = match &dict {
+            ObjectValue::Dictionary(entries) => entries
+                .get(b"/Length".as_slice())
+                .filter(|length| length.is_indirect())
+                .map(ObjectHandle::get_obj_gen)
+                .unwrap_or_default(),
+            _ => ObjGen::default(),
+        };
+        let saved_length_og =
+            std::mem::replace(&mut self.core.borrow_mut().stream_length_og, length_og);
+        let length = stacker::maybe_grow(
             super::READER_STACK_RED_ZONE,
             super::READER_STACK_GROWTH_SIZE,
             || Self::stream_length(&dict, object_header_offset),
-        ) {
+        );
+        self.core.borrow_mut().stream_length_og = saved_length_og;
+        let mut length = match length {
             Ok(length) => length,
             Err(error) if self.is_recoverable_stream_error(&error) => {
                 if !self.stream_recovery_enabled() {
@@ -6360,6 +6449,37 @@ impl<R: Read + Seek> ResolverHandle<R> {
         // Keep the loop guard, xref lookup, and common unresolved tail outside
         // the catch so diagnostic failures there propagate naturally.
         let result = match entry {
+            // qpdf 12.4.4's backstop against unbounded recursion through
+            // paths not otherwise rejected. It is checked inside the catch,
+            // as a `std::runtime_error` (`QPDF_objects.cc:1716-1719`).
+            Some(XrefEntry::Uncompressed { .. } | XrefEntry::Compressed { .. })
+                if self.core.borrow().resolving.len() > MAX_RESOLVE_DEPTH =>
+            {
+                Err(Error::System(format!(
+                    "too many nested objects needed to resolve object {} {}",
+                    object_gen.get_obj(),
+                    object_gen.get_gen()
+                )))
+            }
+            Some(XrefEntry::Compressed { .. }) if self.core.borrow().in_resolve_object_stream => {
+                // qpdf 12.4.4: an object needed to read an object stream must
+                // not itself be in an object stream, or a chain of object
+                // streams could recurse without bound
+                // (`QPDF_objects.cc:1726-1735`).
+                let filename = self.core.borrow().description.clone();
+                Err(Error::Exc(Exc::new(
+                    ErrorCode::DamagedPdf,
+                    filename,
+                    b"",
+                    0,
+                    format!(
+                        "object {} {} is in an object stream and is needed to read another object stream",
+                        object_gen.get_obj(),
+                        object_gen.get_gen()
+                    )
+                    .into_bytes(),
+                )))
+            }
             Some(XrefEntry::Uncompressed { offset }) => {
                 // qpdf's dedicated zero-offset arm
                 // (`libqpdf/QPDF.cc:1571-1575`) treats a bogus live
@@ -6595,6 +6715,79 @@ mod tests {
         );
         pdf.extend_from_slice(
             format!("trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n{xref_start}\n%%EOF\n")
+                .as_bytes(),
+        );
+        pdf
+    }
+
+    /// qpdf 12.4.4 stops resolving when more than 100 objects are already
+    /// being resolved, reporting a `std::runtime_error` that the resolver's
+    /// catch turns into an "error reading object" warning and a null.
+    #[test]
+    fn resolution_deeper_than_the_backstop_is_a_nested_object_error() {
+        let mut pdf = Pdf::open_mem_owned(dangling_target_pdf_bytes()).expect("open");
+        let marks: Vec<ObjGen> = (1000..1101).map(|number| ObjGen::new(number, 0)).collect();
+        for mark in &marks {
+            pdf.resolver.core.borrow_mut().resolving.insert(*mark);
+        }
+        let handle = pdf.get_object_handle(ObjectRef::new(4, 0));
+        handle.try_is_scalar().expect("the failure is a warning");
+        for mark in &marks {
+            pdf.resolver.core.borrow_mut().resolving.remove(mark);
+        }
+        assert!(handle.peek_is_null());
+        let warnings: Vec<String> = pdf
+            .get_warnings()
+            .entries()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert!(
+            warnings.iter().any(|warning| warning.contains(
+                "object 4/0: error reading object: too many nested objects needed to resolve object 4 0"
+            )),
+            "{warnings:?}"
+        );
+    }
+
+    /// With the object itself, 100 objects being resolved is still allowed.
+    #[test]
+    fn resolution_at_the_backstop_still_reads_the_object() {
+        let mut pdf = Pdf::open_mem_owned(dangling_target_pdf_bytes()).expect("open");
+        let marks: Vec<ObjGen> = (1000..1099).map(|number| ObjGen::new(number, 0)).collect();
+        for mark in &marks {
+            pdf.resolver.core.borrow_mut().resolving.insert(*mark);
+        }
+        let handle = pdf.get_object_handle(ObjectRef::new(4, 0));
+        assert!(handle.try_is_dictionary().expect("resolve"));
+        for mark in &marks {
+            pdf.resolver.core.borrow_mut().resolving.remove(mark);
+        }
+        let _ = pdf.get_warnings();
+    }
+
+    fn dangling_target_pdf_bytes() -> Vec<u8> {
+        let mut pdf = Vec::new();
+        pdf.extend_from_slice(b"%PDF-1.4\n");
+        let mut offsets = Vec::new();
+        for body in [
+            &b"<< /Type /Catalog /Pages 2 0 R /Extra 4 0 R >>"[..],
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>",
+            b"<< /A 1 >>",
+        ] {
+            offsets.push(pdf.len());
+            pdf.extend_from_slice(format!("{} 0 obj\n", offsets.len()).as_bytes());
+            pdf.extend_from_slice(body);
+            pdf.extend_from_slice(b"\nendobj\n");
+        }
+        let xref_start = pdf.len();
+        pdf.extend_from_slice(b"xref\n0 5\n0000000000 65535 f \n");
+        for offset in offsets {
+            pdf.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        pdf.extend_from_slice(
+            format!("trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref_start}\n%%EOF\n")
                 .as_bytes(),
         );
         pdf
@@ -8130,7 +8323,12 @@ mod tests {
                 false,
             )
             .expect_err("decryptStream stage-construction errors propagate");
-        assert!(error.to_string().contains("invalid key/IV length"));
+        // qpdf 12.4.4's RC4 constructor rejects an empty key
+        // (`libqpdf/RC4.cc`).
+        assert!(
+            matches!(&error, Error::System(message) if message == "RC4: unsupported key length"),
+            "{error:?}"
+        );
         assert!(trace.borrow().calls.is_empty(), "the sink is untouched");
         assert!(resolver.repair_diagnostics().entries().is_empty());
     }
@@ -15651,25 +15849,13 @@ mod tests {
         );
     }
 
-    /// Two nested [`super::ResolverHandle::read_stream`] frames each keep their
-    /// own saved offset — a single shared save/restore slot would give the
-    /// outer stream the inner one's position.
-    ///
-    /// **The nesting is only reachable on an error path, and that is a fact
-    /// about the format rather than about this fixture.** Entering
-    /// `read_stream` twice requires the `/Length` reference to resolve to a
-    /// stream, and a stream is not an integer — so qpdf's own
-    /// `length_obj.isInteger()` test (`libqpdf/QPDF.cc:1370`) rejects the outer
-    /// stream whenever the inner frame was entered at all. The inner
-    /// resolution still completes first, which is what makes it observable:
-    /// object 3's payload is asserted directly, and it can only be right if
-    /// its own `stream_offset` was saved and restored while object 2's was
-    /// also live.
-    ///
-    /// The two payloads differ in length and content so a mix-up cannot
-    /// coincide.
+    /// A stream named as another stream's `/Length` is not read: qpdf
+    /// 12.4.4 fails that read (`Objects::readObject`,
+    /// `libqpdf/QPDF_objects.cc`), which leaves the length object null, so
+    /// the outer stream lacks a usable `/Length` and the inner one is null
+    /// from then on.
     #[test]
-    fn nested_stream_length_resolutions_each_restore_their_own_offset() {
+    fn a_stream_used_as_a_length_is_not_read() {
         let outer: &[u8] = b"OUTER-PAYLOAD";
         let inner: &[u8] = b"IN";
 
@@ -15703,14 +15889,19 @@ mod tests {
             .expect("qpdf catches the unusable outer /Length");
         assert!(handle.peek_is_null());
 
+        assert!(pdf.get_object_handle(ObjectRef::new(3, 0)).peek_is_null());
+        let messages: Vec<String> = pdf
+            .repair_diagnostics()
+            .entries()
+            .iter()
+            .map(|diagnostic| diagnostic.message_string())
+            .collect();
         assert_eq!(
-            pdf.get_object_handle(ObjectRef::new(3, 0))
-                .get_raw_stream_data()
-                .expect("read inner raw stream data")
-                .as_slice(),
-            inner,
-            "the inner stream, resolved while the outer frame was live, must \
-             have read from its own saved offset"
+            messages,
+            [
+                "object is a stream but is used as another stream's /Length",
+                "stream dictionary lacks /Length key",
+            ]
         );
         assert!(
             pdf.resolver.core.borrow().resolving.is_empty(),
@@ -15918,12 +16109,12 @@ mod tests {
     /// larger initial stack because stacker's fiber backend has larger debug
     /// frames before it can switch to a grown fiber.
     ///
-    /// The expected outcome is a *diagnosis*: link 1's `/Length` resolves to
-    /// link 2, which is a stream rather than an integer. qpdf reaches the same
-    /// judgement (`/Length key in stream dictionary is not an integer`,
-    /// `libqpdf/QPDF.cc:1379`) and then recovers the length. This test uses
-    /// explicit `repair = false`, so it pins the resolver's warning/null
-    /// fallback rather than the recovery arm.
+    /// The expected outcome is a *diagnosis*: link 1's `/Length` names link
+    /// 2, a stream, which qpdf 12.4.4 refuses to read as a length
+    /// (`libqpdf/QPDF_objects.cc`, `Objects::readObject`); the unreadable
+    /// length then leaves link 1 without one. This test uses explicit
+    /// `repair = false`, so it pins the resolver's warning/null fallback
+    /// rather than the recovery arm.
     #[test]
     fn a_long_chain_of_indirect_lengths_grows_the_stack_instead_of_aborting() {
         // Built inside the closure rather than moved in: `Pdf` and
@@ -15958,13 +16149,19 @@ mod tests {
                     .try_is_scalar()
                     .expect("qpdf catches the unusable chained /Length");
                 assert!(handle.peek_is_null());
-                assert!(pdf
+                let messages: Vec<String> = pdf
                     .repair_diagnostics()
                     .entries()
                     .iter()
-                    .any(|diagnostic| diagnostic
-                        .message_string()
-                        .contains("/Length key in stream dictionary is not an integer")));
+                    .map(|diagnostic| diagnostic.message_string())
+                    .collect();
+                assert_eq!(
+                    messages,
+                    [
+                        "object is a stream but is used as another stream's /Length",
+                        "stream dictionary lacks /Length key",
+                    ]
+                );
             })
             .expect("spawn")
             .join()

@@ -30,7 +30,7 @@
 #   ${XDG_CACHE_HOME:-$HOME/.cache}/flpdf/qpdf.git       mirror (history, ~43 MB)
 #   ${XDG_CACHE_HOME:-$HOME/.cache}/flpdf/qpdf-11.9.0    worktree ($FLPDF_QPDF_SRC
 #                                                        overrides this path)
-#   ${XDG_CACHE_HOME:-$HOME/.cache}/flpdf/qpdf-12.4.3    worktree (--version 12.4.3)
+#   ${XDG_CACHE_HOME:-$HOME/.cache}/flpdf/qpdf-12.4.4    worktree (--version 12.4.4)
 #
 # Three properties follow from that split, and each one matters here:
 #
@@ -48,7 +48,7 @@
 # Moving the pin (e.g. to v12) is a three-constant edit below; a re-run fetches
 # the new commit into the existing mirror and adds a second worktree.
 #
-# While flpdf moves from the 11.9.0 oracle to qpdf 12.4.3, `--version 12.4.3`
+# While flpdf moves from the 11.9.0 oracle to qpdf 12.4.4, `--version 12.4.4`
 # installs that release as a second worktree from the same mirror. Only the
 # versions listed in pin_for_version are accepted, each pinned by commit. The
 # default stays 11.9.0 until the oracle itself moves, so `--print-path` with no
@@ -73,7 +73,7 @@
 #                                              already present. The only way to
 #                                              discard local edits to the tree.
 #
-#   scripts/fetch-qpdf-source.sh --version 12.4.3 [--print-path|--force]
+#   scripts/fetch-qpdf-source.sh --version 12.4.4 [--print-path|--force]
 #                                              Same, for the migration target
 #                                              instead of the oracle pin. Its
 #                                              worktree sits beside the pinned
@@ -90,12 +90,13 @@ set -euo pipefail
 PINNED_VERSION="11.9.0"
 QPDF_REPO="https://github.com/qpdf/qpdf.git"
 
-# Every release this script may install, by commit. 12.4.3 is the migration
+# Every release this script may install, by commit. 12.4.4 is the migration
 # target (see docs/qpdf-correspondence.md); it is not the oracle yet.
 pin_for_version() {
   case "$1" in
     11.9.0) printf '%s' "3b97c9bd266b7c32ea36d3536e22dab77412886d" ;;
     12.4.3) printf '%s' "ef1d5e746fff340928cbc8ee4dffe82074abbbc7" ;;
+    12.4.4) printf '%s' "007cd91a12f33407b403da68f8610afaf9eefca5" ;;
     *) return 1 ;;
   esac
 }
@@ -129,7 +130,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if ! QPDF_COMMIT="$(pin_for_version "$QPDF_VERSION")"; then
-  echo "fetch-qpdf-source.sh: no pin for qpdf ${QPDF_VERSION} (known: 11.9.0, 12.4.3)" >&2
+  echo "fetch-qpdf-source.sh: no pin for qpdf ${QPDF_VERSION} (known: 11.9.0, 12.4.3, 12.4.4)" >&2
   exit 2
 fi
 QPDF_TAG="v${QPDF_VERSION}"

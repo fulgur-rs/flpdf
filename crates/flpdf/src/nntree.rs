@@ -329,6 +329,13 @@ pub(crate) struct NNTreeCursor<K: TreeKey> {
     /// document boundary when the Rust API receives a cursor and a `Pdf`
     /// separately.
     pdf_id: Option<u64>,
+    /// qpdf 12.4.4's `NNTreeIterator::nodes_entered` and `backward`
+    /// (`NNTree.hh:124-128`): moving in one direction enters each node of a
+    /// tree at most once, so entering more nodes than the document has
+    /// objects means some node is reachable more than once. The count
+    /// restarts when the direction changes.
+    nodes_entered: usize,
+    backward: bool,
     marker: PhantomData<K>,
 }
 
@@ -340,6 +347,8 @@ impl<K: TreeKey> NNTreeCursor<K> {
             item_number: None,
             current: None,
             pdf_id: None,
+            nodes_entered: 0,
+            backward: false,
             marker: PhantomData,
         }
     }
@@ -408,6 +417,8 @@ impl<K: TreeKey> Clone for NNTreeCursor<K> {
             item_number: self.item_number,
             current: self.current.clone(),
             pdf_id: self.pdf_id,
+            nodes_entered: self.nodes_entered,
+            backward: self.backward,
             marker: PhantomData,
         }
     }
@@ -2380,6 +2391,10 @@ impl<K: TreeKey> NNTree<K> {
             .map(|element| element.node.identity())
             .collect();
         let mut node = start;
+        if cursor.backward == first {
+            cursor.backward = !first;
+            cursor.nodes_entered = 0;
+        }
 
         loop {
             if self
@@ -2398,6 +2413,22 @@ impl<K: TreeKey> NNTree<K> {
                     "loop detected while traversing name/number tree",
                 )?;
                 break;
+            }
+            if node.diagnostic_ref().is_some() {
+                cursor.nodes_entered += 1;
+                if cursor.nodes_entered > pdf.object_cache_size() {
+                    // The count does not say which node repeats, so qpdf ends
+                    // the iteration (`libqpdf/NNTree.cc:501-510`).
+                    self.warn(
+                        pdf,
+                        &node,
+                        "name/number tree node reachable more than once; stopping iteration \
+                         over the tree",
+                    )?;
+                    cursor.path.clear();
+                    cursor.clear_position();
+                    return Ok(false);
+                }
             }
 
             let dictionary = match self.load_node(pdf, &node) {
@@ -2617,6 +2648,12 @@ impl<K: TreeKey> NNTree<K> {
                         }
                         descended = true;
                         break;
+                    }
+                    if cursor.path.is_empty() {
+                        // The revisit stop cleared the path, which ends qpdf's
+                        // `while (!path.empty())` loop and the iteration
+                        // (`libqpdf/NNTree.cc:104-115`).
+                        return Ok(());
                     }
                 }
                 if descended {
@@ -2961,6 +2998,28 @@ fn structural_error(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cloned_cursor_keeps_the_revisit_count_and_direction() {
+        let root = ObjectHandle::dictionary(vec![(
+            b"/Nums".to_vec(),
+            ObjectHandle::array(vec![
+                ObjectHandle::integer(1),
+                ObjectHandle::integer(10),
+                ObjectHandle::integer(2),
+                ObjectHandle::integer(20),
+            ]),
+        )]);
+        let mut pdf = Pdf::empty().expect("empty PDF");
+        let mut tree = NumberTree::new_with_options(root, false);
+        let mut cursor = tree.begin(&mut pdf).expect("begin");
+        cursor.inner.nodes_entered = 3;
+        cursor.inner.backward = true;
+        let copy = cursor.clone();
+        assert!(copy == cursor);
+        assert_eq!(copy.inner.nodes_entered, 3);
+        assert!(copy.inner.backward);
+    }
 
     #[test]
     fn find_reports_an_invalid_middle_kid_after_begin_takes_leftmost_path() {

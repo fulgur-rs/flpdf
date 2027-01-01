@@ -16,3 +16,9 @@ copied `QPDFJob` and writes `a.pdf`, which qpdf's suite compares with
 `test_driver 101` turns on inspection mode, reads `inspect.pdf` from the
 current directory and prints every object it found;
 `inspection-mode.out` is that output with its warnings.
+
+`issue-qm2v.pdf`, `name-tree.pdf`, `issue-qm2v-iterate.out` and
+`name-tree-oscillate.out` are copied the same way from qpdf 12.4.4
+(`qpdf/qtest/name-number-trees.test`). `test_driver 104` iterates a name tree
+whose nodes are reachable more than once, and moves back and forth through a
+valid one.

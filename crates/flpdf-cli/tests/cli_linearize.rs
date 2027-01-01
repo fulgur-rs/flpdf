@@ -188,7 +188,7 @@ fn check_reports_all_linearization_soft_warnings() {
             "WARNING: ".to_owned() + input.to_str().unwrap() + ": first page object (/O) mismatch",
         ))
         .stderr(predicate::str::contains(
-            "space before first xref item (/T) mismatch (computed = 1524; file = 1522",
+            "space before first xref item (/T) mismatch (computed = 1524; file = 1522)",
         ));
 }
 

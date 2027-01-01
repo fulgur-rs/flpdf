@@ -15,6 +15,7 @@ pub(crate) mod handle;
 pub(crate) mod test_02_09;
 pub(crate) mod test_0_1;
 pub(crate) mod test_100_102;
+pub(crate) mod test_103_106;
 pub(crate) mod test_10_17;
 pub(crate) mod test_18_25;
 pub(crate) mod test_26_33;
@@ -985,6 +986,14 @@ pub fn run(args: &[OsString], stdout: &mut dyn Write, stderr: &mut dyn Write) ->
             &mut diagnostics_written,
         ),
         102 => test_100_102::run_test_102(
+            &mut pdf,
+            &filename_diagnostic,
+            arg2,
+            stdout,
+            stderr,
+            &mut diagnostics_written,
+        ),
+        104 => test_103_106::run_test_104(
             &mut pdf,
             &filename_diagnostic,
             arg2,

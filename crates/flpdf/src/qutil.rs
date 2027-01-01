@@ -158,6 +158,27 @@ pub fn safe_fopen(filename: &str, mode: &str) -> crate::Result<File> {
     })
 }
 
+/// Create `filename` and open it for reading and writing, failing if anything,
+/// including a symbolic link, already exists at that path.
+///
+/// Mirrors qpdf's `util::create_new_file` (`QUtil.cc:541-578`):
+/// `open(O_CREAT | O_EXCL | O_RDWR, 0666)`, with a failure reported as
+/// `create <filename>: <strerror>`.
+pub(crate) fn create_new_file(filename: &std::path::Path) -> crate::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(filename)
+        .map_err(|error| {
+            crate::Error::System(format!(
+                "create {}: {}",
+                filename.display(),
+                strerror_text(&error)
+            ))
+        })
+}
+
 /// Render an [`std::io::Error`] using qpdf's portable `strerror`-based
 /// wording instead of Rust's own `Display`.
 ///
@@ -1530,6 +1551,20 @@ mod tests {
     /// failure carries a raw OS error code (`raw_os_error()`); a
     /// constructed [`std::io::Error`] without one (e.g. `Error::other`) has
     /// no such suffix to strip, and the text must pass through unchanged.
+    #[cfg(unix)]
+    #[test]
+    fn create_new_file_reports_an_existing_file_as_qpdf_does() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("taken");
+        super::create_new_file(&path).expect("the first create succeeds");
+        let error = super::create_new_file(&path).expect_err("the file exists");
+        assert!(matches!(
+            error,
+            crate::Error::System(message)
+                if message == format!("create {}: File exists", path.display())
+        ));
+    }
+
     #[test]
     fn strerror_text_passes_through_an_error_without_a_raw_os_code() {
         let error = std::io::Error::other("custom failure");

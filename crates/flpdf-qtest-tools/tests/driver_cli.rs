@@ -406,11 +406,11 @@ fn too_many_arguments_print_exact_usage_and_exit_two() {
 #[test]
 fn unsupported_test_reads_valid_pdf_then_fails_loud() {
     driver()
-        .args(["103", minimal_pdf()])
+        .args(["107", minimal_pdf()])
         .assert()
         .code(2)
         .stdout("")
-        .stderr("invalid test 103\n");
+        .stderr("invalid test 107\n");
 }
 
 #[test]
@@ -428,7 +428,7 @@ fn malformed_pdf_error_precedes_unsupported_test_lookup() {
     );
 
     driver()
-        .args(["103", filename])
+        .args(["107", filename])
         .assert()
         .code(2)
         .stdout("")
@@ -653,14 +653,63 @@ fn test_102_runs_a_job_after_its_original_handle_is_gone() {
     );
 }
 
+/// Run the driver in `directory` and compare its output with a qpdf `.out`
+/// file, whose warning lines the driver writes to stderr and the rest to
+/// stdout.
+fn driver_output_matches(directory: &std::path::Path, args: &[&str], expected: &str) {
+    let assertion = driver().current_dir(directory).args(args).assert().code(0);
+    let output = assertion.get_output();
+    let expected = String::from_utf8(fs::read(qpdf12_driver_fixture(expected)).unwrap())
+        .unwrap()
+        .replace('\r', "");
+    let (warnings, lines): (Vec<&str>, Vec<&str>) = expected
+        .lines()
+        .partition(|line| line.starts_with("WARNING: "));
+    let join = |lines: Vec<&str>| {
+        lines
+            .iter()
+            .map(|line| format!("{line}\n"))
+            .collect::<String>()
+    };
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).replace('\r', ""),
+        join(lines)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr).replace('\r', ""),
+        join(warnings)
+    );
+}
+
+#[test]
+fn test_104_stops_iterating_a_tree_with_repeated_nodes() {
+    // qpdf 12.4.4's `test_driver 104 issue-qm2v.pdf`
+    // (`qpdf/qtest/name-number-trees.test`).
+    driver_output_matches(
+        &qpdf12_driver_fixture(""),
+        &["104", "issue-qm2v.pdf"],
+        "issue-qm2v-iterate.out",
+    );
+}
+
+#[test]
+fn test_104_oscillates_through_a_valid_tree() {
+    // qpdf 12.4.4's `test_driver 104 name-tree.pdf oscillate`.
+    driver_output_matches(
+        &qpdf12_driver_fixture(""),
+        &["104", "name-tree.pdf", "oscillate"],
+        "name-tree-oscillate.out",
+    );
+}
+
 #[test]
 fn fourth_argument_is_accepted_but_not_used_by_id_one_family() {
     driver()
-        .args(["103", minimal_pdf(), "unused"])
+        .args(["107", minimal_pdf(), "unused"])
         .assert()
         .code(2)
         .stdout("")
-        .stderr("invalid test 103\n");
+        .stderr("invalid test 107\n");
 }
 
 #[test]

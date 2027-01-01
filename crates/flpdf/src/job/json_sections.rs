@@ -723,70 +723,49 @@ pub(crate) fn build_attachments_section_with_version<R: Read + Seek>(
 
 // ── build_encrypt_section ─────────────────────────────────────────────────────
 
-/// Determine the qpdf method string ("none", "RC4", "AESv2", "AESv3") for a
-/// crypt filter name looked up from the /CF dictionary of `encrypt`.
+/// Determine the qpdf method string for a crypt filter selector of a V4/V5
+/// `/Encrypt` dictionary.
 ///
-/// Returns `"none"` only for the explicit `Identity` selector or when there
-/// is no `/Encrypt` revision to derive a default from. When the selector is
-/// absent or the looked-up filter has no `/CFM`, the method falls back to
-/// the revision-based default used by the reader and the qpdf handler:
-///
-/// - `/R >= 5` → `"AESv3"`
-/// - `/R == 4` → `"AESv2"`
-/// - everything else (legacy) → `"RC4"`
+/// Mirrors qpdf's `EncryptionParameters::initialize` crypt-filter table and
+/// `EncryptionParameters::interpretCF` (`QPDF_encryption.cc:708-722,868-887`):
+/// an absent selector is the Identity filter (`"none"`); a selector found in
+/// `/CF` takes that filter's `/CFM` (`/V2` → `"RC4"`, `/AESV2` → `"AESv2"`,
+/// `/AESV3` → `"AESv3"`, absent → `"none"`, anything else → `"unknown"`);
+/// `Identity` not overridden by `/CF` is `"none"`; any other selector is
+/// `"unknown"`.
 pub(crate) fn cf_method_string(
     encrypt: &std::collections::BTreeMap<Vec<u8>, ObjectHandle>,
     selector: Option<&str>,
 ) -> Result<&'static str, ConvertError> {
-    fn revision_default(
-        encrypt: &std::collections::BTreeMap<Vec<u8>, ObjectHandle>,
-    ) -> Result<&'static str, ConvertError> {
-        let r = match encrypt.get(b"/R".as_slice()) {
-            Some(handle) => handle.try_as_integer()?,
-            None => None,
-        };
-        Ok(match r {
-            Some(r) if r >= 5 => "AESv3",
-            Some(4) => "AESv2",
-            _ => "RC4",
-        })
-    }
-
     let Some(selector) = selector else {
-        return revision_default(encrypt);
-    };
-    if selector == "Identity" {
         return Ok("none");
-    }
-    // Look up the CFM entry inside /CF/<selector>
+    };
     let cf = match encrypt.get(b"/CF".as_slice()) {
         Some(handle) => handle.try_as_dictionary()?,
         None => None,
     };
-    let Some(cf) = cf else {
-        return revision_default(encrypt);
-    };
-    let selector = crate::object_handle::canonical_dictionary_key(selector.as_bytes());
-    let filter = match cf.get(&selector) {
+    let key = crate::object_handle::canonical_dictionary_key(selector.as_bytes());
+    let filter = match cf.as_ref().and_then(|cf| cf.get(&key)) {
         Some(handle) => handle.try_as_dictionary()?,
         None => None,
     };
     let Some(filter) = filter else {
-        return revision_default(encrypt);
+        return Ok(if selector == "Identity" {
+            "none"
+        } else {
+            "unknown"
+        });
     };
     let cfm = match filter.get(b"/CFM".as_slice()) {
         Some(handle) => handle.try_as_name()?,
         None => None,
     };
-    Ok(match cfm {
-        Some(cfm) => match cfm.as_slice() {
-            b"AESV2" => "AESv2",
-            b"AESV3" => "AESv3",
-            b"V2" => "RC4",
-            b"None" => "none",
-            _ => revision_default(encrypt)?,
-        },
-        None => revision_default(encrypt)?,
+    Ok(match cfm.as_deref() {
+        None => "none",
+        Some(b"V2") => "RC4",
+        Some(b"AESV2") => "AESv2",
+        Some(b"AESV3") => "AESv3",
+        Some(_) => "unknown",
     })
 }
 
@@ -973,18 +952,29 @@ pub(crate) fn build_encrypt_section_with_options<R: Read + Seek>(
             let strf = dict_name_str(enc, "StrF")?;
             let eff = dict_name_str(enc, "EFF")?;
 
-            let (streammethod, stringmethod, filemethod) = if v >= 4 {
+            // qpdf only reads crypt filters for V 4 and 5; before V 4
+            // everything is RC4 (`fix_method`, `QPDFJob.cc:1270-1279`), and
+            // from V 4 on `none` means the Identity filter.
+            let (streammethod, stringmethod, filemethod) = if v == 4 || v == 5 {
                 let sm = cf_method_string(enc, stmf.as_deref())?;
                 let st = cf_method_string(enc, strf.as_deref())?;
-                let fm = cf_method_string(enc, eff.as_deref().or(stmf.as_deref()))?;
+                let fm = match eff.as_deref() {
+                    Some(eff) => cf_method_string(enc, Some(eff))?,
+                    None => sm,
+                };
                 (sm, st, fm)
-            } else if v == 1 || v == 2 {
+            } else if v < 4 {
                 ("RC4", "RC4", "RC4")
             } else {
                 ("none", "none", "none")
             };
-            // top-level `method` mirrors streammethod (qpdf behaviour)
-            let method = streammethod;
+            // qpdf `QPDFJob::doJSONEncrypt` reports the shared method, or
+            // `mixed` when the three differ (`QPDFJob.cc:1283-1289`).
+            let method = if streammethod == stringmethod && streammethod == filemethod {
+                streammethod
+            } else {
+                "mixed"
+            };
 
             let capabilities = json_dictionary(capabilities_from_p(p_raw, r, version))?;
             let key = if show_encryption_key {
@@ -1068,51 +1058,73 @@ mod tests {
     }
 
     #[test]
-    fn crypt_filter_projection_uses_resolving_handle_accessors_for_fallbacks() {
-        let mut revision_default = std::collections::BTreeMap::new();
-        revision_default.insert(b"/R".to_vec(), ObjectHandle::integer(5));
-        assert_eq!(
-            cf_method_string(&revision_default, None).expect("revision default"),
-            "AESv3"
-        );
+    fn crypt_filter_projection_follows_qpdf_interpret_cf() {
+        fn encrypt_with_cf(
+            cf: Option<ObjectHandle>,
+        ) -> std::collections::BTreeMap<Vec<u8>, ObjectHandle> {
+            let mut encrypt = std::collections::BTreeMap::new();
+            encrypt.insert(b"/R".to_vec(), ObjectHandle::integer(4));
+            if let Some(cf) = cf {
+                encrypt.insert(b"/CF".to_vec(), cf);
+            }
+            encrypt
+        }
+        fn filter(cfm: Option<&[u8]>) -> ObjectHandle {
+            let entries = match cfm {
+                Some(cfm) => vec![(b"CFM".to_vec(), ObjectHandle::name(cfm.to_vec()))],
+                None => Vec::new(),
+            };
+            ObjectHandle::dictionary(vec![(b"StdCF".to_vec(), ObjectHandle::dictionary(entries))])
+        }
 
-        let mut missing_cf = std::collections::BTreeMap::new();
-        missing_cf.insert(b"/R".to_vec(), ObjectHandle::integer(4));
+        // No selector is the Identity filter, whatever the revision.
         assert_eq!(
-            cf_method_string(&missing_cf, Some("StdCF")).expect("missing CF fallback"),
-            "AESv2"
+            cf_method_string(&encrypt_with_cf(None), None).unwrap(),
+            "none"
         );
-
-        let mut empty_cf = std::collections::BTreeMap::new();
-        empty_cf.insert(b"/R".to_vec(), ObjectHandle::integer(2));
-        empty_cf.insert(b"/CF".to_vec(), ObjectHandle::dictionary(Vec::new()));
+        // Identity not overridden by /CF is none; other unknown selectors
+        // are unknown, with or without a /CF dictionary.
         assert_eq!(
-            cf_method_string(&empty_cf, Some("StdCF")).expect("empty CF fallback"),
-            "RC4"
+            cf_method_string(&encrypt_with_cf(None), Some("Identity")).unwrap(),
+            "none"
         );
-
-        let unknown_filter = ObjectHandle::dictionary(vec![(
-            b"CFM".to_vec(),
-            ObjectHandle::name(b"Unknown".to_vec()),
-        )]);
-        let unknown_cf = ObjectHandle::dictionary(vec![(b"StdCF".to_vec(), unknown_filter)]);
-        let mut unknown_method = std::collections::BTreeMap::new();
-        unknown_method.insert(b"/R".to_vec(), ObjectHandle::integer(2));
-        unknown_method.insert(b"/CF".to_vec(), unknown_cf);
         assert_eq!(
-            cf_method_string(&unknown_method, Some("StdCF")).expect("unknown CFM fallback"),
-            "RC4"
+            cf_method_string(&encrypt_with_cf(None), Some("StdCF")).unwrap(),
+            "unknown"
         );
-
-        let empty_filter = ObjectHandle::dictionary(Vec::new());
-        let empty_filter_cf = ObjectHandle::dictionary(vec![(b"StdCF".to_vec(), empty_filter)]);
-        let mut missing_cfm = std::collections::BTreeMap::new();
-        missing_cfm.insert(b"/R".to_vec(), ObjectHandle::integer(4));
-        missing_cfm.insert(b"/CF".to_vec(), empty_filter_cf);
         assert_eq!(
-            cf_method_string(&missing_cfm, Some("StdCF")).expect("missing CFM fallback"),
-            "AESv2"
+            cf_method_string(
+                &encrypt_with_cf(Some(ObjectHandle::dictionary(Vec::new()))),
+                Some("StdCF")
+            )
+            .unwrap(),
+            "unknown"
         );
+        // A non-dictionary filter entry is skipped, as qpdf does.
+        assert_eq!(
+            cf_method_string(
+                &encrypt_with_cf(Some(ObjectHandle::dictionary(vec![(
+                    b"StdCF".to_vec(),
+                    ObjectHandle::integer(1),
+                )]))),
+                Some("StdCF")
+            )
+            .unwrap(),
+            "unknown"
+        );
+        for (cfm, expected) in [
+            (None, "none"),
+            (Some(&b"V2"[..]), "RC4"),
+            (Some(&b"AESV2"[..]), "AESv2"),
+            (Some(&b"AESV3"[..]), "AESv3"),
+            (Some(&b"None"[..]), "unknown"),
+        ] {
+            assert_eq!(
+                cf_method_string(&encrypt_with_cf(Some(filter(cfm))), Some("StdCF")).unwrap(),
+                expected,
+                "CFM {cfm:?}"
+            );
+        }
     }
 
     fn one_page_pdf() -> Pdf<Cursor<Vec<u8>>> {

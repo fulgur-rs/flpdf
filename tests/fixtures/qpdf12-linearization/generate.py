@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Record qpdf 12.4.3's linearization check and dump results for each input.
+"""Record qpdf 12.4.4's linearization check and dump results for each input.
 
-Usage: python3 generate.py <qpdf 12.4.3 binary>
+Usage: python3 generate.py <qpdf 12.4.4 binary>
 
 Each case in cases.json runs qpdf in this directory with the input's file
 name, so the file names in qpdf's messages are stable; its exit status,

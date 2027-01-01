@@ -358,6 +358,38 @@ pub(crate) fn read_h_page_offset(
             )));
         }
     }
+    // A page lists each shared object group at most once, so it cannot list
+    // more groups than its identifiers can distinguish
+    // (`QPDF_linearization.cc:729-743`). qpdf holds the counts as `int`.
+    if nbits_shared_identifier < 32 {
+        let max_shared = 1i64 << nbits_shared_identifier;
+        for (index, entry) in entries.iter().enumerate() {
+            if i64::from(entry.nshared_objects as i32) > max_shared {
+                return Err(HintTableError::Damaged(format!(
+                    "page {index}: number of shared objects exceeds number of distinct shared \
+                     object identifiers"
+                )));
+            }
+        }
+    }
+    // Each page's objects are a range not shared with any other page. qpdf
+    // reads the counts as signed `int`s and sums them as `long long`
+    // (`QPDF_linearization.cc:744-761`).
+    let mut page_objects: i64 = 0;
+    for (index, entry) in entries.iter().enumerate() {
+        let count = i64::from(min_nobjects as i32) + i64::from(entry.delta_nobjects as u32 as i32);
+        if count < 0 {
+            return Err(HintTableError::Damaged(format!(
+                "page {index}: number of objects is negative"
+            )));
+        }
+        page_objects += count;
+    }
+    if page_objects as u64 > nobjects as u64 {
+        return Err(HintTableError::Damaged(
+            "total number of objects in pages exceeds number of objects in file".to_owned(),
+        ));
+    }
     // (d) shared_identifiers — nested: per page, read that page's count
     for e in entries.iter_mut() {
         for _ in 0..e.nshared_objects {
@@ -465,6 +497,18 @@ pub(crate) fn read_h_shared_object(buf: &[u8], nobjects: usize) -> HintTableResu
         e.nobjects_minus_one = bits.get_bits_i32(nbits_nobjects as usize)? as u32 as u64;
     }
     bits.skip_to_next_byte()?;
+    // The groups are disjoint, so together they cannot hold more objects
+    // than the file has (`QPDF_linearization.cc:824-832`). qpdf adds one to
+    // each `int` count and sums them as `long long`.
+    let group_objects: i64 = entries
+        .iter()
+        .map(|entry| i64::from((entry.nobjects_minus_one as u32 as i32).wrapping_add(1)))
+        .sum();
+    if group_objects > 0 && group_objects as u64 > nobjects as u64 {
+        return Err(HintTableError::Damaged(
+            "total size of shared object groups exceeds number of objects in file".to_owned(),
+        ));
+    }
 
     Ok(HSharedObject {
         first_shared_obj,
@@ -1795,8 +1839,8 @@ mod tests {
     #[test]
     fn page_offset_oversized_nshared_objects_reports_bitstream_exhaustion() {
         // The first shared identifier read is the qpdf failure boundary. Use
-        // a one-bit identifier column so the large count cannot be mistaken
-        // for a reason to reject the table before BitStream runs.
+        // a 20-bit identifier column so the large count is within the
+        // distinct-identifier bound and BitStream runs.
         let buf = bit_writer_bytes(|writer| {
             // 13-field header (5×32 + 8×16 = 36 bytes, byte-aligned).
             writer.write_bits(0, 32)?; // min_nobjects
@@ -1809,11 +1853,12 @@ mod tests {
             writer.write_bits(0, 32)?; // min_content_length
             writer.write_bits(0, 16)?; // nbits_delta_content_length = 0
             writer.write_bits(32, 16)?; // nbits_nshared_objects = 32
-            writer.write_bits(1, 16)?; // nbits_shared_identifier = 1
+            writer.write_bits(20, 16)?; // nbits_shared_identifier = 20
             writer.write_bits(0, 16)?; // nbits_shared_numerator = 0
             writer.write_bits(1, 16)?; // shared_denominator
                                        // cols (a)/(b): 0-bit, nothing written. col (c):
-                                       // nshared_objects for the single page.
+                                       // nshared_objects for the single page, within
+                                       // the 2^20 distinct identifiers.
             writer.write_bits(1_000_000, 32)?;
             writer.flush()
         });
@@ -1826,16 +1871,14 @@ mod tests {
         assert!(matches!(
             read_h_page_offset(&buf, 1, usize::MAX),
             Err(HintTableError::Show(ShowLinearizationError::Malformed { message }))
-                if message == "overflow reading bit stream: wanted = 1; available = 0"
+                if message == "overflow reading bit stream: wanted = 20; available = 0"
         ));
     }
 
-    #[test]
-    fn page_offset_zero_width_shared_columns_keep_declared_entries() {
-        // A single-page table whose shared-reference column claims entries, but
-        // whose identifier/numerator widths are zero. qpdf keeps the declared
-        // number of zero-valued entries because getBits(0) does not consume.
-        let buf = bit_writer_bytes(|writer| {
+    /// A one-page page offset table whose only shared object count is
+    /// `count`, with zero-width identifier and numerator columns.
+    fn page_offset_with_zero_width_shared_columns(count: u32) -> Vec<u8> {
+        bit_writer_bytes(|writer| {
             // 13-field header (5×32 + 8×16 = 36 bytes, byte-aligned).
             writer.write_bits(0, 32)?; // min_nobjects
             writer.write_bits(0, 32)?; // first_page_offset
@@ -1852,9 +1895,17 @@ mod tests {
             writer.write_bits(1, 16)?; // shared_denominator
                                        // cols (a)/(b): 0-bit, nothing written. col (c):
                                        // nshared_objects for the single page.
-            writer.write_bits(32, 32)?;
+            writer.write_bits(u64::from(count), 32)?;
             writer.flush()
-        });
+        })
+    }
+
+    #[test]
+    fn page_offset_zero_width_shared_columns_keep_declared_entries() {
+        // A zero-width identifier distinguishes one group, so a page may list
+        // one; qpdf keeps that zero-valued entry because getBits(0) does not
+        // consume.
+        let buf = page_offset_with_zero_width_shared_columns(1);
         assert_eq!(
             buf.len(),
             40,
@@ -1863,13 +1914,72 @@ mod tests {
 
         let decoded =
             read_h_page_offset(&buf, 1, usize::MAX).expect("zero-width columns are qpdf-valid");
-        assert_eq!(decoded.entries[0].nshared_objects, 32);
-        assert_eq!(decoded.entries[0].shared_identifiers, vec![0; 32]);
-        assert_eq!(decoded.entries[0].shared_numerators, vec![0; 32]);
+        assert_eq!(decoded.entries[0].nshared_objects, 1);
+        assert_eq!(decoded.entries[0].shared_identifiers, vec![0]);
+        assert_eq!(decoded.entries[0].shared_numerators, vec![0]);
+    }
+
+    #[test]
+    fn page_offset_shared_count_beyond_distinct_identifiers_names_the_page() {
+        // qpdf 12.4.4: a page lists each group at most once, so it cannot list
+        // more groups than its identifiers can distinguish.
+        let buf = page_offset_with_zero_width_shared_columns(2);
+        assert!(matches!(
+            read_h_page_offset(&buf, 1, usize::MAX),
+            Err(HintTableError::Damaged(detail))
+                if detail == "page 0: number of shared objects exceeds number of distinct \
+                              shared object identifiers"
+        ));
+    }
+
+    /// A page offset table for `counts.len()` pages with the given
+    /// `min_nobjects` and per-page `delta_nobjects`.
+    fn page_offset_with_object_counts(min_nobjects: u32, deltas: &[u32]) -> Vec<u8> {
+        bit_writer_bytes(|writer| {
+            writer.write_bits(u64::from(min_nobjects), 32)?; // min_nobjects
+            writer.write_bits(0, 32)?; // first_page_offset
+            writer.write_bits(32, 16)?; // nbits_delta_nobjects = 32
+            writer.write_bits(0, 32)?; // min_page_length
+            writer.write_bits(0, 16)?; // nbits_delta_page_length = 0
+            writer.write_bits(0, 32)?; // min_content_offset
+            writer.write_bits(0, 16)?; // nbits_delta_content_offset = 0
+            writer.write_bits(0, 32)?; // min_content_length
+            writer.write_bits(0, 16)?; // nbits_delta_content_length = 0
+            writer.write_bits(0, 16)?; // nbits_nshared_objects = 0
+            writer.write_bits(0, 16)?; // nbits_shared_identifier = 0
+            writer.write_bits(0, 16)?; // nbits_shared_numerator = 0
+            writer.write_bits(1, 16)?; // shared_denominator
+            for delta in deltas {
+                writer.write_bits(u64::from(*delta), 32)?;
+            }
+            writer.flush()
+        })
+    }
+
+    #[test]
+    fn page_offset_object_counts_are_bounded_like_qpdf() {
+        // The counts sum to the object count: in bounds.
+        let buf = page_offset_with_object_counts(1, &[1, 0]);
+        assert!(read_h_page_offset(&buf, 2, 3).is_ok());
+        // One more object than the file has.
+        let buf = page_offset_with_object_counts(1, &[1, 1]);
+        assert!(matches!(
+            read_h_page_offset(&buf, 2, 3),
+            Err(HintTableError::Damaged(detail))
+                if detail == "total number of objects in pages exceeds number of objects in file"
+        ));
+        // qpdf reads the counts as signed ints, so a delta of 0xffffffff is -1.
+        let buf = page_offset_with_object_counts(0, &[0, u32::MAX]);
+        assert!(matches!(
+            read_h_page_offset(&buf, 2, 3),
+            Err(HintTableError::Damaged(detail))
+                if detail == "page 1: number of objects is negative"
+        ));
     }
 
     /// A two-page page offset table whose shared object counts are `counts`,
-    /// with zero-width identifier and numerator columns.
+    /// with 32-bit identifiers (so the distinct-identifier bound does not
+    /// apply) and a zero-width numerator column.
     fn page_offset_with_shared_counts(counts: [u32; 2]) -> Vec<u8> {
         bit_writer_bytes(|writer| {
             writer.write_bits(0, 32)?; // min_nobjects
@@ -1882,11 +1992,14 @@ mod tests {
             writer.write_bits(0, 32)?; // min_content_length
             writer.write_bits(0, 16)?; // nbits_delta_content_length = 0
             writer.write_bits(32, 16)?; // nbits_nshared_objects = 32
-            writer.write_bits(0, 16)?; // nbits_shared_identifier = 0
+            writer.write_bits(32, 16)?; // nbits_shared_identifier = 32
             writer.write_bits(0, 16)?; // nbits_shared_numerator = 0
             writer.write_bits(1, 16)?; // shared_denominator
             for count in counts {
                 writer.write_bits(u64::from(count), 32)?;
+            }
+            for _ in 0..counts.iter().sum::<u32>() {
+                writer.write_bits(0, 32)?; // shared identifiers
             }
             writer.flush()
         })
@@ -1941,6 +2054,35 @@ mod tests {
             read_h_shared_object(&shared_object_with_total(6), 5),
             Err(HintTableError::Damaged(detail))
                 if detail == "number of shared object groups exceeds number of objects in file"
+        ));
+    }
+
+    /// A two-group shared object table whose groups hold `sizes[i] + 1`
+    /// objects each.
+    fn shared_object_with_group_sizes(sizes: [u8; 2]) -> Vec<u8> {
+        bit_writer_bytes(|writer| {
+            writer.write_bits(0, 32)?; // first_shared_obj
+            writer.write_bits(0, 32)?; // first_shared_offset
+            writer.write_bits(0, 32)?; // nshared_first_page
+            writer.write_bits(2, 32)?; // nshared_total
+            writer.write_bits(8, 16)?; // nbits_nobjects
+            writer.write_bits(0, 32)?; // min_group_length
+            writer.write_bits(0, 16)?; // nbits_delta_group_length
+            writer.write_bits(0, 8)?; // signature_present column, all clear
+            for size in sizes {
+                writer.write_bits(u64::from(size), 8)?; // nobjects_minus_one
+            }
+            writer.flush()
+        })
+    }
+
+    #[test]
+    fn shared_object_group_sizes_are_bounded_by_the_object_count() {
+        assert!(read_h_shared_object(&shared_object_with_group_sizes([1, 2]), 5).is_ok());
+        assert!(matches!(
+            read_h_shared_object(&shared_object_with_group_sizes([2, 2]), 5),
+            Err(HintTableError::Damaged(detail))
+                if detail == "total size of shared object groups exceeds number of objects in file"
         ));
     }
 
