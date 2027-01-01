@@ -11,3 +11,8 @@ way. `test_driver 102` reads `minimal.pdf` from the current directory through a
 copied `QPDFJob` and writes `a.pdf`, which qpdf's suite compares with
 `test102.pdf`. `test_driver 100` writes cleartext-metadata variants of
 `compressed-metadata.pdf` and checks them itself.
+
+`inspect.pdf` and `inspection-mode.out` are copied the same way.
+`test_driver 101` turns on inspection mode, reads `inspect.pdf` from the
+current directory and prints every object it found;
+`inspection-mode.out` is that output with its warnings.

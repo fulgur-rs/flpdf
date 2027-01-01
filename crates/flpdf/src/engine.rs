@@ -264,6 +264,7 @@ impl<R: Read + Seek> Pdf<R> {
         let uncompressed_after_compressed = loaded_state.uncompressed_after_compressed;
         let classic_trailer_offset = loaded_state.classic_trailer_offset;
         let pages_check_after_reconstruction = loaded_state.pages_check_after_reconstruction;
+        let inspection_return = loaded_state.inspection_return;
         let loaded = loaded_state.loaded;
         // QPDF's parser registers indirect references while reading every
         // trailer, including historical /Prev sections (QPDFParser.cc:168-175).
@@ -324,9 +325,29 @@ impl<R: Read + Seek> Pdf<R> {
         pdf.install_parsed_xref_stream_handles(parsed_xref_streams)?;
         if let Some(max_warnings) = pages_check_after_reconstruction {
             if let Err(error) = pdf.check_pages_after_reconstruction(max_warnings) {
-                let diagnostics = pdf.repair_diagnostics();
-                return Err(Error::with_open_diagnostics(error, diagnostics));
+                if !inspection_return {
+                    let diagnostics = pdf.repair_diagnostics();
+                    return Err(Error::with_open_diagnostics(error, diagnostics));
+                }
+                // The check ends qpdf's `reconstruct_xref`, so in inspection
+                // mode its failure is the "error reconstructing xref" warning
+                // too (`QPDF_objects.cc:261-266`).
+                let mut message = b"error reconstructing xref: ".to_vec();
+                message.extend_from_slice(&error.what_bytes());
+                pdf.resolver.push_qpdf_warning(Exc::new(
+                    ErrorCode::DamagedPdf,
+                    pdf.resolver.input_description(),
+                    b"",
+                    -1,
+                    message,
+                ))?;
             }
+        }
+        if inspection_return {
+            // qpdf's `Objects::parse` returns from its `catch` block in
+            // inspection mode, before `initialize` of the encryption
+            // parameters and before the document counts as parsed.
+            return Ok(pdf);
         }
         let encryption_inspection = match pdf.initialize_encryption_inspection() {
             Ok(inspection) => inspection,
@@ -734,6 +755,180 @@ impl Pdf<Cursor<Vec<u8>>> {
             ..PdfOpenOptions::default()
         };
         Self::open_mem_owned_with_options(EMPTY_PDF_BYTES.to_vec(), options)
+    }
+}
+
+#[cfg(test)]
+mod inspection_mode_tests {
+    use crate::{
+        AcroFormDocumentHelper, EmbeddedFileDocumentHelper, Error, OutlineDocumentHelper,
+        PageDocumentHelper, PageLabelDocumentHelper, Pdf, PdfOpenOptions,
+    };
+    use std::io::Cursor;
+
+    /// A classic-xref file whose `startxref` points nowhere.
+    fn bad_startxref(objects: &[&[u8]]) -> Vec<u8> {
+        let mut bytes = b"%PDF-1.4\n".to_vec();
+        for (index, object) in objects.iter().enumerate() {
+            bytes.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+            bytes.extend_from_slice(object);
+            bytes.extend_from_slice(b"\nendobj\n");
+        }
+        bytes.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n9999\n%%EOF\n",
+                objects.len() + 1
+            )
+            .as_bytes(),
+        );
+        bytes
+    }
+
+    fn open(bytes: Vec<u8>, repair: bool) -> (Pdf<Cursor<Vec<u8>>>, Vec<Vec<u8>>) {
+        let pdf = Pdf::open_with_options(
+            Cursor::new(bytes),
+            PdfOpenOptions {
+                repair,
+                description: b"inspect.pdf".to_vec(),
+                suppress_warnings: true,
+                ..PdfOpenOptions::default()
+            },
+        )
+        .expect("inspection mode opens damaged files");
+        let warnings = pdf
+            .repair_diagnostics()
+            .entries()
+            .iter()
+            .map(|warning| warning.what_bytes().to_vec())
+            .collect();
+        (pdf, warnings)
+    }
+
+    #[test]
+    fn a_failed_reconstruction_is_a_warning_and_keeps_the_objects_found() {
+        crate::global::options::set_inspection_mode(true);
+        let bytes = include_bytes!("../../../tests/fixtures/qpdf12-driver/inspect.pdf");
+        let (mut pdf, warnings) = open(bytes.to_vec(), true);
+        assert_eq!(
+            warnings.last().map(Vec::as_slice),
+            Some(
+                &b"inspect.pdf: error reconstructing xref: inspect.pdf: unable to find trailer dictionary while recovering damaged file"[..]
+            )
+        );
+        assert_eq!(pdf.get_all_objects().expect("objects").len(), 7);
+        assert!(pdf.trailer().try_get_keys().expect("keys").is_empty());
+        assert!(!pdf.resolver.parsed());
+        for result in [
+            AcroFormDocumentHelper::get(&mut pdf).map(|_| ()),
+            EmbeddedFileDocumentHelper::get(&mut pdf).map(|_| ()),
+            OutlineDocumentHelper::get(&mut pdf).map(|_| ()),
+            PageDocumentHelper::get(&mut pdf).map(|_| ()),
+            PageLabelDocumentHelper::get(&mut pdf).map(|_| ()),
+        ] {
+            assert!(matches!(
+                result,
+                Err(Error::Internal(message))
+                    if message == "Attempted unsupported operation in inspection mode"
+            ));
+        }
+    }
+
+    #[test]
+    fn a_recovered_file_is_left_unrepaired_and_unparsed() {
+        crate::global::options::set_inspection_mode(true);
+        // Recovery is suppressed, which inspection mode overrides.
+        let (mut pdf, warnings) = open(
+            bad_startxref(&[
+                b"<< /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] >>",
+            ]),
+            false,
+        );
+        assert!(warnings
+            .iter()
+            .any(|warning| warning.ends_with(b"Attempting to reconstruct cross-reference table")));
+        assert!(!warnings.iter().any(|warning| warning
+            .windows(b"error reconstructing xref".len())
+            .any(|window| window == b"error reconstructing xref")));
+        assert!(!pdf.resolver.parsed());
+        let root = pdf.root_handle().expect("root");
+        assert!(root
+            .try_get_key(b"/Type")
+            .expect("type")
+            .try_is_null()
+            .expect("null"));
+    }
+
+    #[test]
+    fn suppressed_recovery_does_not_stop_startxref_failures_from_being_inspected() {
+        crate::global::options::set_inspection_mode(true);
+        let pages: &[&[u8]] = &[
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] >>",
+        ];
+        let without_startxref = {
+            let mut bytes = bad_startxref(pages);
+            let at = bytes
+                .windows(b"startxref".len())
+                .position(|window| window == b"startxref")
+                .expect("startxref");
+            bytes.truncate(at);
+            bytes
+        };
+        let negative_startxref = {
+            let bytes = bad_startxref(pages);
+            let text = String::from_utf8(bytes).expect("ascii");
+            text.replace("startxref\n9999", "startxref\n-5")
+                .into_bytes()
+        };
+        let inspect = include_bytes!("../../../tests/fixtures/qpdf12-driver/inspect.pdf").to_vec();
+        for bytes in [inspect, without_startxref, negative_startxref] {
+            let (mut recovered, recovered_warnings) = open(bytes.clone(), true);
+            let (mut suppressed, suppressed_warnings) = open(bytes, false);
+            assert!(!suppressed_warnings.is_empty());
+            assert_eq!(suppressed_warnings, recovered_warnings);
+            assert_eq!(
+                suppressed.get_all_objects().expect("objects").len(),
+                recovered.get_all_objects().expect("objects").len()
+            );
+        }
+    }
+
+    #[test]
+    fn a_recovered_file_without_pages_is_a_warning() {
+        crate::global::options::set_inspection_mode(true);
+        let (_, warnings) = open(
+            bad_startxref(&[
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [] /Count 0 >>",
+            ]),
+            true,
+        );
+        assert_eq!(
+            warnings.last().map(Vec::as_slice),
+            Some(
+                &b"inspect.pdf: error reconstructing xref: inspect.pdf: unable to find any pages while recovering damaged file"[..]
+            )
+        );
+    }
+
+    #[test]
+    fn helpers_are_available_outside_inspection_mode() {
+        let (mut pdf, _) = open(
+            bad_startxref(&[
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] >>",
+            ]),
+            true,
+        );
+        assert!(AcroFormDocumentHelper::get(&mut pdf).is_ok());
+        assert!(EmbeddedFileDocumentHelper::get(&mut pdf).is_ok());
+        assert!(OutlineDocumentHelper::get(&mut pdf).is_ok());
+        assert!(PageDocumentHelper::get(&mut pdf).is_ok());
+        assert!(PageLabelDocumentHelper::get(&mut pdf).is_ok());
     }
 }
 

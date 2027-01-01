@@ -140,6 +140,20 @@ fn embedded_files_name_tree(root: ObjectHandle, auto_repair: bool) -> NameTree {
 }
 
 impl<'a, R: Read + Seek> EmbeddedFileDocumentHelper<'a, R> {
+    /// Create the helper as qpdf's `QPDFEmbeddedFileDocumentHelper::get` does.
+    ///
+    /// flpdf builds a new helper on each call where qpdf returns one cached
+    /// per document; the helper reads the same document either way.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Internal`](crate::Error::Internal) when inspection
+    /// mode is on (see [`crate::global::options::set_inspection_mode`]).
+    pub fn get(pdf: &'a mut Pdf<R>) -> Result<Self> {
+        crate::global::Options::no_inspection()?;
+        Ok(Self::new(pdf))
+    }
+
     /// Create an embedded-files helper borrowing `pdf` mutably.
     pub fn new(pdf: &'a mut Pdf<R>) -> Self {
         Self { pdf }

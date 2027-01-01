@@ -172,3 +172,46 @@ pub(crate) fn run_test_102<R: Read + Seek>(
     };
     j2.write_qpdf(&mut q)
 }
+
+/// test_101: inspection mode.
+///
+/// Inspection mode is process-wide and cannot be turned off, so the driver
+/// sets it only for this test, as qpdf's `test_driver 101` runs in a process
+/// of its own.
+pub(crate) fn run_test_101<R: Read + Seek>(
+    _pdf: &mut Pdf<R>,
+    _filename: &[u8],
+    _arg2: Option<&OsStr>,
+    stdout: &mut dyn Write,
+    _stderr: &mut dyn Write,
+    _diagnostics_written: &mut usize,
+) -> flpdf::Result<()> {
+    use flpdf::global::options;
+    use flpdf::{
+        AcroFormDocumentHelper, EmbeddedFileDocumentHelper, OutlineDocumentHelper,
+        PageLabelDocumentHelper,
+    };
+
+    assert!(!options::inspection_mode());
+    options::set_inspection_mode(true);
+    assert!(options::inspection_mode());
+    options::set_inspection_mode(false);
+    // Setting inspection mode is irreversible
+    assert!(options::inspection_mode());
+    let mut qpdf = process_file("inspect.pdf")?;
+    for oh in qpdf.get_all_objects()? {
+        writeln!(stdout, "{}", oh.get_obj_gen().unparse_with_separator(' '))?;
+        stdout.write_all(&oh.unparse_resolved()?)?;
+        stdout.write_all(b"\n")?;
+    }
+
+    fn assert_throws<T>(result: flpdf::Result<T>) {
+        assert!(matches!(result, Err(flpdf::Error::Internal(_))));
+    }
+    assert_throws(AcroFormDocumentHelper::get(&mut qpdf));
+    assert_throws(EmbeddedFileDocumentHelper::get(&mut qpdf));
+    assert_throws(OutlineDocumentHelper::get(&mut qpdf));
+    assert_throws(PageDocumentHelper::get(&mut qpdf));
+    assert_throws(PageLabelDocumentHelper::get(&mut qpdf));
+    Ok(())
+}

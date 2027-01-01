@@ -976,6 +976,14 @@ pub fn run(args: &[OsString], stdout: &mut dyn Write, stderr: &mut dyn Write) ->
             stderr,
             &mut diagnostics_written,
         ),
+        101 => test_100_102::run_test_101(
+            &mut pdf,
+            &filename_diagnostic,
+            arg2,
+            stdout,
+            stderr,
+            &mut diagnostics_written,
+        ),
         102 => test_100_102::run_test_102(
             &mut pdf,
             &filename_diagnostic,
@@ -1074,7 +1082,7 @@ fn run_test_89_from_json(filename: &OsStr, stdout: &mut dyn Write, stderr: &mut 
 fn qpdf_ignores_filename(n: i32) -> bool {
     matches!(
         n,
-        61 | 62 | 81 | 83 | 84 | 85 | 86 | 87 | 92 | 95 | 96 | 102
+        61 | 62 | 81 | 83 | 84 | 85 | 86 | 87 | 92 | 95 | 96 | 101 | 102
     )
 }
 

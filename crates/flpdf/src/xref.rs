@@ -409,6 +409,10 @@ pub(crate) struct LoadedXrefState {
     /// the recovered document to have pages before it returns
     /// (`QPDF_objects.cc:509-514`), with the warning limit it started with.
     pub(crate) pages_check_after_reconstruction: Option<usize>,
+    /// Set when inspection mode caught a failed xref read: qpdf's
+    /// `Objects::parse` then returns before initializing encryption and
+    /// marking the document parsed (`QPDF_objects.cc:260-270`).
+    pub(crate) inspection_return: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1157,6 +1161,10 @@ pub(crate) fn load_xref_state_from_source(
     let tail_length = usize::try_from(logical_length.min(1054)).unwrap_or(1054);
     let tail_start = logical_length.saturating_sub(tail_length as u64);
     let tail = read_live_source_range(owner, tail_start, tail_length)?;
+    // In inspection mode qpdf 12.4.3 reconstructs even when recovery is
+    // suppressed (`QPDF_objects.cc:259-274`), and that catch block also covers
+    // the `startxref` failures below.
+    let recover = owner.attempt_recovery() || crate::global::Options::inspection_mode();
     let startxref = match parse_startxref(&tail) {
         Ok(offset) => offset,
         // QPDF::parse performs QUtil::string_to_ll before its read_xref try
@@ -1166,7 +1174,7 @@ pub(crate) fn load_xref_state_from_source(
             deliver_canonical_diagnostics(owner, &mut initial_diagnostics)?;
             return Err(error);
         }
-        Err(error) if owner.attempt_recovery() => {
+        Err(error) if recover => {
             // The canonical recovery scanner reads the same live source in
             // chunks. Keep no complete input snapshot merely because qpdf's
             // `read_xref` handoff failed at `startxref`.
@@ -1200,7 +1208,7 @@ pub(crate) fn load_xref_state_from_source(
             } // cov:ignore-end
         };
         let error = qpdf_read_xref_runtime_error(&options.description, source_error);
-        if owner.attempt_recovery() {
+        if recover {
             return load_xref_state_from_window(
                 &[],
                 0,
@@ -1249,7 +1257,7 @@ pub(crate) fn load_xref_state_from_source(
                 .windows(b"/Type /XRef".len())
                 .any(|bytes| bytes == b"/Type /XRef")
         });
-    if owner.attempt_recovery() && !starts_classic_xref && !looks_like_xref_stream {
+    if recover && !starts_classic_xref && !looks_like_xref_stream {
         // qpdf's outer parse does not make a speculative live object read when
         // the startxref bytes are visibly neither a classic table nor an xref
         // stream. Enter the one recovery path directly so its diagnostics are
@@ -1280,6 +1288,75 @@ pub(crate) fn load_xref_state_from_source(
     )
 }
 
+/// What [`open_reconstruction`] needs besides the reconstruction request.
+struct OpenReconstructionContext<'a> {
+    version: String,
+    startxref: u64,
+    header_offset: usize,
+    inspection: bool,
+    description: &'a [u8],
+}
+
+/// The reconstruction in the `catch` block of qpdf 12.4.3's `Objects::parse`
+/// (`QPDF_objects.cc:259-274`). In inspection mode a failed reconstruction
+/// becomes a warning, the objects found so far stay in the xref table, an
+/// empty trailer stands in for a missing one, and the open returns before
+/// encryption is initialized.
+fn open_reconstruction(
+    request: XrefReconstructionRequest<'_>,
+    canonical_trailer_owner: &dyn CanonicalTrailerOwner,
+    context: OpenReconstructionContext<'_>,
+) -> Result<LoadedXrefState> {
+    let error = match reconstruct_xref_on_owner(request, canonical_trailer_owner) {
+        Ok(XrefReconstructionResult::Open(recovered)) => {
+            let mut recovered = *recovered;
+            recovered.header_offset = context.header_offset;
+            recovered.inspection_return = context.inspection;
+            return Ok(recovered);
+        }
+        Ok(XrefReconstructionResult::DelayedResolution) => unreachable!(), // cov:ignore: caller constructs only Open
+        Err(error) if context.inspection => error,
+        Err(error) => return Err(error),
+    };
+    let mut message = b"error reconstructing xref: ".to_vec();
+    message.extend_from_slice(&error.what_bytes());
+    canonical_trailer_owner.push_warning(Exc::new(
+        ErrorCode::DamagedPdf,
+        context.description,
+        b"",
+        -1,
+        &message,
+    ))?;
+    let trailer = canonical_trailer_owner
+        .current_trailer()
+        .unwrap_or_else(|| {
+            let empty =
+                canonical_trailer_owner.direct_handle(ObjectValue::Dictionary(Default::default()));
+            canonical_trailer_owner.set_trailer_if_uninitialized(empty.clone());
+            empty
+        });
+    let registration = canonical_trailer_owner.xref_registration();
+    Ok(LoadedXrefState {
+        loaded: LoadedXref {
+            version: context.version,
+            startxref: context.startxref,
+            entries: registration.snapshot(),
+            trailer,
+            last_xref_form: XrefForm::Table,
+            repair_diagnostics: Diagnostics::default(),
+        },
+        raw_entries: registration.raw_snapshot(),
+        first_xref_item_offset: 0,
+        uncompressed_after_compressed: false,
+        classic_trailer_offset: None,
+        trailer_references: BTreeSet::new(),
+        parsed_xref_streams: BTreeMap::new(),
+        header_offset: context.header_offset,
+        pages_check_after_reconstruction: None,
+        inspection_return: true,
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn load_xref_state_from_window(
     bytes: &[u8],
@@ -1292,7 +1369,10 @@ fn load_xref_state_from_window(
     mut parse_errors: Vec<Error>,
     canonical_trailer_owner: &dyn CanonicalTrailerOwner,
 ) -> Result<LoadedXrefState> {
-    let allow_repair = canonical_trailer_owner.attempt_recovery();
+    // qpdf reconstructs a failed xref read in inspection mode even when
+    // recovery is suppressed (`QPDF_objects.cc:260-274`).
+    let inspection = crate::global::Options::inspection_mode();
+    let allow_repair = canonical_trailer_owner.attempt_recovery() || inspection;
     let xref_pos = match startxref
         .checked_sub(source_base)
         .and_then(|offset| usize::try_from(offset).ok())
@@ -1326,10 +1406,10 @@ fn load_xref_state_from_window(
             .into_iter()
             .next()
             .unwrap_or_else(|| Error::parse(0, "can't find startxref"));
-        let mut recovered = match reconstruct_xref_on_owner(
+        return open_reconstruction(
             XrefReconstructionRequest::Open {
                 bytes,
-                version,
+                version: version.clone(),
                 startxref,
                 trigger_error: trigger,
                 trigger_warning: None,
@@ -1343,12 +1423,14 @@ fn load_xref_state_from_window(
                 observed_uncompressed_after_compressed: false,
             },
             canonical_trailer_owner,
-        )? {
-            XrefReconstructionResult::Open(recovered) => *recovered,
-            XrefReconstructionResult::DelayedResolution => unreachable!(), // cov:ignore: caller constructs only Open
-        };
-        recovered.header_offset = header_offset;
-        return Ok(recovered);
+            OpenReconstructionContext {
+                version,
+                startxref,
+                header_offset,
+                inspection,
+                description: &options.description,
+            },
+        );
     }
 
     let mut observed_first_xref_item_offset = None;
@@ -1378,10 +1460,10 @@ fn load_xref_state_from_window(
             // trigger when the startxref stage itself succeeded.
             let trigger = parse_errors.into_iter().next().unwrap_or(error);
             deliver_canonical_diagnostics(canonical_trailer_owner, &mut initial_diagnostics)?; // cov:ignore: this branch only propagates a canonical warning-sink failure from a failed xref parse; the sink boundary is covered by Pdf open failure tests
-            let mut recovered = match reconstruct_xref_on_owner(
+            return open_reconstruction(
                 XrefReconstructionRequest::Open {
                     bytes,
-                    version,
+                    version: version.clone(),
                     startxref,
                     trigger_error: trigger,
                     trigger_warning: None,
@@ -1393,12 +1475,14 @@ fn load_xref_state_from_window(
                     observed_uncompressed_after_compressed,
                 },
                 canonical_trailer_owner,
-            )? {
-                XrefReconstructionResult::Open(recovered) => *recovered,
-                XrefReconstructionResult::DelayedResolution => unreachable!(), // cov:ignore: caller constructs only Open
-            };
-            recovered.header_offset = header_offset;
-            return Ok(recovered);
+                OpenReconstructionContext {
+                    version,
+                    startxref,
+                    header_offset,
+                    inspection,
+                    description: &options.description,
+                },
+            );
         }
         Err(error) => return Err(error),
     };
@@ -1762,6 +1846,7 @@ fn parse_xref_from_start_with_owner_and_build_diagnostics(
             parsed_xref_streams: BTreeMap::new(),
             header_offset: 0,
             pages_check_after_reconstruction: None,
+            inspection_return: false,
             // A classic xref table has no type-2 entries at all.
             uncompressed_after_compressed: false,
         };
@@ -2769,6 +2854,7 @@ pub(crate) fn reconstruct_xref_on_owner(
                 header_offset: 0,
                 uncompressed_after_compressed: recovered_uncompressed_after_compressed,
                 pages_check_after_reconstruction: Some(max_warnings),
+                inspection_return: false,
             })))
         }
         XrefReconstructionMode::DelayedResolution => {
@@ -4449,6 +4535,7 @@ fn parse_xref_stream_with_canonical_owner(
         parsed_xref_streams: BTreeMap::from([(object_ref, handle_object)]),
         header_offset: 0,
         pages_check_after_reconstruction: None,
+        inspection_return: false,
         uncompressed_after_compressed,
     };
     // cov:ignore-start: CanonicalXrefContext never defers reconstruction; the live resolver performs any read-time recovery internally.
@@ -6082,6 +6169,7 @@ mod final_handle_tests {
             parsed_xref_streams: BTreeMap::new(),
             header_offset: 0,
             pages_check_after_reconstruction: None,
+            inspection_return: false,
             uncompressed_after_compressed: false,
         }
     }
@@ -6394,6 +6482,7 @@ mod final_handle_tests {
             parsed_xref_streams: BTreeMap::new(),
             header_offset: 0,
             pages_check_after_reconstruction: None,
+            inspection_return: false,
             uncompressed_after_compressed: false,
         };
         let resolver = canonical_test_resolver(Vec::new(), BTreeMap::new(), false, 68);

@@ -6,10 +6,10 @@
 //! the process, and so does flpdf.
 //!
 //! The parser limits, the stream-filter limit, the PNG, TIFF, RunLength and
-//! Flate memory limits, the limit-error counter and qpdf's `default_limits`
-//! and `fuzz_mode` options are ported. The `--global` options of the command
-//! line set the parser and stream-filter limits; fuzzing harnesses turn on
-//! fuzz mode through [`options::set_fuzz_mode`].
+//! Flate memory limits, the limit-error counter and qpdf's `default_limits`,
+//! `fuzz_mode` and `inspection_mode` options are ported. The `--global`
+//! options of the command line set the parser and stream-filter limits;
+//! fuzzing harnesses turn on fuzz mode through [`options::set_fuzz_mode`].
 //!
 //! Fuzz mode does not set qpdf's DCT limits (`dct_max_memory`,
 //! `dct_max_progressive_scans`, `dct_throw_on_corrupt_data`) or
@@ -35,6 +35,7 @@ struct State {
     png_max_memory: AtomicU32,
     run_length_max_memory: AtomicU32,
     tiff_max_memory: AtomicU32,
+    inspection_mode: AtomicBool,
     default_limits: AtomicBool,
     fuzz_mode: AtomicBool,
 }
@@ -56,6 +57,7 @@ impl State {
             png_max_memory: AtomicU32::new(0),
             run_length_max_memory: AtomicU32::new(0),
             tiff_max_memory: AtomicU32::new(0),
+            inspection_mode: AtomicBool::new(false),
             default_limits: AtomicBool::new(true),
             fuzz_mode: AtomicBool::new(false),
         }
@@ -254,6 +256,31 @@ fn store_memory_limit(slot: &AtomicU32, value: u64) {
 pub(crate) struct Options;
 
 impl Options {
+    /// qpdf `Options::inspection_mode()`.
+    pub(crate) fn inspection_mode() -> bool {
+        with_state(|state| state.inspection_mode.load(Ordering::Relaxed))
+    }
+
+    /// qpdf `Options::inspection_mode(value)`: only `true` has an effect,
+    /// and it cannot be undone.
+    pub(crate) fn set_inspection_mode(value: bool) {
+        if value {
+            with_state(|state| state.inspection_mode.store(true, Ordering::Relaxed));
+        }
+    }
+
+    /// qpdf `QPDF::Doc::no_inspection` (`libqpdf/qpdf/QPDF_private.hh:455-461`):
+    /// the document helpers that inspection mode forbids fail with qpdf's
+    /// `std::logic_error`.
+    pub(crate) fn no_inspection() -> crate::Result<()> {
+        if Self::inspection_mode() {
+            return Err(crate::Error::Internal(
+                "Attempted unsupported operation in inspection mode".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
     /// qpdf `Options::default_limits()`.
     #[cfg(test)]
     pub(crate) fn default_limits() -> bool {
@@ -295,6 +322,36 @@ impl Options {
 /// Process-wide options, qpdf's public `qpdf::global::options` namespace
 /// (`include/qpdf/global.hh:70-193`).
 pub mod options {
+    /// Report whether inspection mode is on.
+    ///
+    /// Inspection mode is off by default.
+    pub fn inspection_mode() -> bool {
+        super::Options::inspection_mode()
+    }
+
+    /// Turn on inspection mode when `value` is `true`.
+    ///
+    /// Inspection mode is a restrictive mode for looking at badly damaged
+    /// files. Opening a file then never fails because its cross-reference
+    /// data cannot be read or reconstructed: the failure becomes a warning
+    /// and the objects found so far stay available. Repairs that change the
+    /// document, such as setting a missing catalog `/Type`, are skipped, and
+    /// the document helpers' `get` functions return
+    /// [`Error::Internal`](crate::Error::Internal). Turn it on before opening
+    /// any document. The setting applies to the whole process and cannot be
+    /// turned off again: passing `false` does nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// flpdf::global::options::set_inspection_mode(true);
+    /// assert!(flpdf::global::options::inspection_mode());
+    /// ```
+    #[doc(alias = "inspection_mode")]
+    pub fn set_inspection_mode(value: bool) {
+        super::Options::set_inspection_mode(value);
+    }
+
     /// Report whether fuzz mode is on.
     ///
     /// Fuzz mode is off by default.
@@ -348,6 +405,20 @@ mod tests {
         assert_eq!(Limits::png_max_memory(), u64::from(u32::MAX));
         Limits::set_png_max_memory(u64::from(u32::MAX) + 1);
         assert_eq!(Limits::png_max_memory(), 0);
+    }
+
+    #[test]
+    fn inspection_mode_cannot_be_turned_off() {
+        assert!(!super::options::inspection_mode());
+        assert!(Options::no_inspection().is_ok());
+        super::options::set_inspection_mode(true);
+        super::options::set_inspection_mode(false);
+        assert!(super::options::inspection_mode());
+        assert!(matches!(
+            Options::no_inspection(),
+            Err(crate::Error::Internal(message))
+                if message == "Attempted unsupported operation in inspection mode"
+        ));
     }
 
     #[test]

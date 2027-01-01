@@ -2935,7 +2935,10 @@ impl<R: Read + Seek> ResolverHandle<R> {
                 0,
                 b"Catalog: setting missing or invalid /Type entry to /Catalog",
             ))?; // cov:ignore: warning-sink failure is not injectable through the qpdf success oracle
-            root.replace_key(b"/Type", ObjectHandle::name(b"Catalog".to_vec()))?;
+                 // Inspection mode leaves the document as it is (`QPDF.cc:679`).
+            if !crate::global::Options::inspection_mode() {
+                root.replace_key(b"/Type", ObjectHandle::name(b"Catalog".to_vec()))?;
+            }
         }
         Ok(root)
     }
