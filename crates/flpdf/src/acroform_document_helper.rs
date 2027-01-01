@@ -300,6 +300,8 @@ pub struct AcroFormDocumentHelper<'a, R: Read + Seek + 'static> {
     cache: Rc<RefCell<Option<AcroFormCache>>>,
 }
 
+const TRAVERSE_FIELD_STACK_RED_ZONE: usize = 64 * 1024;
+const TRAVERSE_FIELD_STACK_GROWTH_SIZE: usize = 1024 * 1024;
 impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
     /// Create the helper as qpdf's `QPDFAcroFormDocumentHelper::get` does.
     ///
@@ -2265,7 +2267,16 @@ impl<'a, R: Read + Seek> AcroFormDocumentHelper<'a, R> {
             if cache.bad_fields.contains(&kid_object_gen) {
                 continue;
             }
-            if !self.traverse_field_handles(kid, Some(&field), depth + 1, cache)? {
+            // qpdf bounds this recursion at FORM_NODE_MAX_DEPTH levels, but a
+            // debug build's frames can still exhaust a small (Windows, 1 MiB)
+            // stack before that, so grow the stack here as the other deep
+            // walks do. Output is unaffected.
+            let keep = stacker::maybe_grow(
+                TRAVERSE_FIELD_STACK_RED_ZONE,
+                TRAVERSE_FIELD_STACK_GROWTH_SIZE,
+                || self.traverse_field_handles(kid, Some(&field), depth + 1, cache),
+            )?;
+            if !keep {
                 cache.bad_fields.insert(kid_object_gen);
             }
         }
