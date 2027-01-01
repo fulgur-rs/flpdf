@@ -352,10 +352,9 @@ fn merge_appearance_font<R: Read + Seek>(
         ObjectHandle::dictionary(Vec::new()),
     )]);
     resources.merge_resources(&empty_font)?;
-    resources.try_get_key(b"/Font")?.replace_key(
-        &resource_key(resource_name),
-        font.cloned().unwrap_or_else(ObjectHandle::null),
-    )?;
+    let font = font.cloned().unwrap_or_else(ObjectHandle::null);
+    let fonts = resources.try_get_key(b"/Font")?;
+    fonts.replace_key(&resource_key(resource_name), font)?;
     Ok(())
 }
 
@@ -426,12 +425,8 @@ fn install_normal_appearance_canonical_handles<R: Read + Seek>(
             .as_ref()
             .is_some_and(|font| !font.from_default_resources);
         if !in_own_resources {
-            merge_appearance_font(
-                pdf,
-                &stream_dict,
-                resource_name,
-                font_resource.as_ref().map(|font| &font.font),
-            )?;
+            let font = font_resource.as_ref().map(|font| &font.font);
+            merge_appearance_font(pdf, &stream_dict, resource_name, font)?;
         }
     }
 
