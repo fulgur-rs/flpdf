@@ -1519,6 +1519,12 @@ impl<R: Read + Seek> Pdf<R> {
         Ok(())
     }
 
+    /// The number of objects in the document's object cache
+    /// (qpdf's `QPDF::Doc::object_cache_size`).
+    pub(crate) fn object_cache_size(&self) -> usize {
+        self.resolver.object_cache_size()
+    }
+
     /// Return qpdf's complete canonical object cache in raw `ObjGen` order.
     ///
     /// `QPDF::getAllObjects` first calls `fixDanglingReferences` and then

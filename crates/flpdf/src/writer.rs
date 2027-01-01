@@ -626,6 +626,19 @@ impl<'pdf, R: Read + Seek + 'static> PdfWriter<'pdf, R> {
         Ok(())
     }
 
+    /// Configure an already opened file as the output, described by
+    /// `description` (qpdf's `QPDFWriter::setOutputFile(description, FILE*,
+    /// close)`, `QPDFWriter.cc:101-110`).
+    pub(crate) fn set_output_file_handle(&mut self, description: &Path, file: File) -> Result<()> {
+        self.ensure_output_unconfigured()?;
+        self.output = Some(WriterOutput::Writer {
+            identifier: Some(QPDF_OUTPUT_PIPELINE),
+            writer: Box::new(QpdfFileWriter::new(file)),
+        });
+        self.output_description = description.as_os_str().as_encoded_bytes().to_vec();
+        Ok(())
+    }
+
     /// Configure an owned arbitrary writer sink.
     pub fn set_output_writer<W: Write + 'static>(&mut self, writer: W) -> Result<()> {
         self.ensure_output_unconfigured()?;

@@ -329,6 +329,13 @@ pub(crate) struct NNTreeCursor<K: TreeKey> {
     /// document boundary when the Rust API receives a cursor and a `Pdf`
     /// separately.
     pdf_id: Option<u64>,
+    /// qpdf 12.4.4's `NNTreeIterator::nodes_entered` and `backward`
+    /// (`NNTree.hh:124-128`): moving in one direction enters each node of a
+    /// tree at most once, so entering more nodes than the document has
+    /// objects means some node is reachable more than once. The count
+    /// restarts when the direction changes.
+    nodes_entered: usize,
+    backward: bool,
     marker: PhantomData<K>,
 }
 
@@ -340,6 +347,8 @@ impl<K: TreeKey> NNTreeCursor<K> {
             item_number: None,
             current: None,
             pdf_id: None,
+            nodes_entered: 0,
+            backward: false,
             marker: PhantomData,
         }
     }
@@ -408,6 +417,8 @@ impl<K: TreeKey> Clone for NNTreeCursor<K> {
             item_number: self.item_number,
             current: self.current.clone(),
             pdf_id: self.pdf_id,
+            nodes_entered: self.nodes_entered,
+            backward: self.backward,
             marker: PhantomData,
         }
     }
@@ -2380,6 +2391,10 @@ impl<K: TreeKey> NNTree<K> {
             .map(|element| element.node.identity())
             .collect();
         let mut node = start;
+        if cursor.backward == first {
+            cursor.backward = !first;
+            cursor.nodes_entered = 0;
+        }
 
         loop {
             if self
@@ -2398,6 +2413,22 @@ impl<K: TreeKey> NNTree<K> {
                     "loop detected while traversing name/number tree",
                 )?;
                 break;
+            }
+            if node.diagnostic_ref().is_some() {
+                cursor.nodes_entered += 1;
+                if cursor.nodes_entered > pdf.object_cache_size() {
+                    // The count does not say which node repeats, so qpdf ends
+                    // the iteration (`libqpdf/NNTree.cc:501-510`).
+                    self.warn(
+                        pdf,
+                        &node,
+                        "name/number tree node reachable more than once; stopping iteration \
+                         over the tree",
+                    )?;
+                    cursor.path.clear();
+                    cursor.clear_position();
+                    return Ok(false);
+                }
             }
 
             let dictionary = match self.load_node(pdf, &node) {

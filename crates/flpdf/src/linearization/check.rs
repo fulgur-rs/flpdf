@@ -1047,7 +1047,9 @@ fn check_linearization_inner<R: Read + Seek>(
     // `/O` into the soft "first page object (/O) mismatch" warning by the
     // time `skip_first_page_warning` is set, so re-validating it here would
     // reject a file qpdf only warns about.
-    if !skip_first_page_warning {
+    // A page-less file is rejected once the hint tables have been read, as
+    // qpdf's checkLinearizationInternal does.
+    if !skip_first_page_warning && !pages.is_empty() {
         let o_num = as_u64(&o_obj, "O")?;
         // PDF object numbers are u32; an /O value beyond u32::MAX cannot refer
         // to a real object — silently casting with `as u32` would wrap and
@@ -1115,9 +1117,7 @@ fn check_linearization_inner<R: Read + Seek>(
 
         // qpdf records this as a linearization warning in
         // `checkLinearizationInternal` (`QPDF_linearization.cc:419-427`).
-        let Some(first_page) = pages.first() else {
-            fail!("/O ({o_num}) cannot be checked because the document has no pages");
-        };
+        let first_page = pages.first().expect("a page-less file was rejected above");
         let first_page_object = first_page.get_obj_gen().get_obj();
         if u64::try_from(first_page_object).ok() != Some(o_num) {
             if collect_soft_warnings {
@@ -1256,6 +1256,18 @@ fn check_linearization_inner<R: Read + Seek>(
         None => None,
     };
 
+    // qpdf 12.4.4 rejects a linearized file without pages in checkLinearizationInternal, after
+    // readLinearizationData has read the hint tables (`QPDF_linearization.cc:855-859`).
+    if pages.is_empty() {
+        let offset = pdf.source_last_offset();
+        return Err(LinearizationCheckError::Exc(crate::Exc::new(
+            crate::ErrorCode::DamagedPdf,
+            pdf.input_description(),
+            b"linearization dictionary",
+            i64::try_from(offset).unwrap_or(i64::MAX),
+            b"linearized file has no pages",
+        )));
+    }
     // -----------------------------------------------------------------------
     // 5. /T must point at the whitespace immediately before the first xref
     // item. qpdf's xref parser records that item offset while loading the
@@ -1273,7 +1285,9 @@ fn check_linearization_inner<R: Read + Seek>(
     let mut file_cursor = t_val;
     if t_val < file_bytes.len() as u64 {
         let mut cursor = t_val as usize;
-        while cursor < file_bytes.len() && is_pdf_whitespace(file_bytes[cursor]) {
+        // qpdf skips only ' ', '\r' and '\n' here and stops at end of
+        // file (`QPDF_linearization.cc:880-891`).
+        while cursor < file_bytes.len() && matches!(file_bytes[cursor], b' ' | b'\r' | b'\n') {
             cursor += 1;
         }
         file_cursor = cursor as u64;
@@ -1284,7 +1298,7 @@ fn check_linearization_inner<R: Read + Seek>(
     let computed = pdf.first_xref_item_offset();
     if file_cursor != computed {
         let message = format!(
-            "space before first xref item (/T) mismatch (computed = {computed}; file = {file_cursor}"
+            "space before first xref item (/T) mismatch (computed = {computed}; file = {file_cursor})"
         );
         if collect_soft_warnings {
             warnings.push(message);

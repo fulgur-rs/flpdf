@@ -1,6 +1,6 @@
 //! Stateful RC4 compatibility component for legacy PDF encryption.
 //!
-//! Mirrors qpdf 11.9.0 libqpdf/RC4.cc.
+//! Mirrors qpdf 12.4.4 libqpdf/RC4.cc.
 //!
 //! A thin wrapper that takes a crypto
 //! implementation from [`CryptoProvider::get_impl`] and drives its
@@ -13,7 +13,6 @@ use std::ffi::CStr;
 
 use crate::crypto_impl::CryptoImpl;
 use crate::crypto_provider::CryptoProvider;
-use crate::encryption::primitives::PrimitiveError;
 
 /// Stateful RC4 compatibility cipher mirroring qpdf's `RC4`.
 ///
@@ -24,10 +23,15 @@ pub(crate) struct Rc4 {
 }
 
 impl Rc4 {
-    /// qpdf `RC4::RC4` (`RC4.cc:5-10`) with an explicit non-empty key.
+    /// qpdf `RC4::RC4` (`RC4.cc:10-20`) with an explicit key.
+    ///
+    /// qpdf 12.4.4 rejects an empty key with a `std::runtime_error` before
+    /// initializing the crypto provider, since some providers crash on one.
     pub(crate) fn new(key: &[u8]) -> crate::Result<Self> {
         if key.is_empty() {
-            return Err(PrimitiveError::InvalidLength.into());
+            return Err(crate::Error::System(
+                "RC4: unsupported key length".to_owned(),
+            ));
         }
         let mut crypto = CryptoProvider::get_impl()?;
         crypto.rc4_init(key)?;
@@ -479,9 +483,14 @@ mod tests {
 
     #[test]
     fn empty_explicit_and_c_string_keys_are_rejected() {
-        let expected = crate::Error::from(PrimitiveError::InvalidLength).to_string();
-        assert_eq!(Rc4::new(b"").err().unwrap().to_string(), expected);
+        // qpdf 12.4.4 `RC4::RC4` (`RC4.cc:14-17`).
+        let expected = "RC4: unsupported key length";
+        assert!(
+            matches!(Rc4::new(b"").err().unwrap(), crate::Error::System(message) if message == expected)
+        );
         let empty = c"";
-        assert_eq!(Rc4::from_c_str(empty).err().unwrap().to_string(), expected);
+        assert!(
+            matches!(Rc4::from_c_str(empty).err().unwrap(), crate::Error::System(message) if message == expected)
+        );
     }
 }

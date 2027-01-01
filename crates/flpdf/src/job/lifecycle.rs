@@ -1620,6 +1620,10 @@ pub struct Job {
     /// `libqpdf/QPDF.cc:290-293`); track the factory outcome separately so a
     /// reused job can still receive an input file afterwards.
     empty_primary_created: bool,
+    /// qpdf's `writeOutfile` local `temp_out`: the unpredictable
+    /// `--replace-input` temporary name chosen for this write
+    /// (`libqpdf/QPDFJob.cc:3059-3063`).
+    replace_input_temp: Option<PathBuf>,
     /// qpdf's per-input `Input::remove_unreferenced` decisions, indexed like
     /// the page-source array. `QPDFJob::Inputs::process_all` makes each
     /// decision as it opens a source (`libqpdf/QPDFJob.cc:2346-2362,
@@ -1727,6 +1731,7 @@ impl Job {
             overlay_sources: Vec::new(),
             encryption_status: EncryptionStatus::default(),
             empty_primary_created: false,
+            replace_input_temp: None,
             page_input_remove_unreferenced: None,
             argv_early_exit: false,
             argv_early_exit_code: JobExitCode::Success,
@@ -3622,10 +3627,11 @@ impl Job {
             // `doSplitPages` is the other dispatch arm and never reaches this,
             // so it keeps the configured name for its own chunk expansion.
             if self.configuration.replace_input {
-                self.configuration.output_file = Some(
-                    self.replace_input_path()
-                        .expect("--replace-input requires a configured input file"),
-                );
+                let temp = self
+                    .replace_input_path()?
+                    .expect("--replace-input requires a configured input file");
+                self.replace_input_temp = Some(temp.clone());
+                self.configuration.output_file = Some(temp);
             } else if self.configuration.output_file.as_deref() == Some(Path::new("-")) {
                 self.configuration.output_file = None;
             }
@@ -3705,7 +3711,16 @@ impl Job {
                     // repeats it here because it is "defensive and harmless"
                     // (`libqpdf/QPDFJob.cc:3044-3056`).
                     if let Some(path) = self.configuration.output_file.clone() {
-                        writer.set_output_file(&path)?;
+                        if self.configuration.replace_input {
+                            // qpdf creates the temporary file exclusively so
+                            // nothing planted at that path, such as a
+                            // symbolic link, is written through
+                            // (`libqpdf/QPDFJob.cc:3074-3078`).
+                            let file = crate::qutil::create_new_file(&path)?;
+                            writer.set_output_file_handle(&path, file)?;
+                        } else {
+                            writer.set_output_file(&path)?;
+                        }
                     } else {
                         self.logger.save_to_standard_output(true)?;
                         writer.set_output_pipeline(JobOutputPipeline(self.logger.get_save()?))?;
@@ -4497,11 +4512,19 @@ impl Job {
         Ok(())
     }
 
-    fn replace_input_path(&self) -> Option<PathBuf> {
-        self.configuration
-            .input_file
-            .as_ref()
-            .map(|path| path_with_suffix(path, ".~qpdf-temp#"))
+    /// Choose qpdf's `--replace-input` temporary name: the input name, then
+    /// `.~qpdf-temp#`, 8 random bytes in hex and `#`
+    /// (`libqpdf/QPDFJob.cc:3059-3063`).
+    fn replace_input_path(&self) -> Result<Option<PathBuf>> {
+        let Some(path) = self.configuration.input_file.as_ref() else {
+            return Ok(None);
+        };
+        let mut random = [0u8; 8];
+        crate::qutil::initialize_with_random_bytes(&mut random)?;
+        Ok(Some(path_with_suffix(
+            path,
+            &format!(".~qpdf-temp#{}#", hex::encode(random)),
+        )))
     }
 
     /// Complete a `--replace-input` write: rename the original input to a
@@ -4530,7 +4553,8 @@ impl Job {
             // cov:ignore-end
         })?; // cov:ignore: successful replace-input completion has the validated input path
         let temp = self
-            .replace_input_path()
+            .replace_input_temp
+            .clone()
             .ok_or_else(|| Error::System("replace-input temporary path is missing".to_owned()))?;
         let mut backup = path_with_suffix(input, ".~qpdf-orig");
         if !self.warnings {
@@ -4627,6 +4651,16 @@ impl Job {
             // (`libqpdf/QPDFJob.cc:582-586`). Every check below, and every
             // later `creates_output` query, sees that assignment.
             self.configuration.output_file = Some(PathBuf::from("-"));
+        }
+        // qpdf enters a "." selection under the primary input's name, which
+        // is empty with --empty (`QPDFJob.cc:596-599`).
+        if self.configuration.empty_input
+            && self.configuration.page_specs.iter().any(|page| {
+                let name = page.path.as_os_str();
+                name.is_empty() || name == std::ffi::OsStr::new(".")
+            })
+        {
+            return Err(UsageError::new("--pages: \".\" may not be used with --empty").into());
         }
         if self.configuration.require_output
             && self.configuration.output_file.is_none()

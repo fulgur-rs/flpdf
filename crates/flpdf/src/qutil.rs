@@ -158,6 +158,27 @@ pub fn safe_fopen(filename: &str, mode: &str) -> crate::Result<File> {
     })
 }
 
+/// Create `filename` and open it for reading and writing, failing if anything,
+/// including a symbolic link, already exists at that path.
+///
+/// Mirrors qpdf's `util::create_new_file` (`QUtil.cc:541-578`):
+/// `open(O_CREAT | O_EXCL | O_RDWR, 0666)`, with a failure reported as
+/// `create <filename>: <strerror>`.
+pub(crate) fn create_new_file(filename: &std::path::Path) -> crate::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(filename)
+        .map_err(|error| {
+            crate::Error::System(format!(
+                "create {}: {}",
+                filename.display(),
+                strerror_text(&error)
+            ))
+        })
+}
+
 /// Render an [`std::io::Error`] using qpdf's portable `strerror`-based
 /// wording instead of Rust's own `Display`.
 ///
