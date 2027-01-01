@@ -568,11 +568,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "live qpdf 11.9.0 Pl_RC4 oracle"]
+    #[ignore = "live qpdf 12.4.4 Pl_RC4 oracle"]
     // cov:ignore-start: ignored live entry point; ordinary tests cover the comparison and process boundary
     fn qpdf_rc4_differential_pl_rc4_pipeline() {
         let probe = std::env::var_os("QPDF_PL_RC4_PROBE")
-            .expect("set QPDF_PL_RC4_PROBE to the qpdf 11.9.0 probe");
+            .expect("set QPDF_PL_RC4_PROBE to the qpdf 12.4.4 probe");
         assert_qpdf_pl_rc4_oracle_matches(|case| run_qpdf_pl_rc4_probe(Path::new(&probe), case));
     }
     // cov:ignore-end

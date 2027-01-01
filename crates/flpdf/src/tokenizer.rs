@@ -1,6 +1,6 @@
 //! PDF lexical tokenization.
 //!
-//! Mirrors qpdf 11.9.0 libqpdf/QPDFTokenizer.cc.
+//! Mirrors qpdf 12.4.4 libqpdf/QPDFTokenizer.cc.
 //!
 
 use std::ops::Range;

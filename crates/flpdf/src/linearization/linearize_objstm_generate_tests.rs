@@ -142,7 +142,7 @@ fn linearized_generate_reports_renumbered_identity_for_generated_objstm_source()
             .get_renumbered_obj_gen(generated_source)
             .expect("query generated source renumbering"),
         Some(ObjectRef::new(8, 0)),
-        "qpdf 11.9.0 maps generated source ObjGen 8 0 to output ObjGen 8 0"
+        "qpdf 12.4.4 maps generated source ObjGen 8 0 to output ObjGen 8 0"
     );
 }
 
@@ -175,14 +175,14 @@ fn linearized_generate_keeps_generated_source_mapping_across_parts() {
             .get_renumbered_obj_gen(first_generated_source)
             .expect("query first generated source"),
         Some(ObjectRef::new(76, 0)),
-        "qpdf 11.9.0 maps generated source ObjGen 132 0 to output ObjGen 76 0"
+        "qpdf 12.4.4 maps generated source ObjGen 132 0 to output ObjGen 76 0"
     );
     assert_eq!(
         writer
             .get_renumbered_obj_gen(second_generated_source)
             .expect("query second generated source"),
         Some(ObjectRef::new(5, 0)),
-        "qpdf 11.9.0 maps generated source ObjGen 133 0 to output ObjGen 5 0"
+        "qpdf 12.4.4 maps generated source ObjGen 133 0 to output ObjGen 5 0"
     );
 }
 

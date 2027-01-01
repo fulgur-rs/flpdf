@@ -11,11 +11,12 @@ Topics:
   encryption: create encrypted files
   exit-status: meanings of qpdf's exit codes
   general: general options
+  global: options for changing the behaviour of qpdf
   help: information about qpdf
   inspection: inspect PDF files
   json: JSON output for PDF information
   modification: change parts of the PDF
-  overlay-underlay: overlay/underlay pages from other files
+  overlay-underlay: overlay/underlay pages from other PDF files
   page-ranges: page range syntax
   page-selection: select pages from one or more files
   pdf-dates: PDF date format
@@ -66,7 +67,7 @@ Related options:
 == completion (shell completion) ==
 
 Shell completion is supported with bash and zsh. Use
-eval $(qpdf --completion-bash) or eval $(qpdf --completion-zsh)
+eval "$(qpdf --completion-bash)" or eval "$(qpdf --completion-zsh)"
 to enable. The QPDF_EXECUTABLE environment variable overrides the
 path to qpdf that these commands output.
 
@@ -99,11 +100,11 @@ OR
 --encrypt user-password owner-password key-length [options] --
 
 The first form, with flags for the passwords and bit length, was
-introduced in qpdf 11.7.0. Only the --bits option is is mandatory.
+introduced in qpdf 11.7.0. Only the --bits option is mandatory.
 This form allows you to use any text as the password. If passwords
 are specified, they must be given before the --bits option.
 
-The second form has been in qpdf since the beginning and wil
+The second form has been in qpdf since the beginning and will
 continue to be supported. Either or both of user-password and
 owner-password may be empty strings.
 
@@ -118,7 +119,7 @@ Encryption options are terminated by "--" by itself.
 40-bit encryption is insecure, as is 128-bit encryption without
 AES. Use 256-bit encryption unless you have a specific reason to
 use an insecure format, such as testing or compatibility with very
-old viewers. You must use the --allow-weak-crypto to create
+old viewers. You must use the --allow-weak-crypto flag to create
 encrypted files that use insecure cryptographic algorithms. The
 --allow-weak-crypto flag appears outside of --encrypt ... --
 (before --encrypt or after --).
@@ -212,6 +213,20 @@ Related options:
   --progress: show progress when writing
   --verbose: print additional information
 
+== global (options for changing the behaviour of qpdf) ==
+
+The options below modify the overall behaviour of qpdf. This includes modifying
+implementation limits and changing modes of operation.
+
+Related options:
+  --global: begin setting global options and limits
+  --max-stream-filters: set the maximum number of filters allowed when filtering streams
+  --no-default-limits: disable optional default limits
+  --parser-max-container-size: set the maximum container size while parsing
+  --parser-max-container-size-damaged: set the maximum container size while parsing damaged files
+  --parser-max-errors: set the maximum number of errors while parsing
+  --parser-max-nesting: set the maximum nesting level while parsing objects
+
 == help (information about qpdf) ==
 
 Help options provide some information about qpdf itself. Help
@@ -223,6 +238,7 @@ Related options:
   --job-json-help: show format of job JSON
   --show-crypto: show available crypto providers
   --version: show qpdf version
+  --zopfli: indicate whether zopfli is enabled and active
 
 == inspection (inspect PDF files) ==
 
@@ -283,15 +299,19 @@ Related options:
   --overlay: begin overlay options
   --pages: begin page selection
   --range: page range
+  --remove-acroform: remove the interactive form dictionary
+  --remove-info: remove file information
+  --remove-metadata: remove metadata
   --remove-page-labels: remove explicit page numbers
+  --remove-structure: remove metadata
   --rotate: rotate pages
   --set-page-labels: number pages for the entire document
   --split-pages: write pages to separate files
   --underlay: begin underlay options
 
-== overlay-underlay (overlay/underlay pages from other files) ==
+== overlay-underlay (overlay/underlay pages from other PDF files) ==
 
-These options allow pages from another file to be overlaid or
+These options allow pages from another PDF file to be overlaid or
 underlaid on the primary output. Overlaid pages are drawn on top of
 the destination page and may obscure the page. Underlaid pages are
 drawn below the destination page. Usage:
@@ -447,6 +467,7 @@ Related options:
   --externalize-inline-images: convert inline to regular images
   --force-version: set output PDF version
   --ii-min-bytes: set minimum size for --externalize-inline-images
+  --jpeg-quality: set jpeg quality level for jpeg
   --linearize: linearize (web-optimize) output
   --min-version: set minimum PDF version
   --newline-before-endstream: force a newline before endstream
@@ -775,6 +796,12 @@ modified without updating its appearance. This option tells qpdf
 to generate new appearance streams. There are some limitations,
 which are discussed in the manual.
 
+== --global (begin setting global options and limits) ==
+
+--global [options] --
+
+Begin setting global options and limits.
+
 == --help (provide help) ==
 
 --help[=--option|topic]
@@ -818,6 +845,16 @@ description of the JSON input file format.
 
 Describe the format of the QPDFJob JSON input used by
 --job-json-file.
+
+== --jpeg-quality (set jpeg quality level for jpeg) ==
+
+--jpeg-quality=level
+
+When rewriting images with --optimize-images, set a quality
+level from 0 (lowest) to 100 (highest) for writing new images.
+Higher quality results in larger images, and lower quality
+results in smaller images. This option is only effective when
+combined with --optimize-images.
 
 == --json (show file in JSON format) ==
 
@@ -937,6 +974,15 @@ for debugging qpdf.
 Show the key and stream number for each embedded file. Combine
 with --verbose for more detailed information.
 
+== --max-stream-filters (set the maximum number of filters allowed when filtering streams) ==
+
+--max-stream-filters=n
+
+An excessive number of stream filters is usually a sign that a file
+is damaged or specially constructed. If the maximum is exceeded for
+a stream the stream is treated as unfilterable.
+The default limit is 25.
+
 == --mimetype (attachment mime type, e.g. application/pdf) ==
 
 --mimetype=type/subtype
@@ -993,6 +1039,13 @@ encryption.
 
 For an extra newline before endstream. Using this option enables
 qpdf to preserve PDF/A when rewriting such files.
+
+== --no-default-limits (disable optional default limits) ==
+
+Disables all optional default limits. Explicitly set limits are unaffected. Some
+limits, especially limits designed to prevent stack overflow, cannot be removed
+with this option but can be modified. Where this is the case it is mentioned
+in the entry for the relevant option.
 
 == --no-original-object-ids (omit original object IDs in qdf) ==
 
@@ -1057,7 +1110,7 @@ options:
 
 --overlay file [options] --
 
-Overlay pages from another file on the output.
+Overlay pages from another PDF file on the output.
 Run qpdf --help=overlay-underlay for details.
 
 == --owner-password (specify owner password) ==
@@ -1071,6 +1124,39 @@ Set the owner password of the encrypted file.
 --pages [--file=]file [options] [...] --
 
 Run qpdf --help=page-selection for details.
+
+== --parser-max-container-size (set the maximum container size while parsing) ==
+
+--parser-max-container-size=n
+
+Set the maximum number of top-level objects allowed in a container while
+parsing. The limit applies when the PDF document's xref table is undamaged
+and the object itself can be parsed without errors. The default limit
+is 4,294,967,295. See also --parser-max-container-size-damaged.
+
+== --parser-max-container-size-damaged (set the maximum container size while parsing damaged files) ==
+
+--parser-max-container-size-damaged=n
+
+Set the maximum number of top-level objects allowed in a container while
+parsing. The limit applies when the PDF document's xref table is damaged
+or the object itself is damaged. The limit also applies when parsing
+xref streams. The default limit is 5,000.
+See also --parser-max-container-size.
+
+== --parser-max-errors (set the maximum number of errors while parsing) ==
+
+--parser-max-errors=n
+
+Set the maximum number of errors allowed while parsing an indirect object.
+A value of 0 means that no maximum is imposed. Defaults to 15.
+
+== --parser-max-nesting (set the maximum nesting level while parsing objects) ==
+
+--parser-max-nesting=n
+
+Set the maximum nesting level while parsing objects. The maximum nesting level
+is not disabled by --no-default-limits. Defaults to 499.
 
 == --password (password for encrypted file) ==
 
@@ -1166,12 +1252,27 @@ leaves these alone. This option tells qpdf to uncompress and
 recompress streams compressed with flate. This can be useful
 when combined with --compression-level.
 
+== --remove-acroform (remove the interactive form dictionary) ==
+
+Exclude the interactive form dictionary from the output file. This
+option only removes the interactive form dictionary from the
+document catalog. It does not remove form field dictionaries or
+widget annotations. See the manual for more detail.
+
 == --remove-attachment (remove an embedded file) ==
 
 --remove-attachment=key
 
 Remove an embedded file using its key. Get the key with
 --list-attachments.
+
+== --remove-info (remove file information) ==
+
+Exclude file information (except modification date) from the output file.
+
+== --remove-metadata (remove metadata) ==
+
+Exclude metadata from the output file.
 
 == --remove-page-labels (remove explicit page numbers) ==
 
@@ -1184,6 +1285,10 @@ This may be combined with --decrypt to allow free editing of
 previously signed/encrypted files. This option invalidates and
 disables any digital signatures but leaves their visual
 appearances intact.
+
+== --remove-structure (remove metadata) ==
+
+Exclude the structure tree from the output file.
 
 == --remove-unreferenced-resources (remove unreferenced page resources) ==
 
@@ -1408,7 +1513,7 @@ the page range syntax.
 
 --underlay file [options] --
 
-Underlay pages from another file on the output.
+Underlay pages from another PDF file on the output.
 Run qpdf --help=overlay-underlay for details.
 
 == --update-from-json (update a PDF from qpdf JSON) ==
@@ -1454,6 +1559,13 @@ combined with --no-warn, warnings are completely ignored.
 
 When used with --show-pages, also shows the object and
 generation numbers for the image objects on each page.
+
+== --zopfli (indicate whether zopfli is enabled and active) ==
+
+If zopfli support is compiled in, indicate whether it is active,
+and exit normally. Otherwise, indicate that it is not compiled
+in, and exit with an error code. If zopfli is compiled in,
+activate it by setting the ``QPDF_ZOPFLI`` environment variable.
 
 ====
 

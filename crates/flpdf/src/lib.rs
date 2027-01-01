@@ -273,5 +273,5 @@ pub fn version() -> &'static str {
 /// separate from [`version`], which reports flpdf's Cargo package version.
 /// qpdf-shaped CLI and helper-process output must use this value.
 pub fn qpdf_version() -> &'static str {
-    "11.9.0"
+    "12.4.4"
 }

@@ -1,6 +1,6 @@
 //! PDF coordinate matrices and qpdf's rectangle value type.
 //!
-//! Mirrors qpdf 11.9.0 libqpdf/QPDFMatrix.cc.
+//! Mirrors qpdf 12.4.4 libqpdf/QPDFMatrix.cc.
 //!
 //! `Matrix` maps to `QPDFMatrix` (`include/qpdf/QPDFMatrix.hh`,
 //! `libqpdf/QPDFMatrix.cc`), and `Rectangle` maps to

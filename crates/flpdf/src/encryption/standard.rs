@@ -91,10 +91,10 @@ pub(crate) struct StandardHandlerInputs<'a> {
     pub p: i32,
     /// First element of the `/ID` array.
     pub id0: &'a [u8],
-    /// `/U` entry — 32 bytes.
-    pub u: &'a [u8; 32],
-    /// `/O` entry — 32 bytes.
-    pub o: &'a [u8; 32],
+    /// `/U` entry — 32 bytes when read from a file; a copied donor entry keeps its stored length.
+    pub u: &'a [u8],
+    /// `/O` entry — 32 bytes when read from a file; a copied donor entry keeps its stored length.
+    pub o: &'a [u8],
     /// `/EncryptMetadata` flag.  For R ≤ 3, this is always treated as `true`
     /// per spec (the 0xFF×4 tail in Algorithm 2 is only appended for R ≥ 4).
     pub encrypt_metadata: bool,
@@ -135,38 +135,6 @@ fn pad_password(password: &[u8]) -> [u8; 32] {
         let pad_needed = 32 - pw_len;
         out[pw_len..].copy_from_slice(&PASSWORD_PADDING[..pad_needed]);
     }
-    out
-}
-
-/// Project a `/O` or `/U` entry onto the fixed 32-byte buffer qpdf's V<5
-/// key derivation reads.
-///
-/// qpdf stores `/O` and `/U` in `EncryptionData` as `std::string` and reads
-/// exactly `key_bytes` (32) from `c_str()` (`QPDF_encryption.cc:384-385`),
-/// so an entry longer than 32 bytes contributes only its first 32 and a
-/// shorter one is read past its end. This projection truncates the same way
-/// and NUL-pads the short case, matching the decision already recorded for
-/// the reader-side entry projection (`state.rs`'s
-/// `required_v_lt_5_32_byte_string_from_handle`, qpdf's
-/// `pad_short_parameter`, `QPDF_encryption.cc:316-321`).
-///
-/// The truncating arm is not reachable from a donor that authenticated: both
-/// readers NUL-pad a short V<5 `/O`//`U` and then require exactly 32 bytes
-/// (`QPDF_encryption.cc:805-813`), so a longer entry fails at open in qpdf
-/// and in flpdf alike. It matters only for a caller that builds a
-/// copy-encryption source from an arbitrary dictionary.
-///
-/// The NUL-padding arm is reachable from such a donor, because
-/// `copyEncryptionParameters` re-reads the raw entry from the donor's
-/// dictionary (`QPDFWriter.cc:693-694`) instead of the padded copy the reader
-/// built. A file whose `/U` stores only the leading 16 bytes the R>=3
-/// user-password check compares (`QPDF_encryption.cc:511-518`), or whose `/O`
-/// drops trailing NUL bytes that this padding restores, opens normally and
-/// arrives here at its stored length.
-pub(crate) fn v_lt_5_32_byte_parameter(bytes: &[u8]) -> [u8; 32] {
-    let mut out = [0u8; 32];
-    let len = bytes.len().min(32);
-    out[..len].copy_from_slice(&bytes[..len]);
     out
 }
 
@@ -641,7 +609,7 @@ pub(crate) fn check_owner_password_with_user_password(
     let rc4_key = derive_owner_password_rc4_key(password, inputs.r, n)?;
 
     // Step 3: Use the RC4 key to decrypt /O and recover the (padded) user password.
-    let mut candidate = *inputs.o; // 32 bytes
+    let mut candidate = inputs.o.to_vec(); // 32 bytes
 
     if inputs.r == 2 {
         // Single RC4 pass.
@@ -678,7 +646,7 @@ pub(crate) fn check_owner_password_v4_with_user_password(
         digest = md5(&digest)?;
     }
     let rc4_key = &digest[..n];
-    let mut candidate = *inputs.o;
+    let mut candidate = inputs.o.to_vec();
     let mut xor_key = rc4_key.to_vec();
     for i in (0_u8..=19).rev() {
         for (byte, &orig) in xor_key.iter_mut().zip(rc4_key) {
@@ -906,10 +874,10 @@ pub(crate) fn compute_o_entry(
 /// For R≥3 ISO 32000-1 Algorithm 5 mandates only the first 16 bytes and
 /// leaves the remaining 16 arbitrary. Readers — including
 /// [`check_user_password`] — ignore them, so any filler round-trips, but the
-/// bytes are written into the file: they are `(i * i) % 0xff` for `i` in
-/// `16..32`, which is what qpdf writes (`libqpdf/QPDF_encryption.cc:492-496`,
-/// whose own comment is "pad with arbitrary data -- make it consistent for
-/// the sake of testing").
+/// bytes are written into the file: they are `(i * i) % 256` for `i` in
+/// `16..32`, which is what qpdf 12.4.4 writes
+/// (`libqpdf/QPDF_encryption.cc:564-565`, whose own comment is "pad with
+/// arbitrary data -- make it consistent for the sake of testing").
 pub(crate) fn compute_u_entry(file_key: &[u8], id0: &[u8], r: i64) -> Result<[u8; 32]> {
     ensure_v_lt_5_revision(r, "/U")?;
 
@@ -923,8 +891,9 @@ pub(crate) fn compute_u_entry(file_key: &[u8], id0: &[u8], r: i64) -> Result<[u8
         let mut u = [0u8; 32];
         u[..16].copy_from_slice(&first16);
         for (i, byte) in u.iter_mut().enumerate().skip(16) {
-            // qpdf `QPDF_encryption.cc:494-496`. Note `% 0xff`, not `% 0x100`.
-            *byte = u8::try_from((i * i) % 0xff).expect("(i * i) % 255 < 256");
+            // qpdf 12.4.4 `QPDF_encryption.cc:564-565` appends the fixed
+            // bytes 00 21 44 69 ..., which are `(i * i) % 0x100`.
+            *byte = u8::try_from((i * i) % 0x100).expect("(i * i) % 256 < 256");
         }
         Ok(u)
     }
@@ -1102,11 +1071,16 @@ pub(crate) fn build_v4_encrypt_dict(
         (b"Filter".to_vec(), ObjectHandle::name(b"Standard".to_vec())),
         (b"Length".to_vec(), ObjectHandle::integer(128)),
         (b"O".to_vec(), ObjectHandle::string(o_entry.to_vec())),
+        // qpdf 12.4.4 writes /OE and /UE for every V>=4 dictionary; below V=5
+        // they are the empty strings its `Encryption` object holds
+        // (`QPDFWriter.cc:2535-2549`).
+        (b"OE".to_vec(), ObjectHandle::string(Vec::new())),
         (b"P".to_vec(), ObjectHandle::integer(i64::from(params.p))),
         (b"R".to_vec(), ObjectHandle::integer(4)),
         (b"StmF".to_vec(), ObjectHandle::name(b"StdCF".to_vec())),
         (b"StrF".to_vec(), ObjectHandle::name(b"StdCF".to_vec())),
         (b"U".to_vec(), ObjectHandle::string(u_entry.to_vec())),
+        (b"UE".to_vec(), ObjectHandle::string(Vec::new())),
         (b"V".to_vec(), ObjectHandle::integer(4)),
     ];
     if !params.encrypt_metadata {
@@ -1728,9 +1702,7 @@ mod v1_v2_reader_tests {
 
 #[cfg(test)]
 mod copy_writer_key_derivation_tests {
-    use super::{
-        compute_encryption_key_from_password, v_lt_5_32_byte_parameter, StandardHandlerInputs,
-    };
+    use super::{compute_encryption_key_from_password, StandardHandlerInputs};
 
     /// `/O` from a V=4 donor produced by
     /// `qpdf --static-id --encrypt --user-password=u --owner-password=o
@@ -1838,14 +1810,5 @@ mod copy_writer_key_derivation_tests {
             matches!(&error, crate::Error::System(message) if message.contains("-8")),
             "unexpected error: {error}"
         );
-    }
-
-    /// The 32-byte `/O` and `/U` projection truncates and NUL-pads.
-    #[test]
-    fn parameter_projection_truncates_and_pads() {
-        assert_eq!(v_lt_5_32_byte_parameter(&[0xab; 40]), [0xab; 32]);
-        let short = v_lt_5_32_byte_parameter(&[0xcd; 3]);
-        assert_eq!(&short[..3], &[0xcd; 3]);
-        assert_eq!(&short[3..], &[0; 29]);
     }
 }

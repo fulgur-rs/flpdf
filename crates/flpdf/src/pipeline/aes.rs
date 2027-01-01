@@ -73,9 +73,11 @@ impl<'a> PlAesPdf<'a> {
         encrypt: bool,
         key: &[u8],
     ) -> PipelineResult<Self> {
-        // qpdf `Pl_AES_PDF::Pl_AES_PDF` (`Pl_AES_PDF.cc:12-34`). How a key
-        // that is not 16, 24 or 32 bytes long is used is up to the crypto
-        // implementation.
+        // qpdf 12.4.4 `Pl_AES_PDF::Pl_AES_PDF` (`Pl_AES_PDF.cc:15-26`)
+        // accepts only 16- and 32-byte keys.
+        if !(key.len() == 32 || key.len() == 16) {
+            return Err(PipelineError::runtime("unsupported key length"));
+        }
         let crypto = CryptoProvider::get_impl().map_err(PipelineError::from_error)?;
         Ok(Self {
             identifier: identifier.into(),
@@ -557,7 +559,7 @@ mod tests {
         assert_eq!(
             &out[..16],
             &[14, 28, 42, 56, 70, 84, 98, 112, 126, 140, 154, 168, 182, 196, 210, 224],
-            "matches the bytes /usr/bin/qpdf 11.9.0 writes for --static-aes-iv"
+            "matches the bytes /usr/bin/qpdf 12.4.4 writes for --static-aes-iv"
         );
     }
 
@@ -631,35 +633,6 @@ mod tests {
         reverse.write(&out).expect("write");
         reverse.finish().expect("finish");
         assert_eq!(back.get_buffer().expect("buffer"), PLAINTEXT);
-    }
-
-    // qpdf's crypto providers select AES-192 for a 24-byte raw key
-    // (`QPDFCrypto_gnutls.cc:197-205`). This is the NIST SP 800-38A F.2.3
-    // first-block vector, with the IV supplied separately as qpdf's stage
-    // contract requires.
-    #[test]
-    fn aes_192_matches_the_nist_cbc_vector() {
-        let key = from_hex(
-            "8e73b0f7da0e6452c810f32b809079e5\
-             62f8ead2522c6b7b",
-        );
-        let plaintext = from_hex("6bc1bee22e409f96e93d7e117393172a");
-        let iv = from_hex("000102030405060708090a0b0c0d0e0f");
-
-        let mut sink = Buffer::new("ciphertext", None);
-        let mut stage = PlAesPdf::new_encrypt("AES-192 stream encryption", &mut sink, &key)
-            .expect("AES-192 key is a supported provider length");
-        stage
-            .set_iv(&iv)
-            .expect("a 16-byte vector is the block size");
-        stage.disable_padding();
-        stage.write(&plaintext).expect("write");
-        stage.finish().expect("finish");
-
-        assert_eq!(
-            sink.get_buffer().expect("buffer"),
-            from_hex("4f021db243bc633d7178183a9fa071e8")
-        );
     }
 
     // Without a static, zero or specified vector the stage draws a fresh one
@@ -806,29 +779,6 @@ mod tests {
     }
 
     #[test]
-    fn ecb_aes_192_round_trips() {
-        let key = [0xa5u8; 24];
-        let mut sink = Buffer::new("ciphertext", None);
-        let mut stage =
-            PlAesPdf::new_encrypt("AES-192 ECB", &mut sink, &key).expect("supported key length");
-        stage.disable_cbc();
-        stage.disable_padding();
-        stage.write(PLAINTEXT_32).expect("write");
-        stage.finish().expect("finish");
-        let out = sink.get_buffer().expect("buffer");
-        assert_eq!(out[..16], out[16..], "identical blocks encrypt identically");
-
-        let mut back = Buffer::new("plaintext", None);
-        let mut reverse =
-            PlAesPdf::new_decrypt("AES-192 ECB", &mut back, &key).expect("supported key length");
-        reverse.disable_cbc();
-        reverse.disable_padding();
-        reverse.write(&out).expect("write");
-        reverse.finish().expect("finish");
-        assert_eq!(back.get_buffer().expect("buffer"), PLAINTEXT_32);
-    }
-
-    #[test]
     fn the_identifier_is_the_one_the_stage_was_built_with() {
         let mut sink = Buffer::new("ciphertext", None);
         let stage = PlAesPdf::new_encrypt("AES stream encryption", &mut sink, &KEY128)
@@ -884,49 +834,26 @@ mod tests {
         sink.get_buffer().expect("buffer")
     }
 
-    // A 24-byte key remains unsupported by the PDF-facing stage. Raw V=5 keys
-    // longer than 32 bytes are a separate qpdf provider edge case: qpdf's
-    // GnuTLS/OpenSSL providers select AES-128 and consume the first 16 bytes
-    // for an unsupported provider key length (`QPDFCrypto_gnutls.cc:197-213`,
-    // `QPDFCrypto_openssl.cc:225-241`).
+    // qpdf 12.4.4 rejects every key that is not 16 or 32 bytes long before
+    // the crypto provider sees it (`Pl_AES_PDF.cc:22`).
     #[test]
-    fn an_overlength_provider_key_uses_its_aes128_prefix() {
-        let mut overlength = KEY128.to_vec();
-        overlength.extend_from_slice(&[0xa5; 24]);
-
-        let encrypt = |key: &[u8]| {
-            let mut sink = Buffer::new("ciphertext", None);
-            let mut stage = PlAesPdf::new_encrypt("AES stream encryption", &mut sink, key)
-                .expect("qpdf provider accepts an overlength raw key");
-            stage
-                .set_iv(&IV)
-                .expect("a 16-byte vector is the block size");
-            stage.disable_padding();
-            stage.write(PLAINTEXT_32).expect("write");
-            stage.finish().expect("finish");
-            sink.get_buffer().expect("buffer")
-        };
-
-        assert_eq!(encrypt(&overlength), encrypt(&KEY128));
-
-        // Any other length that is not 16/24/32 takes the same provider
-        // default: a 20-byte raw key encrypts exactly like its 16-byte prefix.
-        let mut twenty = KEY128.to_vec();
-        twenty.extend_from_slice(&[0x5a; 4]);
-        assert_eq!(encrypt(&twenty), encrypt(&KEY128));
-
-        // qpdf's GnuTLS/OpenSSL providers also select AES-128 for a short
-        // key, but their 16-byte read crosses the C++ string's boundary. The
-        // Rust provider uses a zero-filled tail to keep that path bounded.
-        for key_bytes in 0..16 {
-            let short = vec![0xa5; key_bytes];
-            let mut padded = [0u8; 16];
-            padded[..key_bytes].copy_from_slice(&short);
-            assert_eq!(
-                encrypt(&short),
-                encrypt(&padded),
-                "short key length {key_bytes} follows the AES-128 provider fallback"
-            );
+    fn a_key_that_is_not_16_or_32_bytes_is_unsupported() {
+        for key_bytes in [0, 1, 15, 17, 20, 24, 31, 33, 40] {
+            let key = vec![0xa5; key_bytes];
+            for encrypt in [true, false] {
+                let mut sink = Buffer::new("sink", None);
+                let error = if encrypt {
+                    PlAesPdf::new_encrypt("AES stream encryption", &mut sink, &key).err()
+                } else {
+                    PlAesPdf::new_decrypt("AES stream decryption", &mut sink, &key).err()
+                }
+                .unwrap_or_else(|| panic!("{key_bytes}-byte key must be rejected"));
+                assert_eq!(error.to_string(), "unsupported key length");
+            }
+        }
+        for key in [&KEY128[..], &[0xa5; 32][..]] {
+            let mut sink = Buffer::new("sink", None);
+            assert!(PlAesPdf::new_encrypt("AES stream encryption", &mut sink, key).is_ok());
         }
     }
 
@@ -1059,23 +986,5 @@ mod tests {
                 "{len} bytes is at most the vector, so no plaintext follows"
             );
         }
-    }
-
-    /// The one-shot preserves qpdf's AES-192 and AES-128 fallback dispatch.
-    #[test]
-    fn decrypt_to_vec_accepts_an_aes192_key() {
-        let key = [0xa5u8; 24];
-        let mut encrypted = vec![0; 16];
-        let mut sink = Buffer::new("ciphertext", None);
-        let mut stage = PlAesPdf::new_encrypt("AES-192 string encryption", &mut sink, &key)
-            .expect("AES-192 key is a supported provider length");
-        stage.use_zero_iv();
-        stage.write(PLAINTEXT).expect("write");
-        stage.finish().expect("finish");
-        encrypted.extend_from_slice(&sink.get_buffer().expect("buffer"));
-
-        let plaintext = PlAesPdf::decrypt_to_vec("AES-192 string decryption", &encrypted, &key)
-            .expect("AES-192 decryption should succeed");
-        assert_eq!(plaintext, PLAINTEXT);
     }
 }

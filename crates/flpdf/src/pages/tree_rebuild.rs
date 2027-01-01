@@ -1667,13 +1667,13 @@ mod tests {
             }
             // cov:ignore-start: qpdf is an optional runtime oracle for this test.
             Ok(_) | Err(_) => {
-                eprintln!("qpdf 11.9.0 unavailable; skipping page rebuild oracle probe");
+                eprintln!("qpdf 12.4.4 unavailable; skipping page rebuild oracle probe");
                 return;
             } // cov:ignore-end
         };
         // cov:ignore-start: the probe is only authoritative for the pinned qpdf release.
         if !version.starts_with("qpdf version 11.9.") {
-            eprintln!("qpdf 11.9.0 unavailable; skipping page rebuild oracle probe");
+            eprintln!("qpdf 12.4.4 unavailable; skipping page rebuild oracle probe");
             return;
         }
         // cov:ignore-end

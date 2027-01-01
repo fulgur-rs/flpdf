@@ -713,10 +713,9 @@ fn render_encryption_report<R: Read + Seek>(
     suppress_password_mismatch_notice: bool,
     show_encryption_key: bool,
 ) -> Result<Vec<u8>> {
-    // qpdf keeps the authenticated encryption flag/key on QPDF, but
-    // `isEncrypted(R, P, V, ...)` reads /P, /R, and /V from the live trailer
-    // for each report. An earlier updateFromJSON may have replaced /Encrypt,
-    // so do not render these fields from the pre-update inspection snapshot.
+    // qpdf 12.4.4 `isEncrypted(R, P, V, ...)` reports the parameters recorded
+    // by `EncryptionParameters::initialize`, so an earlier updateFromJSON that
+    // replaced /Encrypt does not change this report.
     let Some((revision, permissions, version)) = pdf.encryption_parameters()? else {
         return Ok(b"File is not encrypted\n".to_vec());
     };
@@ -747,10 +746,8 @@ fn render_encryption_report<R: Read + Seek>(
         output.extend_from_slice(b"Supplied password is user password\n");
     }
 
-    // Each qpdf allow* permission query calls isEncrypted(R, P), which
-    // delegates to the full overload and rereads /P, /R, and /V
-    // (`QPDFJob.cc:727-735`). The Pdf::allow_* methods preserve that read
-    // and warning order against the live trailer each time.
+    // Each qpdf allow* permission query reads the recorded P and R
+    // (`QPDF_encryption.cc:1283-1340`).
     let permission_checks: [PermissionCheck<R>; 9] = [
         ("extract for accessibility", Pdf::allow_accessibility),
         ("extract for any purpose", Pdf::allow_extract_all),

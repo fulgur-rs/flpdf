@@ -1,6 +1,6 @@
 //! Normalize PDF content streams and report malformed-token recovery.
 //!
-//! Mirrors qpdf 11.9.0 libqpdf/ContentNormalizer.cc.
+//! Mirrors qpdf 12.4.4 libqpdf/ContentNormalizer.cc.
 //!
 
 use crate::{
@@ -571,11 +571,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "live qpdf 11.9.0 content normalizer oracle"]
+    #[ignore = "live qpdf 12.4.4 content normalizer oracle"]
     // cov:ignore-start: ignored live entry point; ordinary tests cover every authored case locally
     fn qpdf_content_normalizer_differential() {
         let probe = std::env::var_os("QPDF_TOKENIZER_PROBE")
-            .expect("set QPDF_TOKENIZER_PROBE to the built qpdf 11.9.0 probe");
+            .expect("set QPDF_TOKENIZER_PROBE to the built qpdf 12.4.4 probe");
         for (name, input) in normalizer_oracle_cases() {
             assert_eq!(
                 normalizer_record(input),

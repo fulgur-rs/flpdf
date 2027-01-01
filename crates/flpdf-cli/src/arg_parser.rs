@@ -300,9 +300,9 @@ pub(crate) trait SegmentHandler {
             SegmentKind::Encrypt => "encryption",
             SegmentKind::Pages => "pages",
             SegmentKind::AddAttachment => "attachment",
-            SegmentKind::CopyAttachments => "copy attachment",
+            SegmentKind::CopyAttachments => "copy-attachment",
             SegmentKind::Overlay => "underlay/overlay",
-            SegmentKind::PageLabels => "set page labels",
+            SegmentKind::PageLabels => "set-page-labels",
         };
         flpdf::UsageError::new(format!("missing -- at end of {table} options")).into()
     }
@@ -481,14 +481,13 @@ impl ArgParser {
         let mut original_residual_args = vec![program];
         let mut named_segments = Vec::new();
         let mut first_unknown_option = None;
-        // qpdf's input and output selectors reject a second occurrence: the
-        // first one already chose the input or output
-        // (`QPDFJob_config.cc:27-39,54-62`). Every occurrence reaches the
-        // setter through its own `ArgParser::argEmpty` / `argReplaceInput`
-        // callback (`QPDFJob_argv.cc:91-96`), so the repeat has to be caught
+        // qpdf's output selector rejects a second occurrence: the first one
+        // already chose the output (`QPDFJob_config.cc:98-107`). Every
+        // occurrence reaches the setter through its own `argReplaceInput`
+        // callback (`QPDFJob_argv.cc:93-98`), so the repeat has to be caught
         // in this argv layer -- clap's self-override collapses it before the
-        // job sees either one.
-        let mut selected_empty_input = false;
+        // job sees either one. A repeated `--empty` is accepted: the empty
+        // input only conflicts with a named input (`QPDFJob_config.cc:72-84`).
         let mut selected_replace_input = false;
         // qpdf fails at the first offending token in argv order. Hold this
         // error so an unknown option earlier in argv still wins, and hand it
@@ -536,38 +535,20 @@ impl ArgParser {
                 residual_args.push(canonical);
                 continue;
             };
-            match option.as_str() {
-                "empty" => {
-                    if selected_empty_input && repeated_selector.is_none() {
-                        if !native_subcommand_mode {
-                            return Err(flpdf::UsageError::new(
-                                "empty input can't be used since input file has already been given",
-                            )
-                            .into());
-                        }
-                        repeated_selector = Some((
-                            residual_args.len(),
-                            "empty input can't be used since input file has already been given",
-                        ));
-                    }
-                    selected_empty_input = true;
-                }
-                "replace-input" => {
-                    if selected_replace_input && repeated_selector.is_none() {
-                        if !native_subcommand_mode {
-                            return Err(flpdf::UsageError::new(
-                                "replace-input can't be used since output file has already been given",
-                            )
-                            .into());
-                        }
-                        repeated_selector = Some((
-                            residual_args.len(),
+            if option == "replace-input" {
+                if selected_replace_input && repeated_selector.is_none() {
+                    if !native_subcommand_mode {
+                        return Err(flpdf::UsageError::new(
                             "replace-input can't be used since output file has already been given",
-                        ));
+                        )
+                        .into());
                     }
-                    selected_replace_input = true;
+                    repeated_selector = Some((
+                        residual_args.len(),
+                        "replace-input can't be used since output file has already been given",
+                    ));
                 }
-                _ => {}
+                selected_replace_input = true;
             }
             if let Some(parameter_name) = required_parameter_name(&option) {
                 if !has_attached_parameter(canonical.as_bytes()) {
@@ -641,7 +622,7 @@ impl ArgParser {
                     let mut message = b"unrecognized argument ".to_vec();
                     message.extend_from_slice(token.as_bytes());
                     message.extend_from_slice(
-                        b" (set page labels options must be terminated with --)",
+                        b" (set-page-labels options must be terminated with --)",
                     );
                     return Err(flpdf::UsageError::new(message).into());
                 }
@@ -652,7 +633,7 @@ impl ArgParser {
             if !terminated && !(kind == SegmentKind::PageLabels && earlier_usage_error) {
                 if kind == SegmentKind::PageLabels {
                     return Err(flpdf::UsageError::new(
-                        "missing -- at end of set page labels options",
+                        "missing -- at end of set-page-labels options",
                     )
                     .into());
                 }
@@ -1492,7 +1473,7 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            "missing -- at end of set page labels options"
+            "missing -- at end of set-page-labels options"
         );
     }
 
@@ -1512,7 +1493,7 @@ mod tests {
             assert_eq!(
                 error.to_string(),
                 format!(
-                    "unrecognized argument {option} (set page labels options must be terminated with --)"
+                    "unrecognized argument {option} (set-page-labels options must be terminated with --)"
                 ),
                 "{option}"
             );
@@ -1520,7 +1501,7 @@ mod tests {
     }
 
     #[test]
-    fn parser_preserves_an_earlier_repeated_selector_error_over_page_labels() {
+    fn parser_accepts_a_repeated_empty_selector_before_page_labels() {
         let error = ArgParser::from_command(clap::Command::new("flpdf"))
             .parse(vec![
                 "flpdf".into(),
@@ -1529,11 +1510,13 @@ mod tests {
                 "--set-page-labels".into(),
                 "1:D".into(),
             ])
-            .expect_err("the earlier repeated selector must win");
+            .expect_err("the unterminated page-label table must be reported");
 
+        // qpdf 12.3+ accepts a repeated --empty, so the unterminated table
+        // is the first error (`QPDFJob_config.cc:72-85`).
         assert_eq!(
             error.to_string(),
-            "empty input can't be used since input file has already been given"
+            "missing -- at end of set-page-labels options"
         );
     }
 

@@ -89,6 +89,9 @@ fn select_single_source_pages<R: Read + Seek>(
 
     let mut selected = Vec::new();
     let collate_values = collate_values_for_specs(collate, plans.len())?;
+    // qpdf collates only when there is more than one specification and falls
+    // back to the uncollated selections when collation picked no page at
+    // all, as with --collate=0 (`QPDFJob.cc:2569-2601`).
     if plans.len() > 1 {
         if let Some(values) = collate_values.as_deref() {
             let mut cursors = vec![0usize; plans.len()];
@@ -107,10 +110,9 @@ fn select_single_source_pages<R: Read + Seek>(
                     break;
                 }
             }
-        } else {
-            selected.extend(plans.iter().flat_map(|plan| plan.pages().iter().cloned()));
         }
-    } else {
+    }
+    if selected.is_empty() {
         selected.extend(plans.iter().flat_map(|plan| plan.pages().iter().cloned()));
     }
 
@@ -457,6 +459,10 @@ fn handle_multi_source_page_specs_in_place<R: Read + Seek + 'static>(
         grouped_pages[source_index].push(page_index);
         ordered_pages.push((source_index, group_index));
     };
+    // qpdf collates only when there is more than one specification and falls
+    // back to the uncollated selections when collation picked no page at
+    // all, as with --collate=0 (`QPDFJob.cc:2569-2601`).
+    let mut collated_any = false;
     if plans.len() > 1 {
         if let Some(values) = collate_values.as_deref() {
             let mut cursors = vec![0usize; plans.len()];
@@ -470,23 +476,17 @@ fn handle_multi_source_page_specs_in_place<R: Read + Seek + 'static>(
                     for page in &plan.pages()[start..end] {
                         append_page(specs[spec_index].source_index, page.index_1based);
                     }
-                    if end > start {
-                        emitted = true;
-                    }
+                    emitted |= end > start;
                     cursors[spec_index] = end;
                 }
                 if !emitted {
                     break;
                 }
-            }
-        } else {
-            for (spec_index, plan) in plans.iter().enumerate() {
-                for page in plan.pages() {
-                    append_page(specs[spec_index].source_index, page.index_1based);
-                }
+                collated_any = true;
             }
         }
-    } else {
+    }
+    if !collated_any {
         for (spec_index, plan) in plans.iter().enumerate() {
             for page in plan.pages() {
                 append_page(specs[spec_index].source_index, page.index_1based);
@@ -1300,6 +1300,10 @@ fn handle_page_specs_into<R: Read + Seek + 'static, T: Read + Seek + 'static>(
         ordered_pages.push((source_index, group_index));
     };
 
+    // qpdf collates only when there is more than one specification and falls
+    // back to the uncollated selections when collation picked no page at
+    // all, as with --collate=0 (`QPDFJob.cc:2569-2601`).
+    let mut collated_any = false;
     if plans.len() > 1 {
         if let Some(values) = collate_values.as_deref() {
             let mut cursors = vec![0usize; plans.len()];
@@ -1313,23 +1317,17 @@ fn handle_page_specs_into<R: Read + Seek + 'static, T: Read + Seek + 'static>(
                     for page in &plan.pages()[start..end] {
                         append_page(specs[spec_index].source_index, page.index_1based);
                     }
-                    if end > start {
-                        emitted = true;
-                    }
+                    emitted |= end > start;
                     cursors[spec_index] = end;
                 }
                 if !emitted {
                     break;
                 }
-            }
-        } else {
-            for (spec_index, plan) in plans.iter().enumerate() {
-                for page in plan.pages() {
-                    append_page(specs[spec_index].source_index, page.index_1based);
-                }
+                collated_any = true;
             }
         }
-    } else {
+    }
+    if !collated_any {
         for (spec_index, plan) in plans.iter().enumerate() {
             for page in plan.pages() {
                 append_page(specs[spec_index].source_index, page.index_1based);
@@ -2361,8 +2359,13 @@ mod tests {
             vec![1, 2, 1, 2, 3, 3]
         );
 
+        // qpdf 12.x falls back to the uncollated selections when collation
+        // picks no page (`QPDFJob.cc:2569-2601`).
         let mut source = three_page_pdf();
-        assert!(selected_indices(&mut source, &specs, Some(&[0])).is_empty());
+        assert_eq!(
+            selected_indices(&mut source, &specs, Some(&[0])),
+            vec![1, 2, 3, 1, 2, 3]
+        );
 
         let mut source = three_page_pdf();
         assert_eq!(
@@ -2676,7 +2679,7 @@ mod tests {
             false,
         )
         .expect("all-zero collate value is valid");
-        assert_eq!(selected_page_count(&mut empty), 0);
+        assert_eq!(selected_page_count(&mut empty), 6);
     }
 
     #[test]

@@ -735,11 +735,11 @@ fn qpdf_path_comparison_uses_the_probe_boundary() {
 }
 
 #[test]
-#[ignore = "live qpdf 11.9.0 stream-codec oracle"]
+#[ignore = "live qpdf 12.4.4 stream-codec oracle"]
 // cov:ignore-start: ignored live entry point; ordinary tests cover case generation, local traces, probe arguments, failures, and comparison
 fn qpdf_stream_codecs_differential() {
     let probe = std::env::var_os("QPDF_STREAM_CODECS_PROBE")
-        .expect("set QPDF_STREAM_CODECS_PROBE to the qpdf 11.9.0 probe");
+        .expect("set QPDF_STREAM_CODECS_PROBE to the qpdf 12.4.4 probe");
     assert_qpdf_oracle_matches(Path::new(&probe));
 }
 // cov:ignore-end

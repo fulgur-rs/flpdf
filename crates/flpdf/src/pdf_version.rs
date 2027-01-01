@@ -1,6 +1,6 @@
 //! Parse and format PDF version identifiers.
 //!
-//! Mirrors qpdf 11.9.0 libqpdf/PDFVersion.cc.
+//! Mirrors qpdf 12.4.4 libqpdf/PDFVersion.cc.
 //!
 //! Public API: qpdf 11.9.0 include/qpdf/PDFVersion.hh.
 

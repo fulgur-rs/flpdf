@@ -1733,13 +1733,14 @@ impl LinearizationPlan {
             optimization.set_pre_optimization_object_refs(refs);
         }
         if !has_page_user_objects(&optimization) {
-            // qpdf raises this through `stopOnError`, which builds a
+            // Without pages nothing lands in part 6, so qpdf 12 stops at the
+            // part 6 check through `no_ci_stop_if`, which builds a
             // `qpdf_e_damaged_pdf` exception carrying the input name and the
             // source's last read offset and no object description
-            // (`QPDF_linearization.cc:1190`, `QPDF.cc:2590-2592,2625-2628`).
+            // (`QPDF_linearization.cc:1651-1653`).
             return Err(qpdf_stop_on_error(
                 pdf,
-                b"no pages found while calculating linearization data",
+                b"part 6 has other than exactly one object (first page dictionary)",
             ));
         }
 
@@ -2547,21 +2548,6 @@ impl LinearizationPlan {
                 page_hints[page_idx].object_count = count;
             }
             per_page_private_objects.push(private);
-        }
-
-        // qpdf places the Pages tree into part9 by looking up
-        // `m->obj_user_to_objects[ObjUser(ou_root_key, "/Pages")]` and stops
-        // if that set is empty (QPDF_linearization.cc:1279-1283) -- a direct
-        // (non-indirect) /Pages value, or a missing /Pages key, leaves no
-        // object-user entry to place. This must be checked here, not
-        // defaulted to a fallback in a later derived view: qpdf treats an
-        // empty pages-tree user set as a fatal internal-consistency error,
-        // not a value to substitute.
-        if optimization.objects_for_root_key(b"Pages").next().is_none() {
-            return Err(qpdf_stop_on_error(
-                pdf,
-                b"found empty pages tree while calculating linearization data",
-            ));
         }
 
         // ----------------------------------------------------------------
