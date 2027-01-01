@@ -1551,6 +1551,20 @@ mod tests {
     /// failure carries a raw OS error code (`raw_os_error()`); a
     /// constructed [`std::io::Error`] without one (e.g. `Error::other`) has
     /// no such suffix to strip, and the text must pass through unchanged.
+    #[cfg(unix)]
+    #[test]
+    fn create_new_file_reports_an_existing_file_as_qpdf_does() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("taken");
+        super::create_new_file(&path).expect("the first create succeeds");
+        let error = super::create_new_file(&path).expect_err("the file exists");
+        assert!(matches!(
+            error,
+            crate::Error::System(message)
+                if message == format!("create {}: File exists", path.display())
+        ));
+    }
+
     #[test]
     fn strerror_text_passes_through_an_error_without_a_raw_os_code() {
         let error = std::io::Error::other("custom failure");

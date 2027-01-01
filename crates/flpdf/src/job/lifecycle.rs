@@ -5991,6 +5991,12 @@ mod tests {
     use std::io::Cursor;
 
     #[test]
+    fn replace_input_path_needs_an_input_file() {
+        let job = Job::new();
+        assert_eq!(job.replace_input_path().expect("no randomness needed"), None);
+    }
+
+    #[test]
     fn flatten_rotation_lifecycle_accepts_raw_page_and_widget_handles() {
         let mut pdf = Pdf::empty().expect("empty PDF should open");
         let catalog = pdf.root_handle().expect("empty PDF has a catalog");

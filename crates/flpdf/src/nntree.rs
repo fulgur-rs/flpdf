@@ -2994,6 +2994,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_cloned_cursor_keeps_the_revisit_count_and_direction() {
+        let root = ObjectHandle::dictionary(vec![(
+            b"/Nums".to_vec(),
+            ObjectHandle::array(vec![
+                ObjectHandle::integer(1),
+                ObjectHandle::integer(10),
+                ObjectHandle::integer(2),
+                ObjectHandle::integer(20),
+            ]),
+        )]);
+        let mut pdf = Pdf::empty().expect("empty PDF");
+        let mut tree = NumberTree::new_with_options(root, false);
+        let mut cursor = tree.begin(&mut pdf).expect("begin");
+        cursor.inner.nodes_entered = 3;
+        cursor.inner.backward = true;
+        let copy = cursor.clone();
+        assert!(copy == cursor);
+        assert_eq!(copy.inner.nodes_entered, 3);
+        assert!(copy.inner.backward);
+    }
+
+    #[test]
     fn find_reports_an_invalid_middle_kid_after_begin_takes_leftmost_path() {
         let leaf = |first, last| {
             ObjectHandle::dictionary(vec![
