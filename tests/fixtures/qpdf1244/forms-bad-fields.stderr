@@ -1,0 +1,4 @@
+WARNING: forms-bad-fields.pdf, object 4 0 at offset 282: encountered an object that is neither field nor annotation while traversing /AcroForm
+WARNING: forms-bad-fields.pdf, object 6 0 at offset 360: encountered an object that is neither field nor annotation while traversing /AcroForm
+WARNING: forms-bad-fields.pdf, object 7 0 at offset 402: loop detected while traversing /AcroForm
+qpdf: operation succeeded with warnings

@@ -1,0 +1,52 @@
+%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [ 4 0 R 5 0 R 7 0 R ] >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [ 3 0 R ] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 612 792 ] /Resources << >> /Annots [ 6 0 R 8 0 R 10 0 R ] >>
+endobj
+4 0 obj
+<< /T (a) /Kids [ 6 0 R ] >>
+endobj
+5 0 obj
+<< /T (b) /Kids [ 6 0 R ] >>
+endobj
+6 0 obj
+<< /T (two) /Parent 5 0 R /FT /Tx /Subtype /Widget /Rect [ 0 0 10 10 ] >>
+endobj
+7 0 obj
+<< /T (c) /Kids [ 8 0 R 10 0 R ] >>
+endobj
+8 0 obj
+<< /T (loop) /Parent 9 0 R /FT /Tx /Subtype /Widget /Rect [ 0 0 10 10 ] >>
+endobj
+9 0 obj
+<< /T (d) /Kids [ 7 0 R ] >>
+endobj
+10 0 obj
+<< /T (fixed) /Parent 11 0 R /FT /Tx /Subtype /Widget /Rect [ 0 0 10 10 ] >>
+endobj
+11 0 obj
+<< /T (e) /Kids [ ] >>
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000009 00000 n 
+0000000104 00000 n 
+0000000163 00000 n 
+0000000284 00000 n 
+0000000328 00000 n 
+0000000372 00000 n 
+0000000461 00000 n 
+0000000512 00000 n 
+0000000602 00000 n 
+0000000646 00000 n 
+0000000739 00000 n 
+trailer << /Size 12 /Root 1 0 R >>
+startxref
+778
+%%EOF
