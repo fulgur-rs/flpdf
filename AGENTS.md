@@ -38,8 +38,10 @@
   - `cargo run --bin flpdf -- --check tests/fixtures/minimal.pdf`
   - `cargo run --bin flpdf -- tests/fixtures/minimal.pdf /tmp/out.pdf`
 - qpdf oracle source (for `libqpdf/X.cc:NNN` citations in docs and module docs):
-  - `scripts/fetch-qpdf-source.sh` installs qpdf pinned at the 11.9.0 commit — the version
-    that matches the packaged `/usr/bin/qpdf` used as the behavioural oracle.
+  - `scripts/fetch-qpdf-source.sh` installs qpdf pinned at the 12.4.4 commit — the version
+    of the official release binary (`scripts/ci-install-qpdf.sh`) used as the behavioural
+    oracle. Older line-number citations written against 11.9.0 resolve with
+    `--version 11.9.0`.
   - `scripts/fetch-qpdf-source.sh --print-path` resolves it; do not re-clone into `/tmp`.
   - Layout is a shared mirror plus a worktree per pinned version, with full history, so
     `git log`/`git blame` over `libqpdf/` are available for establishing *why* qpdf

@@ -8,7 +8,7 @@ recorded to detect regressions and remains a later convergence goal.
 ## Run from a clean checkout
 
 Prerequisites: Linux, Python 3.11+, GNU `/usr/bin/time`, Rust/Cargo, the normal
-flpdf native build dependencies, and `/usr/bin/qpdf` **11.9.0**. The harness checks
+flpdf native build dependencies, and `/usr/bin/qpdf` **12.4.4**. The harness checks
 the qpdf version. Fetch the pinned source once with
 `scripts/fetch-qpdf-source.sh`; subsequent runs resolve it with `--print-path`.
 The source commit is checked against

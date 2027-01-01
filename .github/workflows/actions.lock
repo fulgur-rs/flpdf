@@ -9,7 +9,6 @@ workflows:
         - 'actions/upload-artifact@v7.0.1'
         - 'codecov/codecov-action@v7.1.1'
         - 'fulgur-rs/flpdf-qtest@57601afd0ae6abc9723aae866d1faf2875523328'
-        - 'fulgur-rs/flpdf-qtest@v1'
         - 'swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16'
         - 'taiki-e/install-action@v2.87.28'
     '.github/workflows/release-plz.yml':
@@ -74,13 +73,6 @@ dependencies:
     'fulgur-rs/flpdf-qtest@57601afd0ae6abc9723aae866d1faf2875523328':
         ref: 'main'
         commit: 'sha1-57601afd0ae6abc9723aae866d1faf2875523328'
-        owner_id: 277315619
-        repo_id: 1236782438
-        uses:
-            - 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02'
-    'fulgur-rs/flpdf-qtest@v1':
-        ref: 'v1'
-        commit: 'sha1-50c1652b166b1141263ac9ac93ae0adfa2669961'
         owner_id: 277315619
         repo_id: 1236782438
         uses:

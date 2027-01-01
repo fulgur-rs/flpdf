@@ -11,7 +11,9 @@ input_pdf="$(realpath -e -- "$1")"
 output_hex="$2"
 qpdf_source="$("${repo_root}/scripts/fetch-qpdf-source.sh" --print-path)"
 qpdf_source="$(cd "${qpdf_source}" && pwd -P)"
-qpdf_commit="3b97c9bd266b7c32ea36d3536e22dab77412886d"
+# The committed golden comes from 11.9.0 (3b97c9bd): qpdf 12.4.4 writes an
+# unreadable file for this mutation (see compressible_object_owner_tests.rs).
+qpdf_commit="007cd91a12f33407b403da68f8610afaf9eefca5"
 
 check_source_state() {
     local actual_commit

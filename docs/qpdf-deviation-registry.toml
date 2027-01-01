@@ -297,3 +297,14 @@ locations = [
   "crates/flpdf/src/page_label_document_helper.rs",
 ]
 gate = []
+
+[[deviation]]
+id = "zero-page-crash"
+title = "Zero-page --pages sources and overlay destinations get a diagnostic where qpdf 12.4.4 crashes"
+class = "C"
+status = "pending"
+locations = [
+  "crates/flpdf/src/job/page_plan.rs",
+  "crates/flpdf/src/job/overlay.rs",
+]
+gate = []

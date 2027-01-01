@@ -6,10 +6,10 @@ qpdf_source="$(
   cd "$("${repo_root}/scripts/fetch-qpdf-source.sh" --print-path)"
   pwd -P
 )"
-qpdf_commit="3b97c9bd266b7c32ea36d3536e22dab77412886d"
-legacy_build_leaf="flpdf-qpdf-tokenizer-probe-11.9.0"
+qpdf_commit="007cd91a12f33407b403da68f8610afaf9eefca5"
+legacy_build_leaf="flpdf-qpdf-tokenizer-probe-12.4.4"
 cache_parent_leaf="flpdf-qpdf-tokenizer-probe-cache-${UID}"
-build_leaf="qpdf-11.9.0"
+build_leaf="qpdf-12.4.4"
 root_anchor_device=
 root_anchor_owner=
 source_was_clean=0

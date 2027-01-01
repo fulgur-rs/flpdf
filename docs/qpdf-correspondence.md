@@ -1,15 +1,14 @@
 # flpdf ↔ qpdf 責務対応表
 
-**Oracle:** qpdf 11.9.0 (`v11.9.0`) — `libqpdf/`
-（`scripts/fetch-qpdf-source.sh` で取得。パスは `--print-path` で解決する。
-本表のファイル名・行数はすべてこのツリーに対するもの。将来 v12 に追従する際は
-`git log v11.9.0..v12.0.0 -- libqpdf/` が移植差分になる）
-**移行先:** qpdf 12.4.4 (`v12.4.4`) — oracle 切り替えまでは参照用。
-`scripts/fetch-qpdf-source.sh --version 12.4.4` で 11.9.0 と並べて取得する
-（`--print-path` も同じく `--version` を付ける）。qtest の 12.4.4 コーパスと
-ledger は flpdf-qtest の `vendor-v12.4.4/` と `parity/qtest-12.4.4.jsonl`、
-CI では `qtest-target` ジョブ（非ブロック、baseline は
-`.github/qtest-baseline-v12.4.4.jsonl`）。本表の行番号は引き続き 11.9.0 基準
+**Oracle:** qpdf 12.4.4 (`v12.4.4`) — `libqpdf/`
+（`scripts/fetch-qpdf-source.sh` で取得。パスは `--print-path` で解決する）。
+CI は qpdf 公式のリリースアーカイブ（`scripts/ci-install-qpdf.sh`）で 12.4.4 を
+入れ、qtest は flpdf-qtest の `vendor-v12.4.4/` と `parity/qtest-12.4.4.jsonl`
+（baseline は `.github/qtest-baseline.jsonl`）。
+**行番号の基準:** 本表は 11.9.0 を oracle としていた時期に書かれたため、
+バージョンを明記していない行番号は 11.9.0 のツリーに対するもの
+（`scripts/fetch-qpdf-source.sh --version 11.9.0 --print-path` で並べて取得する）。
+12.x の移植で追記した行の多くは 12.4.3 / 12.4.4 と明記している。
 **調査日:** 2026-07-29（初版）/ 2026-08-02（Phase 2 着手時の再測 — `flpdf-1e5g`）/
 2026-08-16（`flpdf-egzr`/`flpdf-3yn9` 大量クローズ後の再測）
 **関連:** `flpdf-qxba`（部品積み上げによる責務分割）/
@@ -509,6 +508,24 @@ flpdf の `linearization/writer.rs` に反映した。`objstm-lin-openaction-pre
 （`/OpenAction` action dict を source ObjStm に保持し、JS stream は plain）を
 `cmp_linearize_objstm_tests.rs::openaction_preserve_objstm_byte_identical_to_qpdf` で
 qpdf 11.9.0 と full-byte 比較し、container-before-plain の part4 順序を固定する。
+
+## 12.4.4 で残っている既知の差
+
+oracle を 12.4.4 に切り替えた時点で、次の挙動は qpdf 12.4.4 と一致しない。
+
+- **0 ページ入力での segfault**: `--pages` の source や `--overlay`/`--underlay`
+  の書き込み先が 0 ページだと qpdf 12.4.4 は segmentation fault で落ちる。flpdf は
+  診断を出して終了する（⚪? `dev:zero-page-crash`）。
+- **AP 生成の `use_count > 3` コピー**: `generateTextAppearance` は AS stream を
+  共有する widget が多いとき複製してから書き換える（`QPDFFormFieldObjectHelper.cc`
+  の `use_count` 分岐）。flpdf はこの複製を移植しておらず、共有 AS をそのまま書き換える。
+- **`--linearize` の後に `--qdf`、stream を 1 つも持たない文書**: qpdf は QDF 形式の
+  linearized file を書く。flpdf は part 4/6/9 の件数チェック（stream がある場合の
+  エラー）だけを移植しており、stream の無い文書では通常の linearized 出力になる
+  （`linearization/writer.rs` の `qpdf-deviation` マーカー）。
+- **API で source ObjStm を新しい世代の null で置き換えた場合**: qpdf 12.4.4 は
+  `/Root -1 0 R` の xref stream だけを書き、自分でも開けないファイルになる。flpdf は
+  11.9.0 の結果を維持する（`compressible_object_owner_tests.rs`）。
 
 ## 1. オブジェクトモデル
 
@@ -1917,21 +1934,12 @@ V5R6 128）と `--password-is-hex-key`（4 長）を `--copy-encryption` / prese
 空のままなので qpdf は空パスワードから鍵を導出し、qpdf 自身の出力が qpdf 自身の
 `--check` を通らなくなるが、CLAUDE.md の oracle 方針に従い flpdf もその出力を再現する。
 
-**2026-09-26 (`flpdf-ehl7u`) provider boundary update**: V=4 donor の
-`/Length 040` は 5-byte file key から 14-byte per-object AES key を生む。
-qpdf passes that key to its AES-128 provider, which reads 16 bytes for every
-length other than 24/32 (`QPDFCrypto_gnutls.cc:197-213`,
-`QPDFCrypto_openssl.cc:225-241`). The final bytes are undefined in qpdf.
-flpdf now passes raw keys to the shared `PlAesPdf` provider and zero-fills only
-the missing tail, avoiding an out-of-bounds read while preserving qpdf's
-AES-128 fallback. On the pinned GnuTLS qpdf build, two runs with `--static-id`
-and `--static-aes-iv` on the `/Length 040` donor were byte-identical and flpdf
-matched them. `copy_encryption_uses_qpdf_provider_fallback_for_a_short_object_key`
-covers the password-derived key, while
-`raw_five_byte_hex_key_matches_repeatable_qpdf_output` covers the raw
-`--password-is-hex-key` route; both compare bytes only when qpdf repeats
-stably. For 1-byte R=6 raw keys, qpdf output changes across runs, so the test
-gates exit/stderr rather than claiming undefined ciphertext bytes.
+**qpdf 12.4.4 update**: `Pl_AES_PDF` now rejects every key that is not 16
+or 32 bytes long with `unsupported key length` (`Pl_AES_PDF.cc:22`), so the
+V=4 `/Length 040` donor (14-byte per-object AES key) and short raw hex keys
+fail the same way in qpdf and flpdf.
+`copy_encryption_rejects_a_short_aes_object_key_like_qpdf` and
+`raw_five_byte_hex_key_is_rejected_like_qpdf` pin the failure on both routes.
 
 | qpdf | 行 | flpdf | 状態 |
 |---|---|---|---|
@@ -2744,6 +2752,13 @@ markerをこちらにも複製した——1つの deviationに対応する実装
 経由して検証する。
 
 ### `--pages` zero-page source diagnostic (`flpdf-7fut9`, 2026-09-20)
+
+**qpdf 12.4.4 update**: qpdf 12.4.4 crashes on this input with a
+segmentation fault instead of leaking the `std::out_of_range` text, so qpdf
+no longer produces a diagnostic or an exit status here. flpdf keeps its
+`document has no pages` diagnostic and exit status 2
+(`zero_page_pages_source_is_rejected_where_qpdf_crashes`). The same applies to
+`--overlay`/`--underlay` into a zero-page destination.
 
 qpdf 11.9.0 の `handlePageSpecs`（`libqpdf/QPDFJob.cc:2360-2632`）は
 0ページの文書を `--pages` の source に選んだときのempty-selectionガードを
@@ -4407,7 +4422,7 @@ byte golden の無い書き込み経路は安全に移動できない。🔀 行
 | null 可視性 | `cmp_null_visibility_tests` ✅ | — |
 | QDF | 🟡 **部分的にあり**（下記）。`job::overlay::byte_gate` の QDF 12 件を含む | 🟡 `cli_byte_identical_overlay.rs` の QDF 3 件 |
 | 暗号化出力 | ❌ library 単体の gate 無し（CLI 列の gate が library の暗号化経路を通る） | ✅ `encryption_byte_gate`（R2 / R3 / R4 の暗号化、R5 / R6 は qpdf が鍵と salt を乱数で作るため commit 済み qpdf 出力からの `--copy-encryption`、AESv3 復号。qpdf 11.9.0 golden と比較、CI 列挙済み）＋ `encrypt_cli_tests` の 2 件 |
-| PDF incremental append: not applicable | qpdf 11.9.0 has no incremental append writer; `/Prev` is reader-side xref history | flpdf `PdfWriter` always emits a fresh full rewrite; reader-side `/Prev` parsing remains |
+| PDF incremental append: not applicable | qpdf 12.4.4 has no incremental append writer; `/Prev` is reader-side xref history | flpdf `PdfWriter` always emits a fresh full rewrite; reader-side `/Prev` parsing remains |
 
 ### QDF の既存カバレッジ（部分的）
 
@@ -4473,6 +4488,7 @@ CI で走らない。ファイル全体が gated な 11 件は全て列挙済み
 | ⚪? `dev:fix-qdf-regex` | fix-qdf の `std::regex` 行パターン → 手書きのバイト照合（`qdf_fix.rs` の `match_*`） | — | 無し（同じ行を同じ捕捉で受理する） |
 | ⚪? `dev:libstdcxx-diagnostics` | qpdf が漏らす libstdc++ 例外文言の置換（`job/argv.rs`、`job/page_plan.rs`） | — | 診断文言のみ |
 | ⚪? `dev:dct-diagnostics` | libjpeg-turbo-rs の一般診断が system libjpeg と異なりうる（`pipeline/dct.rs` の `qpdf-deviation` マーカー） | — | 診断文言のみ |
+| ⚪? `dev:zero-page-crash` | qpdf 12.4.4 が segfault する 0 ページ入力（`--pages` source、`--overlay`/`--underlay` 先）で flpdf は診断を出して終了する（`job/page_plan.rs`、`job/overlay.rs`） | — | qpdf は出力も診断も無し |
 
 配列・辞書の `ArrayItemCursor` / `DictItemCursor` もこの ObjectHandle 境界で qpdf の identity を保持する。qpdf の `operator*` は内部 `ivalue` への参照を返すため C++ の `auto&` はカーソル移動を観測するが、コピーされた `QPDFObjectHandle` は選択 child の shared identity を保ったまま移動後も安定する。Rust の `current()` は安全な値返却 API なので後者に対応し、移動後は新しい `current()` を読む。辞書は qpdf の visible key snapshot を維持し、snapshot 内の削除済み key は initialized null、非辞書 receiver は qpdf の contextual warning/null contract、snapshot end だけが uninitialized を返す（`libqpdf/QPDFObjectHandle.cc:2398-2561`; `qpdf/test_driver.cc:1418-1434`）。
 

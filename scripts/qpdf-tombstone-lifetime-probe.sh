@@ -9,7 +9,7 @@ fi
 repo_root="$(cd "$(dirname "$0")/.." && pwd -P)"
 qpdf_source="$("${repo_root}/scripts/fetch-qpdf-source.sh" --print-path)"
 qpdf_source="$(cd "${qpdf_source}" && pwd -P)"
-qpdf_commit="3b97c9bd266b7c32ea36d3536e22dab77412886d"
+qpdf_commit="007cd91a12f33407b403da68f8610afaf9eefca5"
 runtime_qpdf="/usr/bin/qpdf"
 
 check_source_pin() {
@@ -31,12 +31,12 @@ check_source_clean() {
 check_runtime_oracle() {
   local runtime_version
   if [[ ! -x "${runtime_qpdf}" ]]; then
-    echo "qpdf-tombstone-lifetime-probe.sh: /usr/bin/qpdf is not qpdf 11.9.0" >&2
+    echo "qpdf-tombstone-lifetime-probe.sh: /usr/bin/qpdf is not qpdf 12.4.4" >&2
     return 1
   fi
   runtime_version="$("${runtime_qpdf}" --version | head -n 1)"
-  if [[ "${runtime_version}" != "qpdf version 11.9.0" ]]; then
-    echo "qpdf-tombstone-lifetime-probe.sh: /usr/bin/qpdf is not qpdf 11.9.0" >&2
+  if [[ "${runtime_version}" != "qpdf version 12.4.4" ]]; then
+    echo "qpdf-tombstone-lifetime-probe.sh: /usr/bin/qpdf is not qpdf 12.4.4" >&2
     return 1
   fi
 }

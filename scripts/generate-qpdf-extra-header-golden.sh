@@ -21,7 +21,7 @@ output_pdf="$2"
 header_text="$3"
 qpdf_source="$("${repo_root}/scripts/fetch-qpdf-source.sh" --print-path)"
 qpdf_source="$(cd "${qpdf_source}" && pwd -P)"
-qpdf_commit="3b97c9bd266b7c32ea36d3536e22dab77412886d"
+qpdf_commit="007cd91a12f33407b403da68f8610afaf9eefca5"
 
 check_source_state() {
     local actual_commit

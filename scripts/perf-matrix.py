@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 
 
 ROOT = Path(__file__).resolve().parents[1]
-QPDF_COMMIT = "3b97c9bd266b7c32ea36d3536e22dab77412886d"
+QPDF_COMMIT = "007cd91a12f33407b403da68f8610afaf9eefca5"
 GENERATED_FAMILIES = ("pages", "content", "objects", "stream")
 SIZES = [100, 1000, 5000]
 STREAM_MIB = [1, 8, 32]
@@ -472,8 +472,8 @@ def main():
         parser.error("operations must be distinct names from " + ",".join(OPERATIONS))
     qpdf = args.qpdf.resolve()
     version = capture([qpdf, "--version"])
-    if not version.startswith("qpdf version 11.9.0\n"):
-        parser.error("qpdf 11.9.0 is required")
+    if not version.startswith("qpdf version 12.4.4\n"):
+        parser.error("qpdf 12.4.4 is required")
     time_version = capture(["/usr/bin/time", "--version"])
     if "GNU" not in time_version:
         parser.error("Linux GNU time is required")

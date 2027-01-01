@@ -9,7 +9,7 @@ Each entry ID matches the beads issue that raised the question (mostly epic
 ## Policy (supersedes earlier "observable" decisions)
 
 The pre-v1.0 policy in `CLAUDE.md` is **qpdf byte-identical**: any byte that
-differs from qpdf 11.9.0 is an flpdf bug. Earlier versions of this registry
+differs from qpdf 12.4.4 (11.9.0 before the 2027-01 pin move) is an flpdf bug. Earlier versions of this registry
 accepted "observable" (structural / semantic) equivalence for several
 writers. Those decisions predate the policy and are void; every entry below
 has been re-evaluated against it. The only byte-changing exception is the

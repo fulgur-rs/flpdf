@@ -11,7 +11,7 @@ import sys
 
 
 MIRROR_START = "//! Mirrors qpdf "
-MIRROR_VERSION = "11.9.0"
+MIRROR_VERSION = "12.4.4"
 CORRESPONDENCE_PREFIX = "//! qpdf correspondence: "
 QPDF_PATH_RE = re.compile(r"libqpdf/[A-Za-z0-9_+-]+\.cc")
 RUST_WHITESPACE_CHARS = (

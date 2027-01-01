@@ -3,7 +3,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd -P)"
 qpdf_source="$(cd "$("${repo_root}/scripts/fetch-qpdf-source.sh" --print-path)" && pwd -P)"
-qpdf_commit="3b97c9bd266b7c32ea36d3536e22dab77412886d"
+qpdf_commit="007cd91a12f33407b403da68f8610afaf9eefca5"
 build_dir=
 build_dir_fd=
 build_dir_fd_path=
