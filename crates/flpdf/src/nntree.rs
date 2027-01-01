@@ -2649,6 +2649,12 @@ impl<K: TreeKey> NNTree<K> {
                         descended = true;
                         break;
                     }
+                    if cursor.path.is_empty() {
+                        // The revisit stop cleared the path, which ends qpdf's
+                        // `while (!path.empty())` loop and the iteration
+                        // (`libqpdf/NNTree.cc:104-115`).
+                        return Ok(());
+                    }
                 }
                 if descended {
                     break;
