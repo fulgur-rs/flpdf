@@ -7,6 +7,152 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0](https://github.com/fulgur-rs/flpdf/compare/v0.11.0...v0.12.0) - 2027-01-02
+
+### Other
+
+- Strip CRs from qpdf's stderr in the overlong xref offset test
+- Run the page-rebuild oracle probe against qpdf 12.4.4
+- Ignore a job-JSON linearize after --qdf, and link the oracle into /usr/bin
+- Drop the object-stream skip from the linearized part check
+- Cover the 12.4.4 linearize-then-qdf parts, empty input names and malformed /ID
+- Keep each appearance font merge step on its own statement
+- Move the tests to the qpdf 12.4.4 oracle
+- Port the qpdf 12.4.4 behaviour the qtest corpus does not pin
+- Switch the qpdf oracle pin to 12.4.4
+- Keep the traversal result check on an executed line
+- Grow the stack in the AcroForm field traversal
+- Move the form-field walk tests to qpdf 12.4.4's behaviour
+- Port qpdf 12.4.4's form-field walks and AcroForm traversal
+- End name/number tree iteration when the revisit stop clears the path
+- Format the replace-input path test
+- Keep the RC4 module's Mirrors line at the pinned qpdf 11.9.0
+- Move the stream-length and empty RC4 key tests to qpdf 12.4.4's behaviour
+- Cover the cloned cursor, create_new_file errors and the no-input temp name
+- Test the qpdf 12.4.4 behaviour against recorded qpdf 12.4.4 output
+- Port the qpdf 12.4.4 security fixes in reading, linearization checks and jobs
+- Fix rustdoc warnings in the test_completion and helper get docs
+- Test inspection of startxref failures with recovery suppressed
+- Let inspection mode reconstruct after a startxref failure
+- Test inspection mode against qpdf 12.4.3's test_driver 101 output
+- Port qpdf 12.4.3 inspection mode
+- Mark two closing braces that LLVM gives zero-count regions
+- Read live generations only when an outline container needs one
+- Route generated outline object streams to the first page under UseOutlines
+- Re-measure the page-private allocation bounds after grouping by page
+- Group other-page-private units by page once in the linearization plan
+- Keep the lin_data qpdf correspondence on one line and regenerate the module doc index
+- Rebuild the object-stream page fixture with a real content stream
+- Mark the outline-items-only hint start as unreachable for coverage
+- Cover the 12.4.3 linearization check and layout paths
+- Mark the linearization plan's unreachable Lin fallbacks for coverage
+- Move linearization tests to qpdf 12.4.3 layouts
+- Lay out linearized files from qpdf 12.4.3 linearization categories
+- Test the qpdf 12.4.3 linearization check and part dump
+- Port qpdf 12.4.3 linearization categories and part assignment
+- Test the Pipeline convenience writers and test_driver 62
+- Add qpdf's Pipeline convenience writers and port test_driver 62
+- Cover root-metadata lookups without a catalog and the first-Crypt stop
+- Look up the catalog /Metadata silently when testing for root metadata
+- Update tests for the qpdf 12.4.3 root-metadata and crypt-array rules
+- Skip the null /Type lookup when testing for root metadata
+- Treat only the catalog's /Metadata stream as cleartext metadata
+- Keep one-element /FlateDecode filter arrays compressed like qpdf 12.4.3
+- Format the --jpeg-quality port with rustfmt
+- Test --jpeg-quality and image dimensions against qpdf 12.4.3
+- Port qpdf 12.4.3 --jpeg-quality and image dimension handling
+- Drop imports left unused by the completion test removal
+- Test the qpdf 12.4.3 zopfli checks and completion scripts
+- Port qpdf 12.4.3 zopfli checks and completion scripts
+- Test the qpdf 12.4.3 /Annots cleanup and document it
+- Move tests to the qpdf 12.4.3 annotation and /Pages warning behaviour
+- Clean up /Annots on the repeated page copy like qpdf 12.4.3
+- Port qpdf 12.4.3 annotation-copy, rotation and choice-list changes
+- Test validator errors, dictionary destinations and sibling kids
+- Leave a sibling name/number tree kid as qpdf finds it
+- Move name/number tree tests to qpdf 12.4.3 behaviour
+- Port qpdf 12.4.3 name/number tree validation
+- Test the --remove-* options against qpdf 12.4.3 output
+- Port qpdf 12.4.3 --remove-acroform/info/metadata/structure
+- Parse each page input's ranges right after opening it
+- Repair the page list before the --pages shared-resource check
+- Format the page-input order changes
+- Mark the preflight calls llvm-cov attributes to their delimiters
+- Move verbose --pages expectations to qpdf 12.4.3
+- Test the qpdf 12.4.3 page-input order
+- Open --pages inputs in qpdf 12.4.3's order
+- Move rotation tests to qpdf 12.4.3
+- Port qpdf 12.4.3 --rotate angle handling
+- Use the last page spec once when storing its --pages password
+- Move argument tests to qpdf 12.4.3 checks
+- Port qpdf 12.4.3 argument checks
+- Mark fix-qdf's never-empty xref list branch
+- Classify qdf_fix.rs and mark its deviation as pending
+- Cover fix-qdf's object stream dictionary without a stream
+- Add fix-qdf unit and CLI tests
+- Move the fix-qdf tests to qpdf 12.4.3 results
+- Port qpdf 12.4.3 fix-qdf line for line
+- Merge pull request #2565 from fulgur-rs/claude/project-thread-ewisi4
+- Merge pull request #2564 from fulgur-rs/chore/rust-1.101.0
+- cover offset resolver delegation and integer token boundaries
+- Pin the development toolchain to Rust 1.101.0
+- Merge remote-tracking branch 'origin/main' into claude/project-thread-ewisi4
+- Test the stream filter plan's non-stream rejection
+- Cover the parser-object owner stub and mark the re-checked stream dictionary as unreachable
+- Move tests to qpdf 12.4.3's empty-stream and dangling-reference output
+- Port qpdf 12.4.3 Objects::getObjectForParser
+- Port qpdf 12.4.3's empty-stream rule in the writer
+- Cover a missing --global terminator, a late startxref past EOF, an unparsable xref stream and getRoot without a trailer
+- Mark the --global and late-startxref warning-sink edges as untestable
+- Read the late-startxref xref through its live window and keep its trailer
+- Expect qpdf 12.4.3's linearization dictionary offset in tests
+- Port qpdf 12.4.3 late-startxref xref recovery
+- Port qpdf 12.4.3 global limits, linearization probe and xref stream caching
+- Give the PNG oracle overflow case a row qpdf 12.4.3 rejects
+- Note the writer probe branch that cannot run without an outer filter
+- Cover the writer probe's qpdf 12.4.3 retry paths
+- Move tests to qpdf 12.4.3 stream writing and xref filtering
+- Port qpdf 12.4.3 stream writing and object-ID checks
+- Give the xref-stream deterministic-ID fixture page a /Resources dictionary
+- Give test pages a /Resources dictionary for the 12.4.3 repair
+- Repair a leaf page without inherited /Resources like qpdf 12.4.3
+- Drop an unneeded to_vec in the xref stream /Prev check
+- Test the check's outline helper diagnostics and the once-only loop warning
+- Add qpdf 12.4.3 check fixtures for outline loops
+- Mark the whole unreachable negative-seek fallback as uncovered
+- Move check tests to qpdf 12.4.3's no-pages error
+- Follow qpdf 12.4.3 doCheck: document helpers and the no-pages error
+- Follow qpdf 12.4.3 for a negative or non-integer /Prev
+- Move /usr/bin/qpdf-gated tests to qpdf 12.4.3 output
+- Cover more 12.4.3 recovery paths with qpdf 12.4.3 output
+- Make the 12.4.3 insertXrefEntry port infallible
+- Compare damaged inputs with qpdf 12.4.3's --check
+- Fix the 12.4.3 recovery paths found by damaged-input tests
+- Fix the Quality checks for the 12.4.3 xref and page tree ports
+- Move page tree tests to qpdf 12.4.3's getAllPages
+- Port qpdf 12.4.3's getAllPages
+- Gate reconstruct_xref's catalog search on qpdf's parsed state
+- Move tests to qpdf 12.4.3's xref reconstruction
+- Port qpdf 12.4.3's reconstruct_xref
+- Move more tests to qpdf 12.4.3's open-time page tree check
+- Port qpdf 12.4.3's getRoot read and test_driver 73
+- Give test fixtures a Catalog with a page tree, as qpdf 12.4.3 requires
+- Check the page tree at the end of parsing like qpdf 12.4.3
+- Prefix parser warnings with the caller's object description
+- Port qpdf 12.4.3's xref stream validation and entry registration
+- Merge branch 'claude/project-thread-ewisi4' into local/reconstruct-12
+- Fix the Quality checks for the 12.4.3 parser port
+- Fold qpdf's max_bad_count decrement into one condition
+- Cover the 12.4.3 parser's recovery and limit paths
+- Port qpdf 12.4.3's object parser error handling
+- Keep self replacements and self-parented descriptions finite
+- assert the target keeps the reference after either swap order
+- cover reference type codes and reversed reference swaps
+- Store object values in one slot like qpdf 12's QPDFObject
+- compare the qpdf .out fixtures with normalized newlines
+- cover the bit-stream overflow arm of the hint-table error mapping
+- Fix the crashes on qpdf 12.4.3's bound-checks 5/6 and qpdf-json 113
+
 ## [0.11.0](https://github.com/fulgur-rs/flpdf/compare/v0.10.0...v0.11.0) - 2026-12-24
 
 ### Added
