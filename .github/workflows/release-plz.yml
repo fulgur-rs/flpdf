@@ -102,7 +102,7 @@ jobs:
           rustup toolchain install
           rustup target add ${{ matrix.target }}
 
-      - uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
+      - uses: Swatinem/rust-cache@40880b8e0c0c94957362ab1608d2c2b424e2f026
         with:
           shared-key: ${{ matrix.target }}-release
           save-if: false
@@ -135,7 +135,7 @@ jobs:
         shell: pwsh
         run: Compress-Archive -Path "target/${{ matrix.target }}/release/flpdf.exe" -DestinationPath "flpdf-v${{ needs.setup.outputs.version }}-${{ matrix.target }}.zip"
 
-      - uses: actions/upload-artifact@v7.0.1
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: flpdf-${{ matrix.target }}
           path: flpdf-v${{ needs.setup.outputs.version }}-${{ matrix.target }}.*
@@ -148,7 +148,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8.0.1
+      - uses: actions/download-artifact@v8.0.2
         with:
           path: artifacts
           pattern: flpdf-*
@@ -156,7 +156,7 @@ jobs:
 
       - name: Generate App token for release publish
         id: app-token
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           app-id: ${{ secrets.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
@@ -299,7 +299,7 @@ jobs:
       # off by hand. Requires the App to have Pull requests + Contents: R/W.
       - name: Generate App token for the Release PR
         id: app-token
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           app-id: ${{ secrets.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
@@ -323,7 +323,7 @@ jobs:
       - name: Set up Rust
         run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
+      - uses: Swatinem/rust-cache@40880b8e0c0c94957362ab1608d2c2b424e2f026
         with:
           shared-key: release-plz
           save-if: false
@@ -339,7 +339,7 @@ jobs:
         run: bash scripts/ci-apt-install.sh libjpeg-dev
 
       - name: Run release-plz release-pr
-        uses: release-plz/action@v0.5.138
+        uses: release-plz/action@v0.5.149
         with:
           command: release-pr
         env:
@@ -382,7 +382,7 @@ jobs:
       # workflows (e.g. a future binaries workflow on release:published).
       - name: Generate App token for tag/release push
         id: app-token
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           app-id: ${{ secrets.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
@@ -403,7 +403,7 @@ jobs:
       - name: Set up Rust
         run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
+      - uses: Swatinem/rust-cache@40880b8e0c0c94957362ab1608d2c2b424e2f026
         with:
           shared-key: release-plz
           save-if: false
@@ -412,10 +412,10 @@ jobs:
       # environment) to crates.io and get a short-lived token back. No PAT stored.
       - name: Authenticate to crates.io
         id: crates-auth
-        uses: rust-lang/crates-io-auth-action@v1.0.5
+        uses: rust-lang/crates-io-auth-action@v1.0.6
 
       - name: Run release-plz release
-        uses: release-plz/action@v0.5.138
+        uses: release-plz/action@v0.5.149
         with:
           command: release
         env:
