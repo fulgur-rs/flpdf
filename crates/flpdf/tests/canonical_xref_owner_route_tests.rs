@@ -926,7 +926,7 @@ fn classic_xref_entry_with_an_overlong_offset_is_an_invalid_entry() {
         .expect("qpdf should spawn");
     assert_eq!(strict_qpdf.status.code(), Some(2));
     assert_eq!(
-        String::from_utf8_lossy(&strict_qpdf.stderr),
+        String::from_utf8_lossy(&strict_qpdf.stderr).replace("\r\n", "\n"),
         format!("qpdf: {invalid_entry}\n")
     );
     let qpdf = Command::new("qpdf")
