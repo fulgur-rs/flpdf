@@ -123,6 +123,20 @@ fn default_dct_matches_qpdf_sos_component_lookup_behavior() {
     ));
     let qpdf = filtered_data("qpdf", fixture);
     let flpdf = filtered_data(env!("CARGO_BIN_EXE_flpdf"), fixture);
+    // The qpdf 12.4.4 Windows release links a libjpeg that rejects this SOS
+    // component ID, while the Linux and macOS releases decode it. flpdf keeps
+    // the Linux oracle's behaviour on every platform.
+    if cfg!(windows) && qpdf.status.code() == Some(3) {
+        assert!(
+            String::from_utf8_lossy(&qpdf.stderr).contains("Invalid component ID 5 in SOS"),
+            "qpdf diagnostic: {}",
+            String::from_utf8_lossy(&qpdf.stderr)
+        );
+        assert_eq!(flpdf.status.code(), Some(0), "flpdf: {flpdf:?}");
+        assert_eq!(flpdf.stdout.len(), 5, "flpdf: {flpdf:?}");
+        assert!(flpdf.stderr.is_empty(), "flpdf: {flpdf:?}");
+        return;
+    }
     assert_eq!(flpdf.status.code(), qpdf.status.code(), "flpdf: {flpdf:?}");
     assert_eq!(flpdf.stdout, qpdf.stdout);
     let normalize_tool = |stderr: &[u8]| {
