@@ -1,0 +1,84 @@
+{
+  "version": 2,
+  "parameters": {
+    "decodelevel": "generalized"
+  },
+  "acroform": {
+    "fields": [
+      {
+        "alternativename": "b.two",
+        "annotation": {
+          "annotationflags": 0,
+          "appearancestate": "",
+          "object": "6 0 R"
+        },
+        "choices": [],
+        "defaultvalue": null,
+        "fieldflags": 0,
+        "fieldtype": "/Tx",
+        "fullname": "b.two",
+        "ischeckbox": false,
+        "ischoice": false,
+        "isradiobutton": false,
+        "istext": true,
+        "mappingname": "b.two",
+        "object": "6 0 R",
+        "pageposfrom1": 1,
+        "parent": "5 0 R",
+        "partialname": "two",
+        "quadding": 0,
+        "value": null
+      },
+      {
+        "alternativename": "d.loop",
+        "annotation": {
+          "annotationflags": 0,
+          "appearancestate": "",
+          "object": "8 0 R"
+        },
+        "choices": [],
+        "defaultvalue": null,
+        "fieldflags": 0,
+        "fieldtype": "/Tx",
+        "fullname": "d.loop",
+        "ischeckbox": false,
+        "ischoice": false,
+        "isradiobutton": false,
+        "istext": true,
+        "mappingname": "d.loop",
+        "object": "8 0 R",
+        "pageposfrom1": 1,
+        "parent": "9 0 R",
+        "partialname": "loop",
+        "quadding": 0,
+        "value": null
+      },
+      {
+        "alternativename": "c.fixed",
+        "annotation": {
+          "annotationflags": 0,
+          "appearancestate": "",
+          "object": "10 0 R"
+        },
+        "choices": [],
+        "defaultvalue": null,
+        "fieldflags": 0,
+        "fieldtype": "/Tx",
+        "fullname": "c.fixed",
+        "ischeckbox": false,
+        "ischoice": false,
+        "isradiobutton": false,
+        "istext": true,
+        "mappingname": "c.fixed",
+        "object": "10 0 R",
+        "pageposfrom1": 1,
+        "parent": "7 0 R",
+        "partialname": "fixed",
+        "quadding": 0,
+        "value": null
+      }
+    ],
+    "hasacroform": true,
+    "needappearances": false
+  }
+}

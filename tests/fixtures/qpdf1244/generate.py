@@ -50,6 +50,11 @@ CASES = {
     "linearized-no-pages": ["--check-linearization", "linearized-no-pages.pdf"],
     # "." in --pages with --empty.
     "empty-pages-dot": ["--empty", "--pages", ".", "1", "--", "a.pdf"],
+    # The AcroForm field traversal (forms-*.pdf come from make-forms.py).
+    "forms-bad-fields": ["--json=2", "--json-key=acroform", "forms-bad-fields.pdf"],
+    "forms-kid-parents": ["--json=2", "--json-key=acroform", "forms-kid-parents.pdf"],
+    "forms-deep": ["--json=2", "--json-key=acroform", "forms-deep.pdf"],
+    "forms-long-names": ["--json=2", "--json-key=acroform", "forms-long-names.pdf"],
 }
 
 

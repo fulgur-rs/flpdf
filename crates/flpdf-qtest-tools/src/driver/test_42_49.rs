@@ -1707,7 +1707,7 @@ mod tests {
     }
 
     #[test]
-    fn test_43_flushes_warnings_raised_during_field_consumption() {
+    fn test_43_removes_the_parent_of_a_field_its_parent_does_not_list() {
         let mut pdf = pdf_with_non_dictionary_field_parent();
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
@@ -1723,12 +1723,15 @@ mod tests {
         )
         .expect("run test 43");
 
-        assert!(stderr.windows(
-            b"operation for dictionary attempted on object of type integer: returning null for attempted key retrieval\n".len()
-        ).any(|window| {
-            window
-                == b"operation for dictionary attempted on object of type integer: returning null for attempted key retrieval\n"
-        }));
+        // qpdf 12.4.4 removes a top-level field's /Parent when the parent
+        // does not list it as a kid (`QPDFAcroFormDocumentHelper.cc:458-466`).
+        let warning: &[u8] = b"encountered a top-level field with an invalid /Parent entry while traversing /AcroForm; removing /Parent\n";
+        assert!(stderr
+            .windows(warning.len())
+            .any(|window| window == warning));
+        assert!(stdout
+            .windows(b"  Parent: none\n".len())
+            .any(|window| window == b"  Parent: none\n"));
     }
 
     #[test]

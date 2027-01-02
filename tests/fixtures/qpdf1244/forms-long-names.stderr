@@ -1,0 +1,13 @@
+WARNING: forms-long-names.pdf, object 12 0 at offset 4719: fully qualified name of form field is longer than 4096 bytes; using a truncated name
+WARNING: forms-long-names.pdf, object 13 0 at offset 5279: fully qualified name of form field is longer than 4096 bytes; using a truncated name
+WARNING: forms-long-names.pdf, object 14 0 at offset 5839: fully qualified name of form field is longer than 4096 bytes; using a truncated name
+WARNING: forms-long-names.pdf, object 15 0 at offset 6399: fully qualified name of form field is longer than 4096 bytes; using a truncated name
+WARNING: forms-long-names.pdf, object 16 0 at offset 6959: fully qualified name of form field is longer than 4096 bytes; using a truncated name
+WARNING: forms-long-names.pdf, object 17 0 at offset 7519: fully qualified name of form field is longer than 4096 bytes; using a truncated name
+WARNING: forms-long-names.pdf, object 18 0 at offset 8079: fully qualified name of form field is longer than 4096 bytes; using a truncated name
+WARNING: forms-long-names.pdf, object 19 0 at offset 8639: fully qualified name of form field is longer than 4096 bytes; using a truncated name
+WARNING: forms-long-names.pdf, object 20 0 at offset 9199: fully qualified name of form field is longer than 4096 bytes; using a truncated name
+WARNING: forms-long-names.pdf, object 21 0 at offset 9759: fully qualified name of form field is longer than 4096 bytes; using a truncated name
+WARNING: forms-long-names.pdf, object 22 0 at offset 10319: fully qualified name of form field is longer than 4096 bytes; using a truncated name
+WARNING: forms-long-names.pdf, object 23 0 at offset 10879: fully qualified name of form field is longer than 4096 bytes; using a truncated name
+qpdf: operation succeeded with warnings

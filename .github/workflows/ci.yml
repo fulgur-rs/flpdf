@@ -847,7 +847,7 @@ jobs:
           save-if: false
 
       - name: Run the qtest survey on the qpdf 12.4.4 corpus
-        uses: fulgur-rs/flpdf-qtest@9040875cd28822f308cc2714510a71017311c338 # qpdf 12.4.4 corpus (#204)
+        uses: fulgur-rs/flpdf-qtest@57601afd0ae6abc9723aae866d1faf2875523328 # qpdf 12.4.4 corpus (flpdf-qtest #204)
         with:
           upstream: v12.4.4
           # bound-checks 5/6 make flpdf reserve about 6 GiB on this corpus;

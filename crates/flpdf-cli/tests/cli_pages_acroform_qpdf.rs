@@ -2379,29 +2379,14 @@ fn original_direct_widget_dropped_sibling_page_is_not_repaired() {
 }
 
 #[test]
-fn scalar_parent_field_warnings_match_qpdf_during_page_pruning() {
-    if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
-        return;
-    }
-
+fn scalar_parent_field_is_removed_like_qpdf_12_4_4_during_page_pruning() {
+    // qpdf 12.4.4 removes a top-level field's /Parent that does not list it
+    // (`QPDFAcroFormDocumentHelper.cc:458-466`), so the scalar /Parent no
+    // longer reaches the getKeyIfDict warnings qpdf 11.9.0 printed. Checked
+    // against qpdf 12.4.4 `primary.pdf --pages . 1 -- out.pdf`.
     let temp = tempfile::tempdir().expect("temporary directory");
     let primary = temp.path().join("primary.pdf");
     std::fs::write(&primary, acroform_scalar_parent_field_pdf()).expect("write primary");
-
-    let qpdf_output = temp.path().join("qpdf.pdf");
-    let qpdf = Shell::new(QPDF)
-        .arg(&primary)
-        .args(["--pages", ".", "1", "--"])
-        .arg(&qpdf_output)
-        .output()
-        .expect("qpdf should spawn");
-    assert_eq!(
-        qpdf.status.code(),
-        Some(3),
-        "qpdf stderr: {:?}",
-        qpdf.stderr
-    );
 
     let flpdf_output = temp.path().join("flpdf.pdf");
     let flpdf = Command::cargo_bin("flpdf")
@@ -2413,24 +2398,22 @@ fn scalar_parent_field_warnings_match_qpdf_during_page_pruning() {
         .expect("flpdf should spawn");
     assert_eq!(
         flpdf.status.code(),
-        qpdf.status.code(),
+        Some(3),
         "flpdf stderr: {:?}",
         flpdf.stderr
     );
 
-    let warning_lines = |stderr: &[u8]| {
-        String::from_utf8_lossy(stderr)
-            .lines()
-            .filter(|line| line.starts_with("WARNING:"))
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    };
+    let warnings: Vec<_> = String::from_utf8_lossy(&flpdf.stderr)
+        .lines()
+        .filter(|line| line.starts_with("WARNING:"))
+        .map(str::to_owned)
+        .collect();
     assert_eq!(
-        warning_lines(&flpdf.stderr),
-        warning_lines(&qpdf.stderr),
-        "a scalar /Parent follows qpdf's warning-producing getKeyIfDict path; qpdf stderr: {}; flpdf stderr: {}",
-        String::from_utf8_lossy(&qpdf.stderr),
-        String::from_utf8_lossy(&flpdf.stderr),
+        warnings,
+        [format!(
+            "WARNING: {}, object 6 0 at offset 317: encountered a top-level field with an invalid /Parent entry while traversing /AcroForm; removing /Parent",
+            primary.display()
+        )]
     );
 }
 

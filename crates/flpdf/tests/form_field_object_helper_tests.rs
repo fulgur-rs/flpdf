@@ -307,16 +307,11 @@ fn inherits_values_through_direct_parent_handles() {
 }
 
 #[test]
-fn fully_qualified_name_terminates_on_a_reciprocal_direct_parent_cycle() {
-    // qpdf's own `QPDFObjGen::set` cannot key a direct object (its
-    // `QPDFObjGen` is always `(0, 0)`), so a `/Parent` chain built entirely
-    // from direct dictionaries that reciprocally reference each other is
-    // never caught by the `seen` set -- in qpdf or here. Real PDF bytes
-    // cannot produce this shape (two direct values cannot mutually contain
-    // each other in a finite file), but the public `ObjectHandle::replace_key`
-    // API can construct it in memory, and `replace_key`'s own doc already
-    // records that gap. This must terminate with a bounded error rather than
-    // loop forever.
+fn walks_end_a_reciprocal_direct_parent_cycle_at_the_depth_limit() {
+    // Two direct dictionaries that name each other as /Parent can only be
+    // built in memory. qpdf 12.4.4's FormNode walks never record a direct
+    // object as seen, so the depth limit ends them: 100 parents for the
+    // root field and inherited values, 101 names for the qualified name.
     let bytes = doc(vec![(10, "<< /T (child) /Parent << /T (a) >> >>".into())]);
     let mut pdf = open(bytes);
     let field_ref = ObjectRef::new(10, 0);
@@ -329,54 +324,22 @@ fn fully_qualified_name_terminates_on_a_reciprocal_direct_parent_cycle() {
     direct_b.replace_key(b"/Parent", direct_a.clone()).unwrap();
 
     let mut field = FormFieldObjectHelper::new(field_ref, &mut pdf);
-    let error = field
-        .get_top_level_field()
-        .expect_err("the canonical top-level walk must bound direct cycles");
-    assert!(matches!(error, Error::Unsupported(ref message)
-        if message.contains("/Parent cycle of direct dictionaries")));
+    let (top_level, is_different) = field.get_top_level_field().unwrap();
+    assert!(top_level.is_same_object_as(&direct_b));
+    assert!(is_different);
 
-    let mut field = FormFieldObjectHelper::new(field_ref, &mut pdf);
-    let error = field
-        .get_fully_qualified_name()
-        .expect_err("a reciprocal direct /Parent cycle must not loop forever");
-    assert!(matches!(error, Error::Unsupported(ref message)
-        if message.contains("/Parent cycle of direct dictionaries")));
+    let name = field.get_fully_qualified_name().unwrap();
+    let parts: Vec<_> = name.split('.').collect();
+    assert_eq!(parts.len(), 101);
+    assert_eq!(parts[..2], ["b", "a"]);
+    assert_eq!(parts[99..], ["a", "child"]);
+    assert!(field.field_value().unwrap().is_none());
 }
 
 #[test]
-fn inherited_value_lookup_terminates_on_a_reciprocal_direct_parent_cycle() {
-    // Same reciprocal direct-cycle shape as
-    // `fully_qualified_name_terminates_on_a_reciprocal_direct_parent_cycle`,
-    // exercised through `resolve_inherited_handle_from` (backing
-    // `field_value`) instead. Neither direct dictionary defines `/V`, so the
-    // walk can never find a terminal value and must hit the direct-cycle
-    // guard.
-    let bytes = doc(vec![(10, "<< /Parent << /T (a) >> >>".into())]);
-    let mut pdf = open(bytes);
-    let field_ref = ObjectRef::new(10, 0);
-    let field = pdf.get_object_handle(field_ref);
-    field.try_is_scalar().unwrap();
-    let direct_a = field.try_get_key(b"/Parent").unwrap();
-    let direct_b =
-        ObjectHandle::dictionary(vec![(b"/T".to_vec(), ObjectHandle::string(b"b".to_vec()))]);
-    direct_a.replace_key(b"/Parent", direct_b.clone()).unwrap();
-    direct_b.replace_key(b"/Parent", direct_a.clone()).unwrap();
-
-    let mut field = FormFieldObjectHelper::new(field_ref, &mut pdf);
-    let error = field
-        .field_value()
-        .expect_err("a reciprocal direct /Parent cycle must not loop forever");
-    assert!(matches!(error, Error::Unsupported(ref message)
-        if message.contains("/Parent cycle of direct dictionaries")));
-}
-
-#[test]
-fn fully_qualified_name_resolves_a_long_acyclic_direct_parent_chain() {
-    // A direct-only `/Parent` chain longer than `DEFAULT_MAX_PAGE_TREE_DEPTH`
-    // (100) is a legitimate acyclic shape, not a pathological one -- this
-    // codebase's own parser accepts direct nesting up to depth 500
-    // (`parser.rs`). The direct-cycle guard must bound an actual repeat, not
-    // depth, so a 150-level acyclic direct chain must resolve.
+fn fully_qualified_name_keeps_the_nearest_101_names_of_a_long_parent_chain() {
+    // qpdf 12.4.4's FormNode::fully_qualified_name takes the field and at
+    // most 100 ancestors (`QPDFFormFieldObjectHelper.cc:219`).
     let bytes = doc(vec![(10, "<< /T (leaf) >>".into())]);
     let mut pdf = open(bytes);
     let field_ref = ObjectRef::new(10, 0);
@@ -402,17 +365,14 @@ fn fully_qualified_name_resolves_a_long_acyclic_direct_parent_chain() {
     let mut field = FormFieldObjectHelper::new(field_ref, &mut pdf);
     let name = field
         .get_fully_qualified_name()
-        .expect("a long acyclic direct /Parent chain must resolve, not error");
-    assert_eq!(name, expected_parts.join("."));
+        .expect("a long direct /Parent chain is read");
+    assert_eq!(name, expected_parts[expected_parts.len() - 101..].join("."));
 }
 
 #[test]
-fn field_value_resolves_a_long_acyclic_direct_parent_chain() {
-    // Same chain shape as
-    // `fully_qualified_name_resolves_a_long_acyclic_direct_parent_chain`, but
-    // exercised through `resolve_inherited_handle_from` (backing
-    // `field_value`): a genuinely acyclic direct chain past the old depth
-    // bound must still resolve the terminal `/V`.
+fn field_value_is_not_inherited_from_beyond_100_parents() {
+    // qpdf 12.4.4's FormNode::inherited looks at most 100 parents up
+    // (`QPDFFormFieldObjectHelper.cc:101`).
     let bytes = doc(vec![(10, "<< >>".into())]);
     let mut pdf = open(bytes);
     let field_ref = ObjectRef::new(10, 0);
@@ -429,11 +389,7 @@ fn field_value_resolves_a_long_acyclic_direct_parent_chain() {
     field.replace_key(b"/Parent", parent).unwrap();
 
     let mut field = FormFieldObjectHelper::new(field_ref, &mut pdf);
-    let value = field
-        .field_value()
-        .expect("a long acyclic direct /Parent chain must resolve, not error")
-        .and_then(|value| value.as_string());
-    assert_eq!(value, Some(b"top-value".to_vec()));
+    assert!(field.field_value().unwrap().is_none());
 }
 
 #[test]
@@ -489,7 +445,11 @@ fn name_walkers_terminate_on_parent_cycles() {
     ]);
     let mut pdf = open(bytes);
     let mut field = FormFieldObjectHelper::new(ObjectRef::new(10, 0), &mut pdf);
-    assert_eq!(field.get_fully_qualified_name().unwrap(), "parent.child");
+    // Loop detection starts at depth ten, so the walk takes 11 names.
+    assert_eq!(
+        field.get_fully_qualified_name().unwrap(),
+        "child.parent.child.parent.child.parent.child.parent.child.parent.child"
+    );
 }
 
 #[test]
@@ -843,7 +803,8 @@ fn get_top_level_field_stops_when_a_parent_chain_returns_to_a_seen_handle() {
     let (top, is_different) = FormFieldObjectHelper::new(ObjectRef::new(10, 0), &mut pdf)
         .get_top_level_field()
         .unwrap();
-    assert_eq!(top.object_ref(), Some(ObjectRef::new(10, 0)));
+    // Loop detection starts at depth ten and stops on the 12th step.
+    assert_eq!(top.object_ref(), Some(ObjectRef::new(11, 0)));
     assert!(is_different);
 }
 
@@ -1889,12 +1850,10 @@ fn radio_keeps_direct_children_without_appearance_or_grandchildren() {
 }
 
 #[test]
-fn get_top_level_field_has_no_depth_limit_and_reaches_the_terminal_value() {
-    // qpdf's `getTopLevelField` (`QPDFFormFieldObjectHelper.cc:35-46`) climbs
-    // `/Parent` with a pure cycle guard and no depth bound. A 101-level
-    // indirect chain (deeper than the unrelated page-tree depth limit that
-    // used to be misapplied here) must resolve to its terminal node, the
-    // same way `field_value_reference`'s inherited-value walk already does.
+fn get_top_level_field_climbs_at_most_100_parents() {
+    // qpdf 12.4.4's FormNode::root_field stops after 100 parents
+    // (`QPDFFormFieldObjectHelper.cc:77`), and inherited values are looked
+    // up no further.
     let mut objects = Vec::new();
     for number in 10..=111 {
         let dictionary = if number == 111 {
@@ -1909,14 +1868,14 @@ fn get_top_level_field_has_no_depth_limit_and_reaches_the_terminal_value() {
 
     let (top_level, is_different) = FormFieldObjectHelper::new(ObjectRef::new(10, 0), &mut pdf)
         .get_top_level_field()
-        .expect("a long acyclic indirect /Parent chain must resolve, not error");
-    assert_eq!(top_level.object_ref(), Some(ObjectRef::new(111, 0)));
+        .expect("a long /Parent chain is read");
+    assert_eq!(top_level.object_ref(), Some(ObjectRef::new(110, 0)));
     assert!(is_different);
 
     let field_value_reference = FormFieldObjectHelper::new(ObjectRef::new(10, 0), &mut pdf)
         .field_value_reference()
         .unwrap();
-    assert_eq!(field_value_reference, Some(ObjectRef::new(112, 0)));
+    assert_eq!(field_value_reference, None);
 }
 
 #[test]

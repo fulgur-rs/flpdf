@@ -22,3 +22,11 @@ current directory and prints every object it found;
 (`qpdf/qtest/name-number-trees.test`). `test_driver 104` iterates a name tree
 whose nodes are reachable more than once, and moves back and forth through a
 valid one.
+
+`issue-5fxp.pdf`, `issue-5fxp.out`, `issue-1846.pdf`, `issue-1846.out` and
+`issue-5fxpa.out` are copied the same way from qpdf 12.4.4
+(`qpdf/qtest/interactive-form.test`). `test_driver 103` prints the fully
+qualified name of a field below a `/Parent` chain deeper than qpdf follows,
+and traverses top-level fields whose `/Parent` does not list them;
+`test_driver 105` builds fields with very long names in `minimal.pdf` and
+prints their truncated fully qualified names.

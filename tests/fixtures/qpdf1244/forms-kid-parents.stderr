@@ -1,0 +1,5 @@
+WARNING: forms-kid-parents.pdf, object 6 0 at offset 382: while traversing /AcroForm found field with two parents
+WARNING: forms-kid-parents.pdf, object 6 0 at offset 382: loop detected while traversing /AcroForm
+WARNING: forms-kid-parents.pdf, object 8 0 at offset 522: loop detected while traversing /AcroForm
+WARNING: forms-kid-parents.pdf, object 10 0 at offset 657: encountered invalid /Parent entry while traversing /AcroForm; correcting
+qpdf: operation succeeded with warnings
