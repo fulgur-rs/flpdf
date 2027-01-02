@@ -1136,10 +1136,12 @@ fn job_json_file_directory_keeps_the_portable_flpdf_diagnostic() {
     assert_eq!(flpdf.status.code(), Some(2));
     assert_eq!(flpdf.stdout, qpdf.stdout);
     assert_ne!(flpdf.stderr, qpdf.stderr);
+    // The message comes from the C++ runtime that qpdf was built with: the
+    // distribution build reports `basic_string::_M_create`, the release
+    // archive that CI installs `std::bad_alloc`.
+    let contains = |needle: &[u8]| qpdf.stderr.windows(needle.len()).any(|w| w == needle);
     assert!(
-        qpdf.stderr
-            .windows(b"basic_string::_M_create".len())
-            .any(|window| window == b"basic_string::_M_create"),
+        contains(b"basic_string::_M_create") || contains(b"std::bad_alloc"),
         "qpdf's directory diagnostic should expose the libstdc++ artifact: {:?}",
         qpdf.stderr
     );
