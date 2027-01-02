@@ -406,6 +406,15 @@ impl JobConfiguration {
             self.json_decode_level_set = true;
         }
     }
+
+    /// qpdf 12.4.4 `Writer::Config::linearize(true)`, which every job route
+    /// (argv, job JSON) reaches through `QPDFJob::Config::linearize`: the
+    /// request is ignored once QDF mode is set (`QPDFWriter.cc:807-816`).
+    fn set_linearize(&mut self) {
+        if !self.writer.qdf_mode() {
+            self.linearize = true;
+        }
+    }
 }
 
 /// Build qpdf's initial job state.
@@ -2804,7 +2813,7 @@ impl Job {
             configuration.linearize_pass1 = Some(path_from_qpdf_json_bytes(&value));
         }
         if job_json_bare(&members, b"linearize")? {
-            configuration.linearize = true;
+            configuration.set_linearize();
         }
         if let Some(value) = job_json_string(&members, b"updateFromJson")? {
             configuration.update_from_json = Some(path_from_qpdf_json_bytes(&value));

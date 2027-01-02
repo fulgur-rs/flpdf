@@ -35,3 +35,15 @@ test "${actual}" = "${expected}"
 mkdir -p "${install_dir}"
 unzip -q "${archive}" -d "${install_dir}"
 printf '%s\n' "${install_dir}/bin" >> "${GITHUB_PATH}"
+
+# Differential tests run /usr/bin/qpdf (and fix-qdf, zlib-flate) by absolute
+# path, where the distribution package used to put them. Link the pinned
+# release there on Linux so those tests use it instead of skipping or finding
+# another build. The binaries locate their bundled libraries relative to their
+# real path, so the links work.
+if [[ "${RUNNER_OS}" == "Linux" ]]; then
+  for tool in "${install_dir}"/bin/*; do
+    sudo ln -sf "${tool}" "/usr/bin/$(basename "${tool}")"
+  done
+  /usr/bin/qpdf --version | head -n 1
+fi

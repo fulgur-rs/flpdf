@@ -271,11 +271,7 @@ impl<'a> Parser<'a> {
                 Ok(())
             }
             b"linearize" => {
-                // qpdf 12.4.4 `Writer::Config::linearize` ignores the request
-                // once QDF mode is set (`QPDFWriter.cc:807-816`).
-                if !self.job.configuration.writer.qdf_mode() {
-                    self.job.configuration.linearize = true;
-                }
+                self.job.configuration.set_linearize();
                 Ok(())
             }
             b"list-attachments" => {
