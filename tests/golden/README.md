@@ -8,7 +8,7 @@ as ground-truth fixtures for flpdf compatibility tests.
 References were generated with:
 
 ```text
-qpdf version 11.9.0
+qpdf version 12.4.4
 ```
 
 ## Regenerating References

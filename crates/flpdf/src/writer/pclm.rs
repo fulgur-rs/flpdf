@@ -309,7 +309,7 @@ mod tests {
                     .ok()
                     .and_then(|stdout| stdout.lines().next().map(str::to_owned))
             })
-            .is_some_and(|line| line == "qpdf version 11.9.0")
+            .is_some_and(|line| line == "qpdf version 12.4.4")
     }
 
     fn pinned_qpdf_source_from(command: &std::path::Path) -> Option<PathBuf> {
@@ -332,7 +332,7 @@ mod tests {
         source: Option<PathBuf>,
     ) -> Option<PathBuf> {
         if !qpdf_available {
-            eprintln!("qpdf 11.9.0 is unavailable; skipping {label} oracle");
+            eprintln!("qpdf 12.4.4 is unavailable; skipping {label} oracle");
             return None;
         }
         let Some(source) = source else {
@@ -584,7 +584,7 @@ mod tests {
             assert_eq!(
                 first_page_content(&actual_path),
                 first_page_content(&normalized),
-                "PCLm page content normalization must match qpdf 11.9.0"
+                "PCLm page content normalization must match qpdf 12.4.4"
             );
         } // cov:ignore: LLVM maps the covered PCLm normalization branch exit to this line
     }
@@ -808,7 +808,7 @@ mod tests {
             writer.set_output_memory().expect("install memory output");
             writer.write().expect("write qpdf PCLm fixture");
             let actual = writer.get_buffer().expect("PCLm output bytes");
-            let expected = std::fs::read(&oracle).expect("read qpdf 11.9.0 PCLm output");
+            let expected = std::fs::read(&oracle).expect("read qpdf 12.4.4 PCLm output");
 
             assert_eq!(actual, expected, "PCLm output must be byte-identical");
 

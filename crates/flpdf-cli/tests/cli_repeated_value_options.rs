@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command as ShellCommand, Output};
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -61,9 +61,9 @@ fn repeated_args(first: &str, second: &str, output: &Path) -> Vec<OsString> {
 fn repeated_value_options_follow_qpdf_last_setting_order() {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -106,16 +106,15 @@ fn repeated_value_options_follow_qpdf_last_setting_order() {
 }
 
 /// qpdf's input and output selectors are the exception to last-setting order:
-/// each occurrence reaches its own setter, and the setter rejects the second
-/// one because the first already chose the input or output
-/// (`QPDFJob_config.cc:27-39,54-62`).
+/// each occurrence reaches its own setter, and the setter rejects one that
+/// comes after the input or output was chosen (`QPDFJob_config.cc:72-107`).
 #[test]
 fn repeated_input_and_output_selectors_stay_usage_errors() {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -124,7 +123,7 @@ fn repeated_input_and_output_selectors_stay_usage_errors() {
     let cases: [Vec<OsString>; 2] = [
         vec![
             OsString::from("--static-id"),
-            OsString::from("--empty"),
+            fixture().into_os_string(),
             OsString::from("--empty"),
             output.as_os_str().to_owned(),
         ],
@@ -157,40 +156,38 @@ fn repeated_input_and_output_selectors_stay_usage_errors() {
 fn the_first_usage_failure_in_argv_order_is_reported() {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 
-    let temp = tempfile::tempdir().expect("temporary directory");
-    let output = temp.path().join("out.pdf");
     let cases: [Vec<OsString>; 4] = [
         vec![
             OsString::from("--definitely-unknown"),
-            OsString::from("--empty"),
-            OsString::from("--empty"),
-            output.as_os_str().to_owned(),
+            fixture().into_os_string(),
+            OsString::from("--replace-input"),
+            OsString::from("--replace-input"),
         ],
         vec![
-            OsString::from("--empty"),
-            OsString::from("--empty"),
+            fixture().into_os_string(),
+            OsString::from("--replace-input"),
+            OsString::from("--replace-input"),
             OsString::from("--definitely-unknown"),
-            output.as_os_str().to_owned(),
         ],
         // A later prescan failure must not leapfrog the earlier selector
-        // either: qpdf stops at the second `--empty` callback.
+        // either: qpdf stops at the second `--replace-input` callback.
         vec![
-            OsString::from("--empty"),
-            OsString::from("--empty"),
+            fixture().into_os_string(),
+            OsString::from("--replace-input"),
+            OsString::from("--replace-input"),
             OsString::from("--compression-level"),
-            output.as_os_str().to_owned(),
         ],
         vec![
-            OsString::from("--empty"),
-            OsString::from("--empty"),
+            fixture().into_os_string(),
+            OsString::from("--replace-input"),
+            OsString::from("--replace-input"),
             OsString::from("--stream-data=bogus"),
-            output.as_os_str().to_owned(),
         ],
     ];
 
@@ -203,6 +200,45 @@ fn the_first_usage_failure_in_argv_order_is_reported() {
     }
 }
 
+/// `--empty` only conflicts with a named input, so a repeated `--empty` is
+/// accepted and writes the empty document (`QPDFJob_config.cc:72-84`).
+#[test]
+fn a_repeated_empty_input_is_accepted() {
+    if !qpdf_available() {
+        if std::env::var_os("CI").is_some() {
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
+        }
+        eprintln!("skipping: qpdf 12.4.4 is not available");
+        return;
+    }
+
+    let temp = tempfile::tempdir().expect("temporary directory");
+    let qpdf_output = temp.path().join("qpdf.pdf");
+    let flpdf_output = temp.path().join("flpdf.pdf");
+    let args = |output: &Path| {
+        vec![
+            OsString::from("--static-id"),
+            OsString::from("--empty"),
+            OsString::from("--empty"),
+            output.as_os_str().to_owned(),
+        ]
+    };
+    let qpdf = run_qpdf(&args(&qpdf_output));
+    let flpdf = run_flpdf(&args(&flpdf_output));
+    assert_eq!(
+        qpdf.status.code(),
+        Some(0),
+        "qpdf accepts a repeated --empty"
+    );
+    assert_eq!(flpdf.status.code(), qpdf.status.code(), "status");
+    assert_eq!(flpdf.stderr, qpdf.stderr, "stderr");
+    assert_eq!(
+        fs::read(&flpdf_output).expect("flpdf output"),
+        fs::read(&qpdf_output).expect("qpdf output"),
+        "a repeated --empty writes the same empty document"
+    );
+}
+
 /// A value that fails its own conversion is qpdf's error even when a later
 /// occurrence would have been valid: `Config::compressionLevel` runs
 /// `QUtil::string_to_int` for every argv occurrence
@@ -212,9 +248,9 @@ fn the_first_usage_failure_in_argv_order_is_reported() {
 fn an_overridden_value_is_still_validated() {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -241,9 +277,9 @@ fn an_overridden_value_is_still_validated() {
 fn choice_options_validated_per_occurrence_take_the_last_value() {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 

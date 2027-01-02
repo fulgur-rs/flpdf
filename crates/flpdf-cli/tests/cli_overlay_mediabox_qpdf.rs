@@ -10,7 +10,7 @@ use assert_cmd::Command;
 use std::path::{Path, PathBuf};
 use std::process::Command as Shell;
 
-const EXPECTED_QPDF_VERSION: &str = "11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "12.4.4";
 
 fn qpdf_command() -> String {
     std::env::var("QPDF").unwrap_or_else(|_| "qpdf".to_owned())

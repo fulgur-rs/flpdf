@@ -7,16 +7,18 @@ use eol::EOL;
 
 fn qpdf_version_output() -> String {
     format!(
-        "qpdf version 11.9.0{EOL}Run qpdf --copyright to see copyright and license information.{EOL}"
+        "qpdf version 12.4.4{EOL}Run qpdf --copyright to see copyright and license information.{EOL}"
     )
 }
 
 fn qpdf_copyright_output() -> String {
     format!(
-        "qpdf version 11.9.0{EOL}\
+        "qpdf version 12.4.4{EOL}\
          {EOL}\
-         Copyright (c) 2005-2024 Jay Berkenbilt{EOL}\
-         QPDF is licensed under the Apache License, Version 2.0 (the \"License\");{EOL}\
+         Copyright (c) 2005-2021 Jay Berkenbilt{EOL}\
+         Copyright (c) 2022-2026 Jay Berkenbilt and Manfred Holger{EOL}\
+         {EOL}\
+         qpdf is licensed under the Apache License, Version 2.0 (the \"License\");{EOL}\
          you may not use this file except in compliance with the License.{EOL}\
          You may obtain a copy of the License at{EOL}{EOL}  http://www.apache.org/licenses/LICENSE-2.0{EOL}\
          {EOL}\
@@ -125,7 +127,7 @@ fn version_and_copyright_name_the_invoking_program_like_qpdf() {
         .assert()
         .success()
         .stdout(format!(
-            "flpdf version 11.9.0{EOL}Run flpdf --copyright to see copyright and license information.{EOL}"
+            "flpdf version 12.4.4{EOL}Run flpdf --copyright to see copyright and license information.{EOL}"
         ));
     Command::cargo_bin("flpdf")
         .expect("flpdf binary")
@@ -134,6 +136,6 @@ fn version_and_copyright_name_the_invoking_program_like_qpdf() {
         .assert()
         .success()
         .stdout(predicate::str::starts_with(format!(
-            "flpdf version 11.9.0{EOL}{EOL}Copyright (c) 2005-2024 Jay Berkenbilt{EOL}"
+            "flpdf version 12.4.4{EOL}{EOL}Copyright (c) 2005-2021 Jay Berkenbilt{EOL}"
         )));
 }

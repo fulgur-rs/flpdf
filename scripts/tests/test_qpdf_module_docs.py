@@ -30,7 +30,7 @@ class ClassificationTests(unittest.TestCase):
     def test_accepts_single_mirror(self):
         result = self.module.classify_source(
             Path("crates/flpdf/src/pdf_version.rs"),
-            "//! Mirrors qpdf 11.9.0 libqpdf/PDFVersion.cc.\n\npub struct V;\n",
+            "//! Mirrors qpdf 12.4.4 libqpdf/PDFVersion.cc.\n\npub struct V;\n",
         )
         self.assertEqual(
             ("mirror", "libqpdf/PDFVersion.cc"),
@@ -40,7 +40,7 @@ class ClassificationTests(unittest.TestCase):
     def test_accepts_multiple_mirror_files(self):
         result = self.module.classify_source(
             Path("crates/flpdf/src/json.rs"),
-            "//! Mirrors qpdf 11.9.0 libqpdf/JSON.cc, libqpdf/JSONHandler.cc.\n",
+            "//! Mirrors qpdf 12.4.4 libqpdf/JSON.cc, libqpdf/JSONHandler.cc.\n",
         )
         self.assertEqual(
             ("mirror", "libqpdf/JSON.cc, libqpdf/JSONHandler.cc"),
@@ -50,7 +50,7 @@ class ClassificationTests(unittest.TestCase):
     def test_accepts_multiple_mirror_files_joined_by_and(self):
         result = self.module.classify_source(
             Path("crates/flpdf/src/security/rc4.rs"),
-            "//! Mirrors qpdf 11.9.0 libqpdf/RC4.cc and libqpdf/RC4_native.cc.\n",
+            "//! Mirrors qpdf 12.4.4 libqpdf/RC4.cc and libqpdf/RC4_native.cc.\n",
         )
         self.assertEqual(
             ("mirror", "libqpdf/RC4.cc, libqpdf/RC4_native.cc"),
@@ -300,7 +300,7 @@ class ClassificationTests(unittest.TestCase):
 
     def test_rejects_duplicate_classification(self):
         self.assert_invalid(
-            "//! Mirrors qpdf 11.9.0 libqpdf/QPDF.cc.\n"
+            "//! Mirrors qpdf 12.4.4 libqpdf/QPDF.cc.\n"
             "//! qpdf correspondence: duplicate.\n",
             "multiple",
         )
@@ -311,30 +311,30 @@ class ClassificationTests(unittest.TestCase):
     def test_rejects_wrong_qpdf_version(self):
         self.assert_invalid(
             "//! Mirrors qpdf 12.0.0 libqpdf/QPDF.cc.\n",
-            "11\\.9\\.0",
+            "12\\.4\\.4",
         )
 
     def test_rejects_absolute_qpdf_path(self):
         self.assert_invalid(
-            "//! Mirrors qpdf 11.9.0 /libqpdf/QPDF.cc.\n",
+            "//! Mirrors qpdf 12.4.4 /libqpdf/QPDF.cc.\n",
             "invalid qpdf path",
         )
 
     def test_rejects_non_libqpdf_path(self):
         self.assert_invalid(
-            "//! Mirrors qpdf 11.9.0 qpdf/fix-qdf.cc.\n",
+            "//! Mirrors qpdf 12.4.4 qpdf/fix-qdf.cc.\n",
             "invalid qpdf path",
         )
 
     def test_rejects_non_cc_path(self):
         self.assert_invalid(
-            "//! Mirrors qpdf 11.9.0 libqpdf/QPDF.hh.\n",
+            "//! Mirrors qpdf 12.4.4 libqpdf/QPDF.hh.\n",
             "invalid qpdf path",
         )
 
     def test_rejects_mirror_without_terminal_period(self):
         self.assert_invalid(
-            "//! Mirrors qpdf 11.9.0 libqpdf/QPDF.cc\n",
+            "//! Mirrors qpdf 12.4.4 libqpdf/QPDF.cc\n",
             "terminal period",
         )
 
@@ -352,7 +352,7 @@ class ClassificationTests(unittest.TestCase):
 
     def test_rejects_non_rust_whitespace_after_mirror_period(self):
         self.assert_invalid(
-            "//! Mirrors qpdf 11.9.0 libqpdf/QPDF.cc.\u001c\n",
+            "//! Mirrors qpdf 12.4.4 libqpdf/QPDF.cc.\u001c\n",
             "terminal period",
         )
 
@@ -490,7 +490,7 @@ class GeneratorTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (source_root / "nested/a.rs").write_text(
-                "//! Mirrors qpdf 11.9.0 libqpdf/QPDF.cc.\n",
+                "//! Mirrors qpdf 12.4.4 libqpdf/QPDF.cc.\n",
                 encoding="utf-8",
             )
 

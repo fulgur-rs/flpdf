@@ -2761,7 +2761,7 @@ fn qpdf_11_9_available() -> bool {
                 && String::from_utf8_lossy(&output.stdout)
                     .lines()
                     .next()
-                    .is_some_and(|line| line.trim() == "qpdf version 11.9.0")
+                    .is_some_and(|line| line.trim() == "qpdf version 12.4.4")
         })
 }
 
@@ -2809,7 +2809,7 @@ fn test_45_reports_lazy_writer_warning_after_successful_write() {
     assert_eq!(driver_warnings, expected_warnings);
 
     if !qpdf_11_9_available() {
-        eprintln!("qpdf 11.9.0 is not available; skipping only the oracle comparison");
+        eprintln!("qpdf 12.4.4 is not available; skipping only the oracle comparison");
         return;
     }
     let xref = std::process::Command::new("qpdf")

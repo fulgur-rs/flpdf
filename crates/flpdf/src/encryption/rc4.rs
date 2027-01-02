@@ -1,6 +1,6 @@
 //! Stateful RC4 compatibility component for legacy PDF encryption.
 //!
-//! Mirrors qpdf 11.9.0 libqpdf/RC4.cc.
+//! Mirrors qpdf 12.4.4 libqpdf/RC4.cc.
 //!
 //! A thin wrapper that takes a crypto
 //! implementation from [`CryptoProvider::get_impl`] and drives its
@@ -206,11 +206,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "live qpdf 11.9.0 RC4 oracle"]
+    #[ignore = "live qpdf 12.4.4 RC4 oracle"]
     // cov:ignore-start: ignored live entry point; ordinary tests cover the comparison loop and fake-probe boundary
     fn qpdf_rc4_differential() {
         let probe = std::env::var_os("QPDF_RC4_PROBE")
-            .expect("set QPDF_RC4_PROBE to the qpdf 11.9.0 probe");
+            .expect("set QPDF_RC4_PROBE to the qpdf 12.4.4 probe");
         assert_qpdf_oracle_matches(|case| run_qpdf_probe(Path::new(&probe), case));
     }
     // cov:ignore-end

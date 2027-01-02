@@ -9,7 +9,9 @@ fi
 repo_root="$(cd "$(dirname "$0")/.." && pwd -P)"
 input_pdf="$(realpath -e -- "$1")"
 output_hex="$2"
-qpdf_source="$("${repo_root}/scripts/fetch-qpdf-source.sh" --print-path)"
+# This golden stays on qpdf 11.9.0: qpdf 12.4.4 writes an unreadable file
+# (/Root -1 0 R) for this mutation (see compressible_object_owner_tests.rs).
+qpdf_source="$("${repo_root}/scripts/fetch-qpdf-source.sh" --version 11.9.0 --print-path)"
 qpdf_source="$(cd "${qpdf_source}" && pwd -P)"
 qpdf_commit="3b97c9bd266b7c32ea36d3536e22dab77412886d"
 

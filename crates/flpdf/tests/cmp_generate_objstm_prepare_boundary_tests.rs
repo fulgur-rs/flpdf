@@ -71,7 +71,7 @@ fn assert_byte_identical(actual: &[u8], expected: &[u8], label: &str) {
         .unwrap_or(common);
     let low = offset.saturating_sub(48);
     panic!(
-        "{label} must be byte-identical to qpdf 11.9.0\n\
+        "{label} must be byte-identical to qpdf 12.4.4\n\
          actual len {} expected len {} first diff at {offset}\n\
          actual  : {:?}\n\
          expected: {:?}",

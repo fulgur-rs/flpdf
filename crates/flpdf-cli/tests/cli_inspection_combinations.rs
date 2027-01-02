@@ -10,7 +10,7 @@ use std::{fs, path::PathBuf};
 mod text_newlines;
 use text_newlines::normalize_text_newlines;
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 const FXO_RED: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../tests/fixtures/compat/fxo-red.pdf"
@@ -29,7 +29,7 @@ fn qpdf_available() -> bool {
         Ok(output) => output,
         Err(error) => {
             if std::env::var_os("CI").is_some() {
-                panic!("qpdf 11.9.0 is required on CI: {error}");
+                panic!("qpdf 12.4.4 is required on CI: {error}");
             }
             eprintln!("skipping qpdf combination comparison: {error}");
             return false;
@@ -41,7 +41,7 @@ fn qpdf_available() -> bool {
     }
     if std::env::var_os("CI").is_some() {
         panic!(
-            "qpdf 11.9.0 is required on CI; found {:?}",
+            "qpdf 12.4.4 is required on CI; found {:?}",
             version.lines().next()
         );
     }

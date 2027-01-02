@@ -1,7 +1,7 @@
 use assert_cmd::Command;
 use std::process::{Command as ProcessCommand, Output};
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn qpdf_available() -> bool {
     ProcessCommand::new("qpdf")
@@ -313,7 +313,10 @@ fn stale_indirect_size_pdf() -> Vec<u8> {
     for (number, body) in [
         (1u32, "<< /Type /Catalog /Pages 2 0 R >>"),
         (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
-        (3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
+        (
+            3,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>",
+        ),
         (4, "6"),
     ] {
         offsets.push(bytes.len());
@@ -359,7 +362,7 @@ fn reconstructed_size_missing_object_pdf() -> Vec<u8> {
 #[test]
 fn show_xref_reports_offsets_repaired_during_trailer_resolution() {
     if !qpdf_available() {
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -617,7 +620,7 @@ fn a_recovered_object_header_split_across_lines_resolves_like_qpdf() {
     );
 
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is not available; skipping only the oracle comparison");
+        eprintln!("qpdf 12.4.4 is not available; skipping only the oracle comparison");
         return;
     }
     let qpdf: Output = ProcessCommand::new("qpdf")

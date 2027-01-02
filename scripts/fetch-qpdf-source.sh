@@ -11,26 +11,26 @@
 #
 # flpdf's pre-v1.0 goal is byte-identical qpdf reproduction (CLAUDE.md), so the
 # design docs and module docs cite qpdf by file and line
-# (`libqpdf/QPDFWriter.cc:1491`, `//! Mirrors qpdf 11.9.0 libqpdf/X.cc`).
+# (`libqpdf/QPDFWriter.cc:1491`, `//! Mirrors qpdf 12.4.4 libqpdf/X.cc`).
 # Those citations only mean something against one exact tree. This script
 # materialises that tree at a stable path so the references stay resolvable.
 #
-# Pinned to qpdf 11.9.0 by COMMIT, not by tag: tags are mutable, commit SHAs are
-# content-addressed. `v11.9.0` is expected to point at the pinned commit and the
+# Pinned to qpdf 12.4.4 by COMMIT, not by tag: tags are mutable, commit SHAs are
+# content-addressed. `v12.4.4` is expected to point at the pinned commit and the
 # script warns if upstream ever retags.
 #
-# 11.9.0 is not an arbitrary choice — it is the version packaged for the Ubuntu
-# used in development, i.e. the `/usr/bin/qpdf` that serves as the behavioural
-# oracle. Source and binary must agree or every observed-behaviour comparison is
-# unsound, so the script warns when the installed qpdf reports another version.
+# 12.4.4 is the release CI installs as the behavioural oracle (qpdf's own
+# release archives, see scripts/ci-install-qpdf.sh). Source and binary must
+# agree or every observed-behaviour comparison is unsound, so the script warns
+# when the installed qpdf reports another version.
 #
 # Layout: one local mirror of the qpdf repository, plus a checked-out worktree
 # per pinned version.
 #
 #   ${XDG_CACHE_HOME:-$HOME/.cache}/flpdf/qpdf.git       mirror (history, ~43 MB)
-#   ${XDG_CACHE_HOME:-$HOME/.cache}/flpdf/qpdf-11.9.0    worktree ($FLPDF_QPDF_SRC
+#   ${XDG_CACHE_HOME:-$HOME/.cache}/flpdf/qpdf-12.4.4    worktree ($FLPDF_QPDF_SRC
 #                                                        overrides this path)
-#   ${XDG_CACHE_HOME:-$HOME/.cache}/flpdf/qpdf-12.4.4    worktree (--version 12.4.4)
+#   ${XDG_CACHE_HOME:-$HOME/.cache}/flpdf/qpdf-11.9.0    worktree (--version 11.9.0)
 #
 # Three properties follow from that split, and each one matters here:
 #
@@ -48,12 +48,10 @@
 # Moving the pin (e.g. to v12) is a three-constant edit below; a re-run fetches
 # the new commit into the existing mirror and adds a second worktree.
 #
-# While flpdf moves from the 11.9.0 oracle to qpdf 12.4.4, `--version 12.4.4`
-# installs that release as a second worktree from the same mirror. Only the
-# versions listed in pin_for_version are accepted, each pinned by commit. The
-# default stays 11.9.0 until the oracle itself moves, so `--print-path` with no
-# `--version` keeps answering with the tree today's citations are written
-# against.
+# The oracle was qpdf 11.9.0 before it moved to 12.4.4, and older citations
+# in the code and docs still name 11.9.0 lines; `--version 11.9.0` installs
+# that release as a second worktree from the same mirror to resolve them. Only
+# the versions listed in pin_for_version are accepted, each pinned by commit.
 #
 # `git log`/`git blame` over libqpdf are the point of keeping full history: they
 # are what tells us *why* qpdf does something. Inspect other revisions with
@@ -73,9 +71,9 @@
 #                                              already present. The only way to
 #                                              discard local edits to the tree.
 #
-#   scripts/fetch-qpdf-source.sh --version 12.4.4 [--print-path|--force]
-#                                              Same, for the migration target
-#                                              instead of the oracle pin. Its
+#   scripts/fetch-qpdf-source.sh --version 11.9.0 [--print-path|--force]
+#                                              Same, for the previous oracle
+#                                              instead of the current pin. Its
 #                                              worktree sits beside the pinned
 #                                              one; $FLPDF_QPDF_SRC never
 #                                              redirects it.
@@ -87,11 +85,11 @@
 set -euo pipefail
 
 # The oracle pin: the release flpdf is byte-identical to today.
-PINNED_VERSION="11.9.0"
+PINNED_VERSION="12.4.4"
 QPDF_REPO="https://github.com/qpdf/qpdf.git"
 
-# Every release this script may install, by commit. 12.4.4 is the migration
-# target (see docs/qpdf-correspondence.md); it is not the oracle yet.
+# Every release this script may install, by commit. 12.4.4 is the oracle;
+# the others resolve citations written against earlier oracles.
 pin_for_version() {
   case "$1" in
     11.9.0) printf '%s' "3b97c9bd266b7c32ea36d3536e22dab77412886d" ;;

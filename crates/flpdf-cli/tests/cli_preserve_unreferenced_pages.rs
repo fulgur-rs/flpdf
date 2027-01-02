@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command as ShellCommand;
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -147,9 +147,9 @@ fn has_primary_orphan_marker(qdf: &[u8]) -> bool {
 fn multi_source_pages_preserve_primary_unreferenced_objects_like_qpdf() {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -246,9 +246,9 @@ fn multi_source_pages_preserve_primary_unreferenced_objects_like_qpdf() {
 fn multi_source_preserve_objstm_members_follow_source_objgen_order() {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -311,9 +311,9 @@ fn multi_source_preserve_objstm_members_follow_source_objgen_order() {
 fn multi_source_rewrite_pages_collate_matches_qpdf() {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -393,9 +393,9 @@ fn multi_source_rewrite_pages_collate_matches_qpdf() {
 fn multi_source_rewrite_pages_missing_primary_matches_qpdf_open_wording() {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -479,9 +479,9 @@ fn multi_source_rewrite_pages_missing_primary_matches_qpdf_open_wording() {
 fn multi_source_pages_preserve_orphan_reference_to_primary_catalog_resolves_to_target_catalog() {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -566,9 +566,9 @@ fn multi_source_pages_preserve_orphan_reference_to_primary_catalog_resolves_to_t
 fn selected_page_back_reference_to_primary_catalog_resolves_to_target_catalog() {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -643,9 +643,9 @@ fn selected_page_back_reference_to_primary_catalog_resolves_to_target_catalog() 
 fn selected_page_indirect_null_is_retained_by_preserve_unreferenced() {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -762,9 +762,9 @@ fn null_object_numbers(qdf: &[u8]) -> Vec<u32> {
 fn assert_multi_source_pages_rebuilds_source_object_stream_container(preserve_unreferenced: bool) {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -877,9 +877,9 @@ fn assert_merging_a_container_without_the_objstm_type_key_matches_qpdf(
 ) {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 

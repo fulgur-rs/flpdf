@@ -382,11 +382,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "live qpdf 11.9.0 ResourceFinder oracle"]
+    #[ignore = "live qpdf 12.4.4 ResourceFinder oracle"]
     // cov:ignore-start: the ignored live oracle is separately run by qpdf-tokenizer-diff.sh
     fn qpdf_resource_finder_differential() {
         let probe = std::env::var_os("QPDF_TOKENIZER_PROBE")
-            .expect("set QPDF_TOKENIZER_PROBE to the built qpdf 11.9.0 probe");
+            .expect("set QPDF_TOKENIZER_PROBE to the built qpdf 12.4.4 probe");
         for (name, input) in [
             (
                 "all-operators-repeated-escaped-and-comments",

@@ -5,7 +5,7 @@ use std::fs;
 use std::io::Cursor;
 use std::process::Command;
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn qpdf_available() -> bool {
     Command::new("qpdf")
@@ -26,10 +26,13 @@ fn deep_resource_pdf(depth: usize) -> Vec<u8> {
         b"<< /Type /Catalog /Pages 2 0 R /Outlines << /Count 0 >> >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
     ];
-    let mut page = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources ".to_vec();
+    // The nesting sits under a /Resources dictionary so qpdf 12.x's page
+    // tree walk does not repair a non-dictionary /Resources.
+    let mut page =
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /X ".to_vec();
     page.extend(std::iter::repeat_n(b'[', depth));
     page.extend(std::iter::repeat_n(b']', depth));
-    page.extend_from_slice(b" >>");
+    page.extend_from_slice(b" >> >>");
 
     let mut pdf = b"%PDF-1.4\n".to_vec();
     let mut offsets = Vec::new();
@@ -54,9 +57,9 @@ fn deep_resource_pdf(depth: usize) -> Vec<u8> {
 fn linearization_accepts_direct_nesting_within_the_parser_limit() {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 

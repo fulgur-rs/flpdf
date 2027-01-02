@@ -5,7 +5,7 @@ fn flatten_rotation_rounds_generated_real_values_like_qpdf() {
     let Ok(version) = Command::new("qpdf").arg("--version").output() else {
         return;
     };
-    if !String::from_utf8_lossy(&version.stdout).contains("qpdf version 11.9.0") {
+    if !String::from_utf8_lossy(&version.stdout).contains("qpdf version 12.4.4") {
         return;
     }
     let input = concat!(

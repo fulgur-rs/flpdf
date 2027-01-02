@@ -9,7 +9,7 @@ use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use std::process::Command;
 use std::rc::Rc;
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn qpdf_available() -> bool {
     Command::new("qpdf")
@@ -135,9 +135,9 @@ fn linearization_does_not_resolve_an_unreachable_unreadable_stream() {
 
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping qpdf comparison: qpdf 11.9.0 is not available");
+        eprintln!("skipping qpdf comparison: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -147,7 +147,7 @@ fn linearization_does_not_resolve_an_unreachable_unreadable_stream() {
         .arg(&input)
         .arg(&qpdf_output)
         .output()
-        .expect("qpdf 11.9.0 must run");
+        .expect("qpdf 12.4.4 must run");
     assert_eq!(
         qpdf.status.code(),
         Some(0),
@@ -159,7 +159,7 @@ fn linearization_does_not_resolve_an_unreachable_unreadable_stream() {
         .args(["--check"])
         .arg(&qpdf_output)
         .output()
-        .expect("qpdf 11.9.0 must check its output");
+        .expect("qpdf 12.4.4 must check its output");
     assert_eq!(
         qpdf_check.status.code(),
         Some(0),
@@ -171,7 +171,7 @@ fn linearization_does_not_resolve_an_unreachable_unreadable_stream() {
         .args(["--check"])
         .arg(&flpdf_output)
         .output()
-        .expect("qpdf 11.9.0 must check flpdf output");
+        .expect("qpdf 12.4.4 must check flpdf output");
     assert_eq!(
         flpdf_check.status.code(),
         Some(0),

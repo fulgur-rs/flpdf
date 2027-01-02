@@ -40,7 +40,7 @@ fn qpdf_available() -> bool {
                 && String::from_utf8_lossy(&output.stdout)
                     .lines()
                     .next()
-                    .is_some_and(|line| line.trim() == "qpdf version 11.9.0")
+                    .is_some_and(|line| line.trim() == "qpdf version 12.4.4")
         })
 }
 
@@ -375,7 +375,7 @@ fn canonical_open_reads_a_candidate_past_64_false_headers_like_qpdf() {
     );
 
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is not available; skipping only the oracle comparison");
+        eprintln!("qpdf 12.4.4 is not available; skipping only the oracle comparison");
         return;
     }
 
@@ -552,13 +552,13 @@ fn canonical_route_repair_warnings_match_qpdf() {
             continue;
         }
         if !qpdf_available() {
-            eprintln!("qpdf 11.9.0 is not available; skipping only the oracle comparison");
+            eprintln!("qpdf 12.4.4 is not available; skipping only the oracle comparison");
             continue;
         }
         assert_eq!(
             qpdf_warnings(&input),
             expected,
-            "qpdf 11.9.0 no longer produces the pinned sequence for {name}"
+            "qpdf 12.4.4 no longer produces the pinned sequence for {name}"
         );
     }
 }
@@ -627,7 +627,7 @@ fn failed_classic_xref_parse_keeps_prior_entry_warnings_like_qpdf() {
     );
 
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is not available; skipping only the oracle comparison");
+        eprintln!("qpdf 12.4.4 is not available; skipping only the oracle comparison");
         return;
     }
     let qpdf = Command::new("qpdf")
@@ -770,7 +770,7 @@ fn assert_classic_xref_integer_overflow_matches_qpdf(
     assert!(rendered.contains(&format!("2/0: uncompressed; offset = {pages_offset}")));
 
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is not available; skipping only the oracle comparison");
+        eprintln!("qpdf 12.4.4 is not available; skipping only the oracle comparison");
         return;
     }
     let strict_qpdf = Command::new("qpdf")
@@ -854,14 +854,92 @@ fn classic_xref_object_number_narrowing_preserves_row_warning_order() {
     );
 }
 
+/// A first field of more than ten digits fails `read_xrefEntry`'s fast parse
+/// outright, without the line-based fallback that would convert it, so the
+/// row is an invalid entry rather than a 64-bit conversion failure
+/// (`QPDF_objects.cc:777-790,838-841`).
 #[test]
-fn classic_xref_entry_offset_overflow_uses_qpdf_signed_long_range() {
-    assert_classic_xref_integer_overflow_matches_qpdf(
-        "classic-xref-offset-overflow.pdf",
-        b"0 1\n9223372036854775808 00000 f \n",
-        Some(b"0 1\n".len()),
-        "overflow/underflow converting 9223372036854775808 to 64-bit integer",
+fn classic_xref_entry_with_an_overlong_offset_is_an_invalid_entry() {
+    let (fixture, _, _, section_offset) =
+        classic_xref_integer_overflow_fixture(b"0 1\n9223372036854775808 00000 f \n");
+    let directory = tempfile::tempdir().expect("create qpdf fixture directory");
+    let input = directory.path().join("classic-xref-offset-overflow.pdf");
+    fs::write(&input, &fixture).expect("write qpdf fixture");
+    let description = input.to_string_lossy().into_owned();
+    let row_offset = section_offset + b"0 1\n".len();
+    let invalid_entry =
+        format!("{description} (xref table, offset {row_offset}): invalid xref entry (obj=0)");
+
+    let strict_error = match Pdf::open_with_options(
+        Cursor::new(fixture.clone()),
+        PdfOpenOptions {
+            repair: false,
+            suppress_warnings: true,
+            description: description.as_bytes().to_vec(),
+            ..PdfOpenOptions::default()
+        },
+    ) {
+        Ok(_) => panic!("strict open must reject the overlong xref offset"),
+        Err(error) => error,
+    };
+    let terminal_error = strict_error
+        .open_failure()
+        .map_or(&strict_error, |(source, _)| source);
+    let Error::Exc(qpdf_error) = terminal_error else {
+        panic!("an invalid xref entry is DamagedPdf, got {terminal_error:?}");
+    };
+    assert_eq!(qpdf_error.what_bytes(), invalid_entry.as_bytes());
+
+    let pdf = Pdf::open_with_options(
+        Cursor::new(fixture),
+        PdfOpenOptions {
+            repair: true,
+            suppress_warnings: true,
+            description: description.as_bytes().to_vec(),
+            ..PdfOpenOptions::default()
+        },
+    )
+    .expect("repair mode should reconstruct the catalog objects");
+    let flpdf_warnings: Vec<String> = pdf
+        .repair_diagnostics()
+        .entries()
+        .iter()
+        .map(|warning| String::from_utf8_lossy(warning.what_bytes()).into_owned())
+        .collect();
+    assert_eq!(
+        flpdf_warnings,
+        vec![
+            format!("{description}: file is damaged"),
+            invalid_entry.clone(),
+            format!("{description}: Attempting to reconstruct cross-reference table"),
+        ]
     );
+
+    if !qpdf_available() {
+        eprintln!("qpdf 12.4.4 is not available; skipping only the oracle comparison");
+        return;
+    }
+    let strict_qpdf = Command::new("qpdf")
+        .args(["--suppress-recovery", "--check"])
+        .arg(&input)
+        .output()
+        .expect("qpdf should spawn");
+    assert_eq!(strict_qpdf.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8_lossy(&strict_qpdf.stderr).replace("\r\n", "\n"),
+        format!("qpdf: {invalid_entry}\n")
+    );
+    let qpdf = Command::new("qpdf")
+        .args(["--warning-exit-0", "--show-xref"])
+        .arg(&input)
+        .output()
+        .expect("qpdf should spawn");
+    let qpdf_warnings: Vec<String> = String::from_utf8_lossy(&qpdf.stderr)
+        .lines()
+        .filter_map(|line| line.strip_prefix("WARNING: "))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(flpdf_warnings, qpdf_warnings);
 }
 
 #[test]
@@ -911,7 +989,7 @@ fn open_reconstruction_does_not_restore_stale_partially_parsed_xref_rows() {
     );
 
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is not available; skipping only the oracle comparison");
+        eprintln!("qpdf 12.4.4 is not available; skipping only the oracle comparison");
         return;
     }
     let qpdf = Command::new("qpdf")
@@ -931,7 +1009,7 @@ fn open_reconstruction_does_not_restore_stale_partially_parsed_xref_rows() {
         .collect();
     assert_eq!(
         qpdf_warnings, expected_warnings,
-        "qpdf 11.9.0 must retain the fixture's three ordered warnings"
+        "qpdf 12.4.4 must retain the fixture's three ordered warnings"
     );
     let qpdf_rows: Vec<String> = String::from_utf8_lossy(&qpdf.stdout)
         .lines()
@@ -940,7 +1018,7 @@ fn open_reconstruction_does_not_restore_stale_partially_parsed_xref_rows() {
         .collect();
     assert_eq!(
         rendered, qpdf_rows,
-        "the effective flpdf table must equal qpdf 11.9.0 after reconstruction"
+        "the effective flpdf table must equal qpdf 12.4.4 after reconstruction"
     );
 }
 
@@ -1166,7 +1244,7 @@ fn reconstruction_skips_a_candidate_whose_generation_token_exceeds_max_len_like_
     );
 
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is not available; skipping only the oracle comparison");
+        eprintln!("qpdf 12.4.4 is not available; skipping only the oracle comparison");
         return;
     }
     let directory = tempfile::tempdir().expect("create qpdf fixture directory");
@@ -1189,7 +1267,7 @@ fn reconstruction_skips_a_candidate_whose_generation_token_exceeds_max_len_like_
         .collect();
     assert_eq!(
         rendered, shown,
-        "flpdf's reconstructed xref table must equal qpdf 11.9.0's"
+        "flpdf's reconstructed xref table must equal qpdf 12.4.4's"
     );
 }
 
@@ -1271,7 +1349,7 @@ fn reconstruction_header_lookahead_skips_unbounded_separator_whitespace() {
     assert_eq!(warnings, expected_warnings);
 
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is not available; skipping only the oracle comparison");
+        eprintln!("qpdf 12.4.4 is not available; skipping only the oracle comparison");
         return;
     }
     let qpdf = Command::new("qpdf")
@@ -1339,7 +1417,7 @@ fn canonical_header_search_reads_the_full_candidate_line_at_the_window_edge() {
         .arg("--show-xref")
         .arg(&input)
         .output()
-        .expect("qpdf 11.9.0 should spawn");
+        .expect("qpdf 12.4.4 should spawn");
     assert_eq!(
         qpdf.status.code(),
         Some(0),
@@ -1416,7 +1494,7 @@ fn canonical_header_search_rejects_a_candidate_starting_at_byte_1024() {
         .args(["--warning-exit-0", "--show-xref"])
         .arg(&input)
         .output()
-        .expect("qpdf 11.9.0 should spawn");
+        .expect("qpdf 12.4.4 should spawn");
     assert!(
         qpdf.status.success(),
         "qpdf should continue after warning about the out-of-window header: {}",
@@ -1498,7 +1576,7 @@ fn canonical_header_reader_skips_a_line_longer_than_10k_like_qpdf() {
         .arg("--show-xref")
         .arg(&input)
         .output()
-        .expect("qpdf 11.9.0 should spawn");
+        .expect("qpdf 12.4.4 should spawn");
     assert_eq!(
         qpdf.status.code(),
         Some(0),
@@ -1549,7 +1627,7 @@ fn canonical_header_reader_consumes_eol_and_eof_like_qpdf() {
             .arg("--show-xref")
             .arg(&input)
             .output()
-            .expect("qpdf 11.9.0 should spawn");
+            .expect("qpdf 12.4.4 should spawn");
         assert_eq!(qpdf.status.code(), Some(2));
         let qpdf_warnings: Vec<String> = String::from_utf8_lossy(&qpdf.stderr)
             .lines()
@@ -1602,7 +1680,7 @@ fn canonical_header_search_handles_a_source_shorter_than_the_marker_like_qpdf() 
         .arg("--show-xref")
         .arg(&input)
         .output()
-        .expect("qpdf 11.9.0 should spawn");
+        .expect("qpdf 12.4.4 should spawn");
     assert_eq!(qpdf.status.code(), Some(2));
     let qpdf_warnings: Vec<String> = String::from_utf8_lossy(&qpdf.stderr)
         .lines()
@@ -1629,7 +1707,7 @@ fn canonical_header_search_rejects_an_incomplete_marker_at_eof_like_qpdf() {
         .arg("--show-xref")
         .arg(&input)
         .output()
-        .expect("qpdf 11.9.0 should spawn");
+        .expect("qpdf 12.4.4 should spawn");
     assert_eq!(qpdf.status.code(), Some(2));
     let qpdf_warnings: Vec<String> = String::from_utf8_lossy(&qpdf.stderr)
         .lines()
@@ -1748,7 +1826,7 @@ fn reconstruction_trailer_parser_reads_beyond_the_64k_window() {
                 .collect::<Vec<_>>(),
         )
     } else {
-        eprintln!("qpdf 11.9.0 is not available; skipping only the oracle comparison");
+        eprintln!("qpdf 12.4.4 is not available; skipping only the oracle comparison");
         None
     };
 
@@ -1807,14 +1885,8 @@ fn reconstruction_live_trailer_parser_preserves_token_warning_offsets() {
         format!("{description} (trailer, offset 241): unexpected >"),
         format!("{description} (trailer, offset 209): expected dictionary keys but found non-name objects; ignoring"),
     ];
-    // qpdf 11.9.0 repairs the orphan value under a fake key; qpdf 12.4.3
-    // (what flpdf follows) drops it because the trailer is read after
-    // reconstruction with sanity checks on.
-    let mut qpdf_11_9_warnings = expected_warnings.clone();
-    if let Some(last) = qpdf_11_9_warnings.last_mut() {
-        *last = format!("{description} (trailer, offset 209): expected dictionary key but found non-name object; inserting key /QPDFFake1");
-    }
-
+    // The trailer is read after reconstruction with sanity checks on, so the
+    // orphan value is dropped rather than stored under a fake key.
     let qpdf_rows = if qpdf_available() {
         let qpdf = Command::new("qpdf")
             .arg("--show-xref")
@@ -1827,7 +1899,7 @@ fn reconstruction_live_trailer_parser_preserves_token_warning_offsets() {
             .filter_map(|line| line.strip_prefix("WARNING: "))
             .map(str::to_owned)
             .collect();
-        assert_eq!(qpdf_warnings, qpdf_11_9_warnings);
+        assert_eq!(qpdf_warnings, expected_warnings);
         Some(
             String::from_utf8_lossy(&qpdf.stdout)
                 .lines()
@@ -1836,7 +1908,7 @@ fn reconstruction_live_trailer_parser_preserves_token_warning_offsets() {
                 .collect::<Vec<_>>(),
         )
     } else {
-        eprintln!("qpdf 11.9.0 is not available; skipping only the oracle comparison");
+        eprintln!("qpdf 12.4.4 is not available; skipping only the oracle comparison");
         None
     };
 
@@ -2033,7 +2105,7 @@ fn startxref_candidate_search_falls_back_by_qpdf_token_predicate() {
         assert_eq!(rows, expected_rows, "{name}");
 
         if !qpdf_available() {
-            eprintln!("qpdf 11.9.0 is not available; skipping only the oracle comparison");
+            eprintln!("qpdf 12.4.4 is not available; skipping only the oracle comparison");
             continue;
         }
         let qpdf = Command::new("qpdf")
@@ -2163,7 +2235,7 @@ fn assert_negative_startxref_matches_qpdf(
     );
 
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is not available; skipping only the oracle comparison");
+        eprintln!("qpdf 12.4.4 is not available; skipping only the oracle comparison");
         return;
     }
     let strict_qpdf = Command::new("qpdf")
@@ -2296,7 +2368,7 @@ fn startxref_signed_long_overflow_matches_uncaught_qpdf_conversion() {
         }
 
         if !qpdf_available() {
-            eprintln!("qpdf 11.9.0 is not available; skipping only the oracle comparison");
+            eprintln!("qpdf 12.4.4 is not available; skipping only the oracle comparison");
             return;
         }
         for args in [vec!["--suppress-recovery", "--check"], vec!["--check"]] {
@@ -2371,12 +2443,14 @@ fn classic_xref_read_token_lookahead_matches_qpdf() {
         ),
         // The rewind target is the position the lookahead started from, not
         // the first non-space byte, so the reported offset is the whitespace.
+        // `read_xrefEntry` consumes exactly the 20-byte row, so that position
+        // is the newline right after the last row (`QPDF_objects.cc:761-770`).
         (
             "classic-xref-bad-lookahead-after-space.pdf",
             classic_xref_document(b"\n   )\n", None),
             vec![
                 "file is damaged".to_owned(),
-                "(xref table, offset 293): xref syntax invalid".to_owned(),
+                "(xref table, offset 292): xref syntax invalid".to_owned(),
                 "Attempting to reconstruct cross-reference table".to_owned(),
             ],
         ),
@@ -2443,13 +2517,13 @@ fn classic_xref_read_token_lookahead_matches_qpdf() {
         }
 
         if !qpdf_available() {
-            eprintln!("qpdf 11.9.0 is not available; skipping only the oracle comparison");
+            eprintln!("qpdf 12.4.4 is not available; skipping only the oracle comparison");
             continue;
         }
         assert_eq!(
             qpdf_warnings(&input),
             expected,
-            "qpdf 11.9.0 no longer produces the pinned sequence for {name}"
+            "qpdf 12.4.4 no longer produces the pinned sequence for {name}"
         );
     }
 }

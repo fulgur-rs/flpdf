@@ -762,7 +762,7 @@ mod tests {
 
         offsets.push(out.len());
         out.extend_from_slice(
-            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 100 100 ] /Contents 4 0 R >>\nendobj\n",
+            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 100 100 ] /Contents 4 0 R /Resources << >> >>\nendobj\n",
         );
 
         offsets.push(out.len());

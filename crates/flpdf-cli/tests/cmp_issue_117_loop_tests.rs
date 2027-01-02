@@ -10,7 +10,7 @@ use eol::EOL;
 mod text_newlines;
 use text_newlines::normalize_text_newlines;
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn qpdf_available() -> bool {
     let available = ProcessCommand::new("qpdf")
@@ -61,7 +61,7 @@ fn issue_117_fixture() -> Vec<u8> {
 #[test]
 fn self_referential_stream_resolves_to_null_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("skipping issue-117 differential: qpdf 11.9.0 is not available");
+        eprintln!("skipping issue-117 differential: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -99,7 +99,7 @@ fn self_referential_stream_resolves_to_null_like_qpdf() {
 #[test]
 fn self_referential_stream_linearization_matches_qpdf() {
     if !qpdf_available() {
-        eprintln!("skipping issue-117 linearization differential: qpdf 11.9.0 is not available");
+        eprintln!("skipping issue-117 linearization differential: qpdf 12.4.4 is not available");
         return;
     }
 

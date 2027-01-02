@@ -780,10 +780,10 @@ fn assert_qpdf_oracle_matches_with(mut qpdf_trace: impl FnMut(&OracleCase) -> St
 
 // cov:ignore-start: ignored live entry point; ordinary tests cover case generation, local traces, probe arguments, failures, and comparison
 #[test]
-#[ignore = "live qpdf 11.9.0 LZW/PNG oracle"]
+#[ignore = "live qpdf 12.4.4 LZW/PNG oracle"]
 fn qpdf_lzw_png_differential() {
     let probe = std::env::var_os("QPDF_LZW_PNG_PROBE")
-        .expect("set QPDF_LZW_PNG_PROBE to the qpdf 11.9.0 probe");
+        .expect("set QPDF_LZW_PNG_PROBE to the qpdf 12.4.4 probe");
     assert_qpdf_oracle_matches(Path::new(&probe));
 }
 // cov:ignore-end

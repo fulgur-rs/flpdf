@@ -14,7 +14,7 @@ grep -F 'pages.isDictionary()' "${probe}"
 grep -F 'pages.getParsedOffset()' "${probe}"
 
 grep -F 'fetch-qpdf-source.sh' "${runner}"
-grep -F '3b97c9bd266b7c32ea36d3536e22dab77412886d' "${runner}"
+grep -F '007cd91a12f33407b403da68f8610afaf9eefca5' "${runner}"
 grep -F 'status --porcelain --untracked-files=no' "${runner}"
 grep -F -- '-I"${qpdf_source}/include"' "${runner}"
 grep -F -- '-I"${qpdf_source}/libqpdf"' "${runner}"

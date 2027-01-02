@@ -1846,7 +1846,7 @@ mod live_input_tests {
             self.calls.borrow_mut().push(object_ref);
             if self.parse_active.get() {
                 return Err(Error::Internal(
-                    "QPDF: re-entrant parsing detected. This is a qpdf bug. Please report at https://github.com/qpdf/qpdf/issues."
+                    "INTERNAL ERROR: QPDF: re-entrant parsing detected\nThis is a qpdf bug. Please report at https://github.com/qpdf/qpdf/issues"
                         .into(),
                 ));
             }
@@ -1877,7 +1877,7 @@ mod live_input_tests {
         fn begin_parse(&self) -> Result<()> {
             if self.parse_active.replace(true) {
                 return Err(Error::Internal(
-                    "QPDF: re-entrant parsing detected. This is a qpdf bug. Please report at https://github.com/qpdf/qpdf/issues."
+                    "INTERNAL ERROR: QPDF: re-entrant parsing detected\nThis is a qpdf bug. Please report at https://github.com/qpdf/qpdf/issues"
                         .into(),
                 ));
             }
@@ -1911,7 +1911,7 @@ mod live_input_tests {
         resolver.begin_parse().unwrap();
         assert!(matches!(
             resolver.begin_parse(),
-            Err(Error::Internal(message)) if message.starts_with("QPDF: re-entrant parsing detected")
+            Err(Error::Internal(message)) if message.starts_with("INTERNAL ERROR: QPDF: re-entrant parsing detected")
         ));
         resolver.end_parse();
     }
@@ -2202,7 +2202,7 @@ mod live_input_tests {
         .expect_err("qpdf rejects resolving an indirect type during parse");
         assert!(matches!(
             error,
-            Error::Internal(message) if message.starts_with("QPDF: re-entrant parsing detected")
+            Error::Internal(message) if message.starts_with("INTERNAL ERROR: QPDF: re-entrant parsing detected")
         ));
         assert_eq!(document.calls.borrow().as_slice(), [ObjectRef::new(2, 0)]);
     }

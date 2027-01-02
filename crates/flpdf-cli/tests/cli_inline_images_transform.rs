@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::path::Path;
 use std::process::{Command as ProcessCommand, Output};
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn assemble_pdf(objects: &[(u32, Vec<u8>)]) -> Vec<u8> {
     let mut bytes = b"%PDF-1.4\n".to_vec();
@@ -242,12 +242,12 @@ fn qpdf_or_skip() -> bool {
     }
     if std::env::var_os("CI").is_some() {
         panic!(
-            "qpdf 11.9.0 is required for inline-image oracle tests; found {:?}",
+            "qpdf 12.4.4 is required for inline-image oracle tests; found {:?}",
             version
         );
     }
     eprintln!(
-        "[SKIP cli_inline_images_transform] qpdf 11.9.0 is unavailable; found {:?}",
+        "[SKIP cli_inline_images_transform] qpdf 12.4.4 is unavailable; found {:?}",
         version
     );
     false
@@ -259,7 +259,7 @@ fn run_qpdf_rewrite(flags: &[String], input: &Path, output: &Path) -> Output {
         .arg(input)
         .arg(output)
         .output()
-        .expect("qpdf 11.9.0 is available")
+        .expect("qpdf 12.4.4 is available")
 }
 
 fn run_flpdf_rewrite(flags: &[String], input: &Path, output: &Path) -> Output {
@@ -294,7 +294,7 @@ fn run_qpdf_page_selection(input: &Path, output: &Path) -> Output {
         .args(["1", "--"])
         .arg(output)
         .output()
-        .expect("qpdf 11.9.0 is available")
+        .expect("qpdf 12.4.4 is available")
 }
 
 fn run_flpdf_page_selection(input: &Path, output: &Path) -> Output {
@@ -367,7 +367,7 @@ fn assert_page_images_match(qpdf_output: &Path, flpdf_output: &Path) {
     assert_eq!(
         oracle,
         normalized_page_images(&flpdf_pages_json(flpdf_output)),
-        "flpdf inline-image page metadata must match qpdf 11.9.0"
+        "flpdf inline-image page metadata must match qpdf 12.4.4"
     );
     // Reading flpdf's own output with flpdf moves the writer and the JSON
     // reader together, so a matching pair of errors stays green. Read the same
@@ -375,7 +375,7 @@ fn assert_page_images_match(qpdf_output: &Path, flpdf_output: &Path) {
     assert_eq!(
         oracle,
         normalized_page_images(&qpdf_pages_json(flpdf_output)),
-        "qpdf 11.9.0 must see the same inline-image metadata in flpdf's output"
+        "qpdf 12.4.4 must see the same inline-image metadata in flpdf's output"
     );
 }
 
@@ -412,7 +412,7 @@ fn assert_qdf_bytes_match(input: &Path, extra_flags: &[&str], label: &str) {
     assert_eq!(
         std::fs::read(&qpdf_output).expect("qpdf output"),
         std::fs::read(&flpdf_output).expect("flpdf output"),
-        "{label}: --qdf output must be byte-identical to qpdf 11.9.0"
+        "{label}: --qdf output must be byte-identical to qpdf 12.4.4"
     );
 }
 
@@ -426,17 +426,17 @@ fn assert_streams_and_status_match(qpdf: &Output, flpdf: &Output, label: &str) {
     assert_eq!(
         qpdf.status.code(),
         flpdf.status.code(),
-        "{label}: exit status must match qpdf 11.9.0"
+        "{label}: exit status must match qpdf 12.4.4"
     );
     assert_eq!(
         String::from_utf8_lossy(&qpdf.stderr).replace("qpdf:", ""),
         String::from_utf8_lossy(&flpdf.stderr).replace("flpdf:", ""),
-        "{label}: diagnostics must match qpdf 11.9.0 apart from the program name"
+        "{label}: diagnostics must match qpdf 12.4.4 apart from the program name"
     );
     assert_eq!(
         String::from_utf8_lossy(&qpdf.stdout).replace("qpdf:", ""),
         String::from_utf8_lossy(&flpdf.stdout).replace("flpdf:", ""),
-        "{label}: standard output must match qpdf 11.9.0 apart from the program name"
+        "{label}: standard output must match qpdf 12.4.4 apart from the program name"
     );
 }
 
@@ -467,7 +467,7 @@ fn assert_page_selection_qdf_bytes_match(input: &Path) {
         .args(["1", "--"])
         .arg(&qpdf_output)
         .output()
-        .expect("qpdf 11.9.0 is available");
+        .expect("qpdf 12.4.4 is available");
     let flpdf = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
         .args([
@@ -488,7 +488,7 @@ fn assert_page_selection_qdf_bytes_match(input: &Path) {
     assert_eq!(
         std::fs::read(&qpdf_output).expect("qpdf output"),
         std::fs::read(&flpdf_output).expect("flpdf output"),
-        "page selection: --qdf output must be byte-identical to qpdf 11.9.0"
+        "page selection: --qdf output must be byte-identical to qpdf 12.4.4"
     );
 }
 
@@ -686,7 +686,7 @@ fn mixed_inline_image_sizes_match_qpdf_at_thresholds() {
         let flpdf_bytes = std::fs::read(&flpdf_output).expect("flpdf output");
         assert_eq!(
             qpdf_bytes, flpdf_bytes,
-            "threshold {threshold}: --qdf output must be byte-identical to qpdf 11.9.0"
+            "threshold {threshold}: --qdf output must be byte-identical to qpdf 12.4.4"
         );
         assert_eq!(
             qpdf_bytes
@@ -746,7 +746,7 @@ fn large_delimited_ei_payload_matches_qpdf() {
     assert_eq!(
         std::fs::read(&qpdf_output).expect("qpdf output"),
         std::fs::read(&flpdf_output).expect("flpdf output"),
-        "large inline-image --qdf output must be byte-identical to qpdf 11.9.0"
+        "large inline-image --qdf output must be byte-identical to qpdf 12.4.4"
     );
 }
 
@@ -779,7 +779,7 @@ fn eof_inside_inline_image_matches_qpdf_exit_three() {
         assert_eq!(
             std::fs::read(&qpdf_output).expect("qpdf output"),
             std::fs::read(&flpdf_output).expect("flpdf output"),
-            "{label}: --qdf output must be byte-identical to qpdf 11.9.0"
+            "{label}: --qdf output must be byte-identical to qpdf 12.4.4"
         );
     }
 }

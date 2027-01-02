@@ -4034,9 +4034,8 @@ fn parse_xref_table(
         }
         for index in 0..count {
             let entry_offset = cursor.pos;
-            let line = cursor.read_line(30);
             let object_number = i64::from(first) + i64::from(index);
-            let parsed = parse_xref_entry_line(&line).ok_or_else(|| {
+            let parsed = read_xref_entry(cursor).ok_or_else(|| {
                 Error::Exc(Exc::new(
                     ErrorCode::DamagedPdf,
                     filename,
@@ -4057,14 +4056,14 @@ fn parse_xref_table(
                 // must not discard this already-emitted warning.
                 warning_owner.push_warning(warning)?;
             }
-            let offset = match qpdf_string_to_ll_checked(parsed.field1) {
+            let offset = match qpdf_string_to_ll_checked(&parsed.field1) {
                 QpdfLongLongParse::Value(value) => value,
                 QpdfLongLongParse::NoDigits => 0, // cov:ignore: parse_xref_entry_line requires field1 to start with an ASCII digit (QPDF.cc:782-787)
                 QpdfLongLongParse::Overflow(message) => {
                     return Err(qpdf_read_xref_conversion_error(filename, &message));
                 }
             };
-            let generation = match qpdf_string_to_int_checked(parsed.field2) {
+            let generation = match qpdf_string_to_int_checked(&parsed.field2) {
                 QpdfIntParse::Value(value) => value,
                 QpdfIntParse::NoDigits => 0, // cov:ignore: parse_xref_entry_line requires field2 to start with an ASCII digit (QPDF.cc:802-807)
                 QpdfIntParse::Overflow(message) => {
@@ -4219,6 +4218,89 @@ struct ParsedXrefEntryLine<'line> {
     invalid: bool,
 }
 
+/// One classic xref row as `Objects::read_xrefEntry` leaves it: the two
+/// numeric fields, the in-use marker, and whether the slow path accepted a
+/// malformed row.
+struct XrefEntryFields {
+    field1: String,
+    field2: String,
+    in_use: u8,
+    invalid: bool,
+}
+
+/// `Objects::read_xrefEntry` (`libqpdf/QPDF_objects.cc:757-818`): read the
+/// 20-byte row optimistically and fall back to the line-based
+/// `read_bad_xrefEntry` only when the fast parse cannot accept it. A first
+/// field of more than ten digits fails the fast parse outright, with no
+/// fallback.
+fn read_xref_entry(cursor: &mut ByteCursor<'_>) -> Option<XrefEntryFields> {
+    let entry_start = cursor.pos;
+    let line = cursor.read_bytes(20);
+    if line.len() != 20 {
+        return None;
+    }
+    // qpdf terminates the buffer with a NUL, which is neither a digit nor a
+    // space.
+    let at = |pos: usize| line.get(pos).copied().unwrap_or(0);
+    let mut pos = 0;
+    let mut f1: i64 = 0;
+    let mut f2: i32 = 0;
+    let mut f1_len = 0;
+    let mut f2_len = 0;
+    while at(pos) == b'0' {
+        f1_len += 1;
+        pos += 1;
+    }
+    while at(pos).is_ascii_digit() && {
+        let more = f1_len < 10;
+        f1_len += 1;
+        more
+    } {
+        f1 = f1 * 10 + i64::from(at(pos) - b'0');
+        pos += 1;
+    }
+    if !is_pdf_space(at(pos)) {
+        return None;
+    }
+    pos += 1;
+    while at(pos) == b'0' {
+        f2_len += 1;
+        pos += 1;
+    }
+    while at(pos).is_ascii_digit() && {
+        let more = f2_len < 5;
+        f2_len += 1;
+        more
+    } {
+        f2 = f2 * 10 + i32::from(at(pos) - b'0');
+        pos += 1;
+    }
+    let space = is_pdf_space(at(pos));
+    pos += 1;
+    if space && matches!(at(pos), b'f' | b'n') {
+        let in_use = at(pos);
+        if at(pos + 1) != 0 && matches!(at(pos + 2), b'\n' | b'\r') && f1_len == 10 && f2_len == 5 {
+            return Some(XrefEntryFields {
+                field1: f1.to_string(),
+                field2: f2.to_string(),
+                in_use,
+                invalid: false,
+            });
+        }
+    }
+    // `read_bad_xrefEntry` seeks back to the row and rereads it as a line.
+    cursor.pos = entry_start;
+    let line = cursor.read_line(30);
+    let parsed = parse_xref_entry_line(&line)?;
+    Some(XrefEntryFields {
+        field1: parsed.field1.to_owned(),
+        field2: parsed.field2.to_owned(),
+        in_use: parsed.in_use,
+        invalid: parsed.invalid,
+    })
+}
+
+/// `Objects::read_bad_xrefEntry` (`libqpdf/QPDF_objects.cc:682-755`).
 fn parse_xref_entry_line(line: &[u8]) -> Option<ParsedXrefEntryLine<'_>> {
     let mut pos = 0;
     let mut invalid = false;

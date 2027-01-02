@@ -4110,6 +4110,57 @@ fn validate_per_page_private_objects(plan: &LinearizationPlan) -> Result<()> {
 }
 // qpdf-deviation-end
 
+/// qpdf's part-count checks in `writeLinearized` when QDF mode was set after
+/// linearization (`QPDFWriter.cc:2870-2889`).
+///
+/// `Config::qdf(true)` clears `direct_stream_lengths_`, and `doWriteSetup`'s
+/// later `qdf(false)` for linearized output does not restore it
+/// (`QPDFWriter.cc:655-681,2329-2331`). `enqueueObject` then reserves an extra
+/// object number for every uncompressed stream (`QPDFWriter.cc:1436-1439`),
+/// so the first part that holds a stream no longer ends at the object number
+/// `calculateLinearizationData` assigned and qpdf stops there.
+fn check_indirect_stream_length_parts<R: Read + Seek>(
+    pdf: &mut Pdf<R>,
+    plan: &LinearizationPlan,
+) -> Result<()> {
+    let mut holds_stream = |objects: &mut dyn Iterator<Item = ObjectRef>| -> Result<bool> {
+        for object in objects {
+            if pdf.get_object_handle(object).try_is_stream()? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    };
+    let part4 = plan
+        .root_ref
+        .into_iter()
+        .chain(plan.part4_open_document_plain.iter().copied());
+    let part6 = plan
+        .part2_objects
+        .iter()
+        .chain(&plan.part3_objects)
+        .chain(&plan.part6_outline_objects)
+        .copied();
+    let second_half = plan.part4_objects();
+    let failed_part = if holds_stream(&mut { part4 })? {
+        Some(4)
+    } else if holds_stream(&mut { part6 })? {
+        Some(6)
+    } else if holds_stream(&mut second_half.into_iter())? {
+        Some(9)
+    } else {
+        None
+    };
+    match failed_part {
+        Some(part) => Err(crate::Error::System(format!(
+            "error encountered after writing part {part} of linearized data"
+        ))),
+        // qpdf-deviation: qpdf writes a linearized file in QDF form when no
+        // part holds a stream; flpdf writes its ordinary linearized output.
+        None => Ok(()),
+    }
+}
+
 #[inline(never)]
 fn write_linearized_impl<R: Read + Seek>(
     plan: &LinearizationPlan,
@@ -4126,6 +4177,7 @@ fn write_linearized_impl<R: Read + Seek>(
         source_object_stream_data,
         generated_compressible: _,
         generated_object_stream_sources,
+        indirect_stream_lengths,
     } = setup;
     // Keep qpdf's setup-owned object-number mapping directly. The previous
     // ObjectRef-keyed conversion allocated a second relation before the
@@ -4616,6 +4668,9 @@ fn write_linearized_impl<R: Read + Seek>(
     // ------------------------------------------------------------------
     let objstm_layout =
         ObjStmLayout::build_from_batches(&resolved_batch_plan, &container_numbers, renumber)?;
+    if indirect_stream_lengths {
+        check_indirect_stream_length_parts(pdf, plan)?;
+    }
 
     // Map each ObjStm container's new object number to the key qpdf uses when
     // ordering a page's shared identifiers. qpdf builds that order from
@@ -6269,12 +6324,9 @@ mod tests {
 
     #[test]
     fn linearized_writer_reads_the_permanent_id_through_the_live_trailer() {
-        // `QPDFWriter::getOriginalID1` calls `m->pdf.getTrailer()` on every
-        // invocation and never a copy, so a malformed present `/ID` reaches
-        // `getArrayItem`/`getStringValue` with a document attached: qpdf warns
-        // and keeps writing. Reading the same value from the detached shallow
-        // copy leaves the accessor without a document to warn through, which
-        // turns the warning into an abort and produces no output at all.
+        // qpdf 12.4.4 `Writer::getOriginalID1` reads `/ID[0]` through typed
+        // views (`QPDFWriter.cc:2050-2057`): a malformed present `/ID` is an
+        // empty permanent id, with no accessor warning, and the write goes on.
         let mut pdf = Pdf::open(Cursor::new(one_page_pdf_with_malformed_trailer_id()))
             .expect("source parses");
         let options = WriterOptions {
@@ -6284,7 +6336,7 @@ mod tests {
         let setup = crate::writer::build_writer_setup(&mut pdf, &options).unwrap();
         let mut bytes = Vec::new();
         write_linearized_for_pdf_writer(&mut pdf, &options, None, setup, None, &mut bytes)
-            .expect("a malformed present /ID warns instead of aborting the write");
+            .expect("a malformed present /ID does not abort the write");
 
         assert!(
             !bytes.is_empty(),
@@ -6297,36 +6349,10 @@ mod tests {
             .map(|entry| String::from_utf8_lossy(entry.what_bytes()).into_owned())
             .collect();
         assert!(
-            messages.iter().any(|message| message.contains(
-                "operation for array attempted on object of type integer: returning null"
-            )),
-            "expected the array accessor warning, got {messages:?}"
-        );
-        assert!(
-            messages.iter().any(|message| message.contains(
-                "operation for string attempted on object of type null: returning empty string"
-            )),
-            "expected the string accessor warning, got {messages:?}"
-        );
-        assert_eq!(
-            messages
+            !messages
                 .iter()
-                .filter(|message| message.contains(
-                    "operation for array attempted on object of type integer: returning null"
-                ))
-                .count(),
-            3,
-            "qpdf rereads /ID[0] at generateID and both pass-1 trailers: {messages:?}"
-        );
-        assert_eq!(
-            messages
-                .iter()
-                .filter(|message| message.contains(
-                    "operation for string attempted on object of type null: returning empty string"
-                ))
-                .count(),
-            3,
-            "qpdf rereads the string value at generateID and both pass-1 trailers: {messages:?}"
+                .any(|message| message.contains("operation for")),
+            "qpdf 12.4.4 reads the malformed /ID silently: {messages:?}"
         );
     }
 

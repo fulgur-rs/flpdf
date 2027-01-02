@@ -325,7 +325,7 @@ fn explicit_keep_files_open_n_bounds_job_json_page_source_fds_like_qpdf() {
         })
         .collect::<Vec<_>>();
     let job = serde_json::json!({
-        "inputFile": "",
+        "empty": "",
         "outputFile": "job-output.pdf",
         "keepFilesOpen": "n",
         "pages": pages

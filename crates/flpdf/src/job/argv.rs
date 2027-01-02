@@ -77,8 +77,8 @@ impl Table {
             Self::Encryption => "encryption", // cov:ignore: encryption errors use EncryptionState::table_name
             Self::UnderlayOverlay => "underlay/overlay",
             Self::Attachment => "attachment",
-            Self::CopyAttachment => "copy attachment",
-            Self::PageLabels => "set page labels",
+            Self::CopyAttachment => "copy-attachment",
+            Self::PageLabels => "set-page-labels",
             Self::Global => "global",
         }
     }
@@ -271,7 +271,7 @@ impl<'a> Parser<'a> {
                 Ok(())
             }
             b"linearize" => {
-                self.job.configuration.linearize = true;
+                self.job.configuration.set_linearize();
                 Ok(())
             }
             b"list-attachments" => {
@@ -335,7 +335,7 @@ impl<'a> Parser<'a> {
                 Ok(())
             }
             b"qdf" => {
-                self.job.configuration.writer.set_qdf_mode(true);
+                self.job.configuration.set_qdf();
                 Ok(())
             }
             b"raw-stream-data" => {
@@ -782,7 +782,7 @@ impl<'a> Parser<'a> {
                     let mut message = b"unrecognized argument ".to_vec();
                     message.extend_from_slice(argument);
                     message.extend_from_slice(
-                        b" (set page labels options must be terminated with --)",
+                        b" (set-page-labels options must be terminated with --)",
                     );
                     Err(UsageError::new(message).into())
                 } else {
@@ -879,14 +879,16 @@ impl<'a> Parser<'a> {
 
     fn positional(&mut self, argument: &[u8]) -> Result<()> {
         if !self.gave_input {
-            if self.job.configuration.input_file.is_some() || self.job.configuration.empty_input {
+            if self.job.configuration.input_file.is_some() {
                 return Err(UsageError::new("input file has already been given").into());
                 // cov:ignore: JSON input-slot regression test executes this error; LLVM maps the covered return continuation elsewhere
             }
-            if argument.is_empty() {
-                return self.select_empty_input();
+            // An empty argument leaves the primary input unnamed rather than
+            // selecting --empty (`QPDFJob_argv.cc:73-84`,
+            // `QPDFJob.cc:2371-2376`).
+            if !argument.is_empty() {
+                self.job.configuration.input_file = Some(path_from_bytes(argument));
             }
-            self.job.configuration.input_file = Some(path_from_bytes(argument));
             self.gave_input = true;
             return Ok(());
         }
@@ -909,7 +911,9 @@ impl<'a> Parser<'a> {
     }
 
     fn select_empty_input(&mut self) -> Result<()> {
-        if self.gave_input || self.job.configuration.input_file.is_some() {
+        // qpdf only refuses --empty once the primary input is named, so a
+        // repeated --empty is accepted (`QPDFJob_config.cc:72-84`).
+        if self.job.configuration.input_file.is_some() {
             return Err(UsageError::new(
                 "empty input can't be used since input file has already been given",
             )
@@ -1660,7 +1664,7 @@ impl AttachmentState {
 /// leading dashes or splitting on `=`) and `<table name>` is the sub-parser's
 /// name as registered by `QPDFArgParser::registerOptionTable`
 /// (`libqpdf/qpdf/auto_job_init.hh:174,183`: `"attachment"` for
-/// `--add-attachment`, `"copy attachment"` for `--copy-attachments-from`).
+/// `--add-attachment`, `"copy-attachment"` for `--copy-attachments-from`).
 /// This is not an attachment-specific message; every qpdf sub-parser (pages,
 /// underlay/overlay, encryption, ...) shares it, parameterized only by table
 /// name.
@@ -1789,7 +1793,7 @@ impl CopyAttachmentState {
     }
 
     fn unknown(&self, argument: &[u8]) -> UsageError {
-        qpdf_subparser_unrecognized_argument(argument, b"copy attachment")
+        qpdf_subparser_unrecognized_argument(argument, b"copy-attachment")
     }
 }
 
@@ -1825,9 +1829,9 @@ impl EncryptionState {
 
     fn table_name(&self) -> &'static str {
         match self.key_len {
-            Some(40) => "40-bit encryption",
-            Some(128) => "128-bit encryption",
-            Some(256) => "256-bit encryption",
+            Some(40) => "40-bit-encryption",
+            Some(128) => "128-bit-encryption",
+            Some(256) => "256-bit-encryption",
             _ => "encryption",
         }
     }
@@ -2166,13 +2170,13 @@ const QPDF_HELP_USAGE: &[u8] =
 a new PDF file.
 
 Usage: qpdf [infile] [options] [outfile]
-   OR qpdf --help[={topic|--option}]
+   OR  qpdf --help[={topic|--option}]
 
 - infile, options, and outfile may be in any order as long as infile
   precedes outfile.
 - Use --empty in place of an input file for a zero-page, empty input
 - Use --replace-input in place of an output file to overwrite the
-  input file
+  input file with the output
 - outfile may be - to write to stdout; reading from stdin is not supported
 - @filename is an argument file; each line is treated as a separate
   command-line argument
@@ -2199,11 +2203,11 @@ OR
 --encrypt user-password owner-password key-length [options] --
 
 The first form, with flags for the passwords and bit length, was
-introduced in qpdf 11.7.0. Only the --bits option is is mandatory.
-This form allows you to use any text as the password. If passwords are
-specified, they must be given before the --bits option.
+introduced in qpdf 11.7.0. Only the --bits option is mandatory.
+This form allows you to use any text as the password. If passwords
+are specified, they must be given before the --bits option.
 
-The second form has been in qpdf since the beginning and wil
+The second form has been in qpdf since the beginning and will
 continue to be supported. Either or both of user-password and
 owner-password may be empty strings.
 
@@ -2218,10 +2222,16 @@ Encryption options are terminated by "--" by itself.
 40-bit encryption is insecure, as is 128-bit encryption without
 AES. Use 256-bit encryption unless you have a specific reason to
 use an insecure format, such as testing or compatibility with very
-old viewers. You must use the --allow-weak-crypto to create
+old viewers. You must use the --allow-weak-crypto flag to create
 encrypted files that use insecure cryptographic algorithms. The
 --allow-weak-crypto flag appears outside of --encrypt ... --
 (before --encrypt or after --).
+
+Available options vary by key length. Not all readers respect all
+restrictions. Different PDF readers respond differently to various
+combinations of options. Sometimes a PDF viewer may show you
+restrictions that differ from what you selected. This is probably
+not a bug in qpdf.
 
 Options for 40-bit only:
   --annotate=[y|n]         restrict comments, filling forms, and signing
@@ -2248,6 +2258,36 @@ For 256-bit only:
   --force-R5               forces use of deprecated R=5 encryption
   --allow-insecure         allow user password with empty owner password
 
+Values for print-opt:
+  none                     disallow printing
+  low                      allow only low-resolution printing
+  full                     allow full printing
+
+Values for modify-opt:
+  none                     allow no modifications
+  assembly                 allow document assembly only
+  form                     assembly + filling in form fields and signing
+  annotate                 form + commenting and modifying forms
+  all                      allow full document modification
+
+Related options:
+  --accessibility: restrict document accessibility
+  --allow-insecure: allow empty owner passwords
+  --annotate: restrict document annotation
+  --assemble: restrict document assembly
+  --bits: specify encryption key length
+  --cleartext-metadata: don't encrypt metadata
+  --extract: restrict text/graphic extraction
+  --force-R5: use unsupported R=5 encryption
+  --force-V4: force V=4 in encryption dictionary
+  --form: restrict form filling
+  --modify: restrict document modification
+  --modify-other: restrict other modifications
+  --owner-password: specify owner password
+  --print: restrict printing
+  --use-aes: use AES with 128-bit encryption
+  --user-password: specify user password
+
 For detailed help, visit the qpdf manual: https://qpdf.readthedocs.io
 "#;
 
@@ -2267,8 +2307,10 @@ const QPDF_HELP_LINEARIZE: &[u8] = br#"Create linearized (web-optimized) output 
 For detailed help, visit the qpdf manual: https://qpdf.readthedocs.io
 "#;
 
-const QPDF_HELP_PAGE_RANGES: &[u8] = br#"A full description of the page range syntax, with examples, can be
-found in the manual. In summary, a range is a comma-separated list of groups. A group is a number or a range of numbers separated by a
+const QPDF_HELP_PAGE_RANGES: &[u8] =
+    br#"A full description of the page range syntax, with examples, can be
+found in the manual. In summary, a range is a comma-separated list
+of groups. A group is a number or a range of numbers separated by a
 dash. A group may be prepended by x to exclude its members from the
 previous group. A number may be one of
 
@@ -2305,6 +2347,7 @@ const QPDF_HELP_TOPICS: &[&[u8]] = &[
     b"encryption",
     b"exit-status",
     b"general",
+    b"global",
     b"help",
     b"inspection",
     b"json",
@@ -2370,12 +2413,14 @@ const QPDF_HELP_OPTIONS: &[&[u8]] = &[
     b"--form",
     b"--from",
     b"--generate-appearances",
+    b"--global",
     b"--help",
     b"--ignore-xref-streams",
     b"--ii-min-bytes",
     b"--is-encrypted",
     b"--job-json-file",
     b"--job-json-help",
+    b"--jpeg-quality",
     b"--json",
     b"--json-help",
     b"--json-input",
@@ -2391,12 +2436,14 @@ const QPDF_HELP_OPTIONS: &[&[u8]] = &[
     b"--linearize",
     b"--linearize-pass1",
     b"--list-attachments",
+    b"--max-stream-filters",
     b"--mimetype",
     b"--min-version",
     b"--moddate",
     b"--modify",
     b"--modify-other",
     b"--newline-before-endstream",
+    b"--no-default-limits",
     b"--no-original-object-ids",
     b"--no-warn",
     b"--normalize-content",
@@ -2408,6 +2455,10 @@ const QPDF_HELP_OPTIONS: &[&[u8]] = &[
     b"--overlay",
     b"--owner-password",
     b"--pages",
+    b"--parser-max-container-size",
+    b"--parser-max-container-size-damaged",
+    b"--parser-max-errors",
+    b"--parser-max-nesting",
     b"--password",
     b"--password-file",
     b"--password-is-hex-key",
@@ -2421,9 +2472,13 @@ const QPDF_HELP_OPTIONS: &[&[u8]] = &[
     b"--range",
     b"--raw-stream-data",
     b"--recompress-flate",
+    b"--remove-acroform",
     b"--remove-attachment",
+    b"--remove-info",
+    b"--remove-metadata",
     b"--remove-page-labels",
     b"--remove-restrictions",
+    b"--remove-structure",
     b"--remove-unreferenced-resources",
     b"--repeat",
     b"--replace",
@@ -2457,6 +2512,7 @@ const QPDF_HELP_OPTIONS: &[&[u8]] = &[
     b"--version",
     b"--warning-exit-0",
     b"--with-images",
+    b"--zopfli",
 ];
 
 fn known_help_target(value: &[u8]) -> bool {
@@ -2479,7 +2535,7 @@ fn help_top(program: &[u8]) -> Vec<u8> {
         output.extend_from_slice(suffix);
     }
     output.extend_from_slice(
-        b"\nTopics:\n  add-attachment: attach (embed) files\n  advanced-control: tweak qpdf's behavior\n  attachments: work with embedded files\n  completion: shell completion\n  copy-attachments: copy attachments from another file\n  encryption: create encrypted files\n  exit-status: meanings of qpdf's exit codes\n  general: general options\n  help: information about qpdf\n  inspection: inspect PDF files\n  json: JSON output for PDF information\n  modification: change parts of the PDF\n  overlay-underlay: overlay/underlay pages from other files\n  page-ranges: page range syntax\n  page-selection: select pages from one or more files\n  pdf-dates: PDF date format\n  testing: options for testing or debugging\n  transformation: make structural PDF changes\n  usage: basic invocation\n\nFor detailed help, visit the qpdf manual: https://qpdf.readthedocs.io\n",
+        b"\nTopics:\n  add-attachment: attach (embed) files\n  advanced-control: tweak qpdf's behavior\n  attachments: work with embedded files\n  completion: shell completion\n  copy-attachments: copy attachments from another file\n  encryption: create encrypted files\n  exit-status: meanings of qpdf's exit codes\n  general: general options\n  global: options for changing the behaviour of qpdf\n  help: information about qpdf\n  inspection: inspect PDF files\n  json: JSON output for PDF information\n  modification: change parts of the PDF\n  overlay-underlay: overlay/underlay pages from other PDF files\n  page-ranges: page range syntax\n  page-selection: select pages from one or more files\n  pdf-dates: PDF date format\n  testing: options for testing or debugging\n  transformation: make structural PDF changes\n  usage: basic invocation\n\nFor detailed help, visit the qpdf manual: https://qpdf.readthedocs.io\n",
     );
     output
 }
@@ -2801,7 +2857,7 @@ mod tests {
         assert_eq!(job.message_prefix_bytes(), b"custom-\xff");
         assert_eq!(
             version_output(b"custom-\xff"),
-            b"custom-\xff version 11.9.0\nRun custom-\xff --copyright to see copyright and license information.\n"
+            b"custom-\xff version 12.4.4\nRun custom-\xff --copyright to see copyright and license information.\n"
         );
     }
 
@@ -2855,7 +2911,7 @@ mod tests {
     #[test]
     fn copy_attachments_from_rejects_an_unrecognized_dashed_token_with_qpdf_wording() {
         // Confirmed live: `qpdf in.pdf --copy-attachments-from --overlay --
-        // out.pdf` prints this message, with "copy attachment" (not
+        // out.pdf` prints this message, with "copy-attachment" (not
         // "attachment") naming the sub-parser table
         // (`libqpdf/qpdf/auto_job_init.hh:183`, flpdf-3yn9.48.193).
         let mut job = Job::new();
@@ -2871,7 +2927,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             error.to_string(),
-            "unrecognized argument --overlay (copy attachment options must be terminated with --)"
+            "unrecognized argument --overlay (copy-attachment options must be terminated with --)"
         );
     }
 }

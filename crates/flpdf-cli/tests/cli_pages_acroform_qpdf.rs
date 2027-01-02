@@ -12,7 +12,7 @@ use std::path::Path;
 use std::process::Command as Shell;
 
 const QPDF: &str = "/usr/bin/qpdf";
-const EXPECTED_QPDF_VERSION: &str = "11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "12.4.4";
 const FIXTURE: &str = "../../tests/fixtures/compat/acroform-sig-widget.pdf";
 const ORPHAN_WIDGET_FIXTURE: &str = "../../tests/fixtures/compat/acroform-sig-orphan-widget.pdf";
 const PROVENANCE_ORDER_FIXTURES: [&str; 2] = [
@@ -294,7 +294,7 @@ fn assert_distinct_ids_count(ids: &[String], expected: usize, description: &str)
 #[test]
 fn repeated_and_foreign_pages_fix_acroform_in_final_order() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -373,7 +373,7 @@ fn repeated_and_foreign_pages_fix_acroform_in_final_order() {
 #[test]
 fn repeated_single_source_acroform_copies_each_page_occurrence() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -438,7 +438,7 @@ fn repeated_single_source_acroform_copies_each_page_occurrence() {
 #[test]
 fn repeated_primary_then_foreign_pages_rename_fields_per_occurrence() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -487,7 +487,7 @@ fn repeated_primary_then_foreign_pages_rename_fields_per_occurrence() {
 #[test]
 fn multi_source_pages_do_not_reapply_auto_resource_pruning_after_copy() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -536,7 +536,7 @@ fn multi_source_pages_do_not_reapply_auto_resource_pruning_after_copy() {
 #[test]
 fn pages_apply_generate_appearances_after_selection() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -589,7 +589,7 @@ fn pages_apply_generate_appearances_after_selection() {
 #[test]
 fn pages_apply_flatten_annotations_after_selection() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -620,7 +620,7 @@ fn pages_apply_flatten_annotations_after_selection() {
 #[test]
 fn out_of_order_duplicate_selection_renames_fields_in_final_page_order() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -680,7 +680,7 @@ fn out_of_order_duplicate_selection_renames_fields_in_final_page_order() {
 #[test]
 fn foreign_page_without_acroform_does_not_create_destination_dr() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -741,7 +741,7 @@ fn foreign_page_without_acroform_does_not_create_destination_dr() {
 #[test]
 fn repeated_foreign_no_acroform_pages_clone_each_annotation_occurrence() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -1225,7 +1225,7 @@ fn acroform_with_indirect_fields_array_pdf() -> Vec<u8> {
 #[test]
 fn foreign_only_page_selection_keeps_primary_inline_acroform_base() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -1335,7 +1335,7 @@ fn acroform_fields_are_direct(path: &Path) -> bool {
 #[test]
 fn acroform_without_fields_array_survives_a_multi_source_merge() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -1393,7 +1393,7 @@ fn acroform_without_fields_array_survives_a_multi_source_merge() {
 #[test]
 fn acroform_without_fields_array_does_not_gain_an_empty_fields_key() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -1450,7 +1450,7 @@ fn acroform_without_fields_array_does_not_gain_an_empty_fields_key() {
 #[test]
 fn acroform_indirect_fields_array_stays_indirect_after_page_selection() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -1502,7 +1502,7 @@ fn acroform_indirect_fields_array_stays_indirect_after_page_selection() {
 #[test]
 fn acroform_with_all_fields_on_unselected_pages_is_removed_in_a_multi_source_merge() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -1559,7 +1559,7 @@ fn acroform_with_all_fields_on_unselected_pages_is_removed_in_a_multi_source_mer
 #[test]
 fn repeated_page_specs_remove_an_orphan_widget_acroform_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -1619,7 +1619,7 @@ fn repeated_page_specs_remove_an_orphan_widget_acroform_like_qpdf() {
 #[test]
 fn unselected_primary_field_names_reserve_later_collision_suffixes() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -1681,7 +1681,7 @@ fn unselected_primary_field_names_reserve_later_collision_suffixes() {
 #[test]
 fn inherited_primary_page_tree_allocation_preserves_foreign_warning_ids() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -1736,7 +1736,7 @@ fn inherited_primary_page_tree_allocation_preserves_foreign_warning_ids() {
 #[test]
 fn malformed_foreign_default_appearance_parser_warning_matches_qpdf() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -1795,7 +1795,7 @@ fn malformed_foreign_default_appearance_parser_warning_matches_qpdf() {
 #[test]
 fn malformed_foreign_appearance_parser_warning_matches_qpdf() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -1851,7 +1851,7 @@ fn malformed_foreign_appearance_parser_warning_matches_qpdf() {
 #[test]
 fn foreign_appearance_resource_replacer_matches_qpdf() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -1934,7 +1934,7 @@ fn foreign_appearance_resource_replacer_matches_qpdf() {
 #[test]
 fn truncated_foreign_default_appearance_rewrites_prefix_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -1996,7 +1996,7 @@ fn truncated_foreign_default_appearance_rewrites_prefix_like_qpdf() {
 #[test]
 fn truncated_foreign_appearance_rewrites_prefix_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -2058,7 +2058,7 @@ fn truncated_foreign_appearance_rewrites_prefix_like_qpdf() {
 #[test]
 fn empty_primary_pages_preserves_foreign_acroform_defaults_and_field_name() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -2108,7 +2108,7 @@ fn empty_primary_pages_preserves_foreign_acroform_defaults_and_field_name() {
 #[test]
 fn unselected_primary_field_names_reserve_suffixes_regardless_of_string_encoding() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -2172,7 +2172,7 @@ fn unselected_primary_field_names_reserve_suffixes_regardless_of_string_encoding
 #[test]
 fn inline_primary_acroform_stays_direct_after_pages_merge() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -2233,7 +2233,7 @@ fn inline_primary_acroform_stays_direct_after_pages_merge() {
 #[test]
 fn original_indirect_widget_dangling_page_is_not_repaired() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -2333,7 +2333,7 @@ fn acroform_scalar_parent_field_pdf() -> Vec<u8> {
 #[test]
 fn original_direct_widget_dropped_sibling_page_is_not_repaired() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 
@@ -2427,7 +2427,7 @@ fn scalar_parent_field_is_removed_like_qpdf_12_4_4_during_page_pruning() {
 #[test]
 fn foreign_source_allocator_identities_match_qpdf() {
     if !qpdf_available() {
-        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cli_pages_acroform_qpdf] qpdf 12.4.4 is unavailable");
         return;
     }
 

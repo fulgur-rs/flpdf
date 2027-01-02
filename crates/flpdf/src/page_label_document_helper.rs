@@ -1938,7 +1938,7 @@ mod tests {
     /// pinned by CI), otherwise resolve `qpdf` on `PATH` (CI installs the
     /// pinned build there on macOS/Windows; see `.github/workflows/ci.yml`'s
     /// "Add qpdf 11.9.0 to PATH" steps). Returns `None` — the caller skips —
-    /// unless the resolved candidate reports exactly `qpdf version 11.9.0`,
+    /// unless the resolved candidate reports exactly `qpdf version 12.4.4`,
     /// so a developer host without the pinned binary doesn't fail `cargo
     /// test`, and a differently-versioned `qpdf` on `PATH` doesn't produce
     /// a silently wrong oracle comparison.
@@ -1962,7 +1962,7 @@ mod tests {
                 .next()
                 .unwrap_or_default()
                 .to_string();
-            if first_line == "qpdf version 11.9.0" {
+            if first_line == "qpdf version 12.4.4" {
                 return Some(PathBuf::from(candidate));
             } // cov:ignore: CI's pinned candidate always matches; the non-matching-version fallthrough only happens on a developer host with a different qpdf on PATH
         }
@@ -1985,7 +1985,10 @@ mod tests {
             .join(" ");
         bodies.push(format!("<< /Type /Pages /Kids [{kids}] /Count {npages} >>").into_bytes());
         for _ in 0..npages {
-            bodies.push(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>".to_vec());
+            bodies.push(
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>"
+                    .to_vec(),
+            );
         }
         // obj 10 (/PageLabels), right after the 7 pages (obj 3..=9).
         bodies.push(
@@ -2112,7 +2115,7 @@ mod tests {
     fn get_labels_for_page_range_matches_pinned_qpdf_json_oracle() {
         let Some(qpdf) = pinned_qpdf() else {
             // cov:ignore-start: CI provides the pinned qpdf binary; this is a developer-host skip
-            eprintln!("pinned qpdf 11.9.0 unavailable; skipping pagelabels oracle");
+            eprintln!("pinned qpdf 12.4.4 unavailable; skipping pagelabels oracle");
             return;
             // cov:ignore-end
         };
@@ -2164,7 +2167,7 @@ mod tests {
     fn get_label_for_page_matches_pinned_qpdf_json_oracle_for_every_page() {
         let Some(qpdf) = pinned_qpdf() else {
             // cov:ignore-start: CI provides the pinned qpdf binary; this is a developer-host skip
-            eprintln!("pinned qpdf 11.9.0 unavailable; skipping pagelabels oracle");
+            eprintln!("pinned qpdf 12.4.4 unavailable; skipping pagelabels oracle");
             return;
             // cov:ignore-end
         };

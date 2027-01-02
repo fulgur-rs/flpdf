@@ -47,7 +47,8 @@ code. The aggregate checks read Markdown only, so they run unchanged under
 ``--no-qpdf``.
 
 The pinned qpdf tree is optional at the call site: ``--qpdf-root`` names it,
-otherwise ``scripts/fetch-qpdf-source.sh --print-path`` is consulted, and
+otherwise ``scripts/fetch-qpdf-source.sh --version 11.9.0 --print-path`` is
+consulted (the citations were written against the 11.9.0 tree), and
 ``--no-qpdf`` skips the qpdf range checks entirely (syntax is still validated)
 for environments that deliberately do not fetch the source, such as CI.
 """
@@ -1622,12 +1623,17 @@ def format_stats_text(stats: dict[str, object]) -> list[str]:
     return lines
 
 
+# The line ranges in the route matrix and docs/qpdf-correspondence.md were
+# written while qpdf 11.9.0 was the oracle, so they resolve against that tree.
+CITATION_QPDF_VERSION = "11.9.0"
+
+
 def _default_qpdf_root(root: Path) -> Path | None:
     script = root / "scripts" / "fetch-qpdf-source.sh"
     if not script.is_file():
         return None
     completed = subprocess.run(
-        ["bash", str(script), "--print-path"],
+        ["bash", str(script), "--version", CITATION_QPDF_VERSION, "--print-path"],
         capture_output=True,
         text=True,
         check=False,

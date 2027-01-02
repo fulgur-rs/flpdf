@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command as ShellCommand, Output};
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 const PRIMARY_OCG_NAMES: &[&str] = &["u:Primary used", "u:Primary unused"];
 const SECONDARY_CONTENT_BASE64: &str = "L09DIC9PQ19CIEJEQwovRm0gRG8KRU1DCg==";
 const SECONDARY_FORM_BASE64: &str = "cSAwIDAgMSByZyAwIDAgMjUgMjUgcmUgZiBRCg==";
@@ -39,9 +39,9 @@ fn require_qpdf() -> bool {
         return true;
     }
     if std::env::var_os("CI").is_some() {
-        panic!("qpdf 11.9.0 is required for optional-content page-operation parity tests");
+        panic!("qpdf 12.4.4 is required for optional-content page-operation parity tests");
     }
-    eprintln!("skipping: qpdf 11.9.0 is not available");
+    eprintln!("skipping: qpdf 12.4.4 is not available");
     false
 }
 

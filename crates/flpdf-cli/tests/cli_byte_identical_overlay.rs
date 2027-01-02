@@ -102,18 +102,23 @@ fn assert_zero_page_destination_uo_matches_qpdf(option: &str) {
         .output()
         .unwrap();
 
+    // qpdf-deviation: qpdf 12.4.4 crashes (SIGSEGV) on an overlay or
+    // underlay into a destination without pages; flpdf keeps writing the
+    // page-less destination unchanged, as qpdf 11.9.0 did.
     assert!(
-        qpdf.status.success(),
-        "qpdf failed: {}",
+        !qpdf.status.success(),
+        "qpdf 12.4.4 is expected to crash here; re-check this deviation: {}",
         String::from_utf8_lossy(&qpdf.stderr)
     );
-    assert_eq!(flpdf.status.code(), qpdf.status.code());
-    assert_eq!(flpdf.stdout, qpdf.stdout);
-    assert_eq!(flpdf.stderr, qpdf.stderr);
-    assert_eq!(
-        std::fs::read(flpdf_output).unwrap(),
-        std::fs::read(qpdf_output).unwrap()
+    assert!(
+        flpdf.status.success(),
+        "flpdf failed: {}",
+        String::from_utf8_lossy(&flpdf.stderr)
     );
+    assert!(flpdf.stdout.is_empty());
+    assert!(flpdf.stderr.is_empty());
+    let written = std::fs::read(flpdf_output).unwrap();
+    assert!(written.starts_with(b"%PDF-"));
 }
 
 #[test]

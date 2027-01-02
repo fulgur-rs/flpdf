@@ -45,7 +45,7 @@ env:
   RUST_BACKTRACE: 1
   # qpdf behavior is an oracle for compatibility tests. Keep this in sync with
   # scripts/fetch-qpdf-source.sh and the pinned source in the module docs.
-  QPDF_VERSION: 11.9.0
+  QPDF_VERSION: 12.4.4
 
 jobs:
   quality:
@@ -178,9 +178,8 @@ jobs:
       # cross-platform cells (the job inherits workflow contents: read only).
       matrix:
         include:
-          # Pinned, not ubuntu-latest: the Linux qpdf oracle comes from apt,
-          # and only Ubuntu 24.04 packages qpdf 11.9.0 (ubuntu-latest moved
-          # to 26.04, which ships qpdf 12.x).
+          # Pinned, not ubuntu-latest, so a runner image change does not move
+          # the rest of the toolchain under the qpdf oracle.
           - os: ubuntu-24.04
             arch: amd64
             cache-key: ubuntu-24.04-flpdf
@@ -208,77 +207,21 @@ jobs:
 
       # qpdf is an external oracle for the cross-check suites (cli_linearize_qpdf,
       # cli_qdf*, cli_object_streams_qpdf_parity, writer_tests, ...). It must
-      # be 11.9.0, matching scripts/fetch-qpdf-source.sh, rather than whichever
-      # version happens to be current in Homebrew or Chocolatey.
-      - name: Install qpdf 11.9.0 (Linux)
-        if: runner.os == 'Linux'
-        run: bash scripts/ci-apt-install.sh qpdf
-
-      # The qpdf executable is statically linked to libqpdf but still needs
-      # these Homebrew-provided runtime libraries. Keep them outside the cache
-      # so the cached executable runs against the runner's current libraries.
+      # be the pinned release, matching scripts/fetch-qpdf-source.sh, rather
+      # than whichever version a package manager happens to ship, so every OS
+      # installs qpdf's own release archive after checking its SHA-256.
+      # Homebrew's runtime libraries stay installed on macOS in case the
+      # release's libqpdf links against them.
       - name: Install qpdf runtime libraries (macOS)
         if: runner.os == 'macOS'
         run: brew install jpeg-turbo openssl@3 zlib
 
-      # qpdf 11.9.0 has no macOS release binary. The build below takes about
-      # three minutes, so cache its verified installed output. The key includes
-      # the qpdf version, architecture, and static/OpenSSL build contract.
-      - name: Restore qpdf 11.9.0 (macOS)
-        id: qpdf-cache
-        if: runner.os == 'macOS'
-        uses: actions/cache@v6.1.0
-        with:
-          path: ${{ runner.temp }}/qpdf-${{ env.QPDF_VERSION }}-install
-          key: qpdf-${{ runner.os }}-${{ runner.arch }}-${{ env.QPDF_VERSION }}-static-openssl-v1
-
-      # qpdf 11.9.0 has no macOS release binary. Build the verified upstream
-      # source archive with the same OpenSSL-backed crypto configuration that
-      # its distributed binaries use when the installed output was not cached.
-      - name: Build qpdf 11.9.0 (macOS)
-        if: runner.os == 'macOS' && steps.qpdf-cache.outputs.cache-hit != 'true'
+      - name: Install qpdf ${{ env.QPDF_VERSION }} (Linux, macOS)
+        if: runner.os != 'Windows'
         shell: bash
-        run: |
-          set -euo pipefail
+        run: bash scripts/ci-install-qpdf.sh
 
-          release_url="https://github.com/qpdf/qpdf/releases/download/v${QPDF_VERSION}"
-          archive="${RUNNER_TEMP}/qpdf-${QPDF_VERSION}.tar.gz"
-          checksums="${RUNNER_TEMP}/qpdf-${QPDF_VERSION}.sha256"
-          source_dir="${RUNNER_TEMP}/qpdf-${QPDF_VERSION}"
-          build_dir="${RUNNER_TEMP}/qpdf-${QPDF_VERSION}-build"
-          install_dir="${RUNNER_TEMP}/qpdf-${QPDF_VERSION}-install"
-
-          curl --fail --location --retry 3 --output "${archive}" \
-            "${release_url}/qpdf-${QPDF_VERSION}.tar.gz"
-          curl --fail --location --retry 3 --output "${checksums}" \
-            "${release_url}/qpdf-${QPDF_VERSION}.sha256"
-          expected="$(awk -v archive="qpdf-${QPDF_VERSION}.tar.gz" '$2 == archive { print $1; exit }' "${checksums}")"
-          actual="$(shasum -a 256 "${archive}" | awk '{ print $1 }')"
-          test -n "${expected}"
-          test "${actual}" = "${expected}"
-
-          brew install cmake pkg-config
-          tar -xzf "${archive}" -C "${RUNNER_TEMP}"
-          export PKG_CONFIG_PATH="$(brew --prefix jpeg-turbo)/lib/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig:$(brew --prefix zlib)/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
-          cmake -S "${source_dir}" -B "${build_dir}" \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX="${install_dir}" \
-            -DCMAKE_PREFIX_PATH="$(brew --prefix jpeg-turbo);$(brew --prefix openssl@3);$(brew --prefix zlib)" \
-            -DBUILD_SHARED_LIBS=OFF \
-            -DBUILD_STATIC_LIBS=ON \
-            -DREQUIRE_CRYPTO_OPENSSL=ON
-          cmake --build "${build_dir}" --parallel 2
-          cmake --install "${build_dir}"
-
-      - name: Add qpdf 11.9.0 to PATH (macOS)
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          printf '%s\n' "${RUNNER_TEMP}/qpdf-${QPDF_VERSION}-install/bin" >> "${GITHUB_PATH}"
-
-      - name: Install qpdf 11.9.0 (Windows)
+      - name: Install qpdf ${{ env.QPDF_VERSION }} (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -291,22 +234,22 @@ jobs:
           Invoke-WebRequest -Uri "$releaseUrl/qpdf-$env:QPDF_VERSION.sha256" -OutFile $checksums
           $checksumLine = @(Select-String -Path $checksums -Pattern ([regex]::Escape("qpdf-$env:QPDF_VERSION-mingw64.zip") + '$'))
           if ($checksumLine.Count -ne 1) {
-            throw "unable to locate the qpdf 11.9.0 Windows archive checksum"
+            throw "unable to locate the qpdf $env:QPDF_VERSION Windows archive checksum"
           }
           $expected = ($checksumLine.Line -split '\s+')[0]
           $actual = (Get-FileHash -Algorithm SHA256 -Path $archive).Hash
           if ($actual -ne $expected) {
-            throw "qpdf 11.9.0 Windows archive checksum mismatch"
+            throw "qpdf $env:QPDF_VERSION Windows archive checksum mismatch"
           }
 
           Expand-Archive -Path $archive -DestinationPath $installDir
           $qpdf = @(Get-ChildItem -Path $installDir -Filter qpdf.exe -File -Recurse)
           if ($qpdf.Count -ne 1) {
-            throw "expected exactly one qpdf.exe in the qpdf 11.9.0 archive"
+            throw "expected exactly one qpdf.exe in the qpdf $env:QPDF_VERSION archive"
           }
           $qpdf[0].DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Verify qpdf 11.9.0 oracle
+      - name: Verify qpdf ${{ env.QPDF_VERSION }} oracle
         shell: bash
         run: |
           set -euo pipefail
@@ -392,7 +335,7 @@ jobs:
           # own descendants even though that map is sorted by object id.
           cargo test -p flpdf --features qpdf-zlib-compat --test cmp_linearize_later_page_order_tests
           # Pins the linearized header version/extension-level pair against a
-          # live qpdf 11.9.0 run, including the clamped /Extensions /ADBE
+          # live qpdf 12.4.4 run, including the clamped /Extensions /ADBE
           # /ExtensionLevel the writer's own source floor produces. The
           # whole-output comparisons are behind the qpdf-zlib-compat cfg.
           cargo test -p flpdf --features qpdf-zlib-compat --test cmp_linearization_version_tests
@@ -408,7 +351,7 @@ jobs:
           # test workflow and must be run explicitly here.
           cargo test -p flpdf-cli --features qpdf-zlib-compat --test cli_byte_identical
           # Pins multi-source --pages linearization object ordering against the
-          # qpdf 11.9.0 oracle (flpdf-d499).
+          # qpdf 12.4.4 oracle (flpdf-d499).
           cargo test -p flpdf-cli --features qpdf-zlib-compat --test cli_linearize_multi_source_qpdf
           cargo test -p flpdf-cli --features qpdf-zlib-compat --test cli_pages_objstm_order_qpdf
           cargo test -p flpdf-cli --features qpdf-zlib-compat --test cli_pages_numrange_alloc_qpdf
@@ -439,7 +382,7 @@ jobs:
           cargo test -p flpdf-cli --features qpdf-zlib-compat --test cli_encrypt_split_pages_qpdf
           # Byte gate for the crypto providers: R2/R3/R4 encrypt, R5/R6 via
           # --copy-encryption of committed qpdf sources, and AESv3 decrypt,
-          # all against qpdf 11.9.0 goldens. It runs once with the default
+          # all against qpdf 12.4.4 goldens. It runs once with the default
           # pure-Rust `native` provider and once with the optional `openssl`
           # provider (the default when the crypto-openssl feature is on).
           cargo test -p flpdf-cli --features qpdf-zlib-compat --test encryption_byte_gate
@@ -514,7 +457,7 @@ jobs:
     name: Release
     needs: quality
     if: needs.quality.outputs.full_ci == 'true'
-    # Ubuntu 24.04 for apt's qpdf 11.9.0 (see the test matrix).
+    # Ubuntu 24.04 like the test matrix.
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -528,10 +471,10 @@ jobs:
         with:
           shared-key: ubuntu-24.04-flpdf-release-ci
 
-      - name: Install qpdf 11.9.0
-        run: bash scripts/ci-apt-install.sh qpdf
+      - name: Install qpdf ${{ env.QPDF_VERSION }}
+        run: bash scripts/ci-install-qpdf.sh
 
-      - name: Verify qpdf 11.9.0 oracle
+      - name: Verify qpdf ${{ env.QPDF_VERSION }} oracle
         shell: bash
         run: |
           set -euo pipefail
@@ -557,7 +500,7 @@ jobs:
     name: Coverage
     needs: quality
     if: needs.quality.outputs.full_ci == 'true'
-    # Ubuntu 24.04 for apt's qpdf 11.9.0 (see the test matrix).
+    # Ubuntu 24.04 like the test matrix.
     runs-on: ubuntu-24.04
     # Codecov OIDC upload needs id-token: write.  Isolating coverage in its
     # own single-runner job keeps that elevated permission off the cross-
@@ -588,8 +531,8 @@ jobs:
 
       # qpdf oracle hard-fails on Linux CI when missing (skip_if_qpdf_missing),
       # and cargo llvm-cov --workspace exercises those suites — install it.
-      - name: Install qpdf
-        run: bash scripts/ci-apt-install.sh qpdf
+      - name: Install qpdf ${{ env.QPDF_VERSION }}
+        run: bash scripts/ci-install-qpdf.sh
 
       # PCLm's source-backed differential tests use the same pinned qpdf tree
       # as the local oracle checks. The binary alone is insufficient: without
@@ -767,10 +710,10 @@ jobs:
             fuzz/corpus/json \
             -- -max_total_time=60 -timeout=10 -rss_limit_mb=2048
 
-  # qtest regression detection against the qpdf 11.9.0 acceptance corpus,
-  # which flpdf's own suites do not cover: the survey is 2811 subtests across
-  # 101 suites, run through the real qtest driver with flpdf behind a PATH
-  # shim standing in for qpdf.
+  # qtest regression detection against the qpdf 12.4.4 acceptance corpus
+  # (flpdf-qtest vendor-v12.4.4/), which flpdf's own suites do not cover: the
+  # survey is 3048 subtests across 104 suites, run through the real qtest
+  # driver with flpdf behind a PATH shim standing in for qpdf.
   #
   # Deliberately non-blocking. A regression here is triaged, not vetoed:
   # small ones are fixed in the pull request, the rest are filed as a bead and
@@ -804,55 +747,20 @@ jobs:
         with:
           shared-key: ubuntu-latest-flpdf-qtest
 
-      # Pinned in actions.lock. What used to make
-      # pinning flpdf-qtest impractical was its parity ledger -- promotions
-      # are most of its commit traffic -- but the baseline above replaced any
-      # need to track that, so this pin only moves when the vendored corpus or
-      # the harness scripts change.
+      # Pinned in actions.lock. What used to make pinning flpdf-qtest
+      # impractical was its parity ledger -- promotions are most of its commit
+      # traffic -- but the baseline above replaced any need to track that, so
+      # this pin only moves when the vendored corpus or the harness scripts
+      # change.
       - name: Run the qtest survey
-        uses: fulgur-rs/flpdf-qtest@v1
-        with:
-          baseline: .github/qtest-baseline.jsonl
-          # Red when a regression appears, never blocking: continue-on-error
-          # above keeps it off the merge path. Reporting green regardless
-          # would make the check something nobody reads.
-          fail-on: regression
-
-  # The same survey against the qpdf 12.4.4 corpus, the oracle flpdf is moving
-  # to (flpdf-qtest vendor-v12.4.4/). flpdf is byte-identical to qpdf 11.9.0,
-  # not 12.4.4, so the baseline lists every row still to be ported, each
-  # labelled with its Plane work item (FLPDF-68 for the 12.4.4 port). A
-  # pull request that ports 12.4.4 behaviour shows up here as improvements;
-  # refresh the baseline from the job's qtest-baseline.jsonl artifact.
-  # scripts/check-qtest-baseline.py checks only the 11.9.0 baseline.
-  qtest-target:
-    name: qtest survey (qpdf 12.4.4)
-    needs: quality
-    if: needs.quality.outputs.full_ci == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    continue-on-error: true
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-
-      - name: Set up Rust
-        run: rustup toolchain install
-
-      # Same build as the qtest job above, so it shares that job's cache.
-      - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16
-        with:
-          shared-key: ubuntu-latest-flpdf-qtest
-          save-if: false
-
-      - name: Run the qtest survey on the qpdf 12.4.4 corpus
         uses: fulgur-rs/flpdf-qtest@57601afd0ae6abc9723aae866d1faf2875523328 # qpdf 12.4.4 corpus (flpdf-qtest #204)
         with:
           upstream: v12.4.4
           # bound-checks 5/6 make flpdf reserve about 6 GiB on this corpus;
           # without a cap the runner is killed and the job reads "cancelled".
           memory-limit-mb: "4096"
-          baseline: .github/qtest-baseline-v12.4.4.jsonl
+          baseline: .github/qtest-baseline.jsonl
+          # Red when a regression appears, never blocking: continue-on-error
+          # above keeps it off the merge path. Reporting green regardless
+          # would make the check something nobody reads.
           fail-on: regression
-          artifact-name: qtest-results-v12.4.4

@@ -49,7 +49,7 @@ fn flpdf() -> Command {
     Command::cargo_bin("flpdf").unwrap()
 }
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 #[derive(Debug, Clone, Copy)]
 enum ShortHexKeyMode {
@@ -79,9 +79,9 @@ fn qpdf_11_9_available() -> bool {
     };
 
     if std::env::var_os("CI").is_some() {
-        panic!("qpdf 11.9.0 is required for short hex-key parity tests; {observation}");
+        panic!("qpdf 12.4.4 is required for short hex-key parity tests; {observation}");
     }
-    eprintln!("skipping short hex-key parity: qpdf 11.9.0 is required; {observation}");
+    eprintln!("skipping short hex-key parity: qpdf 12.4.4 is required; {observation}");
     false
 }
 
@@ -344,7 +344,7 @@ fn hex_key_32_byte_key_works() {
 }
 
 #[test]
-fn hex_key_24_byte_key_reaches_the_aes192_stream_path() {
+fn hex_key_24_byte_key_is_an_unsupported_aes_key_length() {
     let temp = tempfile::tempdir().unwrap();
     let source = fs::read(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/compat/one-page.pdf"),
@@ -384,7 +384,12 @@ fn hex_key_24_byte_key_reaches_the_aes192_stream_path() {
         .arg(&encrypted)
         .arg(temp.path().join("decrypted.pdf"))
         .assert()
-        .success();
+        .code(2)
+        // qpdf 12.4.4 `Pl_AES_PDF` accepts only 16- and 32-byte keys
+        // (`Pl_AES_PDF.cc:22`).
+        .stderr(predicates::str::contains(
+            "error while getting stream data for 5 0 R: unsupported key length",
+        ));
 }
 
 #[test]
@@ -421,7 +426,7 @@ fn hex_key_ignores_non_hex_input_like_qpdf() {
 }
 
 #[test]
-#[ignore = "qpdf 12.4.3 rejects short raw keys with \"unsupported key length\" and its check no longer recompresses streams, so neither the 11.9.0 oracle nor 12.4.3 matches until its crypto provider is ported"]
+#[ignore = "qpdf 12.4.3 rejects short raw keys with \"unsupported key length\" and its check no longer recompresses streams, so neither the 12.4.4 oracle nor 12.4.3 matches until its crypto provider is ported"]
 fn short_hex_key_check_exit_and_error_chain_match_qpdf() {
     // qpdf decodes short raw file keys without a length check and reaches its
     // AES-128 provider fallback. On this R=6 fixture, `--check` then reports

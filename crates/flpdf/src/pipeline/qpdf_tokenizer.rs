@@ -810,10 +810,10 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "live qpdf 11.9.0 token-filter oracle"]
+    #[ignore = "live qpdf 12.4.4 token-filter oracle"]
     fn qpdf_token_filter_differential() {
         let probe = std::env::var_os("QPDF_TOKENIZER_PROBE")
-            .expect("set QPDF_TOKENIZER_PROBE to the built qpdf 11.9.0 probe");
+            .expect("set QPDF_TOKENIZER_PROBE to the built qpdf 12.4.4 probe");
         let cases = [
             ("empty", Vec::new(), vec![0]),
             (
@@ -856,10 +856,10 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "live qpdf 11.9.0 token-filter lifecycle oracle"]
+    #[ignore = "live qpdf 12.4.4 token-filter lifecycle oracle"]
     fn qpdf_token_filter_lifecycle_differential() {
         let probe = std::env::var_os("QPDF_TOKENIZER_PROBE")
-            .expect("set QPDF_TOKENIZER_PROBE to the built qpdf 11.9.0 probe");
+            .expect("set QPDF_TOKENIZER_PROBE to the built qpdf 12.4.4 probe");
         assert_eq!(
             dump_flpdf_token_filter_lifecycle(b"q"),
             run_qpdf_token_filter_lifecycle_probe(Path::new(&probe), b"q"),

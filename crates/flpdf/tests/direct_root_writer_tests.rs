@@ -55,7 +55,7 @@ fn qpdf_check(path: &Path) {
         .output()
         .expect("run qpdf --check");
     assert!(
-        result.status.success(),
+        qpdf_check_passes(&result),
         "qpdf --check failed for {path:?}: {}",
         String::from_utf8_lossy(&result.stderr)
     );
@@ -320,4 +320,14 @@ fn pclm_writer_rewrites_a_direct_root_with_deterministic_id() -> flpdf::Result<(
     let rewritten = Pdf::open(BufReader::new(File::open(&output_path)?))?;
     assert!(rewritten.root_ref().is_none());
     Ok(())
+}
+
+/// Whether `qpdf --check` accepted a file, counting a file without pages as
+/// accepted: qpdf 12 reports an empty page tree as a check error
+/// (`QPDFJob.cc:768-770`) even when everything else is intact.
+fn qpdf_check_passes(output: &std::process::Output) -> bool {
+    output.status.success()
+        || (output.status.code() == Some(2)
+            && String::from_utf8_lossy(&output.stderr).replace("\r\n", "\n")
+                == "ERROR: file does not contain any pages\nqpdf: errors detected\n")
 }

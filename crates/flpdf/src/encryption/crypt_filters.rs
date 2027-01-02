@@ -65,8 +65,11 @@ pub(crate) fn crypt_filter_modes_from_handle(
         return Ok(modes);
     }
     let cf = encrypt.try_get_key(b"/CF")?;
-    for name in cf.try_get_keys()? {
-        let value = cf.try_get_key(&name)?;
+    // qpdf 12.4.4 iterates `CF.as_dictionary()`, which is empty for a
+    // missing or non-dictionary /CF and issues no type warning
+    // (`QPDF_encryption.cc:868-870`).
+    let entries = cf.try_as_dictionary()?.unwrap_or_default();
+    for (name, value) in entries {
         let Some(filter) = value.try_as_dictionary()? else {
             continue;
         };

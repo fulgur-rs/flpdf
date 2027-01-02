@@ -24,7 +24,7 @@ fn qpdf_writer_internal_modules_are_not_public() {
         );
         assert!(
             !has_module_visibility(module, "pub"),
-            "{module} has no qpdf 11.9.0 public counterpart"
+            "{module} has no qpdf 12.4.4 public counterpart"
         );
     }
 }

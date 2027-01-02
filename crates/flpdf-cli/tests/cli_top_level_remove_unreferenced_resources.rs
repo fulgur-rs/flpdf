@@ -10,7 +10,7 @@ use std::process::{Command as ShellCommand, Output};
 mod text_newlines;
 use text_newlines::normalize_text_newlines;
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -105,9 +105,9 @@ fn split_chunks(directory: &Path) -> Vec<Vec<u8>> {
 fn top_level_remove_unreferenced_resources_matches_qpdf_for_split_pages() {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -145,9 +145,9 @@ fn top_level_remove_unreferenced_resources_matches_qpdf_for_split_pages() {
 fn top_level_remove_unreferenced_resources_matches_qpdf_for_pages() {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -185,9 +185,9 @@ fn top_level_remove_unreferenced_resources_matches_qpdf_for_pages() {
 fn top_level_preserve_unreferenced_resources_synonym_matches_qpdf_for_pages() {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -323,9 +323,9 @@ fn null_valued_font_entry_pdf() -> Vec<u8> {
 fn remove_unreferenced_resources_matches_qpdf_for_a_null_valued_entry() {
     if !qpdf_available() {
         if std::env::var_os("CI").is_some() {
-            panic!("qpdf 11.9.0 is required for this parity test on CI");
+            panic!("qpdf 12.4.4 is required for this parity test on CI");
         }
-        eprintln!("skipping: qpdf 11.9.0 is not available");
+        eprintln!("skipping: qpdf 12.4.4 is not available");
         return;
     }
 

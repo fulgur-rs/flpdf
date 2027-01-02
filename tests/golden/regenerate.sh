@@ -4,7 +4,7 @@ set -euo pipefail
 # Regenerate all golden reference outputs under tests/golden/references/.
 # Also regenerates derived fixtures under tests/fixtures/compat/ if they don't exist.
 #
-# Requirements: qpdf 11.9.0 (exact version) installed on PATH — golden bytes
+# Requirements: qpdf 12.4.4 (exact version) installed on PATH — golden bytes
 # are tied to a specific upstream zlib/encoder flavour so a different qpdf
 # would silently drift the references. One golden is produced through the
 # qpdf C++ API rather than the CLI, so the pinned qpdf *source* tree is also
@@ -16,7 +16,7 @@ ROOT="$(git rev-parse --show-toplevel)"
 FIX="$ROOT/tests/fixtures/compat"
 REF="$ROOT/tests/golden/references"
 
-REQUIRED_QPDF_VERSION="11.9.0"
+REQUIRED_QPDF_VERSION="12.4.4"
 
 echo "=== qpdf version ==="
 ACTUAL_QPDF_VERSION="$(qpdf --version | head -1 | awk '{print $3}')"

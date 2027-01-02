@@ -2,9 +2,10 @@
 //!
 //! qpdf correspondence: `QPDF::isEncrypted(int& R, int& P)` and the nine `QPDF::allow*` methods (`include/qpdf/QPDF.hh:528-544`, `libqpdf/QPDF_encryption.cc:1232-1420`).
 //!
-//! Each query re-reads `/P`, `/R`, and `/V` from the live trailer's
-//! `/Encrypt` dictionary, exactly as qpdf's `isEncrypted(R, P)` does, and then
-//! interprets the `/P` bits according to the security handler revision.
+//! Each query reads `/P`, `/R`, and `/V` as they were recorded when the
+//! encryption parameters were initialized, exactly as qpdf 12.4.4's
+//! `isEncrypted(R, P)` does, and then interprets the `/P` bits according to
+//! the security handler revision.
 //! Revision 2 has no bits 9-12, so qpdf derives accessibility from bit 5,
 //! assembly from bit 4, and form filling from bit 6 for that revision.
 
@@ -19,23 +20,22 @@ fn is_bit_set(p: i32, bit: u32) -> bool {
 }
 
 impl<R: Read + Seek> Pdf<R> {
-    /// Return qpdf's `isEncrypted(R, P, V, ...)` trailer projection.
+    /// Return qpdf's `isEncrypted(R, P, V, ...)` projection.
     ///
-    /// `None` when the document is not encrypted. Otherwise `(R, P, V)` read
-    /// from the live trailer `/Encrypt` dictionary in qpdf's order: the three
-    /// child handles are fetched (`/P`, `/R`, `/V`) before any value is read,
-    /// so a malformed `/Encrypt` emits its type warnings in qpdf's order.
+    /// `None` when the document is not encrypted. Otherwise `(R, P, V)` as
+    /// `EncryptionParameters::initialize` recorded them when the file was
+    /// opened (`QPDF_encryption.cc:812-814,1251-1269`): a later change to the
+    /// trailer's `/Encrypt` dictionary, such as `--update-from-json`, does not
+    /// change them.
     pub(crate) fn encryption_parameters(&mut self) -> Result<Option<(i32, i32, i32)>> {
-        if !self.is_encrypted() {
+        let inspection = self.encryption_inspection.borrow();
+        let Some(inspection) = inspection.as_ref() else {
             return Ok(None);
-        }
-        let encrypt = self.trailer().try_get_key(b"/Encrypt")?;
-        let p_value = encrypt.try_get_key(b"/P")?;
-        let r_value = encrypt.try_get_key(b"/R")?;
-        let v_value = encrypt.try_get_key(b"/V")?;
-        let p = crate::encryption::qpdf_permission_i32(p_value.try_get_int_value()?);
-        let r = r_value.try_get_int_value_as_int()?;
-        let v = v_value.try_get_int_value_as_int()?;
+        };
+        let p = inspection.permissions.raw();
+        // qpdf reads both with `getIntValueAsInt`, which clamps to the int range.
+        let as_int = |value: i64| value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        let (r, v) = (as_int(inspection.r), as_int(inspection.v));
         Ok(Some((r, p, v)))
     }
 

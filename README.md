@@ -105,7 +105,7 @@ alias. It accepts qpdf's `-uncompress`, `-compress`, and `-compress=n` forms.
 Encrypted inputs are supported via `--password`, `--password-file`, and
 `--password-mode {auto,bytes,hex-bytes,unicode}` (the `unicode` mode validates
 UTF-8 and preserves the supplied bytes for V=5 R=5/R=6 handlers, matching qpdf
-11.9.0). RC4-backed handlers and revision 5
+12.4.4). RC4-backed handlers and revision 5
 encryption are gated behind `--allow-weak-crypto`.
 
 qpdf's option groups (`--pages`, `--encrypt`, `--overlay`/`--underlay`,

@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command as ProcessCommand, Output};
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -35,7 +35,7 @@ fn run_qpdf(args: &[String]) -> Output {
     ProcessCommand::new("qpdf")
         .args(args)
         .output()
-        .expect("qpdf 11.9.0 should spawn")
+        .expect("qpdf 12.4.4 should spawn")
 }
 
 fn run_flpdf(args: &[String]) -> Output {

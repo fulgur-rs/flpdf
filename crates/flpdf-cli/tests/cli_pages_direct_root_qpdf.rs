@@ -4,7 +4,7 @@ use assert_cmd::Command;
 use std::path::Path;
 use std::process::{Command as ProcessCommand, Output};
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn qpdf_available() -> bool {
     ProcessCommand::new("qpdf")
@@ -54,7 +54,7 @@ fn assert_cli_output_matches(label: &str, actual: &Output, expected: &Output) {
 #[test]
 fn pages_subcommands_match_qpdf_outputs_exactly() {
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is unavailable; skipping native pages report differential");
+        eprintln!("qpdf 12.4.4 is unavailable; skipping native pages report differential");
         return;
     }
 
@@ -92,7 +92,7 @@ fn pages_subcommands_match_qpdf_outputs_exactly() {
 #[test]
 fn pages_subcommands_preserve_qpdf_repair_warning_order() {
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is unavailable; skipping native pages warning differential");
+        eprintln!("qpdf 12.4.4 is unavailable; skipping native pages warning differential");
         return;
     }
 
@@ -129,7 +129,7 @@ fn pages_subcommands_preserve_qpdf_repair_warning_order() {
 #[test]
 fn multi_source_pages_accepts_a_direct_root_primary_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is unavailable; skipping direct-root pages differential");
+        eprintln!("qpdf 12.4.4 is unavailable; skipping direct-root pages differential");
         return;
     }
 

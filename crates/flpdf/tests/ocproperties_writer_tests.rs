@@ -15,7 +15,7 @@ use std::process::Command;
 mod common;
 use common::{write_with_settings, PdfCanonicalTestExt, WriterTestSettings};
 
-const EXPECTED_QPDF_VERSION: &str = "11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "12.4.4";
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -64,7 +64,7 @@ fn qpdf_check(path: &Path) {
         .output()
         .expect("run qpdf --check");
     assert!(
-        result.status.success(),
+        qpdf_check_passes(&result),
         "qpdf --check failed for {path:?}: {}",
         String::from_utf8_lossy(&result.stderr)
     );
@@ -310,4 +310,14 @@ fn plain_rewrite_preserves_content_used_and_unused_catalog_ocgs() -> flpdf::Resu
         "plain rewrite with compression disabled must match qpdf bytes"
     );
     Ok(())
+}
+
+/// Whether `qpdf --check` accepted a file, counting a file without pages as
+/// accepted: qpdf 12 reports an empty page tree as a check error
+/// (`QPDFJob.cc:768-770`) even when everything else is intact.
+fn qpdf_check_passes(output: &std::process::Output) -> bool {
+    output.status.success()
+        || (output.status.code() == Some(2)
+            && String::from_utf8_lossy(&output.stderr).replace("\r\n", "\n")
+                == "ERROR: file does not contain any pages\nqpdf: errors detected\n")
 }

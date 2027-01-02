@@ -15,7 +15,7 @@ fn qpdf_available() -> bool {
             String::from_utf8_lossy(&output.stdout)
                 .lines()
                 .next()
-                .is_some_and(|line| line.trim() == "qpdf version 11.9.0")
+                .is_some_and(|line| line.trim() == "qpdf version 12.4.4")
         })
         .unwrap_or(false)
 }
@@ -75,7 +75,7 @@ fn assert_static_id_pair(qpdf_output: &Path, flpdf_output: &Path) {
 #[test]
 fn attachment_mutation_routes_honor_static_id_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("[skip] qpdf 11.9.0 is not available");
+        eprintln!("[skip] qpdf 12.4.4 is not available");
         return;
     }
 
@@ -152,7 +152,7 @@ fn attachment_mutation_routes_honor_static_id_like_qpdf() {
 #[test]
 fn copy_attachments_applies_stream_data_to_every_stream_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("[skip] qpdf 11.9.0 is not available");
+        eprintln!("[skip] qpdf 12.4.4 is not available");
         return;
     }
 
@@ -208,7 +208,7 @@ fn copy_attachments_applies_stream_data_to_every_stream_like_qpdf() {
 #[test]
 fn add_attachment_applies_stream_data_decode_level_and_newline_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("[skip] qpdf 11.9.0 is not available");
+        eprintln!("[skip] qpdf 12.4.4 is not available");
         return;
     }
 
@@ -264,7 +264,7 @@ fn add_attachment_applies_stream_data_decode_level_and_newline_like_qpdf() {
 #[test]
 fn remove_attachment_applies_stream_data_decode_level_and_newline_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("[skip] qpdf 11.9.0 is not available");
+        eprintln!("[skip] qpdf 12.4.4 is not available");
         return;
     }
 
@@ -306,7 +306,7 @@ fn remove_attachment_applies_stream_data_decode_level_and_newline_like_qpdf() {
 #[test]
 fn add_attachment_applies_qdf_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("[skip] qpdf 11.9.0 is not available");
+        eprintln!("[skip] qpdf 12.4.4 is not available");
         return;
     }
 
@@ -358,7 +358,7 @@ fn add_attachment_applies_qdf_like_qpdf() {
 #[test]
 fn remove_attachment_applies_qdf_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("[skip] qpdf 11.9.0 is not available");
+        eprintln!("[skip] qpdf 12.4.4 is not available");
         return;
     }
 
@@ -396,7 +396,7 @@ fn remove_attachment_applies_qdf_like_qpdf() {
 #[test]
 fn add_attachment_applies_linearization_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("[skip] qpdf 11.9.0 is not available");
+        eprintln!("[skip] qpdf 12.4.4 is not available");
         return;
     }
 
@@ -452,7 +452,7 @@ fn add_attachment_applies_linearization_like_qpdf() {
 #[test]
 fn remove_attachment_applies_linearization_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("[skip] qpdf 11.9.0 is not available");
+        eprintln!("[skip] qpdf 12.4.4 is not available");
         return;
     }
 
@@ -494,7 +494,7 @@ fn remove_attachment_applies_linearization_like_qpdf() {
 #[test]
 fn add_attachment_applies_object_stream_generation_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("[skip] qpdf 11.9.0 is not available");
+        eprintln!("[skip] qpdf 12.4.4 is not available");
         return;
     }
 
@@ -549,7 +549,7 @@ fn add_attachment_applies_object_stream_generation_like_qpdf() {
 #[test]
 fn add_attachment_applies_remove_restrictions_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("[skip] qpdf 11.9.0 is not available");
+        eprintln!("[skip] qpdf 12.4.4 is not available");
         return;
     }
 
@@ -604,7 +604,7 @@ fn add_attachment_applies_remove_restrictions_like_qpdf() {
 #[test]
 fn remove_attachment_applies_remove_restrictions_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("[skip] qpdf 11.9.0 is not available");
+        eprintln!("[skip] qpdf 12.4.4 is not available");
         return;
     }
 

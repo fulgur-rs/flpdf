@@ -136,7 +136,7 @@ fn pinned_qpdf() -> Option<&'static str> {
         String::from_utf8_lossy(&output.stdout)
             .lines()
             .next()
-            .is_some_and(|line| line == "qpdf version 11.9.0")
+            .is_some_and(|line| line == "qpdf version 12.4.4")
             .then_some("qpdf")
     })
 }
@@ -155,7 +155,7 @@ fn pinned_qpdf() -> Option<&'static str> {
 #[test]
 fn part9_pages_precede_lower_numbered_preserved_objstm() {
     let Some(oracle) = pinned_qpdf() else {
-        eprintln!("[SKIP cmp_linearize_tests] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cmp_linearize_tests] qpdf 12.4.4 is unavailable");
         return;
     };
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -442,7 +442,7 @@ fn direct_leaf_kid_byte_identical_to_qpdf() {
 #[test]
 fn classic_thumbnail_part9_order_matches_qpdf() {
     let Some(oracle) = pinned_qpdf() else {
-        eprintln!("[SKIP cmp_linearize_tests] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cmp_linearize_tests] qpdf 12.4.4 is unavailable");
         return;
     };
     for fixture in [
@@ -845,7 +845,7 @@ use common::{write_linearized_with_settings, write_with_settings, WriterTestSett
 #[test]
 fn encrypted_linearized_v4_aes_state_matches_qpdf() {
     let Some(oracle) = pinned_qpdf() else {
-        eprintln!("[SKIP cmp_linearize_tests] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cmp_linearize_tests] qpdf 12.4.4 is unavailable");
         return;
     };
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -951,7 +951,7 @@ fn trailer_external_file_keys_linearized_match_qpdf_11_9() {
         .join("../../tests/fixtures/compat")
         .join(fixture);
     let Some(oracle) = pinned_qpdf() else {
-        eprintln!("[SKIP cmp_linearize_tests] qpdf 11.9.0 is unavailable");
+        eprintln!("[SKIP cmp_linearize_tests] qpdf 12.4.4 is unavailable");
         return;
     };
     let directory = tempfile::tempdir().expect("tempdir");

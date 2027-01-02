@@ -16,7 +16,7 @@ fn inline_image_transform_tests_invoke_the_pinned_qpdf_oracle() {
 
     assert!(
         helpers.contains("ProcessCommand::new(\"qpdf\")"),
-        "inline-image transformation tests must execute qpdf 11.9.0"
+        "inline-image transformation tests must execute qpdf 12.4.4"
     );
     for (call, why) in [
         (

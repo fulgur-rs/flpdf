@@ -33,7 +33,7 @@ const PLAIN_FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../tests/fixtures/compat/one-page.pdf"
 );
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn qpdf_available() -> bool {
     let available = Command::new("qpdf")
@@ -48,7 +48,7 @@ fn qpdf_available() -> bool {
         })
         .unwrap_or(false);
     if !available && std::env::var_os("CI").is_some() {
-        panic!("qpdf 11.9.0 is required for copy-encryption key-derivation parity");
+        panic!("qpdf 12.4.4 is required for copy-encryption key-derivation parity");
     }
     available
 }
@@ -57,7 +57,7 @@ fn run_qpdf(args: &[&str]) -> Output {
     let output = Command::new("qpdf")
         .args(args)
         .output()
-        .expect("qpdf 11.9.0 must run");
+        .expect("qpdf 12.4.4 must run");
     assert!(
         output.status.success(),
         "qpdf {args:?} failed: {}",
@@ -212,7 +212,13 @@ fn assert_same_output(directory: &Path, case: &str, args: &[&str]) {
 
     let qpdf_args = substitute(&qpdf_output);
     let qpdf_args: Vec<&str> = qpdf_args.iter().map(String::as_str).collect();
-    let qpdf = run_qpdf(&qpdf_args);
+    // qpdf 12.4.4 rejects an AES key that is not 16 or 32 bytes long
+    // (`Pl_AES_PDF.cc:22`), so some cases end in an error; flpdf must then
+    // fail the same way.
+    let qpdf = Command::new("qpdf")
+        .args(&qpdf_args)
+        .output()
+        .expect("qpdf 12.4.4 must run");
 
     let flpdf_args = substitute(&flpdf_output);
     let flpdf_args: Vec<&str> = flpdf_args.iter().map(String::as_str).collect();
@@ -230,6 +236,9 @@ fn assert_same_output(directory: &Path, case: &str, args: &[&str]) {
         "{case}: stderr"
     );
 
+    if !qpdf.status.success() {
+        return;
+    }
     let qpdf_bytes = std::fs::read(&qpdf_output).expect("read qpdf output");
     let flpdf_bytes = std::fs::read(&flpdf_output).expect("read flpdf output");
     assert!(!qpdf_bytes.is_empty(), "{case}: qpdf wrote no output");
@@ -275,7 +284,7 @@ fn assert_both_routes(directory: &Path, case: &str, donor: &Path, password: &str
 #[test]
 fn copy_encryption_rederives_the_key_for_a_malformed_length() {
     if !qpdf_available() {
-        eprintln!("skipping qpdf differential: qpdf 11.9.0 is not available");
+        eprintln!("skipping qpdf differential: qpdf 12.4.4 is not available");
         return;
     }
     let directory = tempfile::tempdir().expect("temporary directory");
@@ -339,7 +348,7 @@ fn copy_encryption_rederives_the_key_for_a_malformed_length() {
 #[test]
 fn copy_encryption_rederives_the_key_across_the_full_short_length_range() {
     if !qpdf_available() {
-        eprintln!("skipping qpdf differential: qpdf 11.9.0 is not available");
+        eprintln!("skipping qpdf differential: qpdf 12.4.4 is not available");
         return;
     }
     let directory = tempfile::tempdir().expect("temporary directory");
@@ -396,7 +405,7 @@ fn copy_encryption_rederives_the_key_across_the_full_short_length_range() {
 #[test]
 fn copy_encryption_carries_a_short_uo_parameter_from_an_authenticated_donor() {
     if !qpdf_available() {
-        eprintln!("skipping qpdf differential: qpdf 11.9.0 is not available");
+        eprintln!("skipping qpdf differential: qpdf 12.4.4 is not available");
         return;
     }
     let directory = tempfile::tempdir().expect("temporary directory");
@@ -423,10 +432,10 @@ fn copy_encryption_carries_a_short_uo_parameter_from_an_authenticated_donor() {
         donor_with_truncated_uo_parameter(directory.path(), "v4-u16", aes_128, "U", 16, false);
     assert_both_routes(directory.path(), "v4-u16", &short_u_v4, "u");
 
-    // /O truncated to 31 bytes: the NUL padding has to restore the 32nd byte
-    // for Algorithm 2, on the user-password route and on the owner-password
-    // route that RC4-decrypts the padded /O (`QPDF_encryption.cc:542-567`,
-    // reading all 32 bytes at `:550`).
+    // /O truncated to 31 bytes: the reader NUL-pads it to authenticate, but
+    // qpdf 12.4.4's writer hashes the stored 31 bytes in Algorithm 2
+    // (`QPDFWriter.cc:1123-1136`, `QPDF_encryption.cc:497-499`), on the
+    // user-password route and on the owner-password route.
     let nul_tailed_o: &[&str] = &[
         "--user-password=u",
         "--owner-password=o295",
@@ -442,7 +451,7 @@ fn copy_encryption_carries_a_short_uo_parameter_from_an_authenticated_donor() {
 #[test]
 fn copy_encryption_rederives_the_key_from_an_empty_hex_key_password() {
     if !qpdf_available() {
-        eprintln!("skipping qpdf differential: qpdf 11.9.0 is not available");
+        eprintln!("skipping qpdf differential: qpdf 12.4.4 is not available");
         return;
     }
     let directory = tempfile::tempdir().expect("temporary directory");
@@ -516,16 +525,52 @@ fn copy_encryption_rederives_the_key_from_an_empty_hex_key_password() {
     }
 }
 
+/// Run qpdf and flpdf with the same arguments and their own output paths and
+/// require the same failure: qpdf 12.4.4 `Pl_AES_PDF` accepts only 16- and
+/// 32-byte keys (`Pl_AES_PDF.cc:22`).
+fn assert_unsupported_key_length(directory: &Path, case: &str, args: &[&str]) {
+    let run = |program: &str, tool: &str| {
+        let output = directory.join(format!("{case}-{tool}.pdf"));
+        let mut all = args.to_vec();
+        all.push(output.to_str().expect("output path must be UTF-8"));
+        let mut command = Command::new(program);
+        if tool == "flpdf" {
+            command.env("FLPDF_PROGNAME", "qpdf");
+        }
+        command.args(&all).output().expect("tool must run")
+    };
+    let qpdf = run("qpdf", "qpdf");
+    let flpdf = run(
+        assert_cmd::cargo::cargo_bin!("flpdf")
+            .to_str()
+            .expect("flpdf path"),
+        "flpdf",
+    );
+    assert_eq!(qpdf.status.code(), Some(2), "{case}: qpdf exit status");
+    assert!(
+        String::from_utf8_lossy(&qpdf.stderr).contains("unsupported key length"),
+        "{case}: {}",
+        String::from_utf8_lossy(&qpdf.stderr)
+    );
+    assert_eq!(
+        flpdf.status.code(),
+        qpdf.status.code(),
+        "{case}: exit status"
+    );
+    assert_eq!(flpdf.stdout, qpdf.stdout, "{case}: stdout");
+    assert_eq!(
+        String::from_utf8_lossy(&flpdf.stderr),
+        String::from_utf8_lossy(&qpdf.stderr),
+        "{case}: stderr"
+    );
+}
+
 /// A V=4 donor with `/Length 040` yields a 5-byte file key, hence a 14-byte
-/// per-object AES key (`QPDF::compute_data_key`). qpdf passes that raw key to
-/// its AES-128 fallback, whose provider reads 16 bytes from the shorter
-/// buffer (`QPDFCrypto_gnutls.cc:197-213`, `QPDFCrypto_openssl.cc:225-241`).
-/// This read is undefined, so the test compares bytes only when two qpdf
-/// runs with fixed ID and IV produce the same output.
+/// per-object AES key (`QPDF::compute_data_key`), which qpdf 12.4.4 rejects.
 #[test]
-fn copy_encryption_uses_qpdf_provider_fallback_for_a_short_object_key() {
+fn copy_encryption_rejects_a_short_aes_object_key_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("skipping qpdf differential: qpdf 11.9.0 is not available");
+        eprintln!("skipping qpdf differential: qpdf 12.4.4 is not available");
         return;
     }
     let directory = tempfile::tempdir().expect("temporary directory");
@@ -542,77 +587,25 @@ fn copy_encryption_uses_qpdf_provider_fallback_for_a_short_object_key() {
         b"/Length 040 /O",
     );
     let donor_path = donor.to_str().expect("donor path must be UTF-8");
-    let qpdf_output = directory.path().join("v4-len040-qpdf.pdf");
-    let qpdf_repeat_output = directory.path().join("v4-len040-qpdf-repeat.pdf");
-    let flpdf_output = directory.path().join("v4-len040-flpdf.pdf");
-    let args = [
-        "--static-id",
-        "--static-aes-iv",
-        "--allow-weak-crypto",
-        "--password=u",
-        donor_path,
-    ];
-    let qpdf = run_qpdf(&[
-        args[0],
-        args[1],
-        args[2],
-        args[3],
-        args[4],
-        qpdf_output
-            .to_str()
-            .expect("qpdf output path must be UTF-8"),
-    ]);
-    let qpdf_repeat = run_qpdf(&[
-        args[0],
-        args[1],
-        args[2],
-        args[3],
-        args[4],
-        qpdf_repeat_output
-            .to_str()
-            .expect("repeated qpdf output path must be UTF-8"),
-    ]);
-    let flpdf = run_flpdf(&[
-        args[0],
-        args[1],
-        args[2],
-        args[3],
-        args[4],
-        flpdf_output
-            .to_str()
-            .expect("flpdf output path must be UTF-8"),
-    ]);
-
-    assert_eq!(qpdf_repeat.status.code(), qpdf.status.code());
-    assert_eq!(qpdf_repeat.stderr, qpdf.stderr);
-    assert_eq!(flpdf.status.code(), qpdf.status.code());
-    assert_eq!(flpdf.stderr, qpdf.stderr);
-    let qpdf_bytes = std::fs::read(qpdf_output).expect("read qpdf output");
-    let qpdf_repeat_bytes = std::fs::read(qpdf_repeat_output).expect("read repeated qpdf output");
-    let flpdf_bytes = std::fs::read(flpdf_output).expect("read flpdf output");
-    if qpdf_bytes == qpdf_repeat_bytes {
-        assert_eq!(
-            flpdf_bytes, qpdf_bytes,
-            "flpdf output should match reproducible qpdf short-key output"
-        );
-    }
-    // When qpdf's out-of-bounds provider read changes between runs, its byte
-    // output is undefined; exit status and diagnostics remain the observable
-    // contract for that case.
-    let stderr = String::from_utf8_lossy(&flpdf.stderr).into_owned();
-    assert!(
-        stderr.is_empty(),
-        "the qpdf provider fallback must not reject the short key: {stderr}"
+    assert_unsupported_key_length(
+        directory.path(),
+        "v4-len040",
+        &[
+            "--static-id",
+            "--static-aes-iv",
+            "--allow-weak-crypto",
+            "--password=u",
+            donor_path,
+        ],
     );
 }
 
 /// A five-byte raw hex key on a V=4 AES donor produces a 14-byte per-object
-/// key. Compare the CLI's `--password-is-hex-key` route with qpdf when qpdf's
-/// out-of-bounds AES provider read happens to repeat deterministically.
+/// key, which qpdf 12.4.4 rejects on the `--password-is-hex-key` route too.
 #[test]
-fn raw_five_byte_hex_key_matches_repeatable_qpdf_output() {
+fn raw_five_byte_hex_key_is_rejected_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("skipping qpdf differential: qpdf 11.9.0 is not available");
+        eprintln!("skipping qpdf differential: qpdf 12.4.4 is not available");
         return;
     }
     let directory = tempfile::tempdir().expect("temporary directory");
@@ -629,48 +622,18 @@ fn raw_five_byte_hex_key_matches_repeatable_qpdf_output() {
         b"/Length 040 /O",
     );
     let donor_path = donor.to_str().expect("donor path must be UTF-8");
-    let qpdf_output = directory.path().join("raw-key-qpdf.pdf");
-    let qpdf_repeat_output = directory.path().join("raw-key-qpdf-repeat.pdf");
-    let flpdf_output = directory.path().join("raw-key-flpdf.pdf");
-    let args = [
-        "--static-id",
-        "--static-aes-iv",
-        "--allow-weak-crypto",
-        "--password-is-hex-key",
-        "--password=6161616161",
-        donor_path,
-    ];
-    let mut qpdf_args = args.to_vec();
-    qpdf_args.push(qpdf_output.to_str().expect("output path must be UTF-8"));
-    let qpdf = run_qpdf(&qpdf_args);
-    let mut qpdf_repeat_args = args.to_vec();
-    qpdf_repeat_args.push(
-        qpdf_repeat_output
-            .to_str()
-            .expect("repeated output path must be UTF-8"),
+    assert_unsupported_key_length(
+        directory.path(),
+        "raw-key",
+        &[
+            "--static-id",
+            "--static-aes-iv",
+            "--allow-weak-crypto",
+            "--password-is-hex-key",
+            "--password=6161616161",
+            donor_path,
+        ],
     );
-    let qpdf_repeat = run_qpdf(&qpdf_repeat_args);
-    let mut flpdf_args = args.to_vec();
-    flpdf_args.push(flpdf_output.to_str().expect("output path must be UTF-8"));
-    let flpdf = run_flpdf(&flpdf_args);
-
-    assert_eq!(qpdf_repeat.stdout, qpdf.stdout, "qpdf stdout must repeat");
-    assert_eq!(qpdf_repeat.stderr, qpdf.stderr, "qpdf stderr must repeat");
-    assert_eq!(flpdf.status.code(), qpdf.status.code(), "exit status");
-    assert_eq!(flpdf.stdout, qpdf.stdout, "stdout");
-    assert_eq!(flpdf.stderr, qpdf.stderr, "stderr");
-
-    let qpdf_bytes = std::fs::read(qpdf_output).expect("read qpdf output");
-    let qpdf_repeat_bytes = std::fs::read(qpdf_repeat_output).expect("read repeated qpdf output");
-    let flpdf_bytes = std::fs::read(flpdf_output).expect("read flpdf output");
-    if qpdf_bytes == qpdf_repeat_bytes {
-        assert!(
-            flpdf_bytes == qpdf_bytes,
-            "raw five-byte hex-key output must match repeatable qpdf bytes (flpdf {flpdf_len} bytes, qpdf {qpdf_len} bytes)",
-            flpdf_len = flpdf_bytes.len(),
-            qpdf_len = qpdf_bytes.len()
-        );
-    }
 }
 
 /// Same-width in-place patch of an existing donor. The `/Encrypt` dictionary
@@ -705,7 +668,7 @@ fn patch_existing(directory: &Path, name: &str, source: &Path, old: &[u8], new: 
 #[test]
 fn copy_encryption_accepts_the_qpdf_vr_set() {
     if !qpdf_available() {
-        eprintln!("skipping qpdf differential: qpdf 11.9.0 is not available");
+        eprintln!("skipping qpdf differential: qpdf 12.4.4 is not available");
         return;
     }
     let directory = tempfile::tempdir().expect("temporary directory");

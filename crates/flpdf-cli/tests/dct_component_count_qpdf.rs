@@ -5,14 +5,14 @@ fn qpdf_is_available() -> bool {
     let version = Command::new("qpdf").arg("--version").output().ok();
     if version.as_ref().is_some_and(|output| {
         output.status.success()
-            && String::from_utf8_lossy(&output.stdout).lines().next() == Some("qpdf version 11.9.0")
+            && String::from_utf8_lossy(&output.stdout).lines().next() == Some("qpdf version 12.4.4")
     }) {
         return true;
     }
     if std::env::var_os("CI").is_some() {
-        panic!("qpdf 11.9.0 is required for DCT component-count parity: {version:?}");
+        panic!("qpdf 12.4.4 is required for DCT component-count parity: {version:?}");
     }
-    eprintln!("skipping: qpdf 11.9.0 is not available: {version:?}");
+    eprintln!("skipping: qpdf 12.4.4 is not available: {version:?}");
     false
 }
 
@@ -123,6 +123,20 @@ fn default_dct_matches_qpdf_sos_component_lookup_behavior() {
     ));
     let qpdf = filtered_data("qpdf", fixture);
     let flpdf = filtered_data(env!("CARGO_BIN_EXE_flpdf"), fixture);
+    // The qpdf 12.4.4 Windows release links a libjpeg that rejects this SOS
+    // component ID, while the Linux and macOS releases decode it. flpdf keeps
+    // the Linux oracle's behaviour on every platform.
+    if cfg!(windows) && qpdf.status.code() == Some(3) {
+        assert!(
+            String::from_utf8_lossy(&qpdf.stderr).contains("Invalid component ID 5 in SOS"),
+            "qpdf diagnostic: {}",
+            String::from_utf8_lossy(&qpdf.stderr)
+        );
+        assert_eq!(flpdf.status.code(), Some(0), "flpdf: {flpdf:?}");
+        assert_eq!(flpdf.stdout.len(), 5, "flpdf: {flpdf:?}");
+        assert!(flpdf.stderr.is_empty(), "flpdf: {flpdf:?}");
+        return;
+    }
     assert_eq!(flpdf.status.code(), qpdf.status.code(), "flpdf: {flpdf:?}");
     assert_eq!(flpdf.stdout, qpdf.stdout);
     let normalize_tool = |stderr: &[u8]| {

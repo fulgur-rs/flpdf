@@ -54,7 +54,7 @@ sed -i \
   "s/flpdf-qpdf-tokenizer-probe-cache-\\\${UID}/${fixture_private_parent_leaf}/g" \
   "${fixture_repo}/scripts/qpdf-tokenizer-diff.sh"
 sed -i \
-  "s/build_leaf=\"qpdf-11\\.9\\.0\"/build_leaf=\"${fixture_private_build_leaf}\"/" \
+  "s/build_leaf=\"qpdf-12\\.4\\.4\"/build_leaf=\"${fixture_private_build_leaf}\"/" \
   "${fixture_repo}/scripts/qpdf-tokenizer-diff.sh"
 
 git -C "${fixture_source}" init -q

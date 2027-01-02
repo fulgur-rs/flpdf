@@ -662,7 +662,7 @@ fn qpdf_ctest_version_reports_the_pinned_qpdf_version() {
         .arg("--version")
         .assert()
         .success()
-        .stdout("qpdf-ctest version 11.9.0\n")
+        .stdout("qpdf-ctest version 12.4.4\n")
         .stderr("");
 }
 

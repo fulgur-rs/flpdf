@@ -11,14 +11,14 @@ fn qpdf_available() -> bool {
                 && String::from_utf8_lossy(&output.stdout)
                     .lines()
                     .next()
-                    .is_some_and(|line| line.trim() == "qpdf version 11.9.0")
+                    .is_some_and(|line| line.trim() == "qpdf version 12.4.4")
         })
 }
 
 #[test]
 fn repeated_replace_input_remains_a_qpdf_usage_error() {
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is unavailable; skipping repeated replace-input differential");
+        eprintln!("qpdf 12.4.4 is unavailable; skipping repeated replace-input differential");
         return;
     }
 
@@ -35,7 +35,7 @@ fn repeated_replace_input_remains_a_qpdf_usage_error() {
         .args(["--replace-input", "--replace-input"])
         .arg(&qpdf_input)
         .output()
-        .expect("run qpdf 11.9.0 duplicate selector oracle");
+        .expect("run qpdf 12.4.4 duplicate selector oracle");
     let flpdf = Command::cargo_bin("flpdf")
         .expect("flpdf binary")
         .args(["--replace-input", "--replace-input"])
@@ -91,7 +91,7 @@ fn top_level_replace_input_rewrites_unicode_input() {
 #[test]
 fn top_level_pages_replace_input_matches_qpdf() {
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is unavailable; skipping page replace-input differential");
+        eprintln!("qpdf 12.4.4 is unavailable; skipping page replace-input differential");
         return;
     }
 
@@ -147,7 +147,7 @@ fn top_level_pages_replace_input_matches_qpdf() {
 #[test]
 fn top_level_same_input_output_reports_qpdf_replace_input_guidance() {
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is unavailable; skipping same-file diagnostic differential");
+        eprintln!("qpdf 12.4.4 is unavailable; skipping same-file diagnostic differential");
         return;
     }
 
@@ -184,7 +184,7 @@ fn top_level_same_input_output_reports_qpdf_replace_input_guidance() {
 #[test]
 fn empty_pages_replace_input_reports_the_empty_conflict_before_missing_output() {
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is unavailable; skipping empty-pages diagnostic differential");
+        eprintln!("qpdf 12.4.4 is unavailable; skipping empty-pages diagnostic differential");
         return;
     }
 
@@ -229,7 +229,7 @@ fn empty_pages_replace_input_reports_the_empty_conflict_before_missing_output() 
 #[test]
 fn top_level_replace_input_removes_attachment_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is unavailable; skipping replace-input attachment differential");
+        eprintln!("qpdf 12.4.4 is unavailable; skipping replace-input attachment differential");
         return;
     }
 
@@ -272,7 +272,7 @@ fn top_level_replace_input_removes_attachment_like_qpdf() {
 #[test]
 fn top_level_replace_input_rejects_json_output_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is unavailable; skipping replace-input JSON differential");
+        eprintln!("qpdf 12.4.4 is unavailable; skipping replace-input JSON differential");
         return;
     }
 
@@ -309,7 +309,7 @@ fn top_level_replace_input_rejects_json_output_like_qpdf() {
 #[test]
 fn top_level_replace_input_matches_qpdf_bytes() {
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is unavailable; skipping replace-input byte differential");
+        eprintln!("qpdf 12.4.4 is unavailable; skipping replace-input byte differential");
         return;
     }
 
@@ -360,7 +360,7 @@ fn top_level_replace_input_matches_qpdf_bytes() {
 #[test]
 fn top_level_replace_input_rejects_split_pages_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is unavailable; skipping replace-input split differential");
+        eprintln!("qpdf 12.4.4 is unavailable; skipping replace-input split differential");
         return;
     }
 
@@ -396,7 +396,7 @@ fn top_level_replace_input_rejects_split_pages_like_qpdf() {
 #[test]
 fn top_level_replace_input_rejects_an_output_file_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is unavailable; skipping replace-input output differential");
+        eprintln!("qpdf 12.4.4 is unavailable; skipping replace-input output differential");
         return;
     }
 
@@ -432,7 +432,7 @@ fn top_level_replace_input_rejects_an_output_file_like_qpdf() {
 #[test]
 fn top_level_replace_input_rejects_empty_input_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is unavailable; skipping replace-input empty differential");
+        eprintln!("qpdf 12.4.4 is unavailable; skipping replace-input empty differential");
         return;
     }
 
@@ -460,7 +460,7 @@ fn top_level_replace_input_rejects_empty_input_like_qpdf() {
 #[test]
 fn top_level_replace_input_rejects_inspection_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is unavailable; skipping replace-input inspection differential");
+        eprintln!("qpdf 12.4.4 is unavailable; skipping replace-input inspection differential");
         return;
     }
 
@@ -496,7 +496,7 @@ fn top_level_replace_input_rejects_inspection_like_qpdf() {
 #[test]
 fn top_level_replace_input_is_applied_after_job_json_file() {
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is unavailable; skipping replace-input job-json differential");
+        eprintln!("qpdf 12.4.4 is unavailable; skipping replace-input job-json differential");
         return;
     }
 
@@ -548,7 +548,7 @@ fn top_level_replace_input_is_applied_after_job_json_file() {
 #[test]
 fn top_level_replace_input_empty_output_conflict_matches_qpdf_order() {
     if !qpdf_available() {
-        eprintln!("qpdf 11.9.0 is unavailable; skipping replace-input empty-output differential");
+        eprintln!("qpdf 12.4.4 is unavailable; skipping replace-input empty-output differential");
         return;
     }
 

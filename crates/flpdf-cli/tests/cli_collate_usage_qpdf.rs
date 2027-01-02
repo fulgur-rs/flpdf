@@ -31,14 +31,14 @@ fn skip_without_qpdf_11_9() -> bool {
     let version = ShellCommand::new("qpdf").arg("--version").output().ok();
     if version.as_ref().is_some_and(|output| {
         output.status.success()
-            && String::from_utf8_lossy(&output.stdout).lines().next() == Some("qpdf version 11.9.0")
+            && String::from_utf8_lossy(&output.stdout).lines().next() == Some("qpdf version 12.4.4")
     }) {
         return false;
     }
     if std::env::var_os("CI").is_some() {
-        panic!("qpdf 11.9.0 is required for collate usage parity: {version:?}");
+        panic!("qpdf 12.4.4 is required for collate usage parity: {version:?}");
     }
-    eprintln!("skipping: qpdf 11.9.0 is not available: {version:?}");
+    eprintln!("skipping: qpdf 12.4.4 is not available: {version:?}");
     true
 }
 

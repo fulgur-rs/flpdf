@@ -391,6 +391,32 @@ struct JobConfiguration {
     show_attachment: Option<Vec<u8>>,
 }
 
+impl JobConfiguration {
+    /// qpdf 12.4.4 `Writer::Config::qdf(true)` as `QPDFJob::Config::qdf`
+    /// calls it (`QPDFJob_config.cc:540-544`, `QPDFWriter.cc:655-681`): the
+    /// defaults it applies to settings that were not set yet are taken at
+    /// this point and stay, so JSON output and `--show-object` see them too.
+    fn set_qdf(&mut self) {
+        self.writer.set_qdf_mode(true);
+        if self.normalize_content.is_none() {
+            self.normalize_content = Some(true);
+        }
+        if !self.json_decode_level_set {
+            self.json_decode_level = crate::writer::DecodeLevel::Generalized;
+            self.json_decode_level_set = true;
+        }
+    }
+
+    /// qpdf 12.4.4 `Writer::Config::linearize(true)`, which every job route
+    /// (argv, job JSON) reaches through `QPDFJob::Config::linearize`: the
+    /// request is ignored once QDF mode is set (`QPDFWriter.cc:807-816`).
+    fn set_linearize(&mut self) {
+        if !self.writer.qdf_mode() {
+            self.linearize = true;
+        }
+    }
+}
+
 /// Build qpdf's initial job state.
 ///
 /// qpdf keeps the job-level `decode_level` default at generalized, but leaves
@@ -1842,12 +1868,18 @@ impl Job {
     /// Supply an input filename from the surrounding argv boundary before or
     /// after a partial job-JSON file is applied.
     pub fn set_input_file(&mut self, input_file: impl Into<PathBuf>) -> Result<()> {
-        if self.configuration.input_file.is_some() || self.configuration.empty_input {
+        if self.configuration.input_file.is_some() {
             return Err(Error::Usage(UsageError::new(
                 "input file has already been given",
             )));
         }
         let input_file = input_file.into();
+        if input_file.as_os_str().is_empty() {
+            // qpdf stores the empty name, which leaves the primary input
+            // unnamed: it is not `--empty` (`QPDFJob.cc:2371-2376`,
+            // `QPDFJob_config.cc:72-84`).
+            return Ok(());
+        }
         self.set_input_name_bytes(path_description_bytes(&input_file));
         self.configuration.input_file = Some(input_file);
         Ok(())
@@ -2469,19 +2501,20 @@ impl Job {
         members: std::collections::BTreeMap<Vec<u8>, crate::json::Json>,
     ) -> Result<()> {
         if let Some(input) = job_json_string(&members, b"inputFile")? {
-            if configuration.input_file.is_some() || configuration.empty_input {
+            if configuration.input_file.is_some() {
                 return Err(Error::Usage(UsageError::new(
                     "input file has already been given",
                 )));
             }
-            if input.is_empty() {
-                configuration.empty_input = true;
-            } else {
+            // An empty name leaves the primary input unnamed; since qpdf
+            // 12.3 it no longer selects the empty input
+            // (`QPDFJob_config.cc:72-84`).
+            if !input.is_empty() {
                 configuration.input_file = Some(path_from_qpdf_json_bytes(&input));
             }
         }
         if job_json_bare(&members, b"empty")? {
-            if configuration.input_file.is_some() || configuration.empty_input {
+            if configuration.input_file.is_some() {
                 return Err(Error::Usage(UsageError::new(
                     "empty input can't be used since input file has already been given",
                 )));
@@ -2587,7 +2620,7 @@ impl Job {
         }
 
         if job_json_bare(&members, b"qdf")? {
-            configuration.writer.set_qdf_mode(true);
+            configuration.set_qdf();
         }
         if job_json_bare(&members, b"preserveUnreferenced")? {
             configuration.writer.set_preserve_unreferenced_objects(true);
@@ -2780,7 +2813,7 @@ impl Job {
             configuration.linearize_pass1 = Some(path_from_qpdf_json_bytes(&value));
         }
         if job_json_bare(&members, b"linearize")? {
-            configuration.linearize = true;
+            configuration.set_linearize();
         }
         if let Some(value) = job_json_string(&members, b"updateFromJson")? {
             configuration.update_from_json = Some(path_from_qpdf_json_bytes(&value));
@@ -3473,7 +3506,10 @@ impl Job {
     pub fn create_qpdf(&mut self) -> Result<Option<JobDocument>> {
         self.reset_encryption_status();
         self.check_configuration()?;
-        if self.configuration.empty_input {
+        // qpdf opens the empty PDF when the primary input's name is empty,
+        // whether or not --empty preceded a named input (`QPDFJob.cc:409`,
+        // `QPDFJob.cc:1828-1838`).
+        if self.configuration.input_file.is_none() {
             let mut pdf = self.create_empty_document()?;
             self.update_writer_version_floor(&mut pdf)?;
             if self.configuration.is_encrypted || self.configuration.requires_password {
@@ -4633,9 +4669,6 @@ impl Job {
                 )
                 .into());
             }
-            if self.configuration.empty_input {
-                return Err(UsageError::new("--replace-input may not be used with --empty").into());
-            }
             if self.configuration.split_pages.is_some_and(|size| size != 0) {
                 return Err(
                     UsageError::new("--split-pages may not be used with --replace-input").into(),
@@ -4652,9 +4685,15 @@ impl Job {
             // later `creates_output` query, sees that assignment.
             self.configuration.output_file = Some(PathBuf::from("-"));
         }
+        // qpdf tests the primary input's name rather than the --empty flag,
+        // after the other --replace-input checks (`QPDFJob.cc:593-595`).
+        if self.configuration.replace_input && self.configuration.input_file.is_none() {
+            return Err(UsageError::new("--replace-input may not be used with --empty").into());
+        }
         // qpdf enters a "." selection under the primary input's name, which
         // is empty with --empty (`QPDFJob.cc:596-599`).
         if self.configuration.empty_input
+            && self.configuration.input_file.is_none()
             && self.configuration.page_specs.iter().any(|page| {
                 let name = page.path.as_os_str();
                 name.is_empty() || name == std::ffi::OsStr::new(".")
@@ -5310,7 +5349,7 @@ impl Config<'_> {
     /// `empty PDF` for diagnostics. Like qpdf, selecting an empty input after
     /// an input file (or selecting it twice) is a usage error.
     pub fn empty_input(&mut self) -> Result<&mut Self> {
-        if self.job.configuration.input_file.is_some() || self.job.configuration.empty_input {
+        if self.job.configuration.input_file.is_some() {
             return Err(Error::Usage(UsageError::new(
                 "empty input can't be used since input file has already been given",
             )));
@@ -5900,7 +5939,7 @@ impl Config<'_> {
 
     /// Request qpdf QDF output.
     pub fn qdf(&mut self) -> &mut Self {
-        self.job.configuration.writer.set_qdf_mode(true);
+        self.job.configuration.set_qdf();
         self
     }
 
@@ -6416,6 +6455,22 @@ mod tests {
             Vec::<u8>::new(),
             "the empty primary created earlier keeps qpdf's empty map key"
         );
+    }
+
+    #[test]
+    fn an_empty_input_file_name_leaves_the_primary_input_unnamed() {
+        let mut job = Job::new();
+        job.set_input_file("")
+            .expect("qpdf accepts an empty input name");
+        assert!(job.configuration.input_file.is_none());
+        assert!(job.input_name_bytes().is_empty());
+        assert!(
+            !job.configuration.empty_input,
+            "an empty name is not --empty"
+        );
+        job.set_input_file("input.pdf")
+            .expect("an input file can still be given after the empty name");
+        assert_eq!(job.input_name_bytes(), b"input.pdf");
     }
 
     fn trailer_root_pdf(root: &str) -> Vec<u8> {
@@ -8151,7 +8206,7 @@ mod tests {
 
         let mut job = Job::new();
         job.initialize_from_json_partial(r#"{"inputFile":"input.pdf","empty":""}"#)
-            .expect_err("empty and inputFile are mutually exclusive");
+            .expect("qpdf 12.3+ handles empty before inputFile and accepts both");
     }
 
     #[test]
@@ -8622,7 +8677,9 @@ mod tests {
         empty_job
             .initialize_from_json_partial(r#"{"empty":""}"#)
             .unwrap();
-        assert!(empty_job.set_input_file("input.pdf").is_err());
+        // qpdf 12.3+ `Config::emptyInput` only records the flag; a later
+        // input name is still accepted (`QPDFJob_config.cc:65-85`).
+        assert!(empty_job.set_input_file("input.pdf").is_ok());
 
         let mut replace_job = Job::new();
         replace_job

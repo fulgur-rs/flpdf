@@ -46,7 +46,7 @@ fn empty_document_write_matches_qpdf_static_id_empty_golden() {
     assert_eq!(
         actual,
         golden_static_id_empty(),
-        "flpdf Pdf::empty() + --static-id write diverged from the qpdf 11.9.0 `--static-id --empty` golden"
+        "flpdf Pdf::empty() + --static-id write diverged from the qpdf 12.4.4 `--static-id --empty` golden"
     );
 }
 
@@ -80,8 +80,11 @@ fn empty_document_write_matches_live_qpdf_static_id_empty() {
 #[test]
 fn empty_document_accepts_added_page_via_page_document_helper_and_passes_qpdf_check() {
     let mut pdf = Pdf::empty().unwrap();
+    // qpdf 12.x's --check repairs (and warns about) a page without
+    // /Resources, so the page carries an empty one.
     let direct_page = ObjectHandle::dictionary(vec![
         (b"Type".to_vec(), ObjectHandle::name(b"Page".to_vec())),
+        (b"Resources".to_vec(), ObjectHandle::dictionary(Vec::new())),
         (
             b"MediaBox".to_vec(),
             ObjectHandle::array(vec![

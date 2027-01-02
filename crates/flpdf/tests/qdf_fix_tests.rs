@@ -341,10 +341,27 @@ fn repaired_output_passes_qpdf_check() {
             .arg(&tmp)
             .output()
             .expect("run qpdf --check");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        if case == "corrupt-objstm-multi" {
+            // This fixture's page tree is empty. qpdf 12.4.4 `--check`
+            // reports a zero-page file as an error, and nothing else.
+            assert_eq!(out.status.code(), Some(2), "{case}: {stdout}");
+            let stderr = String::from_utf8_lossy(&out.stderr).replace("\r\n", "\n");
+            let problems: Vec<&str> = stdout
+                .lines()
+                .chain(stderr.lines())
+                .filter(|line| line.starts_with("ERROR") || line.starts_with("WARNING"))
+                .collect();
+            assert_eq!(
+                problems,
+                ["ERROR: file does not contain any pages"],
+                "{case}: {stdout}"
+            );
+            continue;
+        }
         assert!(
             out.status.success(),
-            "{case}: qpdf --check failed on repaired output:\n{}",
-            String::from_utf8_lossy(&out.stdout)
+            "{case}: qpdf --check failed on repaired output:\n{stdout}"
         );
     }
     // `dir` (TempDir) is removed on drop — no manual cleanup needed.

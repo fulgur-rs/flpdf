@@ -18,7 +18,6 @@
 //! document-level `/AcroForm /DR` (`QPDFFormFieldObjectHelper.cc:576-577,
 //! 811-849`).
 
-use std::cell::RefCell;
 use std::io::{Read, Seek};
 use std::rc::Rc;
 
@@ -123,7 +122,6 @@ enum AppearanceEncoding {
 
 #[derive(Clone)]
 struct AppearanceFont {
-    resource_name: Vec<u8>,
     font: ObjectHandle,
     encoding: AppearanceEncoding,
     from_default_resources: bool,
@@ -146,8 +144,10 @@ fn font_from_resources(
         key.extend_from_slice(resource_name);
         key
     };
+    // qpdf 12.4.4 reads the font through a `Dictionary` view, so a
+    // non-dictionary entry counts as absent (`QPDFFormFieldObjectHelper.cc:1068`).
     let font = font_dict.try_get_key(&resource_key)?;
-    Ok((!font.try_is_null()?).then_some(font))
+    Ok(font.try_is_dictionary()?.then_some(font))
 }
 
 fn appearance_font_encoding(font: &ObjectHandle) -> Result<AppearanceEncoding> {
@@ -176,7 +176,6 @@ fn lookup_appearance_font<R: Read + Seek>(
         if let Some(font) = font_from_resources(resources, resource_name)? {
             let encoding = appearance_font_encoding(&font)?;
             return Ok(Some(AppearanceFont {
-                resource_name: resource_name.to_vec(),
                 font,
                 encoding,
                 from_default_resources: false,
@@ -201,7 +200,6 @@ fn lookup_appearance_font<R: Read + Seek>(
     }
     let encoding = appearance_font_encoding(&font)?;
     Ok(Some(AppearanceFont {
-        resource_name: resource_name.to_vec(),
         font,
         encoding,
         from_default_resources: true,
@@ -324,18 +322,21 @@ fn resource_key(name: &[u8]) -> Vec<u8> {
     key
 }
 
-fn add_default_font_to_existing_appearance<R: Read + Seek>(
+/// Force the DA font into the appearance's own `/Resources /Font`, as qpdf
+/// 12.4.4 does whenever the font is not already there
+/// (`QPDFFormFieldObjectHelper.cc:1066-1080`): an indirect resource
+/// dictionary is replaced by an indirect copy, an empty `/Font` is merged in,
+/// and the font found in `/DR` (absent when `/DR` has none) is set under the
+/// DA name.
+fn merge_appearance_font<R: Read + Seek>(
     pdf: &mut Pdf<R>,
-    normal: &ObjectHandle,
-    font: &AppearanceFont,
+    stream_dict: &ObjectHandle,
+    resource_name: &[u8],
+    font: Option<&ObjectHandle>,
 ) -> Result<()> {
-    normal.try_dereference()?;
-    let Some(stream_dict) = normal.as_stream_dict() else {
-        return Ok(()); // cov:ignore: qpdf calls this helper only after selecting a stream appearance
-    };
     let resources = stream_dict.try_get_key(b"/Resources")?;
     if !resources.try_is_dictionary()? {
-        return Ok(()); // cov:ignore: the missing-resources branch is covered by the malformed AP fixture
+        return Ok(());
     }
     resources.try_dereference()?;
     let resources = if resources.is_indirect() {
@@ -351,97 +352,102 @@ fn add_default_font_to_existing_appearance<R: Read + Seek>(
         ObjectHandle::dictionary(Vec::new()),
     )]);
     resources.merge_resources(&empty_font)?;
-    resources
-        .try_get_key(b"/Font")?
-        .replace_key(&resource_key(&font.resource_name), font.font.clone())?;
+    let font = font.cloned().unwrap_or_else(ObjectHandle::null);
+    let fonts = resources.try_get_key(b"/Font")?;
+    fonts.replace_key(&resource_key(resource_name), font)?;
     Ok(())
 }
 
+/// Port of qpdf 12.4.4 `FormNode::generateTextAppearance`
+/// (`QPDFFormFieldObjectHelper.cc:1002-1111`) from the point where the
+/// appearance stream is chosen.
+///
+/// A widget without a normal appearance gets a fresh `/Tx BMC EMC` stream,
+/// installed in the field's `/AP` dictionary when the field has one and
+/// otherwise as a new widget `/AP`. The DA font is then forced into the
+/// stream's resources, and the value is written eagerly: the stream's fully
+/// decoded data runs through the value-setting token filter and replaces the
+/// stream data, dropping `/Filter` and `/DecodeParms` and setting `/Length`.
+#[allow(clippy::too_many_arguments)]
 fn install_normal_appearance_canonical_handles<R: Read + Seek>(
     pdf: &mut Pdf<R>,
+    field: &ObjectHandle,
     widget: ObjectHandle,
     content: Vec<u8>,
     bbox_w: f64,
     bbox_h: f64,
+    da_font_name: Option<&[u8]>,
     font_resource: Option<AppearanceFont>,
 ) -> Result<Option<ObjectRef>> {
     widget.try_dereference()?;
-    let normal = resolve_normal_appearance_canonical(&widget)?;
+    let mut normal = resolve_normal_appearance_canonical(&widget)?;
     normal.try_dereference()?;
 
-    // qpdf keeps an existing normal appearance stream and installs a
-    // `ValueSetter` token filter on that same canonical stream
-    // (`QPDFFormFieldObjectHelper.cc:766-860`).
-    if normal.as_stream_dict().is_some() {
-        if let Some(font) = font_resource
-            .as_ref()
-            .filter(|font| font.from_default_resources)
-        {
-            add_default_font_to_existing_appearance(pdf, &normal, font)?;
+    if normal.as_stream_dict().is_none() {
+        let stream = pdf.new_stream_with_data(Rc::new(b"/Tx BMC\nEMC\n".to_vec()))?;
+        let bbox = ObjectHandle::array(vec![
+            ObjectHandle::real(0.0),
+            ObjectHandle::real(0.0),
+            ObjectHandle::real(bbox_w),
+            ObjectHandle::real(bbox_h),
+        ]);
+        let resources = ObjectHandle::dictionary(vec![(
+            b"/ProcSet".to_vec(),
+            ObjectHandle::array(vec![
+                ObjectHandle::name(b"PDF".to_vec()),
+                ObjectHandle::name(b"Text".to_vec()),
+            ]),
+        )]);
+        stream.replace_dict(ObjectHandle::dictionary(vec![
+            (b"/BBox".to_vec(), bbox),
+            (b"/Resources".to_vec(), resources),
+            (b"/Subtype".to_vec(), ObjectHandle::name(b"Form".to_vec())),
+            (b"/Type".to_vec(), ObjectHandle::name(b"XObject".to_vec())),
+        ]))?;
+        field.try_dereference()?;
+        let field_ap = field.try_get_key(b"/AP")?;
+        if field_ap.try_is_dictionary()? {
+            field_ap.replace_key(b"/N", stream.clone())?;
+        } else {
+            widget.replace_key(
+                b"/AP",
+                ObjectHandle::dictionary(vec![(b"/N".to_vec(), stream.clone())]),
+            )?;
         }
-        normal.add_token_filter(Rc::new(RefCell::new(AppearanceTokenFilter::new(&content))))?;
-        return normal
-            .object_ref()
-            .ok_or_else(|| {
-                Error::Unsupported("normal appearance stream is not indirect".to_string())
-            })
-            .map(Some);
+        normal = stream;
     }
 
-    let ap = widget.try_get_key(b"/AP")?;
-    // qpdf creates a fresh appearance stream with the empty `/Tx BMC ... EMC`
-    // buffer first, then installs ValueSetter as a lazy token filter
-    // (`QPDFFormFieldObjectHelper.cc:778-782, 851`). Keep the same split-copy
-    // boundary: direct writes run the filter, while qpdf's doSplitPages copy
-    // carries the original buffer without the filter state.
-    let stream = pdf.new_stream_with_data(Rc::new(b"/Tx BMC\nEMC\n".to_vec()))?;
-    let bbox = ObjectHandle::array(vec![
-        ObjectHandle::real(0.0),
-        ObjectHandle::real(0.0),
-        ObjectHandle::real(bbox_w),
-        ObjectHandle::real(bbox_h),
-    ]);
-
-    let resources = ObjectHandle::dictionary(vec![(
-        b"/ProcSet".to_vec(),
-        ObjectHandle::array(vec![
-            ObjectHandle::name(b"PDF".to_vec()),
-            ObjectHandle::name(b"Text".to_vec()),
-        ]),
-    )]);
-    if let Some(font) = font_resource {
-        resources.replace_key(
-            b"/Font",
-            ObjectHandle::dictionary(vec![(resource_key(&font.resource_name), font.font)]),
-        )?; // cov:ignore: llvm-cov maps the successful resource insertion continuation to a zero-count region
+    let stream_dict = normal
+        .as_stream_dict()
+        .expect("the normal appearance is a stream here");
+    if let Some(resource_name) = da_font_name.filter(|name| !name.is_empty()) {
+        let in_own_resources = font_resource
+            .as_ref()
+            .is_some_and(|font| !font.from_default_resources);
+        if !in_own_resources {
+            let font = font_resource.as_ref().map(|font| &font.font);
+            merge_appearance_font(pdf, &stream_dict, resource_name, font)?;
+        }
     }
-    let stream_dict = ObjectHandle::dictionary(vec![
-        (b"/BBox".to_vec(), bbox),
-        (b"/Resources".to_vec(), resources),
-        (b"/Subtype".to_vec(), ObjectHandle::name(b"Form".to_vec())),
-        (b"/Type".to_vec(), ObjectHandle::name(b"XObject".to_vec())),
-    ]);
-    stream.replace_dict(stream_dict)?;
 
-    let ap = if ap.try_is_null()? {
-        let ap = ObjectHandle::dictionary(Vec::new());
-        widget.replace_key(b"/AP", ap.clone())?;
-        ap
-    } else {
-        ap
-    };
-
-    // qpdf's replaceKey is a no-op for a non-dictionary /AP value.
-    if ap.try_is_dictionary()? {
-        ap.replace_key(b"/N", stream.clone())?;
-        stream.add_token_filter(Rc::new(RefCell::new(AppearanceTokenFilter::new(&content))))?;
-    } else {
-        return Ok(None);
+    let data = normal.get_stream_data(crate::writer::DecodeLevel::All)?;
+    let mut output = crate::pipeline::Buffer::new("appearance value", None);
+    {
+        let mut filter = AppearanceTokenFilter::new(&content);
+        let mut tokenizer = crate::pipeline::QpdfTokenizer::new("", &mut filter, Some(&mut output));
+        crate::pipeline::Pipeline::write(&mut tokenizer, &data)?;
+        crate::pipeline::Pipeline::finish(&mut tokenizer)?;
     }
+    let result = output.get_buffer()?.to_vec();
+    normal.replace_stream_data(
+        Rc::new(result),
+        Some(ObjectHandle::null()),
+        Some(ObjectHandle::null()),
+    )?;
 
     // cov:ignore-start: new_stream_with_data always allocates an indirect stream
-    let stream_ref = stream.object_ref().ok_or_else(|| {
-        Error::Unsupported("canonical appearance stream is not indirect".to_string())
+    let stream_ref = normal.object_ref().ok_or_else(|| {
+        Error::Unsupported("normal appearance stream is not indirect".to_string())
     })?;
     // cov:ignore-end
     Ok(Some(stream_ref))
@@ -515,7 +521,16 @@ pub(crate) fn render_text_field_canonical_handles<R: Read + Seek>(
         font_size,
         true,
     );
-    install_normal_appearance_canonical_handles(pdf, widget, content, bbox_w, bbox_h, font)
+    install_normal_appearance_canonical_handles(
+        pdf,
+        &field,
+        widget,
+        content,
+        bbox_w,
+        bbox_h,
+        da.font_name.as_deref(),
+        font,
+    )
 }
 
 /// Canonical Ch appearance generation from live field and Widget handles.
@@ -595,7 +610,16 @@ pub(crate) fn render_choice_field_canonical_handles<R: Read + Seek>(
         font_size,
         flags & 0x20000 != 0,
     );
-    install_normal_appearance_canonical_handles(pdf, widget, content, bbox_w, bbox_h, font)
+    install_normal_appearance_canonical_handles(
+        pdf,
+        &field,
+        widget,
+        content,
+        bbox_w,
+        bbox_h,
+        da.font_name.as_deref(),
+        font,
+    )
 }
 
 /// Canonical Ch appearance generation. Graph reads and writes stay on the
@@ -1041,7 +1065,13 @@ mod tests {
         let dict = stream.as_stream_dict().expect("stream dictionary");
         let resources = dict.try_get_key(b"/Resources").unwrap();
         resources.try_is_scalar().expect("resolve resources");
-        assert!(resources.try_get_key(b"/Font").unwrap().is_null());
+        // qpdf 12.4.4 always merges the DA font's /Font dictionary; with no
+        // /DR font it stays empty.
+        let fonts = resources.try_get_key(b"/Font").unwrap();
+        assert_eq!(
+            fonts.try_as_dictionary().unwrap().map(|d| d.is_empty()),
+            Some(true)
+        );
         assert!(dict.try_get_key(b"/FormType").unwrap().is_null());
     }
 
@@ -1082,7 +1112,11 @@ mod tests {
             .try_get_key(b"/Resources")
             .unwrap();
         resources.try_is_scalar().expect("resolve resources");
-        assert!(resources.try_get_key(b"/Font").unwrap().is_null());
+        let fonts = resources.try_get_key(b"/Font").unwrap();
+        assert_eq!(
+            fonts.try_as_dictionary().unwrap().map(|d| d.is_empty()),
+            Some(true)
+        );
     }
 
     #[test]

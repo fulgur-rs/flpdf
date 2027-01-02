@@ -12,7 +12,7 @@ fn qpdf_available() -> bool {
                 && String::from_utf8_lossy(&output.stdout)
                     .lines()
                     .next()
-                    .is_some_and(|line| line.trim() == "qpdf version 11.9.0")
+                    .is_some_and(|line| line.trim() == "qpdf version 12.4.4")
         })
         .unwrap_or(false)
 }
@@ -44,7 +44,7 @@ fn build_pdf(objects: &[&[u8]]) -> Vec<u8> {
 
 fn run_json_parity(name: &str, pdf: Vec<u8>) {
     if !qpdf_available() {
-        eprintln!("skipping {name}: qpdf 11.9.0 is not available");
+        eprintln!("skipping {name}: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -72,7 +72,7 @@ fn run_json_parity(name: &str, pdf: Vec<u8>) {
 
 fn run_json_outcome_probe(name: &str, pdf: Vec<u8>) {
     if !qpdf_available() {
-        eprintln!("skipping {name}: qpdf 11.9.0 is not available");
+        eprintln!("skipping {name}: qpdf 12.4.4 is not available");
         return;
     }
 

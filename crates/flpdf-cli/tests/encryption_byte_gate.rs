@@ -130,7 +130,7 @@ fn assert_matches(golden_name: &str, args: &[String], input: &Path) {
     let ours = run(&mut flpdf(), args, input);
     assert!(
         ours == expected,
-        "{golden_name}: flpdf output differs from the qpdf 11.9.0 golden"
+        "{golden_name}: flpdf output differs from the qpdf 12.4.4 golden"
     );
     if qpdf_available() {
         let theirs = run(&mut StdCommand::new("qpdf"), args, input);

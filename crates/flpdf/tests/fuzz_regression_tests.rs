@@ -169,7 +169,7 @@ fn qpdf_crash_reproducers_do_not_panic() {
     assert_eq!(
         files.len(),
         25,
-        "qpdf 11.9.0 ships 25 qpdf_extra reproducers"
+        "qpdf 12.4.4 ships 25 qpdf_extra reproducers"
     );
     for (_, data) in files {
         roundtrip(&data);
@@ -195,7 +195,7 @@ fn json(data: &[u8]) {
 #[test]
 fn qpdf_json_seeds_do_not_panic() {
     let files = corpus_files(&qpdf_dir("fuzz/seeds/json"));
-    assert_eq!(files.len(), 40, "qpdf 11.9.0 ships 40 json_fuzzer seeds");
+    assert_eq!(files.len(), 40, "qpdf 12.4.4 ships 40 json_fuzzer seeds");
     for (_, data) in files {
         json(&data);
     }
@@ -298,7 +298,7 @@ fn qpdf_filter_seeds_do_not_panic() {
         ("tiffpredictor", 2),
     ] {
         let files = corpus_files(&qpdf_dir(&format!("fuzz/seeds/qpdf_filters/{name}")));
-        assert_eq!(files.len(), expected, "qpdf 11.9.0 {name}_fuzzer seeds");
+        assert_eq!(files.len(), expected, "qpdf 12.4.4 {name}_fuzzer seeds");
         for (_, data) in files {
             match name {
                 "ascii85" => decode(&pdf, data, b"ASCII85Decode", None),

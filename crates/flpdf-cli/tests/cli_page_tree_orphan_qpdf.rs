@@ -9,7 +9,7 @@ use std::process::{Command as ShellCommand, Output};
 #[path = "support/eol.rs"]
 mod eol;
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 const ORPHAN_MARKER: &[u8] = b"ORPHAN-PAGE";
 
 fn fixture(name: &str) -> PathBuf {
@@ -37,9 +37,9 @@ fn require_qpdf() -> bool {
         return true;
     }
     if std::env::var_os("CI").is_some() {
-        panic!("qpdf 11.9.0 is required for page-tree orphan parity tests");
+        panic!("qpdf 12.4.4 is required for page-tree orphan parity tests");
     }
-    eprintln!("skipping: qpdf 11.9.0 is not available");
+    eprintln!("skipping: qpdf 12.4.4 is not available");
     false
 }
 

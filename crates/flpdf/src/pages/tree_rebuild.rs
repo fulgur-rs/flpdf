@@ -1660,20 +1660,20 @@ mod tests {
     }
 
     #[test]
-    fn rebuild_cases_are_pinned_to_qpdf_11_9_page_probe() {
+    fn rebuild_cases_are_pinned_to_qpdf_page_probe() {
         let version = match Command::new("qpdf").arg("--version").output() {
             Ok(output) if output.status.success() => {
                 String::from_utf8_lossy(&output.stdout).into_owned()
             }
             // cov:ignore-start: qpdf is an optional runtime oracle for this test.
             Ok(_) | Err(_) => {
-                eprintln!("qpdf 11.9.0 unavailable; skipping page rebuild oracle probe");
+                eprintln!("qpdf 12.4.4 unavailable; skipping page rebuild oracle probe");
                 return;
             } // cov:ignore-end
         };
         // cov:ignore-start: the probe is only authoritative for the pinned qpdf release.
-        if !version.starts_with("qpdf version 11.9.") {
-            eprintln!("qpdf 11.9.0 unavailable; skipping page rebuild oracle probe");
+        if !version.starts_with("qpdf version 12.4.4") {
+            eprintln!("qpdf 12.4.4 unavailable; skipping page rebuild oracle probe");
             return;
         }
         // cov:ignore-end

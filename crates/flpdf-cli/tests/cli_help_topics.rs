@@ -75,20 +75,20 @@ fn help_sections() -> Vec<(String, String)> {
 #[test]
 fn qpdf_help_golden_has_all_registered_topic_and_option_sections() {
     let sections = help_sections();
-    assert_eq!(sections.len(), 146);
+    assert_eq!(sections.len(), 160);
     assert_eq!(
         sections
             .iter()
             .filter(|(name, _)| name.starts_with("--"))
             .count(),
-        127
+        140
     );
     assert_eq!(
         sections
             .iter()
             .filter(|(name, _)| !name.starts_with("--"))
             .count(),
-        19
+        20
     );
 }
 

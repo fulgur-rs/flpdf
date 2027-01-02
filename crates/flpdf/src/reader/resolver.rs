@@ -122,8 +122,9 @@ pub(crate) const CLOSED_INPUT_SOURCE_ERROR: &str =
     "QPDF operation attempted on a QPDF object with no input source. QPDF operations are invalid before processFile (or another process method) or after closeInputSource";
 pub(crate) const CLOSED_INPUT_SOURCE_NAME: &str = "closed input source";
 
-/// qpdf's `QPDF::inParse` re-entrancy exception text (`libqpdf/QPDF.cc:475-485`).
-const REENTRANT_PARSE_ERROR: &str = "QPDF: re-entrant parsing detected. This is a qpdf bug. Please report at https://github.com/qpdf/qpdf/issues.";
+/// qpdf's `Objects::inParse` re-entrancy `internal_error_if` text
+/// (`libqpdf/QPDF_objects.cc:300-309`, `libqpdf/qpdf/Util.hh:36-46`).
+const REENTRANT_PARSE_ERROR: &str = "INTERNAL ERROR: QPDF: re-entrant parsing detected\nThis is a qpdf bug. Please report at https://github.com/qpdf/qpdf/issues";
 
 /// The state `QPDF::resolve` and the functions it calls operate on.
 ///
@@ -8273,7 +8274,7 @@ mod tests {
     }
 
     #[test]
-    fn a_short_aes_object_key_uses_the_qpdf_provider_fallback() {
+    fn a_short_aes_object_key_is_an_unsupported_key_length() {
         let mut encryption = v4_encryption(EncryptionMode::Aes128);
         encryption.file_key.clear();
         encryption.cached_object_encryption_key.clear();
@@ -8283,7 +8284,9 @@ mod tests {
         let dict = crate::ObjectHandle::dictionary(vec![]);
         let mut sink = crate::pipeline::test_support::RecordingSink::new(&[], &[]);
 
-        resolver
+        // qpdf 12.4.4 `Pl_AES_PDF` accepts only 16- and 32-byte keys
+        // (`Pl_AES_PDF.cc:22`).
+        let error = resolver
             .pipe_stream_data(
                 ObjectRef::new(4, 0),
                 0,
@@ -8294,7 +8297,8 @@ mod tests {
                 false,
                 false,
             )
-            .expect("short keys use qpdf's AES-128 provider fallback");
+            .expect_err("short AES keys are rejected");
+        assert_eq!(error.to_string(), "unsupported key length");
         assert!(resolver.repair_diagnostics().entries().is_empty());
     }
 
@@ -10033,7 +10037,7 @@ mod tests {
     ) -> (Vec<u8>, &'static [u8]) {
         use crate::writer::{emit_canonical_pdf, CompressStreams, WriterOptions};
 
-        const PAYLOAD: &[u8] = b"qpdf 11.9.0 decryptStream differential payload";
+        const PAYLOAD: &[u8] = b"qpdf 12.4.4 decryptStream differential payload";
         let mut stream = format!("3 0 obj\n<< /Length {} >>\nstream\n", PAYLOAD.len()).into_bytes();
         stream.extend_from_slice(PAYLOAD);
         stream.extend_from_slice(b"\nendstream\nendobj\n");
@@ -10079,10 +10083,10 @@ mod tests {
             .next()
             .unwrap_or_default()
             .to_owned();
-        if first_line != "qpdf version 11.9.0" {
+        if first_line != "qpdf version 12.4.4" {
             // cov:ignore-start: CI provides exactly qpdf 11.9.0; this is a developer-host skip
             eprintln!(
-                "expected /usr/bin/qpdf 11.9.0; skipping decryptStream differential: {first_line}"
+                "expected /usr/bin/qpdf 12.4.4; skipping decryptStream differential: {first_line}"
             );
             return;
             // cov:ignore-end

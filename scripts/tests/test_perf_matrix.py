@@ -20,7 +20,7 @@ spec.loader.exec_module(perf)
 def pinned_qpdf_available():
     return (shutil.which("qpdf") is not None and
             subprocess.run(["qpdf", "--version"], capture_output=True, text=True)
-            .stdout.startswith("qpdf version 11.9.0\n"))
+            .stdout.startswith("qpdf version 12.4.4\n"))
 
 
 def worktree_artifact_temporary_directory():
@@ -161,7 +161,7 @@ class MeasurementContracts(unittest.TestCase):
             self.assertTrue(
                 perf.validate_sample(sample, "json", None, None, 1, "qtest", 10)["ok"])
 
-    @unittest.skipUnless(pinned_qpdf_available(), "qpdf 11.9.0 required")
+    @unittest.skipUnless(pinned_qpdf_available(), "qpdf 12.4.4 required")
     def test_linearize_requires_a_linearized_output(self):
         """An ordinary rewrite is a valid PDF; the operation must still be checked."""
         qpdf = shutil.which("qpdf")
@@ -226,7 +226,7 @@ class MeasurementContracts(unittest.TestCase):
             self.assertIn(b"/Bench [4 0 R 5 0 R 6 0 R 7 0 R]", data)
 
 
-@unittest.skipUnless(pinned_qpdf_available(), "qpdf 11.9.0 required for live harness contracts")
+@unittest.skipUnless(pinned_qpdf_available(), "qpdf 12.4.4 required for live harness contracts")
 class LiveContracts(unittest.TestCase):
     def test_stateful_noop_writer_cannot_reuse_a_previous_output(self):
         with worktree_artifact_temporary_directory() as tmp:
@@ -238,7 +238,7 @@ class LiveContracts(unittest.TestCase):
                 "import shutil\n"
                 "import sys\n"
                 "if len(sys.argv) == 2 and sys.argv[1] == '--version':\n"
-                "    print('qpdf version 11.9.0')\n"
+                "    print('qpdf version 12.4.4')\n"
                 "    raise SystemExit\n"
                 "source = Path(sys.argv[1])\n"
                 "output = Path(sys.argv[-1])\n"

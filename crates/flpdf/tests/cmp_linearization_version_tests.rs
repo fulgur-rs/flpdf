@@ -10,7 +10,7 @@ use flpdf::Pdf;
 use std::io::Cursor;
 use std::process::Command;
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn qpdf_available() -> bool {
     let available = Command::new("qpdf")
@@ -25,7 +25,7 @@ fn qpdf_available() -> bool {
         })
         .unwrap_or(false);
     if !available && std::env::var_os("CI").is_some() {
-        panic!("qpdf 11.9.0 is required for linearization version parity");
+        panic!("qpdf 12.4.4 is required for linearization version parity");
     }
     available
 }
@@ -50,7 +50,7 @@ fn one_page_pdf_with_version(version: &str) -> Vec<u8> {
 #[test]
 fn linearize_preserves_pdf_header_version_below_1_2_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("skipping qpdf differential: qpdf 11.9.0 is not available");
+        eprintln!("skipping qpdf differential: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -66,7 +66,7 @@ fn linearize_preserves_pdf_header_version_below_1_2_like_qpdf() {
             .arg(&input)
             .arg(&qpdf_output)
             .output()
-            .expect("qpdf 11.9.0 must run");
+            .expect("qpdf 12.4.4 must run");
         assert!(
             qpdf.status.success(),
             "qpdf linearization failed for PDF {version}: {}",
@@ -122,7 +122,7 @@ fn first_page_trailer(output: &[u8]) -> &[u8] {
 #[test]
 fn linearize_omits_size_and_prev_when_the_trailer_key_is_misspelled() {
     if !qpdf_available() {
-        eprintln!("skipping qpdf differential: qpdf 11.9.0 is not available");
+        eprintln!("skipping qpdf differential: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -159,7 +159,7 @@ fn linearize_omits_size_and_prev_when_the_trailer_key_is_misspelled() {
         .arg(&input)
         .arg(&qpdf_output_path)
         .output()
-        .expect("qpdf 11.9.0 must run");
+        .expect("qpdf 12.4.4 must run");
     assert!(
         qpdf.status.success(),
         "qpdf linearization failed: {}",
@@ -256,7 +256,7 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 #[test]
 fn linearize_clamps_an_out_of_range_source_extension_level_like_qpdf() {
     if !qpdf_available() {
-        eprintln!("skipping qpdf differential: qpdf 11.9.0 is not available");
+        eprintln!("skipping qpdf differential: qpdf 12.4.4 is not available");
         return;
     }
 
@@ -272,7 +272,7 @@ fn linearize_clamps_an_out_of_range_source_extension_level_like_qpdf() {
         .arg(&input)
         .arg(&qpdf_output_path)
         .output()
-        .expect("qpdf 11.9.0 must run");
+        .expect("qpdf 12.4.4 must run");
     assert!(
         qpdf.status.success(),
         "qpdf linearization failed: {}",

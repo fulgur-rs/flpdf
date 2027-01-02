@@ -338,6 +338,11 @@ impl WriterConfiguration {
         self.settings.qdf_mode = value;
     }
 
+    /// Whether QDF output mode is set (qpdf `Writer::Config::qdf()`).
+    pub(crate) const fn qdf_mode(&self) -> bool {
+        self.settings.qdf_mode
+    }
+
     /// Preserve otherwise unreferenced source objects.
     pub fn set_preserve_unreferenced_objects(&mut self, value: bool) {
         self.settings.preserve_unreferenced_objects = value;
@@ -913,6 +918,7 @@ impl<'pdf, R: Read + Seek + 'static> PdfWriter<'pdf, R> {
         // null candidate and is reported later by the normal writer route.
         self.pdf.root_handle()?;
         let mut setup = build_writer_setup(self.pdf, &options)?;
+        setup.indirect_stream_lengths = self.settings.qdf_mode && self.settings.linearization;
         // Page-tree repair below mutates `self.pdf`'s object graph in place
         // (promoting direct /Kids leaves, cloning duplicate leaves) and is not
         // safe to retry from a partially-mutated state on failure. Close off
@@ -2787,6 +2793,9 @@ pub(crate) struct WriterSetupState {
     /// Generate groups. Their source identities must survive into the live
     /// queue instead of being allocated after progress setup.
     pub(crate) generated_object_stream_sources: Vec<ObjectRef>,
+    /// qpdf `Writer::Config::direct_stream_lengths_` cleared by QDF mode and
+    /// still cleared when linearization later drops QDF mode.
+    pub(crate) indirect_stream_lengths: bool,
 }
 
 /// Build the shared writer state before standard/linearized dispatch.
@@ -2843,6 +2852,7 @@ pub(crate) fn build_writer_setup<R: Read + Seek>(
         source_object_stream_data,
         generated_compressible: None,
         generated_object_stream_sources: Vec::new(),
+        indirect_stream_lengths: false,
     })
 }
 
@@ -2884,11 +2894,13 @@ fn canonical_copy_encryption(
     // Neither branch compares the result against the key length the reader
     // authenticated with, so a donor whose /Length disagrees with its real
     // key is copied rather than rejected.
+    //
+    // qpdf 12.4.4 builds that `Encryption` from the donor's /O and /U as they
+    // are, with no padding to 32 bytes, and Algorithm 2 hashes that /O
+    // (`QPDFWriter.cc:1123-1136`, `QPDF_encryption.cc:497-499`).
     let file_key = if version >= 5 {
         src.file_key.clone()
     } else {
-        let o_param = crate::encryption::standard::v_lt_5_32_byte_parameter(&o);
-        let u_param = crate::encryption::standard::v_lt_5_32_byte_parameter(&u);
         crate::encryption::standard::compute_encryption_key_from_password(
             &src.padded_user_password,
             &crate::encryption::standard::StandardHandlerInputs {
@@ -2897,8 +2909,8 @@ fn canonical_copy_encryption(
                 length_bits,
                 p,
                 id0: &src.id0,
-                u: &u_param,
-                o: &o_param,
+                u: &u,
+                o: &o,
                 encrypt_metadata,
             },
         )?
@@ -2927,6 +2939,10 @@ fn canonical_copy_encryption(
         entries.push((b"StrF".to_vec(), str_f));
         WriteCipher::FileKeyAes256
     } else if version == 4 {
+        // qpdf 12.4.4 copies empty /OE and /UE below V=5 and still writes
+        // them for V=4 (`QPDFWriter.cc:1130-1131,2535-2549`).
+        entries.push((b"OE".to_vec(), ObjectHandle::string(Vec::new())));
+        entries.push((b"UE".to_vec(), ObjectHandle::string(Vec::new())));
         // QPDFWriter::copyEncryptionParameters explicitly enables AES for all
         // V>=4 donors, even when the source /CFM was /V2.
         let (cf, stm_f, str_f) = standard_crypt_filter(b"AESV2", 16);
@@ -2938,7 +2954,9 @@ fn canonical_copy_encryption(
         WriteCipher::PerObject(ObjectKeyAlg::Rc4)
     };
 
-    if revision >= 4 && !encrypt_metadata {
+    // qpdf 12.4.4 writes /EncryptMetadata only inside the V>=4 crypt-filter
+    // block (`QPDFWriter.cc:2521-2530`).
+    if version >= 4 && !encrypt_metadata {
         entries.push((b"EncryptMetadata".to_vec(), ObjectHandle::boolean(false)));
     }
     let dict = ObjectHandle::dictionary(entries);
@@ -3025,14 +3043,31 @@ pub(crate) fn source_permanent_id_handle(trailer: &ObjectHandle) -> Result<Optio
         return Ok(None);
     }
     let id = trailer.try_get_key(b"/ID")?;
-    source_permanent_id_value_handle(&id)
+    original_id1_handle(&id)
 }
 
 /// Extract qpdf's non-empty `/ID[0]` from an already-selected canonical value
-/// handle. This is the one-value counterpart of `getTrailer().getKey("/ID")`.
+/// handle. This is the one-value counterpart of
+/// `getTrailer().getKey("/ID").getArrayItem(0).getStringValue()`, which
+/// `copyEncryptionParameters` still uses with its type warnings
+/// (`QPDFWriter.cc:1102`).
 pub(crate) fn source_permanent_id_value_handle(id: &ObjectHandle) -> Result<Option<Vec<u8>>> {
     let first = id.try_get_array_item(0)?;
     let value = first.try_get_string_value()?;
+    Ok((!value.is_empty()).then_some(value))
+}
+
+/// qpdf 12.4.4 `Writer::getOriginalID1` reads `/ID[0]` through typed views
+/// (`String id0 = getTrailer()["/ID"][0]`, `QPDFWriter.cc:2050-2057`), so a
+/// malformed `/ID` gives an empty value without a warning.
+fn original_id1_handle(id: &ObjectHandle) -> Result<Option<Vec<u8>>> {
+    let Some(items) = id.try_as_array()? else {
+        return Ok(None);
+    };
+    let Some(first) = items.first() else {
+        return Ok(None);
+    };
+    let value = first.try_as_string()?.unwrap_or_default();
     Ok((!value.is_empty()).then_some(value))
 }
 
@@ -3607,6 +3642,7 @@ fn emit_canonical_pdf_inner<R: Read + Seek>(
         source_object_stream_data,
         generated_compressible,
         generated_object_stream_sources,
+        indirect_stream_lengths: _,
     } = setup;
 
     // qpdf suppresses every object-stream mode below a forced PDF 1.5
@@ -3728,6 +3764,24 @@ pub(crate) fn collect_content_stream_qpdf_obj_gens(page: &ObjectHandle) -> Resul
 #[cfg(test)]
 mod final_handle_writer_tests {
     use super::*;
+
+    #[test]
+    fn original_id1_reads_a_malformed_id_as_absent_without_warnings() {
+        let string = |bytes: &[u8]| ObjectHandle::string(bytes.to_vec());
+        assert_eq!(
+            original_id1_handle(&ObjectHandle::array(vec![string(b"abc"), string(b"def")]))
+                .unwrap(),
+            Some(b"abc".to_vec())
+        );
+        for malformed in [
+            ObjectHandle::array(Vec::new()),
+            ObjectHandle::array(vec![ObjectHandle::integer(1)]),
+            ObjectHandle::array(vec![string(b"")]),
+            string(b"abc"),
+        ] {
+            assert_eq!(original_id1_handle(&malformed).unwrap(), None);
+        }
+    }
     use crate::encryption::standard::ObjectKeyAlg;
     use crate::encryption::CopyEncryptionSource;
     use crate::pipeline::{PipelineError, PipelineResult};
@@ -3747,6 +3801,7 @@ mod final_handle_writer_tests {
             source_object_stream_data: BTreeMap::new(),
             generated_compressible: None,
             generated_object_stream_sources: Vec::new(),
+            indirect_stream_lengths: false,
         };
         let mut output = Vec::new();
 
@@ -3813,6 +3868,7 @@ mod final_handle_writer_tests {
             source_object_stream_data: BTreeMap::new(),
             generated_compressible: None,
             generated_object_stream_sources: Vec::new(),
+            indirect_stream_lengths: false,
         };
         let options = WriterOptions {
             object_streams: ObjectStreamMode::Generate,
@@ -3950,7 +4006,7 @@ mod final_handle_writer_tests {
 
         for (static_aes_iv, explicit_iv) in [(true, Some([4; 16])), (false, None)] {
             let mut short_aes = Vec::new();
-            output::with_buffer_sink(&mut short_aes, |out| {
+            let _ = output::with_buffer_sink(&mut short_aes, |out| {
                 pipe_writer_stream_payload(
                     out,
                     data,
@@ -3964,8 +4020,7 @@ mod final_handle_writer_tests {
                     explicit_iv,
                 )
             })
-            .expect("qpdf's provider uses AES-128 for a short raw key");
-            assert!(!short_aes.is_empty());
+            .expect_err("qpdf 12.4.4 rejects a 15-byte AES key (`Pl_AES_PDF.cc:22`)");
         }
 
         let mut rc4 = Vec::new();
@@ -4818,6 +4873,7 @@ mod final_handle_writer_tests {
             source_object_stream_data: BTreeMap::new(),
             generated_compressible: None,
             generated_object_stream_sources: Vec::new(),
+            indirect_stream_lengths: false,
         };
         let error = output::with_buffer_sink(&mut Vec::new(), |out| {
             emit_canonical_pdf_inner(&mut pdf, out, &options, None, setup)

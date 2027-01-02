@@ -8,7 +8,7 @@ use std::process::Command as ProcessCommand;
 mod text_newlines;
 use text_newlines::normalize_text_newlines;
 
-const EXPECTED_QPDF_VERSION: &str = "qpdf version 11.9.0";
+const EXPECTED_QPDF_VERSION: &str = "qpdf version 12.4.4";
 
 fn qpdf_available() -> bool {
     let available = ProcessCommand::new("qpdf")
@@ -77,7 +77,7 @@ fn objstm_count(bytes: &[u8]) -> usize {
 #[test]
 fn linearized_generate_plans_objstm_before_repairing_direct_kids() {
     if !qpdf_available() {
-        eprintln!("skipping qpdf differential: qpdf 11.9.0 is not available");
+        eprintln!("skipping qpdf differential: qpdf 12.4.4 is not available");
         return;
     }
 

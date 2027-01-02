@@ -15,7 +15,7 @@ fn qpdf_error_message(path: &Path) -> Option<Vec<u8>> {
         Ok(output) => output,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             if std::env::var_os("CI").is_some() {
-                panic!("qpdf 11.9.0 is required for metadata differential tests");
+                panic!("qpdf 12.4.4 is required for metadata differential tests");
             }
             eprintln!("skipping metadata differential test: qpdf is not available");
             return None;
@@ -23,16 +23,16 @@ fn qpdf_error_message(path: &Path) -> Option<Vec<u8>> {
         Err(error) => panic!("run qpdf --version: {error}"),
     };
     assert!(version.status.success(), "qpdf --version failed");
-    if !version.stdout.starts_with(b"qpdf version 11.9.0\n")
-        && !version.stdout.starts_with(b"qpdf version 11.9.0\r\n")
+    if !version.stdout.starts_with(b"qpdf version 12.4.4\n")
+        && !version.stdout.starts_with(b"qpdf version 12.4.4\r\n")
     {
         assert!(
             std::env::var_os("CI").is_none(),
-            "qpdf 11.9.0 is required for metadata differential tests, got {:?}",
+            "qpdf 12.4.4 is required for metadata differential tests, got {:?}",
             String::from_utf8_lossy(&version.stdout)
         );
         eprintln!(
-            "skipping metadata differential test: expected qpdf 11.9.0, got {:?}",
+            "skipping metadata differential test: expected qpdf 12.4.4, got {:?}",
             String::from_utf8_lossy(&version.stdout)
         );
         return None;
