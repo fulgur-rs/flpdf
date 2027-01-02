@@ -988,6 +988,41 @@ fn linearize_then_qdf_without_streams_succeeds_like_qpdf() {
     assert!(flpdf.stderr.is_empty(), "{flpdf:?}");
 }
 
+/// A job-JSON `linearize` after `--qdf` on the command line is ignored the
+/// same way `--qdf --linearize` is, since both reach `Config::linearize`.
+#[test]
+fn qdf_then_job_json_linearize_writes_qdf_like_qpdf() {
+    if skip_if_qpdf_missing() {
+        return;
+    }
+    let input = later_page_stream_fixture();
+    let temp = tempfile::tempdir().unwrap();
+    let job = temp.path().join("linearize.json");
+    std::fs::write(&job, br#"{"linearize":""}"#).unwrap();
+    let job_arg = format!("--job-json-file={}", job.display());
+    let qpdf_out = temp.path().join("qpdf.pdf");
+    let flpdf_out = temp.path().join("flpdf.pdf");
+    let qpdf = ShellCommand::new("qpdf")
+        .args(["--static-id", "--qdf", &job_arg])
+        .arg(input.path())
+        .arg(&qpdf_out)
+        .output()
+        .expect("failed to spawn qpdf");
+    let flpdf = Command::cargo_bin("flpdf")
+        .unwrap()
+        .env("FLPDF_PROGNAME", "qpdf")
+        .args(["--static-id", "--qdf", &job_arg])
+        .arg(input.path())
+        .arg(&flpdf_out)
+        .output()
+        .unwrap();
+    assert_eq!(qpdf.status.code(), Some(0), "{qpdf:?}");
+    assert_eq!(flpdf.status.code(), Some(0), "{flpdf:?}");
+    let qpdf_bytes = std::fs::read(&qpdf_out).unwrap();
+    assert!(qpdf_bytes.windows(8).any(|w| w == b"%QDF-1.0"));
+    assert_eq!(std::fs::read(&flpdf_out).unwrap(), qpdf_bytes);
+}
+
 /// qpdf applies QDF at the final writer even when a page operation is present.
 /// The top-level alias must therefore preserve the QDF contract after page
 /// selection instead of rejecting or silently dropping it.
